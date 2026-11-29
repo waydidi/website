@@ -165,9 +165,6 @@ export async function ReportsSection({ searchParams }: { searchParams: Promise<{
   </main>;
 }
 
-/** /admin/reports now lives on the Financials page. */
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const q = Object.fromEntries(Object.entries(await searchParams).filter((e): e is [string, string] => typeof e[1] === "string"));
-  const { redirect } = await import("next/navigation");
-  redirect(`/admin/financials${Object.keys(q).length ? `?${new URLSearchParams(q)}` : ""}#reports`);
+  return <ReportsSection searchParams={searchParams} />;
 }

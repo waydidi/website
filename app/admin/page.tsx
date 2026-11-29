@@ -7,7 +7,7 @@ import { requireWaydidiAdmin } from "@/lib/admin";
 import { adminOverview } from "@/lib/admin-overview";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Overview · Waydidi operations", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Dashboard · Waydidi operations", robots: { index: false, follow: false } };
 
 const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
 
