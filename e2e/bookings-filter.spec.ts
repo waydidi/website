@@ -34,7 +34,7 @@ test.afterAll(() => {
 });
 
 test("Filter is next to View, narrows the cards, and Clear all shows everything again", async ({ page }) => {
-  await page.goto("/admin/bookings");
+  await page.goto("/admin/bookings?mode=cards");
   await page.waitForLoadState("networkidle");
   const filter = page.getByRole("button", { name: "Filter", exact: true });
   const view = page.getByRole("button", { name: /^View:/ });
@@ -67,7 +67,7 @@ test("Filter is next to View, narrows the cards, and Clear all shows everything 
 });
 
 test("a round trip: Completed lists the finished first trip while the second is still to come, and Price splits the payment in two", async ({ page }) => {
-  await page.goto("/admin/bookings");
+  await page.goto("/admin/bookings?mode=cards");
   await page.waitForLoadState("networkidle");
   const cards = page.getByRole("list", { name: "Transfer bookings" }).getByRole("listitem").filter({ hasText: "FLT003" });
   // Normally one card for the booking: the trip that is still to come.

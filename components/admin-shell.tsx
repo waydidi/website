@@ -343,7 +343,7 @@ export default function AdminShell({
         </header>
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-3 px-4 pt-5 sm:px-8 md:pt-6">
           {/* Areas, Hourly and Seasons have their own page headings, so "Fare management" isn't repeated above them. */}
-          {!["/admin/pricing", "/admin/hourly", "/admin/seasons"].some((p) => pathname === p || pathname.startsWith(`${p}/`)) && <h1 className="hidden text-[28px] font-semibold tracking-[-.02em] md:block">{title}</h1>}
+          {!["/admin/pricing", "/admin/hourly", "/admin/seasons", "/admin/bookings"].some((p) => pathname === p || pathname.startsWith(`${p}/`)) && <h1 className="hidden text-[28px] font-semibold tracking-[-.02em] md:block">{title}</h1>}
           {pathname === "/admin/chat" && <Suspense fallback={null}><ChatSectionPicker /></Suspense>}
           {isPartnersPath(pathname) && <nav aria-label="Partner categories" className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white p-1">
             {PARTNER_TABS.filter(t => allowedStaffRoute(role, t.href, "GET")).map(t => {

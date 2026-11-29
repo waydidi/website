@@ -25,7 +25,7 @@ test.afterAll(() => { for (const path of localDatabases()) { const db = new Data
 test("with a mouse the cards row has Next / Previous buttons and can be dragged", async ({ page, isMobile }) => {
   test.skip(isMobile, "Touch phones swipe; the buttons are for a mouse");
   await page.setViewportSize({ width: 480, height: 900 }); // a narrow window: the card layout, no touch
-  await page.goto("/admin/bookings");
+  await page.goto("/admin/bookings?mode=cards");
   await page.waitForLoadState("networkidle");
   const row = page.getByRole("list", { name: "Transfer bookings" });
   const next = page.getByRole("button", { name: "Next bookings" }).first(), previous = page.getByRole("button", { name: "Previous bookings" }).first();
@@ -50,7 +50,7 @@ test("with a mouse the cards row has Next / Previous buttons and can be dragged"
 
 test("on a touch phone the row is swiped: no buttons", async ({ page, isMobile }) => {
   test.skip(!isMobile, "Phone project only");
-  await page.goto("/admin/bookings");
+  await page.goto("/admin/bookings?mode=cards");
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("list", { name: "Transfer bookings" }).getByRole("listitem").first()).toBeVisible();
   await expect(page.getByRole("button", { name: "Next bookings" }).first()).toBeHidden();

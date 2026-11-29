@@ -1,18 +1,18 @@
 "use client";
 
-import { ArrowLeft, Share2, CalendarPlus, Car, Check, ChevronDown, Clock, Copy, FileText, LoaderCircle, Map as MapIcon, Plus } from "lucide-react";
+import { Share2, CalendarPlus, Car, Check, ChevronDown, Clock, Copy, FileText, LoaderCircle, Map as MapIcon, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { NewBookingButton } from "@/components/bookings-admin/new-booking";
 import type { FormService } from "@/lib/booking-form";
 
-// One "Create" button: a centred popup to choose between a customer form link and a booking.
-// `text` shows the trigger as a "Create bookings" text button with a rounded outline.
-export function CreateMenu({ service, waiting = 0, text = false }: { service: FormService; waiting?: number; text?: boolean }) {
+// The Create dropdown leads into the existing form-link and booking service pickers.
+export function CreateMenu({ service, waiting = 0 }: { service: FormService; waiting?: number }) {
   const [open, setOpen] = useState(false);
   const [bookingSignal, setBookingSignal] = useState(0);
   // Step 2 of "Create form" / "Create booking": pick the service in the same centred popup.
-  const [step, setStep] = useState<"choose" | "form" | "booking">("choose");
+  const [step, setStep] = useState<"form" | "booking">("form");
   const [kind, setKind] = useState<FormService>("transfer");
   // "Create form": choosing a service makes the link at once, shows it below the choice and copies it.
   const [made, setMade] = useState<{ kind: FormService; url?: string; copied?: boolean; busy?: boolean; error?: string } | null>(null);
@@ -42,22 +42,23 @@ export function CreateMenu({ service, waiting = 0, text = false }: { service: Fo
       copy.then(() => setMade({ kind: id, url, copied: true })).catch(() => undefined);
     }).catch((e: unknown) => setMade({ kind: id, error: e instanceof Error ? e.message : "The link could not be created." }));
   }
-  const choice = "flex flex-col items-center justify-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-7 text-[15px] font-bold text-slate-900 transition hover:border-brand hover:bg-orange-50/50";
-  const icon = "grid size-14 place-items-center rounded-2xl bg-brand-tint text-brand-text";
-
   return <>
-    {text ? <button type="button" onClick={() => { setStep("choose"); setOpen(true); }} className="inline-flex h-9 items-center gap-1.5 rounded-[20px] border border-current px-4 text-[15px] font-semibold text-brand-darker hover:bg-brand-wash">
-      Create bookings
-      {waiting > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-[#D32F2F] px-1 text-[11px] font-bold text-white">{waiting}</span>}
-    </button> : <button type="button" onClick={() => { setStep("choose"); setOpen(true); }} className="relative inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 text-[15px] font-semibold text-white hover:bg-brand-strong">
-      <Plus size={17} strokeWidth={2.5} />Create
-      {waiting > 0 && <span className="absolute -right-1.5 -top-1.5 grid min-w-5 place-items-center rounded-full bg-[#D32F2F] px-1 text-[11px] font-bold text-white">{waiting}</span>}
-    </button>}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-[10px] border border-[#FF8A05] bg-[#FF8A05] px-4 py-2.5 text-[14px] font-medium text-white hover:bg-[#e97e00]">
+          <Plus size={18} aria-hidden="true" />Create<ChevronDown size={16} aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-44 rounded-[10px] border-slate-200 bg-white p-1.5 text-slate-900" onCloseAutoFocus={(event) => { if (open) event.preventDefault(); }}>
+        <DropdownMenuItem onSelect={() => { setMade(null); setStep("form"); setOpen(true); }} className="gap-2 rounded-md px-3 py-3"><FileText size={17} />Form{waiting > 0 && <span className="ml-auto rounded-full bg-red-600 px-1.5 text-xs text-white">{waiting}</span>}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => { setStep("booking"); setOpen(true); }} className="gap-2 rounded-md px-3 py-3"><CalendarPlus size={17} />Booking</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="rounded-[28px] border-0 bg-white p-6 text-slate-900 sm:max-w-md">
-        <DialogTitle className="flex items-center gap-2 text-[22px] font-semibold">{step !== "choose" && <button type="button" onClick={() => setStep("choose")} aria-label="Back" className="rounded-full p-1 hover:bg-slate-100"><ArrowLeft size={20} /></button>}{step === "form" ? "Create form" : step === "booking" ? "Create booking" : "Create"}</DialogTitle>
-        <DialogDescription className="sr-only">Choose a form link for a customer or a booking.</DialogDescription>
-        {step !== "choose" ? <div className="mt-2 grid gap-3">
+        <DialogTitle className="text-[22px] font-semibold">{step === "form" ? "Create form" : "Create booking"}</DialogTitle>
+        <DialogDescription className="sr-only">Choose the service for the {step === "form" ? "customer form link" : "booking"}.</DialogDescription>
+        <div className="mt-2 grid gap-3">
           {([["transfer", "Transfer", Car], ["hourly", "By the hour", Clock], ["tour", "Tour", MapIcon]] as const).map(([id, label, Icon]) => {
             const mine = step === "form" && made?.kind === id ? made : null;
             return <div key={id} className={`overflow-hidden rounded-2xl border bg-white transition ${mine ? "border-brand" : "border-slate-200 hover:border-brand"}`}>
@@ -79,15 +80,7 @@ export function CreateMenu({ service, waiting = 0, text = false }: { service: Fo
               </div>}
             </div>;
           })}
-        </div> : <div className="mt-2 grid grid-cols-2 gap-3">
-          <button type="button" onClick={() => { setMade(null); setStep("form"); }} className={`relative ${choice}`}>
-            <span className={icon}><FileText size={26} /></span>Create form
-            {waiting > 0 && <span className="absolute right-3 top-3 rounded-full bg-[#D32F2F] px-2 py-0.5 text-[11px] font-bold text-white">{waiting} new</span>}
-          </button>
-          <button type="button" onClick={() => setStep("booking")} className={choice}>
-            <span className={icon}><CalendarPlus size={26} /></span>Create booking
-          </button>
-        </div>}
+        </div>
       </DialogContent>
     </Dialog>
     <NewBookingButton service={service} openSignal={bookingSignal} openKind={kind} />
