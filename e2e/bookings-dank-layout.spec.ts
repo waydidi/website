@@ -29,6 +29,10 @@ test("DANK list layout has a Create dropdown and working search, filters and dat
   await page.goto("/admin/bookings");
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: "Bookings", exact: true })).toBeVisible();
+  await expect(page.getByText("Latest 100 bookings", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Reconcile payments", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("tablist", { name: "Service", exact: true })).toHaveCount(0);
+  await expect(page.getByText(/^\d+ (confirmed|pending|email issues|refund approvals)$/)).toHaveCount(0);
   const table = page.getByRole("table");
   await expect(table.getByText("DANK01", { exact: true })).toHaveCount(1);
   await page.getByRole("searchbox", { name: "Search bookings" }).fill("DANK02");
