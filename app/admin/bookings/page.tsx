@@ -6,11 +6,8 @@ import { openPii, PII_COLUMNS } from "@/lib/pii";
 import { RouteStopsDetails } from "@/components/route-stops-details";
 import { and, desc, eq, inArray, isNull, like , isNotNull} from "drizzle-orm";
 import {
-  BookOpen,
   CalendarDays,
   MapPinned,
-  List,
-  Columns3,
   FileText,
   Trash2,
 } from "lucide-react";
@@ -21,6 +18,7 @@ import { BookingDeleteButton } from "@/components/booking-delete-button";
 import { CopyTextButton } from "@/components/bookings-admin/copy-text";
 import { SendJobButton } from "@/components/bookings-admin/send-job";
 import { RoundtripPill } from "@/components/bookings-admin/roundtrip-pill";
+import { BookingList } from "@/components/bookings-admin/booking-list";
 import { BookingCards } from "@/components/bookings-admin/booking-cards";
 import { fullName } from "@/lib/person-name";
 import { bookingAddonLabels } from "@/lib/booking-addon-requests";
@@ -36,7 +34,6 @@ import { legSplits } from "@/lib/leg-prices";
 import { assignedDriverUrls } from "@/lib/trip-links";
 import Link from "next/link";
 import { NotionCalendar } from "@/components/bookings-admin/notion-calendar";
-import { WaydidiLogo } from "@/components/waydidi-logo";
 import { AdminKeyLogin } from "@/components/admin-key-login";
 import { PaymentReconciliationButton } from "@/components/payment-reconciliation-button";
 import { backfillUnifiedPaymentFields } from "@/lib/payment-backfill";
@@ -57,7 +54,7 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
   const requestHeaders = await headers();
   const view = q.form || q.view === "forms" ? "forms" : q.view === "bin" ? "bin" : "active";
   const type = q.type === "hourly" ? "hourly" : q.type === "tour" ? "tour" : "transfer";
-  const mode = q.mode === "calendar" ? "calendar" : q.mode === "board" ? "board" : "list";
+  const mode = q.mode === "calendar" ? "calendar" : q.mode === "board" ? "board" : q.mode === "cards" || q.open ? "cards" : "list";
   await backfillUnifiedPaymentFields();
 
   const allRows = await getDb()
@@ -146,86 +143,33 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
     <Link href={view === "forms" ? `/admin/bookings?type=${type}` : `/admin/bookings?type=${type}&view=forms`} aria-current={view === "forms" ? "page" : undefined} aria-label={`Forms${formsReceived > 0 ? ` (${formsReceived} new)` : ""}`} title="Forms" className={`relative grid size-9 place-items-center rounded-full hover:bg-slate-200/60 ${view === "forms" ? "bg-slate-200/80" : ""}`}><FileText size={22} aria-hidden="true" />{formsReceived > 0 && <span className="absolute -right-0.5 -top-0.5 min-w-[18px] rounded-full bg-[#D32F2F] px-1 text-center text-[11px] font-bold leading-[18px] text-white">{formsReceived}</span>}</Link>
   </div>;
   return (
-    <main className="min-h-screen bg-slate-50 px-4 py-8 text-plum sm:px-8">
-      <div className="mx-auto max-w-[1500px]">
-        <header className="flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <Link
-              href="/"
-              className="mb-6 inline-flex text-brand"
-              aria-label="Waydidi home"
-            >
-              <WaydidiLogo className="h-[88px] w-auto" />
-            </Link>
-            <p className="text-sm font-black uppercase tracking-[.16em] text-brand-text">
-              Waydidi operations
-            </p>
-            <h1 className="mt-2 text-4xl font-black tracking-[-.04em]">
-              Bookings
-            </h1>
-            <p className="mt-2 text-slate-500">
-              {view === "bin" ? "Bookings are archived after 30 days in the bin. Financial documents and policy records are retained." : `Latest 100 bookings · signed in as ${access.user.email}`}
-            </p>
-          </div>
-          <div className="flex gap-2 text-sm font-bold">
-            <PaymentReconciliationButton auto={pending > 0} />
-            <span className="rounded-full bg-emerald-100 px-4 py-2 text-emerald-800">
-              {confirmed} confirmed
-            </span>
-            <span className="rounded-full bg-amber-100 px-4 py-2 text-amber-900">
-              {pending} pending
-            </span>
-            {pendingRefunds > 0 && (
-              <span className="rounded-full bg-orange-100 px-4 py-2 text-[#B85D00]">
-                {pendingRefunds} refund approval{pendingRefunds === 1 ? "" : "s"}
-              </span>
-            )}
-            {emailIssues > 0 && (
-              <span className="rounded-full bg-red-100 px-4 py-2 text-red-800">
-                {emailIssues} email issues
-              </span>
-            )}
-          </div>
-        </header>
-        <nav className="mt-7 flex w-fit gap-1 rounded-2xl border border-slate-200 bg-white p-1 text-sm font-bold shadow-sm">
-          <Link
-            href="/admin/calendar"
-            className="flex items-center gap-2 rounded-xl px-4 py-3 text-slate-600 hover:bg-slate-50"
-          >
-            <CalendarDays size={17} />
-            Calendar
-          </Link>
-          <Link
-            href="/admin/bookings"
-            className="flex items-center gap-2 rounded-xl bg-orange-50 px-4 py-3 text-brand-text"
-          >
-            <BookOpen size={17} />
-            Bookings
-          </Link>
-          <Link
-            href="/admin/pricing"
-            className="flex items-center gap-2 rounded-xl px-4 py-3 text-slate-600 hover:bg-slate-50"
-          >
-            <MapPinned size={17} />
-            Pricing areas
-          </Link>
+    <main className="px-4 py-6 pb-28 text-slate-900 sm:px-8">
+      <section className="mx-auto max-w-[1500px]" aria-label="Bookings workspace">
+        <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[12px] text-slate-500">
+          <Link href="/admin" className="hover:text-[#FF8A05]">Dashboard</Link><span aria-hidden="true">&rsaquo;</span><span aria-current="page">Bookings</span>
         </nav>
-        {/* Phone: the view picker sits at the top right (the page name is in the header). */}
-        <div className="mb-1 flex items-center justify-end gap-2 md:hidden">{mode === "list" && view === "active" && <BookingFilterButton />}<ViewPicker mode={mode} type={type} /></div>
-        {/* Transfer / By the hour, each with a list or calendar view. */}
-        <div className={`mt-2 flex-wrap items-center justify-between gap-3 ${mode === "list" && view === "active" ? "hidden md:flex" : "flex"}`}>
-          <div role="tablist" aria-label="Service" className={`${mode === "list" && view === "active" ? "hidden md:inline-flex" : "inline-flex"} rounded-xl bg-[#E8EAEE] p-1`}>
-            {([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([id, label]) => <Link key={id} role="tab" aria-selected={type === id} href={`/admin/bookings?type=${id}&mode=${mode}`} className={`h-9 rounded-lg px-4 text-[15px] leading-9 ${type === id ? "bg-white font-medium text-night shadow-sm" : "text-slate-600 hover:text-night"}`}>{label}</Link>)}
+        <header className="mt-5 flex items-start justify-between gap-3">
+          <div className="min-w-0"><h1 className="text-[24px] font-semibold tracking-tight">{view === "bin" ? "Bin & restore" : view === "forms" ? "Booking forms" : "Bookings"}</h1>
+            <p className="mt-1 text-[13px] text-slate-500">{view === "bin" ? "Archived after 30 days in the bin. Financial documents and policy records are retained." : "Latest 100 bookings"}</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-          <div role="tablist" aria-label="View" className="hidden rounded-xl md:inline-flex bg-[#E8EAEE] p-1">
-            {([["list", "List", List], ["calendar", "Calendar", CalendarDays], ["board", "Board", Columns3]] as const).map(([id, label, Icon]) => <Link key={id} role="tab" aria-selected={mode === id} href={`/admin/bookings?type=${type}&mode=${id}`} className={`flex h-9 items-center gap-1.5 rounded-lg px-4 text-[15px] ${mode === id ? "bg-white font-medium text-night shadow-sm" : "text-slate-600 hover:text-night"}`}><Icon size={16} />{label}</Link>)}
-          </div>
-          </div>
+          <CreateMenu service={type} waiting={formsReceived} />
+        </header>
+        <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="rounded-md bg-emerald-50 px-2.5 py-1 text-emerald-800">{confirmed} confirmed</span>
+          <span className="rounded-md bg-amber-50 px-2.5 py-1 text-amber-900">{pending} pending</span>
+          {pendingRefunds > 0 && <span className="rounded-md bg-orange-50 px-2.5 py-1 text-orange-800">{pendingRefunds} refund approvals</span>}
+          {emailIssues > 0 && <span className="rounded-md bg-red-50 px-2.5 py-1 text-red-800">{emailIssues} email issues</span>}
+          <PaymentReconciliationButton auto={pending > 0} />
         </div>
-        {view === "forms" ? <FormsTable service={type} openForm={q.form} /> : mode !== "list" && view !== "bin" ? <NotionCalendar serviceType={type} view={mode === "board" ? "board" : "calendar"} /> : <>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div role="tablist" aria-label="Service" className="inline-flex max-w-full flex-wrap gap-1 rounded-[10px] border border-slate-200 bg-white p-1">
+            {([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([id, label]) => <Link key={id} role="tab" aria-selected={type === id} href={`/admin/bookings?type=${id}&mode=${mode}${view !== "active" ? `&view=${view}` : ""}`} className={`rounded-md px-3 py-2 text-[13px] ${type === id ? "bg-[#FF8A05] font-medium text-white" : "text-slate-600 hover:bg-slate-50"}`}>{label}</Link>)}
+          </div>
+          {(mode !== "list" || view === "forms") && <div className="flex items-center gap-2">{mode === "cards" && <BookingFilterButton />}<ViewPicker mode={mode} type={type} /></div>}
+        </div>
+        {view === "forms" ? <FormsTable service={type} openForm={q.form} /> : (mode === "calendar" || mode === "board") && view !== "bin" ? <NotionCalendar serviceType={type} view={mode === "board" ? "board" : "calendar"} /> : <>
         {/* Phones: a row of swipeable booking cards for each service, under its own headline. The bin keeps the table. */}
-        {view !== "bin" && <div className="md:hidden">{([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([service, title]) => {
+        {mode === "cards" && view !== "bin" && <div>{([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([service, title]) => {
           const list = activeRows.filter((row) => (row.serviceType ?? "transfer") === service);
           return <section key={service} aria-labelledby={`phone-${service}`} className="mt-6">
             <h2 id={`phone-${service}`} className="mb-3 text-[20px] font-black tracking-[-.02em]">{title}</h2>
@@ -246,19 +190,17 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
           </section>;
         })}
         </div>}
-        <section className={`${view !== "bin" ? "hidden md:block " : ""}mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm`}>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1080px] text-left text-sm">
-              <thead className="bg-slate-50 text-slate-600">
-                <tr>{["Date & time", "Customer name", "From", "To", "Vehicle", "Reference ID", "Payment", "Driver", ""].map((h) => <th key={h} className="h-14 whitespace-nowrap px-4 text-[14px] font-normal">{h}</th>)}</tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {rows.map((row) => {
+        {(mode !== "cards" || view === "bin") && <BookingList viewPicker={<ViewPicker mode={mode} type={type} />} empty={view === "bin" ? "The bin is empty." : `No ${type} bookings yet.`} rows={rows.map((row) => {
+
                   const paid = row.paymentStatus === "paid";
                   const cash = !paid && row.paymentMethod === "cash";
                   const tax = taxByBooking.get(row.reference);
                   const { shown, other } = journey(row);
-                  return <tr key={row.reference} className="align-middle hover:bg-orange-50/40">
+                  const driverId = (other ? shown.assignment?.driverId : assigned.get(row.reference)) ?? null;
+                  return { reference: row.reference, pickupDate: shown.date, driverId, paymentStatus: row.paymentStatus, status: row.status,
+                    legDone: ["completed", "no_show"].includes(row.status) || (shown.leg === "return" ? secondTripDone : firstTripDone).has(row.reference) || shown.assignment?.status === "completed",
+                    search: [row.reference, row.customerName, row.customerPhone, shown.from, shown.to, driverOptions.find((driver) => driver.id === driverId)?.name].filter(Boolean).join(" "),
+                    content: <tr key={row.reference} className="align-middle hover:bg-orange-50/40">
                     <td className="whitespace-nowrap px-4 py-4"><p className="text-slate-900">{new Date(`${shown.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p><p className="text-[12px] text-slate-500">{shown.time}</p>{other && <RoundtripPill label={shown.leg === "return" ? "Second trip" : "First trip"} leg={{ reference: row.reference, title: other.title, date: other.date, time: other.time, from: other.from, to: other.to, passengers: row.passengers, luggage: row.luggage, vehicle: row.vehicle }} />}</td>
                     <td className="px-4 py-4"><p className="font-medium text-slate-900">{row.customerName}</p><p className="text-[12px] text-slate-500">{row.customerPhone}</p>{tax && <p className="mt-1 text-[12px] font-medium text-amber-700">Tax invoice requested{tax.masked === "unreadable" ? " · tax ID encrypted (key missing)" : <> · Tax ID <SensitiveValue masked={tax.masked} kind="tax_invoice" id={row.reference} canReveal={canRevealPii} /></>}</p>}</td>
                     <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900">{shown.from}</p></td>
@@ -274,23 +216,13 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">{(() => { const d = driverOptions.find((o) => o.id === (other ? shown.assignment?.driverId : assigned.get(row.reference))); return d ? <span className="flex items-center gap-2"><span className="text-slate-900">{d.name}</span>{tripLinks.get(row.reference) && <CopyTextButton icon="link" text={tripLinks.get(row.reference)!} label={`Copy trip status link for ${row.reference}`} />}</span> : <span className="text-slate-400">Not assigned</span>; })()}</td>
                     <td className="px-4 py-4">{view === "bin" ? <BookingDeleteButton reference={row.reference} binned purgeAfter={row.purgeAfter} /> : <div className="flex items-center gap-1">{row.status === "confirmed" && <SendJobButton reference={row.reference} />}<EditDriverButton reference={row.reference} drivers={driverOptions} current={assigned.get(row.reference) ?? null} canAssign={row.status === "confirmed"} trip={row.status === "cancelled" ? undefined : { pickupDate: row.pickupDate, pickupTime: row.pickupTime, returnDate: row.returnDate ?? null, returnTime: row.returnTime ?? null, vehicle: row.vehicle, passengers: row.passengers, luggage: row.luggage }} /><BookingDeleteButton reference={row.reference} /></div>}</td>
-                  </tr>;
-                })}
-                {rows.length === 0 && (
-                  <tr>
-                    <td colSpan={9} className="px-5 py-16 text-center text-slate-500">
-                      {view === "bin" ? "The bin is empty." : type === "tour" ? "No tour bookings yet." : type === "hourly" ? "No hourly bookings yet." : "No bookings yet."}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                  </tr> };
+                })} />}
         </>}
-        {/* "Create bookings" on the left, bin | form on the right. */}
-        <div className="mt-6 flex items-center justify-between gap-3"><CreateMenu service={type} waiting={formsReceived} text />{extraLinks}</div>
-      </div>
+        <footer className="mt-5 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-4 text-[12px] text-slate-500"><Link href="/admin/calendar" className="inline-flex items-center gap-1.5 hover:text-[#FF8A05]"><CalendarDays size={15} />Calendar</Link><Link href="/admin/pricing" className="inline-flex items-center gap-1.5 hover:text-[#FF8A05]"><MapPinned size={15} />Pricing areas</Link></div>{extraLinks}
+        </footer>
+      </section>
     </main>
   );
 }

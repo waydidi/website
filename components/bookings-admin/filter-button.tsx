@@ -12,7 +12,7 @@ export function BookingFilterButton() {
   const filter = useBookingFilter();
   const count = activeFilters(filter);
   return <>
-    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={count ? `Filter, ${count} active` : "Filter"} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-white px-4 text-[15px] font-medium text-night shadow-sm ring-1 ring-slate-200">
+    <button type="button" onClick={() => setOpen(true)} aria-haspopup="dialog" aria-label={count ? `Filter, ${count} active` : "Filter"} className="inline-flex min-h-[46px] items-center gap-2 rounded-[10px] border border-slate-200 bg-white px-4 text-[14px] font-medium text-night hover:border-[#FF8A05]">
       <SlidersHorizontal size={16} />Filter{count > 0 && <span className="grid size-5 place-items-center rounded-full bg-brand text-[11px] font-bold text-white">{count}</span>}
     </button>
     {open && <Modal open onClose={() => setOpen(false)} sheet className="max-h-[85dvh] overflow-y-auto rounded-t-3xl bg-white p-5 text-night sm:max-w-md sm:rounded-3xl">
