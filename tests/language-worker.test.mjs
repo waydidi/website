@@ -8,13 +8,13 @@ const stubs={
  'vinext/server/image-optimization':`export const DEFAULT_DEVICE_SIZES=[];export const DEFAULT_IMAGE_SIZES=[];export async function handleImageOptimization(){return new Response('image')}`,
  'vinext/server/app-router-entry':`export default {async fetch(request){const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.text():'';return new Response('<html lang="en"><head><title>Private transfer</title></head><body><h1>Private transfer</h1><p>'+path+'</p><pre>'+body+'</pre></body></html>',{headers:{'content-type':'text/html'}})}}`,
  '../lib/site-translate':`export async function cachedTranslations(lang){return new Map([['Private transfer',lang==='th'?'รถรับส่ง':'接送']])}`,
- '../lib/staff-security':`export const STAFF_COOKIE='staff';export function readCookie(){return null}export async function staffForToken(){return null}export function allowedStaffRoute(){return false}`,
+ '../lib/staff-security':`export const STAFF_COOKIE='staff';export function readCookie(request){return request.headers.get('cookie')?.includes('staff=valid')?'valid':''}export async function staffForToken(db,token){return token==='valid'?{role:'owner'}:null}export function allowedStaffRoute(role){return role==='owner'}`,
  '../lib/operations-automation':`export async function runOperationsAutomation(){}`,
  '../lib/cee/bot':`export async function runCee(){}`,
  '../lib/cee/schedule':`export const WAIT_MS=5000;`,
 };
 const realWorkerModules=new Set(['../lib/worker-db','../lib/admin-gate','../lib/site','../lib/edge-cache','../lib/language-delivery','../lib/language-html','../lib/language-urls','../lib/maintenance-paths']);
-const bundled=await build({entryPoints:['worker/index.ts'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers'],plugins:[{name:'worker-test-boundaries',setup(build){build.onResolve({filter:/.*/},args=>{if(args.importer.endsWith('/worker/index.ts')&&args.path.startsWith('../lib/')&&!realWorkerModules.has(args.path)&&!stubs[args.path])stubs[args.path]='export default {}';return stubs[args.path]?{path:args.path,namespace:'test-boundary'}:null;});build.onLoad({filter:/.*/,namespace:'test-boundary'},args=>({contents:stubs[args.path],loader:'js'}));}}]});
+const bundled=await build({entryPoints:['worker/index.ts'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers','node:*'],plugins:[{name:'worker-test-boundaries',setup(build){build.onResolve({filter:/.*/},args=>{if(args.importer.endsWith('/worker/index.ts')&&args.path.startsWith('../lib/')&&!realWorkerModules.has(args.path)&&!stubs[args.path])stubs[args.path]='export default {}';return stubs[args.path]?{path:args.path,namespace:'test-boundary'}:null;});build.onLoad({filter:/.*/,namespace:'test-boundary'},args=>({contents:stubs[args.path],loader:'js'}));}}]});
 const mf=new Miniflare({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],bindings:{PUBLIC_LANGUAGE_URLS:'1',MCP_PUBLIC:'1'},d1Databases:['DB']});
 after(()=>mf.dispose());
 const db=await mf.getD1Database('DB');
@@ -56,4 +56,35 @@ test('localized visitor pages still obey maintenance mode',async()=>{
   const maintenanceDb=await blocked.getD1Database('DB');await maintenanceDb.prepare('CREATE TABLE site_settings(key TEXT PRIMARY KEY,value TEXT)').run();await maintenanceDb.prepare("INSERT INTO site_settings VALUES('maintenance','on')").run();
   const res=await blocked.dispatchFetch('https://waydidi.com/th/about');assert.equal(res.status,503);assert.equal(res.headers.get('retry-after'),'3600');assert.equal(res.headers.get('cache-control'),'no-store');await res.text();
  }finally{await blocked.dispose();}
+});
+
+test('admin landing restores a missing Strict cookie before rendering sign-in, with no anonymous redirect loop', async () => {
+ for (const secFetchSite of ['cross-site', 'none']) {
+  const first = await mf.dispatchFetch('https://waydidi.com/admin', {
+   redirect: 'manual', headers: { accept: 'text/html', 'sec-fetch-site': secFetchSite },
+  });
+  assert.equal(first.status, 200);
+  assert.equal(first.headers.get('cache-control'), 'no-store');
+  assert.match(await first.text(), /location\.replace\("\/admin\?__hop=1"\)/);
+ }
+ const resumed = await mf.dispatchFetch('https://waydidi.com/admin?__hop=1', {
+  redirect: 'manual', headers: { accept: 'text/html', cookie: 'staff=valid', 'sec-fetch-site': 'same-origin' },
+ });
+ assert.equal(resumed.status, 200);
+ assert.match(await resumed.text(), /<p>\/admin<\/p>/);
+ const anonymous = await mf.dispatchFetch('https://waydidi.com/admin?__hop=1', {
+  redirect: 'manual', headers: { accept: 'text/html', 'sec-fetch-site': 'same-origin' },
+ });
+ assert.equal(anonymous.status, 200, 'render the sign-in route instead of redirecting it to itself');
+ assert.equal(anonymous.headers.get('location'), null);
+ assert.doesNotMatch(await anonymous.text(), /location\.replace/);
+ const protectedPage = await mf.dispatchFetch('https://waydidi.com/admin/bookings?__hop=1', {
+  redirect: 'manual', headers: { accept: 'text/html', 'sec-fetch-site': 'same-origin' },
+ });
+ assert.equal(protectedPage.status, 302);
+ assert.equal(protectedPage.headers.get('location'), '/admin');
+ const api = await mf.dispatchFetch('https://waydidi.com/api/admin/bookings', {
+  redirect: 'manual', headers: { accept: 'application/json' },
+ });
+ assert.equal(api.status, 401);
 });

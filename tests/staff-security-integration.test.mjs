@@ -32,6 +32,35 @@ test('password-only and legacy bare-key login never create a session',async()=>{
  const signed=results.find(r=>r.status===200);const token=/waydidi_admin_session=([^;]+)/.exec(signed.headers.get('set-cookie'))[1];assert.equal((await security.staffForToken(d1,token)).username,'alice');
  await d1.prepare('UPDATE staff_sessions SET revoked_at=? WHERE token_hash=?').bind(new Date().toISOString(),await sha256(token)).run();assert.equal(await security.staffForToken(d1,token),null);
 });
+test('remembered sign-in issues a 30-day cookie, survives inactivity, and still expires or revokes', async () => {
+ const secret = security.newTotpSecret();
+ const encrypted = await security.encryptMfa(secret, globalThis.__staffTestEnv.WAYDIDI_ADMIN_SESSION_SECRET);
+ await d1.prepare("INSERT INTO staff_accounts(id,username,email,display_name,password_hash,role,mfa_secret,created_at) VALUES('remember-test','remember-test','remember@example.invalid','Remember test',?,'owner',?,?)")
+  .bind(hash, encrypted, new Date().toISOString()).run();
+ const challengeResponse = await POST(request({ username: 'remember-test', password }));
+ assert.equal(challengeResponse.status, 200);
+ const challenge = challengeResponse.headers.get('set-cookie').split(';')[0];
+ const code = await security.totpCode(secret, Math.floor(Date.now() / 30000));
+ const response = await POST(request({ code, remember: true }, challenge));
+ assert.equal(response.status, 200);
+ const cookie = response.headers.get('set-cookie');
+ assert.match(cookie, /Max-Age=2592000/i);
+ assert.match(cookie, /HttpOnly/i);
+ assert.match(cookie, /SameSite=Strict/i);
+ const token = /waydidi_admin_session=([^;]+)/.exec(cookie)[1];
+ const tokenHash = await sha256(token);
+ const session = await d1.prepare('SELECT * FROM staff_sessions WHERE token_hash=?').bind(tokenHash).first();
+ assert.equal(Date.parse(session.expires_at) - Date.parse(session.created_at), 30 * 86400000);
+ await d1.prepare('UPDATE staff_sessions SET last_used_at=? WHERE token_hash=?')
+  .bind(new Date(Date.now() - 20 * 86400000).toISOString(), tokenHash).run();
+ assert.equal((await security.staffForToken(d1, token)).username, 'remember-test');
+ await d1.prepare('UPDATE staff_sessions SET revoked_at=? WHERE token_hash=?').bind(new Date().toISOString(), tokenHash).run();
+ assert.equal(await security.staffForToken(d1, token), null);
+ await d1.prepare('UPDATE staff_sessions SET revoked_at=NULL,expires_at=? WHERE token_hash=?')
+  .bind(new Date(Date.now() - 1000).toISOString(), tokenHash).run();
+ assert.equal(await security.staffForToken(d1, token), null);
+});
+
 test('sessions are individually revocable, expire when idle, and ignore old signed cookies',async()=>{
  const a=await security.newStaffSession(d1,'alice'),b=await security.newStaffSession(d1,'alice');
  await d1.prepare('UPDATE staff_sessions SET revoked_at=? WHERE token_hash=?').bind(new Date().toISOString(),await sha256(a)).run();assert.equal(await security.staffForToken(d1,a),null);assert.ok(await security.staffForToken(d1,b));
