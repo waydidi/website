@@ -6,26 +6,23 @@ import {
   MapPinned,
   Users, MessageCircle,
   Newspaper,
-  TicketPercent, Gift, Route, Building2, LayoutDashboard, BarChart3, ChevronDown, ChevronLeft, ChevronUp, ChevronRight, Search, Settings, Contrast } from "lucide-react";
+  TicketPercent, Gift, Route, Building2, LayoutDashboard, BarChart3, ChevronDown, ChevronLeft, ChevronRight, Search, Settings, Contrast } from "lucide-react";
 import Link from "next/link";
 import { ChatSectionPicker } from "@/components/chat-admin/section-picker";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { WaydidiLogo, WaydidiMark, WaydidiWordmark } from "@/components/waydidi-logo";
 import { NotificationBell } from "@/components/admin-settings/notification-bell";
 import { OPEN_SETTINGS_EVENT, SettingsDialog } from "@/components/admin-settings/settings-dialog";
 import { useScrollHidden } from "@/components/use-scroll-hidden";
 
-// "/admin" (Overview) only matches itself; other tabs also match their sub-pages.
+// "/admin" (Dashboard) only matches itself; other tabs also match their sub-pages.
 const PARTNER_TABS = [{ href: "/admin/drivers", label: "Drivers" }, { href: "/admin/storefronts", label: "Stores" }, { href: "/admin/agencies", label: "Agencies" }, { href: "/admin/affiliates", label: "Affiliates" }];
 const isPartnersPath = (pathname: string) => pathname === "/admin/partners" || PARTNER_TABS.some(t => pathname === t.href || pathname.startsWith(`${t.href}/`));
 const FINANCIAL_TABS = [{ href: "/admin/payments", label: "Payments" }, { href: "/admin/reports", label: "Reports" }, { href: "/admin/trips/commissions", label: "Commissions" }];
 const isFinancialsPath = (pathname: string) => pathname === "/admin/financials" || FINANCIAL_TABS.some(t => pathname === t.href || pathname.startsWith(`${t.href}/`));
 const isActive = (pathname: string, href: string) => href === "/admin/trips" && isFinancialsPath(pathname) ? false : (href === "/admin" ? pathname === "/admin" : (href === "/admin/partners" && isPartnersPath(pathname)) || (href === "/admin/financials" && isFinancialsPath(pathname)) || pathname.startsWith(href) || (href === "/admin/pricing" && (pathname.startsWith("/admin/hourly") || pathname.startsWith("/admin/seasons"))));
 
-const DESKTOP_ONLY = ["/admin/blog", "/admin/gifts", "/admin/crm", "/admin/financials", "/admin/pricing", "/admin/translations", "/admin/writing-assistant", "/admin/trips/packages", "/admin/trips/live", "/admin/attractions", "/admin/suppliers"];
-// Left out of the phone menu: Partners (desktop only now); the Planner tab takes its place.
-const PHONE_HIDDEN = ["/admin/partners"];
 const tabs = [
   { href: "/admin/crm", label: "CRM", mobileLabel: "CRM", title: "Customer management", icon: Users },
   { href: "/admin/financials", label: "Financials", mobileLabel: "Financials", title: "Financials", icon: BarChart3 },
@@ -34,9 +31,9 @@ const tabs = [
   { href: "/admin/blog", label: "Blog", mobileLabel: "Blog", title: "Blog", icon: Newspaper },
   {
     href: "/admin",
-    label: "Overview",
-    mobileLabel: "Overview",
-    title: "Overview",
+    label: "Dashboard",
+    mobileLabel: "Dashboard",
+    title: "Dashboard",
     icon: LayoutDashboard,
   },
   {
@@ -82,7 +79,7 @@ const tabs = [
     title: "Giveaways",
     icon: Gift,
   },
-  { href: "/admin/profile", label: "Setting", mobileLabel: "Setting", title: "Setting", icon: Settings },
+  { href: "/admin/profile", label: "Settings", mobileLabel: "Settings", title: "Settings", icon: Settings },
   { href: "/admin/translations", label: "Translations", mobileLabel: "Translate", title: "Website translations", icon: Newspaper },
   { href: "/admin/writing-assistant", label: "Writing assistant", mobileLabel: "Writing", title: "Writing assistant", icon: Newspaper },
   { href: "/admin/trips/packages", label: "Trip packages", mobileLabel: "Packages", title: "Trip packages", icon: Route },
@@ -103,7 +100,7 @@ type NavGroup = NavLink & { children?: NavLink[] };
 const SECTIONS: { title?: string; items: NavGroup[] }[] = [
   { items: [
     { href: "/admin/crm", label: "CRM", icon: Users },
-    { href: "/admin", label: "Overview", icon: LayoutDashboard },
+    { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/bookings", label: "Bookings", icon: BookOpen, children: [
       { href: "/admin/bookings?type=transfer", label: "Transfer", match: (p, t) => p.startsWith("/admin/bookings") && t !== "hourly" && t !== "tour" },
       { href: "/admin/bookings?type=hourly", label: "By the hour", match: (p, t) => p.startsWith("/admin/bookings") && t === "hourly" },
@@ -285,7 +282,7 @@ export default function AdminShell({
   }
   const isOpen = (g: NavGroup) => openGroups[g.href] ?? groupActive(g, pathname, tab);
   const active = tabs.find((t) => isActive(pathname, t.href)) ?? tabs[0];
-  const title = isFinancialsPath(pathname) ? "Financials" : pathname.startsWith("/admin/settings") ? "Settings" : pathname === "/admin/gifts" ? "Tier gifts" : pathname.startsWith("/admin/gifts/mystery") ? "Mystery gifts" : pathname.startsWith("/admin/journeys") ? "Journey details" : pathname.startsWith("/admin/calendar") ? "Calendar" : active.title;
+  const title = pathname.startsWith("/admin/reports") ? "Reports" : isFinancialsPath(pathname) ? "Financials" : pathname.startsWith("/admin/settings") ? "Settings" : pathname === "/admin/gifts" ? "Tier gifts" : pathname.startsWith("/admin/gifts/mystery") ? "Mystery gifts" : pathname.startsWith("/admin/journeys") ? "Journey details" : pathname.startsWith("/admin/calendar") ? "Calendar" : active.title;
   return (
     <div className="flex min-h-screen bg-[#F4F5F7] text-night admin-root">
       <aside className={`sticky top-0 z-40 hidden h-screen shrink-0 flex-col border-r border-slate-200/80 bg-[#FBFBFC] transition-[width] duration-300 md:flex ${collapsed ? "w-[76px]" : "w-[272px]"}`}>
@@ -364,145 +361,62 @@ export default function AdminShell({
   );
 }
 
-// Mobile bottom bar: three tabs plus "More" in one row. "More" expands the sheet upward
-// to show the rest. Press and hold a tab to swap it for another page; the choice is kept
-// on this device. Motion (app/globals.css, from transitions.dev): one pill slides under the
-// active tab, Chat's unread count pops in as a badge, and a tab this staff role can't open
-// shakes with a short note instead of opening a "not permitted" page.
-const DEFAULT_MAIN = ["/admin", "/admin/bookings", "/admin/chat"];
-const MAIN_KEY = "waydidi-admin-tabs";
-const SHAKE_MS = 280, DENIED_HOLD_MS = 3000;
-function MobileTabBar({ pathname, role, chatUnread }: { pathname: string; role: StaffRole; chatUnread: number }) {
-  const [open, setOpen] = useState(false);
-  const [MAIN, setMain] = useState(DEFAULT_MAIN);
-  const [editing, setEditing] = useState<number | null>(null);
+// Phone navigation uses the same compact, dark floating surface as DANK Backoffice.
+const MOBILE_TABS = [
+  { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/bookings", label: "Bookings", icon: BookOpen },
+  { href: "/admin/reports", label: "Reports", icon: BarChart3 },
+  { href: "/admin/chat", label: "Chat", icon: MessageCircle },
+  { href: "/admin/profile", label: "Settings", icon: Settings },
+];
+export function MobileTabBar({ pathname, role, chatUnread }: { pathname: string; role: StaffRole; chatUnread: number }) {
   const [focused, setFocused] = useState(false);
-  // The tab just tapped, so the pill moves at once instead of after the next page has loaded.
   const [pending, setPending] = useState<{ href: string; from: string } | null>(null);
-  const [denied, setDenied] = useState<{ href: string; label: string } | null>(null);
+  const [denied, setDenied] = useState<string | null>(null);
   const deniedTimer = useRef<number | undefined>(undefined);
-  const hidden = useScrollHidden(pathname, open || editing !== null || focused);
-  const hold = useRef<{ timer?: number; fired?: boolean }>({});
-  const row = useRef<HTMLDivElement>(null);
-  const pill = useRef<HTMLSpanElement>(null);
-  // Desktop-only sections are left out of the phone menu: CRM, financials, blog, giveaways, fare management, translations, flight data and the trip packages / live / attractions / suppliers pages. Partners is replaced by Planner.
-  const phoneTabs = tabs.filter((tab) => !DESKTOP_ONLY.includes(tab.href) && !PHONE_HIDDEN.includes(tab.href));
-  useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(MAIN_KEY) ?? "null") as string[] | null;
-      // A bar saved as the old default (…, CRM) follows the new default (…, Chat).
-      if (Array.isArray(saved) && saved.join() === "/admin,/admin/bookings,/admin/crm") localStorage.removeItem(MAIN_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- read the saved tabs after hydration
-      else if (Array.isArray(saved) && saved.length === 3 && saved.every((h) => phoneTabs.some((t) => t.href === h))) setMain(saved);
-    } catch { /* storage unavailable: keep the defaults */ }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
   useEffect(() => () => window.clearTimeout(deniedTimer.current), []);
-  const main = MAIN.map((href) => phoneTabs.find((tab) => tab.href === href)!).filter(Boolean);
-  const more = phoneTabs.filter((tab) => !MAIN.includes(tab.href));
-  const tapped = pending && pending.from === pathname ? pending.href : null;
-  const selectedTab = (href: string) => (tapped ? tapped === href : isActive(pathname, href));
-  const moreActive = more.some((tab) => selectedTab(tab.href));
-  const pillOn = main.find((tab) => selectedTab(tab.href))?.href ?? (moreActive || open ? "more" : null);
-  useLayoutEffect(() => {
-    const place = (animate: boolean) => {
-      const el = pill.current, target = pillOn ? row.current?.querySelector<HTMLElement>(`[data-tab="${pillOn}"]`) : null;
-      if (!el) return;
-      if (!target) { el.style.opacity = "0"; el.dataset.shown = ""; return; }
-      const snap = !animate || !el.dataset.shown;
-      if (snap) el.style.transition = "none";
-      el.style.transform = `translate(${target.offsetLeft}px, ${target.offsetTop}px)`;
-      el.style.width = `${target.offsetWidth}px`;
-      el.style.height = `${target.offsetHeight}px`;
-      el.style.opacity = "1";
-      el.dataset.shown = "1";
-      if (snap) { void el.offsetWidth; el.style.transition = ""; }
-    };
-    place(true);
-    const onResize = () => place(false);
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, [pillOn, MAIN]);
-  const item = (selected: boolean, onPill = false) => `t-tab flex min-w-0 select-none flex-col items-center justify-center gap-1 rounded-[21px] px-1 py-2.5 text-[10px] font-black transition-all duration-200 [-webkit-touch-callout:none] ${selected ? `${onPill ? "" : "bg-brand-tint "}text-brand-text` : "text-slate-600 active:bg-slate-100"}`;
-  function swap(slot: number, href: string) {
-    const next = [...MAIN];
-    const other = next.indexOf(href);
-    if (other >= 0) next[other] = next[slot];
-    next[slot] = href;
-    setMain(next); setEditing(null);
-    try { localStorage.setItem(MAIN_KEY, JSON.stringify(next)); } catch { /* not saved */ }
-  }
-  // Error state shake: replay the shake, show why, and fade the note out after the hold.
-  function refuse(tabEl: HTMLElement, tab: (typeof tabs)[number]) {
-    tabEl.classList.remove("is-shaking");
-    void tabEl.offsetWidth;
-    tabEl.classList.add("is-shaking");
-    window.setTimeout(() => tabEl.classList.remove("is-shaking"), SHAKE_MS + 20);
-    navigator.vibrate?.([20, 40, 20]);
-    setDenied({ href: tab.href, label: tab.mobileLabel });
-    window.clearTimeout(deniedTimer.current);
-    deniedTimer.current = window.setTimeout(() => setDenied(null), SHAKE_MS + DENIED_HOLD_MS);
-  }
-  const link = (tab: (typeof tabs)[number], slot?: number) => {
-    const { href, mobileLabel, icon: Icon } = tab;
-    const selected = selectedTab(href);
-    const holdable = slot !== undefined;
-    const allowed = allowedStaffRoute(role, href, "GET");
-    const isError = denied?.href === href;
-    const badge = href === "/admin/chat";
-    return <Link key={href} href={href} prefetch={allowed} data-tab={href} aria-current={selected ? "page" : undefined}
-      className={`t-input ${item(selected, holdable)} ${isError ? "!text-red-700" : ""} ${holdable && editing === slot ? "ring-2 ring-brand" : ""}`}
-      onContextMenu={holdable ? (e) => e.preventDefault() : undefined}
-      onPointerDown={holdable ? () => { hold.current.fired = false; hold.current.timer = window.setTimeout(() => { hold.current.fired = true; navigator.vibrate?.(15); setOpen(false); setEditing(slot); }, 500); } : undefined}
-      onPointerUp={holdable ? () => window.clearTimeout(hold.current.timer) : undefined}
-      onPointerLeave={holdable ? () => window.clearTimeout(hold.current.timer) : undefined}
-      onPointerCancel={holdable ? () => window.clearTimeout(hold.current.timer) : undefined}
-      onClick={(e) => {
-        if (holdable && hold.current.fired) { e.preventDefault(); hold.current.fired = false; return; }
-        if (!allowed) { e.preventDefault(); refuse(e.currentTarget, tab); return; }
-        setDenied(null);
-        setPending({ href, from: pathname });
-        setOpen(false); setEditing(null);
-      }}>
-      <span className="relative">
-        <Icon size={21} strokeWidth={selected ? 2.6 : 2.1} />
-        {badge && <span className="t-badge" data-open={chatUnread > 0 ? "true" : "false"} aria-hidden="true">
-          <span className="t-badge-dot grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#E53935] px-1 text-[10.5px] font-bold leading-none text-white ring-2 ring-white">{chatUnread > 99 ? "99+" : chatUnread || ""}</span>
-        </span>}
-      </span>
-      <span className="w-full truncate text-center">{mobileLabel}</span>
-      {badge && chatUnread > 0 && <span className="sr-only">, {chatUnread} unread</span>}
-    </Link>;
-  };
-  const MoreIcon = open ? ChevronDown : ChevronUp;
-  return <>
-    {(open || editing !== null) && <button type="button" aria-label="Close menu" onClick={() => { setOpen(false); setEditing(null); }} className="fixed inset-0 z-40 bg-black/20 md:hidden" />}
-    <nav aria-label="Mobile admin sections"
-      onFocusCapture={(event) => setFocused(event.target.matches(":focus-visible"))}
-      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
-      className={`t-input-wrap ${denied ? "is-error" : ""} fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-50 rounded-[28px] border border-white/80 bg-white/95 p-2 shadow-[0_14px_45px_rgba(33,23,38,.24)] backdrop-blur-xl transition-[transform,opacity] duration-300 ease-out motion-reduce:transition-none md:hidden`}
-      style={{ transform: hidden ? "translateY(calc(100% + max(12px, env(safe-area-inset-bottom)) + 48px))" : "translateY(0)", opacity: hidden ? 0 : 1, pointerEvents: hidden ? "none" : undefined }}>
-      <p role="status" className="t-error-msg pointer-events-none absolute inset-x-0 bottom-full mb-2 text-center">
-        {denied && <span className="inline-block rounded-full bg-red-700 px-4 py-2 text-[12px] font-bold text-white shadow-lg">Your staff role can&apos;t open {denied.label}</span>}
-      </p>
-      {editing !== null && <div className="mb-1 border-b border-slate-100 pb-2">
-        <div className="flex items-center justify-between px-2 pb-1.5 pt-1">
-          <p className="text-[12px] font-bold text-slate-500">Replace {main[editing]?.mobileLabel} with…</p>
-          <button type="button" onClick={() => { setMain(DEFAULT_MAIN); setEditing(null); try { localStorage.removeItem(MAIN_KEY); } catch { /* ignore */ } }} className="text-[12px] font-bold text-brand-darker">Reset</button>
-        </div>
-        <div className="grid grid-cols-4 gap-1">{phoneTabs.filter((t) => t.href !== MAIN[editing]).map(({ href, mobileLabel, icon: Icon }) => <button key={href} type="button" onClick={() => swap(editing, href)} className={item(false)}><Icon size={21} strokeWidth={2.1} /><span className="w-full truncate text-center">{mobileLabel}</span></button>)}</div>
-      </div>}
-      <div id="admin-more-tabs" hidden={!open} className="mb-1 border-b border-slate-100 pb-1">
-        <div className="grid grid-cols-4 gap-1">{more.map((t) => link(t))}</div>
-      </div>
-      <div ref={row} className="relative grid grid-cols-4 gap-1">
-        <span ref={pill} className="t-tabs-pill" aria-hidden="true" />
-        {main.map((t, i) => link(t, i))}
-        <button type="button" data-tab="more" onClick={() => { setEditing(null); setOpen((v) => !v); }} aria-expanded={open} aria-controls="admin-more-tabs" className={item(moreActive || open, true)}>
-          <MoreIcon size={21} strokeWidth={moreActive || open ? 2.6 : 2.1} />
-          <span className="w-full truncate text-center">{open ? "Less" : "More"}</span>
-        </button>
-      </div>
-    </nav>
-  </>;
+  const hidden = useScrollHidden(pathname, focused);
+  const tapped = pending?.from === pathname ? pending.href : null;
+  const item = "relative flex min-h-[60px] min-w-0 flex-col items-center justify-center gap-[5px] rounded-[14px] px-0.5 py-2 text-[clamp(9px,2.5vw,12px)] font-medium leading-[1.4] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#FF8A05]";
+  return <nav aria-label="Mobile admin sections"
+    onFocusCapture={(event) => setFocused(event.target.matches(":focus-visible"))}
+    onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
+    className={`t-input-wrap ${denied ? "is-error" : ""} fixed bottom-[calc(12px_+_env(safe-area-inset-bottom,0px))] left-1/2 z-50 grid w-[min(560px,calc(100%_-_24px))] grid-cols-5 gap-[3px] rounded-[20px] border border-white/15 bg-[#242424] p-[6px] shadow-[0_8px_30px_#0003] transition-[transform,opacity] duration-300 motion-reduce:transition-none md:hidden`}
+    style={{ transform: `translate(-50%,${hidden ? "calc(100% + 48px + env(safe-area-inset-bottom,0px))" : "0"}) scale(.9)`, transformOrigin: "bottom center", opacity: hidden ? 0 : 1, pointerEvents: hidden ? "none" : undefined }}>
+    <p role="status" className="t-error-msg pointer-events-none absolute inset-x-0 bottom-full mb-2 text-center">
+      {denied && <span className="inline-block rounded-full bg-red-700 px-4 py-2 text-[12px] font-semibold text-white shadow-lg">Your staff role can&apos;t open {denied}</span>}
+    </p>
+    {MOBILE_TABS.map(({ href, label, icon: Icon }) => {
+      const active = tapped ? tapped === href : isActive(pathname, href);
+      const allowed = allowedStaffRoute(role, href, "GET");
+      return <Link key={href} href={href} prefetch={allowed} data-tab={href} aria-disabled={!allowed || undefined} aria-current={isActive(pathname, href) ? "page" : undefined}
+        className={`${item} ${active ? "bg-[#FF8A05] text-white" : "text-[#dddddd] hover:bg-white/10"}`}
+        onClick={(event) => {
+          if (!allowed) {
+            event.preventDefault();
+            const target = event.currentTarget;
+            target.classList.remove("is-shaking");
+            void target.offsetWidth;
+            target.classList.add("is-shaking");
+            window.setTimeout(() => target.classList.remove("is-shaking"), 300);
+            setDenied(label);
+            window.clearTimeout(deniedTimer.current);
+            deniedTimer.current = window.setTimeout(() => setDenied(null), 3280);
+            return;
+          }
+          setDenied(null);
+          if (!event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+            setPending({ href, from: pathname });
+        }}>
+        <span className="relative">
+          <Icon size={21} strokeWidth={active ? 2.4 : 1.9} />
+          {href === "/admin/chat" && <span className="t-badge" data-open={chatUnread > 0 ? "true" : "false"} aria-hidden="true">
+            <span className="t-badge-dot grid h-[18px] min-w-[18px] place-items-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-[#242424]">{chatUnread > 99 ? "99+" : chatUnread || ""}</span>
+          </span>}
+        </span>
+        <span className="w-full truncate text-center">{label}</span>
+        {href === "/admin/chat" && chatUnread > 0 && <span className="sr-only">{chatUnread} unread messages</span>}
+      </Link>;
+    })}
+  </nav>;
 }

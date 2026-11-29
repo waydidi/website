@@ -1,27 +1,39 @@
 import { expect, test } from "@playwright/test";
 import { signInStaff } from "./staff-session";
 
-// Phone bottom bar motion (transitions.dev): the pill slides to the tapped tab, Chat carries an
-// unread badge, and a tab the staff role can't open shakes with a note instead of opening.
+// The five-tab phone bar keeps immediate selection, unread counts and role-denial feedback.
 test.skip(({ isMobile }) => !isMobile, "The bottom menu is the phone layout");
-
-const pillBox = (page: import("@playwright/test").Page) => page.locator(".t-tabs-pill").evaluate((el) => {
-  const r = el.getBoundingClientRect(); return { x: Math.round(r.x), w: Math.round(r.width), opacity: getComputedStyle(el).opacity };
-});
-const box = async (loc: import("@playwright/test").Locator) => { const b = (await loc.boundingBox())!; return { x: Math.round(b.x), w: Math.round(b.width) }; };
 
 test.describe("owner", () => {
   test.use({ storageState: "e2e/.auth/admin.json" });
-  test("the pill sits under Overview, then slides under Bookings", async ({ page }) => {
+  test("five floating tabs match DANK styling and select the loaded workspace", async ({ page }) => {
     await page.goto("/admin");
     const nav = page.getByRole("navigation", { name: "Mobile admin sections" });
-    const overview = nav.getByRole("link", { name: "Overview" }), bookings = nav.getByRole("link", { name: "Bookings" });
-    await expect.poll(async () => (await pillBox(page)).x).toBe((await box(overview)).x);
-    await bookings.click();
-    await expect(page).toHaveURL(/\/admin\/bookings$/);
-    await expect.poll(async () => { const p = await pillBox(page); return [p.x, p.w, p.opacity]; }).toEqual([(await box(bookings)).x, (await box(bookings)).w, "1"]);
+    const dashboard = nav.getByRole("link", { name: "Dashboard" });
+    await expect(nav.getByRole("link")).toHaveCount(5);
+    await expect(nav.getByRole("link", { name: "Reports" })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Settings", exact: true })).toBeVisible();
+    await expect(nav).toHaveCSS("background-color", "rgb(36, 36, 36)");
+    await expect(nav).toHaveCSS("border-radius", "20px");
+    await expect(dashboard).toHaveAttribute("aria-current", "page");
+    await expect(dashboard).toHaveCSS("background-color", "rgb(255, 138, 5)");
+    for (const [name, path] of [["Bookings", "/admin/bookings"], ["Reports", "/admin/reports"], ["Chat", "/admin/chat"], ["Dashboard", "/admin"]]) {
+      const target = nav.getByRole("link", { name, exact: true });
+      await target.click();
+      await expect(page).toHaveURL(new RegExp(path + "$"));
+      await expect(target).toHaveAttribute("aria-current", "page");
+      await expect(target).toHaveCSS("background-color", "rgb(255, 138, 5)");
+    }
     // Chat's badge is in the bar and closed while nothing is unread.
     await expect(nav.locator(".t-badge")).toHaveAttribute("data-open", "false");
+  });
+
+  test("Settings opens the existing profile and appearance workspace", async ({ page }) => {
+    await page.goto("/admin");
+    const nav = page.getByRole("navigation", { name: "Mobile admin sections" });
+    await nav.getByRole("link", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(/\/admin\/profile$/);
+    await expect(page.getByRole("heading", { name: "Appearance", exact: true })).toBeVisible();
   });
 
   test("Chat's unread count pops in as a badge", async ({ page }) => {
@@ -43,7 +55,7 @@ test("finance staff: Bookings shakes with a note and does not open", async ({ pa
   await expect.poll(() => page.locator('[data-tab="/admin/bookings"]').evaluate((el) => Object.keys(el).some((k) => k.startsWith("__react")))).toBe(true);
   const nav = page.getByRole("navigation", { name: "Mobile admin sections" });
   const bookings = nav.getByRole("link", { name: "Bookings" });
-  await bookings.click();
+  await bookings.click({ force: true });
   await expect(nav.getByText("Your staff role can't open Bookings")).toBeVisible();
   await expect(page).toHaveURL(/\/admin\/profile$/);
   await expect(nav.locator(".t-error-msg")).toHaveCSS("visibility", "visible");
