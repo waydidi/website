@@ -200,7 +200,6 @@ export function BookingResultsMap(props: Props) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [infoId, setInfoId] = useState<string | null>(null);
   const info = props.vehicles.find((v) => v.id === infoId) ?? null;
-  const [extrasOpen, setExtrasOpen] = useState(false);
 
   const seats = props.childSeats ?? 0;
   const exchange = props.exchangeStop ?? false;
@@ -648,6 +647,229 @@ export function BookingResultsMap(props: Props) {
             })}
           </ul>
 
+          {/* Inline Additional service section directly below the vehicle cards */}
+          {props.onExtrasChange && (
+            <div className="mt-4">
+              <h2 className="text-[15px] font-bold tracking-[-.01em] text-ink sm:text-[16px]">
+                Additional service
+              </h2>
+              <p className="mt-0.5 text-[12px] text-slate-500">{t("addons.subtitle")}</p>
+              <div className="mt-2.5 grid gap-2.5">
+                {ferryAvailable && (
+                  <div
+                    role="group"
+                    aria-label={t("addons.ferryHotel")}
+                    onClick={() => {
+                      if (ferry === 0 && maxFerry > 0) setExtras({ ferryHotelPeople: 1 });
+                    }}
+                    className={`w-full cursor-pointer rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition sm:px-4 sm:py-3 ${
+                      ferry > 0
+                        ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
+                        : "border-[#E3E5E8] bg-white hover:border-brand/50"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Image
+                        src="/ferry-3d.webp"
+                        alt=""
+                        width={42}
+                        height={42}
+                        unoptimized
+                        className="size-10 shrink-0 object-contain"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <strong className="text-[14px] font-bold leading-tight text-ink sm:text-[15px]">
+                            {t("addons.ferryHotel")}
+                          </strong>
+                          <span className="shrink-0 whitespace-nowrap text-[13px] font-bold text-ink">
+                            {ferry > 0 ? `+${money(FERRY_HOTEL_THB * ferry)}` : `+${money(FERRY_HOTEL_THB)}`}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-[11.5px] leading-4 text-slate-500">{t("addons.ferryHotelDesc")}</p>
+                        <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/8 pt-2">
+                          <span className="text-[11.5px] font-medium text-brand-deep">
+                            +{t("addons.perPerson", { price: money(FERRY_HOTEL_THB) })}
+                          </span>
+                          <span
+                            className="flex items-center gap-2.5"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <button
+                              type="button"
+                              aria-label="Fewer ferry tickets"
+                              disabled={ferry === 0}
+                              onClick={() => setExtras({ ferryHotelPeople: ferry - 1 })}
+                              className="grid size-7 place-items-center rounded-full border border-[#D9D9D9] bg-white text-ink disabled:opacity-35"
+                            >
+                              <Minus size={14} aria-hidden="true" />
+                            </button>
+                            <span className="w-4 text-center text-[13.5px] font-bold tabular-nums text-ink" aria-live="polite">
+                              {ferry}
+                            </span>
+                            <button
+                              type="button"
+                              aria-label="More ferry tickets"
+                              disabled={ferry >= maxFerry}
+                              onClick={() => setExtras({ ferryHotelPeople: ferry + 1 })}
+                              className="grid size-7 place-items-center rounded-full border border-brand bg-brand text-ink disabled:opacity-35"
+                            >
+                              <Plus size={14} aria-hidden="true" />
+                            </button>
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Child seat card */}
+                <div
+                  role="group"
+                  aria-label={t("addons.childSeat")}
+                  onClick={() => {
+                    if (seats === 0 && maxSeats > 0) setExtras({ childSeats: 1 });
+                  }}
+                  className={`w-full cursor-pointer rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition sm:px-4 sm:py-3 ${
+                    seats > 0
+                      ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
+                      : "border-[#E3E5E8] bg-white hover:border-brand/50"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Image
+                      src="/addon-child-seat.webp"
+                      alt=""
+                      width={42}
+                      height={42}
+                      unoptimized
+                      className="size-10 shrink-0 object-contain"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <strong className="text-[14px] font-bold leading-tight text-ink sm:text-[15px]">
+                          {t("addons.childSeat")}
+                        </strong>
+                        <span className="shrink-0 whitespace-nowrap text-[13px] font-bold text-ink">
+                          {seats > 0
+                            ? addonPrice(Math.max(0, seats - freeNow.childSeats) * CHILD_SEAT_THB)
+                            : `+${money(CHILD_SEAT_THB)}`}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11.5px] leading-4 text-slate-500">
+                        {t("addons.childSeatDesc", { max: maxSeats })}
+                      </p>
+                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/8 pt-2">
+                        <span className="text-[11.5px] font-medium text-brand-deep">
+                          {freeSeatsMax ? (
+                            <>
+                              <span className="text-success">
+                                {freeSeatsMax} free (
+                                {[props.memberTier?.freeChildSeats ? props.memberTier.name : null, props.giftVouchers?.childSeat ? "gift" : null]
+                                  .filter(Boolean)
+                                  .join(" + ")}
+                                )
+                              </span>{" "}
+                              · then {t("addons.each", { price: money(CHILD_SEAT_THB) })}
+                            </>
+                          ) : (
+                            t("addons.each", { price: money(CHILD_SEAT_THB) })
+                          )}
+                        </span>
+                        <span
+                          className="flex items-center gap-2.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <button
+                            type="button"
+                            aria-label="Remove child seat"
+                            disabled={seats === 0}
+                            onClick={() => setExtras({ childSeats: seats - 1 })}
+                            className="grid size-7 place-items-center rounded-full border border-[#D9D9D9] bg-white text-ink disabled:opacity-35"
+                          >
+                            <Minus size={14} aria-hidden="true" />
+                          </button>
+                          <span className="w-4 text-center text-[13.5px] font-bold tabular-nums text-ink" aria-live="polite">
+                            {seats}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label="Add child seat"
+                            disabled={seats >= maxSeats}
+                            onClick={() => setExtras({ childSeats: seats + 1 })}
+                            className="grid size-7 place-items-center rounded-full border border-brand bg-brand text-ink disabled:opacity-35"
+                          >
+                            <Plus size={14} aria-hidden="true" />
+                          </button>
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Currency exchange stop card */}
+                <button
+                  type="button"
+                  aria-pressed={exchange}
+                  onClick={() => setExtras({ exchangeStop: !exchange })}
+                  className={`w-full rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep sm:px-4 sm:py-3 ${
+                    exchange
+                      ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
+                      : "border-[#E3E5E8] bg-white hover:border-brand/50"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Image
+                      src="/addon-currency-exchange.webp"
+                      alt=""
+                      width={42}
+                      height={42}
+                      unoptimized
+                      className="size-10 shrink-0 object-contain"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
+                        <strong className="text-[14px] font-bold leading-tight text-ink sm:text-[15px]">
+                          {t("addons.exchange")}
+                        </strong>
+                        <span className="shrink-0 whitespace-nowrap text-[13px] font-bold text-ink">
+                          {props.memberTier?.freeExchangeStop || props.giftVouchers?.exchangeStop ? (
+                            <span className="text-success">Free</span>
+                          ) : (
+                            `+${money(EXCHANGE_STOP_THB)}`
+                          )}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11.5px] leading-4 text-slate-500">{t("addons.exchangeDesc")}</p>
+                      <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/8 pt-2">
+                        <span className="text-[11.5px] font-medium text-brand-deep">
+                          {props.memberTier?.freeExchangeStop || props.giftVouchers?.exchangeStop ? (
+                            <>
+                              <s className="font-normal text-slate-400">+{money(EXCHANGE_STOP_THB)}</s>{" "}
+                              <span className="text-success">
+                                Free ({props.memberTier?.freeExchangeStop ? props.memberTier.name : "gift"})
+                              </span>
+                            </>
+                          ) : (
+                            "Quick stop on the way"
+                          )}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className={`grid size-5 shrink-0 place-items-center rounded-full border-[1.5px] transition ${
+                            exchange ? "border-brand bg-brand text-ink" : "border-slate-300 bg-white text-transparent"
+                          }`}
+                        >
+                          <Check size={11} strokeWidth={3} />
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Free cancellation banner */}
           {ready &&
             !props.quoteRequest &&
@@ -723,28 +945,17 @@ export function BookingResultsMap(props: Props) {
             </button>
 
             <div className="flex items-center gap-2">
-              {props.onExtrasChange && (
-                <button
-                  type="button"
-                  onClick={() => setExtrasOpen(true)}
-                  aria-label="Additional services"
-                  className="relative inline-flex min-h-9 items-center gap-1 rounded-full border border-[#E5E7EB] bg-white px-3 text-[12.5px] font-semibold text-ink transition hover:border-brand hover:bg-brand-wash/50"
-                >
-                  <Plus size={14} strokeWidth={2.5} className="text-brand-deep" aria-hidden="true" />
-                  <span>{t("addons.tag")}</span>
-                  {extrasCount > 0 && (
-                    <span className="grid size-4 place-items-center rounded-full bg-brand text-[10px] font-black text-ink">
-                      {extrasCount}
-                    </span>
-                  )}
-                </button>
+              {extrasCount > 0 && (
+                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-bold text-brand-deep">
+                  +{extrasCount} add-on{extrasCount === 1 ? "" : "s"}
+                </span>
               )}
               <button
                 type="button"
                 onClick={() => setDetailsOpen(true)}
-                className="hidden items-center gap-1 text-[13px] font-semibold text-slate-600 hover:text-ink sm:inline-flex lg:hidden"
+                className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-slate-600 hover:text-ink lg:hidden"
               >
-                <Info size={15} aria-hidden="true" />
+                <Info size={14} aria-hidden="true" />
                 Summary
               </button>
             </div>
@@ -760,136 +971,6 @@ export function BookingResultsMap(props: Props) {
           </button>
         </div>
       </div>
-
-      {/* Additional services bottom sheet */}
-      <DialogPrimitive.Root open={extrasOpen} onOpenChange={setExtrasOpen}>
-        <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/45 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-          <DialogPrimitive.Content className="font-home fixed inset-x-0 bottom-0 z-[81] flex max-h-[85dvh] flex-col rounded-t-[24px] bg-white text-ink shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:left-1/2 sm:w-[520px] sm:-translate-x-1/2">
-            <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-slate-300" aria-hidden="true" />
-            <div className="flex items-center justify-between px-5 pt-4">
-              <DialogPrimitive.Title className="text-[22px] font-black leading-tight">{t("addons.title")}</DialogPrimitive.Title>
-              <DialogPrimitive.Close className="grid size-10 place-items-center rounded-full hover:bg-slate-100" aria-label="Close">
-                <X size={22} />
-              </DialogPrimitive.Close>
-            </div>
-            <DialogPrimitive.Description className="px-5 pt-1 text-[14px] text-slate-500">
-              {t("addons.subtitle")}
-            </DialogPrimitive.Description>
-            <ul className="flex-1 overflow-y-auto px-5 pb-2 pt-2">
-              {ferryAvailable && (
-                <li className="border-b border-[#EEEEEE]">
-                  <div className="flex items-center gap-4 py-4">
-                    <Image src="/ferry-3d.webp" alt="" width={44} height={44} unoptimized className="size-11 shrink-0 object-contain" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block text-[15px] font-bold">{t("addons.ferryHotel")}</span>
-                      <span className="block text-[13px] text-slate-500">{t("addons.ferryHotelDesc")}</span>
-                      <span className="mt-0.5 block text-[13px] font-semibold text-ink">
-                        +{t("addons.perPerson", { price: money(FERRY_HOTEL_THB) })}
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        aria-label="Fewer ferry tickets"
-                        disabled={ferry === 0}
-                        onClick={() => setExtras({ ferryHotelPeople: ferry - 1 })}
-                        className="grid size-8 place-items-center rounded-full border border-[#D9D9D9] disabled:opacity-40"
-                      >
-                        <Minus size={16} aria-hidden="true" />
-                      </button>
-                      <span className="w-4 text-center text-[16px] font-semibold" aria-live="polite">
-                        {ferry}
-                      </span>
-                      <button
-                        type="button"
-                        aria-label="More ferry tickets"
-                        disabled={ferry >= maxFerry}
-                        onClick={() => setExtras({ ferryHotelPeople: ferry + 1 })}
-                        className="grid size-8 place-items-center rounded-full border border-[#D9D9D9] disabled:opacity-40"
-                      >
-                        <Plus size={16} aria-hidden="true" />
-                      </button>
-                    </span>
-                  </div>
-                </li>
-              )}
-              <li className="flex items-center gap-4 border-b border-[#EEEEEE] py-4">
-                <Image src="/addon-child-seat.webp" alt="" width={44} height={44} unoptimized className="size-11 shrink-0 object-contain" />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[15px] font-bold">{t("addons.childSeat")}</span>
-                  <span className="block text-[13px] text-slate-500">{t("addons.childSeatDesc", { max: maxSeats })}</span>
-                  <span className="mt-0.5 block text-[13px] font-semibold text-ink">
-                    {freeSeatsMax ? (
-                      <>
-                        <span className="text-success">
-                          {freeSeatsMax} free ({[props.memberTier?.freeChildSeats ? props.memberTier.name : null, props.giftVouchers?.childSeat ? "gift" : null].filter(Boolean).join(" + ")})
-                        </span>{" "}
-                        · then {t("addons.each", { price: money(CHILD_SEAT_THB) })}
-                      </>
-                    ) : (
-                      t("addons.each", { price: money(CHILD_SEAT_THB) })
-                    )}
-                  </span>
-                </span>
-                <span className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    aria-label="Remove child seat"
-                    disabled={seats === 0}
-                    onClick={() => setExtras({ childSeats: seats - 1 })}
-                    className="grid size-8 place-items-center rounded-full border border-[#D9D9D9] disabled:opacity-40"
-                  >
-                    <Minus size={16} aria-hidden="true" />
-                  </button>
-                  <span className="w-4 text-center text-[16px] font-semibold" aria-live="polite">
-                    {seats}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Add child seat"
-                    disabled={seats >= maxSeats}
-                    onClick={() => setExtras({ childSeats: seats + 1 })}
-                    className="grid size-8 place-items-center rounded-full border border-[#D9D9D9] disabled:opacity-40"
-                  >
-                    <Plus size={16} aria-hidden="true" />
-                  </button>
-                </span>
-              </li>
-              <li>
-                <label className="flex cursor-pointer items-center gap-4 py-4">
-                  <Image src="/addon-currency-exchange.webp" alt="" width={44} height={44} unoptimized className="size-11 shrink-0 object-contain" />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-bold">{t("addons.exchange")}</span>
-                    <span className="block text-[13px] text-slate-500">{t("addons.exchangeDesc")}</span>
-                    <span className="mt-0.5 block text-[13px] font-semibold text-ink">
-                      {props.memberTier?.freeExchangeStop || props.giftVouchers?.exchangeStop ? (
-                        <>
-                          <s className="font-normal text-slate-400">+{money(EXCHANGE_STOP_THB)}</s>{" "}
-                          <span className="text-success">Free ({props.memberTier?.freeExchangeStop ? props.memberTier.name : "gift"})</span>
-                        </>
-                      ) : (
-                        `+${money(EXCHANGE_STOP_THB)}`
-                      )}
-                    </span>
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={exchange}
-                    onChange={(e) => setExtras({ exchangeStop: e.target.checked })}
-                    className="size-5 accent-brand"
-                  />
-                </label>
-              </li>
-            </ul>
-            <div className="px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-2">
-              <DialogPrimitive.Close className="flex h-12 w-full items-center justify-center rounded-full bg-brand text-[16px] font-black text-ink hover:bg-brand-hover">
-                {t("addons.done")}
-              </DialogPrimitive.Close>
-            </div>
-          </DialogPrimitive.Content>
-        </DialogPrimitive.Portal>
-      </DialogPrimitive.Root>
 
       {/* Vehicle details bottom sheet */}
       <DialogPrimitive.Root
