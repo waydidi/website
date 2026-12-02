@@ -2,9 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useEffect, useRef, useState } from "react";
-import { routeMidpoint } from "@/lib/route-midpoint";
 import { decodePolyline } from "@/lib/demo-route";
-import { useI18n } from "@/components/i18n-provider";
 
 declare global {
   interface Window {
@@ -117,9 +115,9 @@ const GREY_MAP = [
   { featureType: "water", elementType: "geometry", stylers: [{ color: "#A9D3F5" }] },
 ];
 
-// Clean brand route line (no traffic colors).
-const ROUTE_CASING = "#21140A";
-const ROUTE_STROKE = "#FF8A05";
+// Clean LINE MAN green route line (no traffic colors).
+const ROUTE_CASING = "#087F3E";
+const ROUTE_STROKE = "#0FC964";
 
 let leafletPromise: Promise<void> | null = null;
 export function loadLeaflet() {
@@ -211,7 +209,6 @@ export function RouteMapPanel({
   meetingPointLabel?: string;
   className?: string;
 }) {
-  const { t } = useI18n();
   const mapRef = useRef<HTMLDivElement>(null);
   const [engine, setEngine] = useState<MapEngine>(() =>
     resolvedEngine !== "idle" ? resolvedEngine : "idle",
@@ -239,22 +236,6 @@ export function RouteMapPanel({
   const areaKey = area
     ? `${area.name}|${area.pickup?.lat ?? ""},${area.pickup?.lng ?? ""}|${area.dropoff?.lat ?? ""},${area.dropoff?.lng ?? ""}`
     : "";
-
-  const travelMinutes = quote ? quote.averageDurationMinutes ?? quote.durationSeconds / 60 : null;
-  const travelText =
-    travelMinutes == null
-      ? null
-      : travelMinutes >= 60
-        ? t("results.hoursMinutes", {
-            hours: Math.floor(travelMinutes / 60),
-            minutes: Math.round(travelMinutes % 60),
-          })
-        : t("results.minutes", { minutes: Math.max(1, Math.round(travelMinutes)) });
-
-  const routeBadge =
-    mode === "route" && quote && travelText
-      ? `<div style="white-space:nowrap;border-radius:999px;background:#21140A;padding:5px 12px;font:600 12px/1.2 ${MAP_FONT};color:#FFFFFF;box-shadow:0 4px 12px rgba(0,0,0,.2)">${escapeHtml(travelText)} · ${escapeHtml(t("results.km", { km: (quote.distanceMeters / 1000).toFixed(1) }))}</div>`
-      : "";
 
   const pickupLabel = shortMapPlace(pickup);
   const dropoffLabel = shortMapPlace(dropoff);
@@ -341,16 +322,13 @@ export function RouteMapPanel({
           : [new maps.LatLng(pickupCoord), new maps.LatLng(dropoffCoord)];
 
     const lines = [
-      new maps.Polyline({ map, path: route, strokeColor: ROUTE_CASING, strokeOpacity: 0.25, strokeWeight: 8 }),
+      new maps.Polyline({ map, path: route, strokeColor: ROUTE_CASING, strokeOpacity: 0.45, strokeWeight: 8 }),
       new maps.Polyline({ map, path: route, strokeColor: ROUTE_STROKE, strokeOpacity: 1, strokeWeight: 5 }),
     ];
     const overlays = [
       htmlOverlay(maps, map, new maps.LatLng(dropoffCoord), waydidiDropoffPin(dropoffLabel), "point"),
       htmlOverlay(maps, map, new maps.LatLng(pickupCoord), waydidiPickupPin(pickupLabel), "point"),
     ];
-    const middle =
-      routeBadge && routeMidpoint(route.map((pt: any) => [pt.lat(), pt.lng()] as [number, number]));
-    if (middle) overlays.push(htmlOverlay(maps, map, new maps.LatLng(middle[0], middle[1]), routeBadge, "centre"));
 
     const bounds = new maps.LatLngBounds();
     route.forEach((pt: any) => bounds.extend(pt));
@@ -363,7 +341,7 @@ export function RouteMapPanel({
       lines.forEach((l) => l.setMap(null));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on primitive geometry values for map stability
-  }, [engine, mode, pickupLat, pickupLng, dropoffLat, dropoffLng, encodedPolyline, pathKey, areaKey, pickupLabel, dropoffLabel, meetingPointLabel, routeBadge]);
+  }, [engine, mode, pickupLat, pickupLng, dropoffLat, dropoffLng, encodedPolyline, pathKey, areaKey, pickupLabel, dropoffLabel, meetingPointLabel]);
 
   // Free Leaflet/OSM fallback renderer (no traffic colors).
   useEffect(() => {
@@ -448,20 +426,12 @@ export function RouteMapPanel({
     const tiles = map.getPane("tilePane");
     if (tiles) tiles.style.filter = "saturate(.35) brightness(1.08) contrast(.9)";
 
-    L.polyline(path, { color: ROUTE_CASING, weight: 8, opacity: 0.25, lineCap: "round", lineJoin: "round" }).addTo(map);
+    L.polyline(path, { color: ROUTE_CASING, weight: 8, opacity: 0.45, lineCap: "round", lineJoin: "round" }).addTo(map);
     L.polyline(path, { color: ROUTE_STROKE, weight: 5, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(map);
 
     const icon = (html: string) => L.divIcon({ className: "", html, iconSize: [0, 0] });
     L.marker(dropoffCoord, { icon: icon(waydidiDropoffPin(dropoffLabel)), interactive: false, zIndexOffset: 500 }).addTo(map);
     L.marker(pickupCoord, { icon: icon(waydidiPickupPin(pickupLabel)), interactive: false, zIndexOffset: 1000 }).addTo(map);
-    const middle = routeBadge && routeMidpoint(path);
-    if (middle) {
-      L.marker(middle, {
-        icon: icon(`<div style="position:absolute;transform:translate(-50%,-50%)">${routeBadge}</div>`),
-        interactive: false,
-        zIndexOffset: 1500,
-      }).addTo(map);
-    }
     const routeBounds = L.latLngBounds([...path, pickupCoord, dropoffCoord]);
     map.fitBounds(routeBounds, { paddingTopLeft: [48, 56], paddingBottomRight: [48, 28] });
     const raf = requestAnimationFrame(() => map.invalidateSize());
@@ -470,7 +440,7 @@ export function RouteMapPanel({
       map.remove();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on primitive geometry values for map stability
-  }, [engine, mode, pickupLat, pickupLng, dropoffLat, dropoffLng, encodedPolyline, pathKey, areaKey, pickupLabel, dropoffLabel, meetingPointLabel, routeBadge]);
+  }, [engine, mode, pickupLat, pickupLng, dropoffLat, dropoffLng, encodedPolyline, pathKey, areaKey, pickupLabel, dropoffLabel, meetingPointLabel]);
 
   return (
     <div className={`relative overflow-hidden rounded-2xl bg-[#EDEDED] ${className}`}>

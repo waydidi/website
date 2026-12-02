@@ -127,14 +127,14 @@ const VEHICLE_MODELS: Record<string, string> = {
 
 const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, string]; range: string }> = {
   economy_sedan: {
-    subtitle: "Ideal for up to 3 people",
+    subtitle: "Ideal for up to 2 people",
     chips: ["Comfortable interior", "Medium space for luggage"],
-    range: "1–3",
+    range: "1–2",
   },
   comfort_bmw: {
     subtitle: "Executive sedan comfort",
     chips: ["Quiet business cabin", "Smooth highway ride"],
-    range: "1–3",
+    range: "1–2",
   },
   comfort_suv: {
     subtitle: "More space for everyone",
@@ -144,7 +144,7 @@ const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, str
   premium_minivan: {
     subtitle: "Great for bigger groups",
     chips: ["Built for maximum capacity", "Plenty of luggage room"],
-    range: "5–9",
+    range: "5–10",
   },
 };
 
@@ -510,7 +510,7 @@ export function BookingResultsMap(props: Props) {
                             {item.name}
                           </strong>
                           {badge === "best" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-semibold leading-none text-white">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0FC964] px-2 py-0.5 text-[10.5px] font-bold leading-none text-[#072B16]">
                               <ThumbsUp size={10} aria-hidden="true" />
                               {t("vehicle.bestForYou")}
                             </span>
@@ -995,7 +995,7 @@ export function BookingResultsMap(props: Props) {
                   <div className="flex flex-wrap items-center gap-2.5 border-b border-[#ECEAE4] py-4">
                     <p className="text-[17px] font-bold">Class: {info.name}</p>
                     {info.bestForYou && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-0.5 text-[12px] font-bold text-white">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#0FC964] px-2.5 py-0.5 text-[12px] font-bold text-[#072B16]">
                         <ThumbsUp size={12} aria-hidden="true" />
                         {t("vehicle.bestForYou")}
                       </span>
@@ -1204,7 +1204,7 @@ export function VehicleOption({
       }`}
     >
       {(item.bestForYou || item.popular) && (
-        <span className="absolute -top-2.5 left-4 rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[.06em] text-white">
+        <span className={`absolute -top-2.5 left-4 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[.06em] ${item.bestForYou ? "bg-[#0FC964] text-[#072B16]" : "bg-ink text-white"}`}>
           {item.bestForYou ? t("vehicle.bestForYou") : "Most popular"}
         </span>
       )}
