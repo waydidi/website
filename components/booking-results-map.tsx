@@ -384,7 +384,7 @@ export function BookingResultsMap(props: Props) {
   );
 
   return (
-    <section className="min-h-[calc(100svh-64px)] bg-canvas pb-36" aria-live="polite">
+    <section className="min-h-[calc(100svh-50px)] bg-white pb-28 lg:bg-[#F2F3F5]" aria-live="polite">
       {/* Step 1 header + Expandable Itinerary (with clean A → B map, no traffic colors) */}
       <BookingStepHeader
         title="Select your ride"
@@ -411,18 +411,18 @@ export function BookingResultsMap(props: Props) {
         hideMapOnDesktop
       />
 
-      <div className="mx-auto grid max-w-[1140px] items-start gap-6 px-4 pt-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px]">
-        {/* Main column: Vehicle cards */}
+      <div className="mx-auto grid max-w-[1140px] items-start gap-5 bg-white px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_390px] lg:bg-transparent lg:px-6 lg:pt-3">
+        {/* Main column: Full-width compact white sheet of vehicle cards */}
         <div className="min-w-0">
           {props.error ? (
-            <div className="mb-4 rounded-2xl border border-orange-200 bg-brand-soft/80 p-4 text-sm text-ink">
+            <div className="mb-3 rounded-xl border border-orange-200 bg-brand-soft/80 p-3.5 text-xs text-ink">
               <strong className="block font-bold">We couldn&apos;t calculate this route.</strong>
               <span className="mt-0.5 block text-slate-700">Please check your pickup and destination.</span>
-              <div className="mt-3 flex gap-2">
-                <button type="button" onClick={props.onEdit} className="min-h-tap rounded-full bg-white px-4 font-semibold text-ink">
+              <div className="mt-2.5 flex gap-2">
+                <button type="button" onClick={props.onEdit} className="min-h-9 rounded-full bg-white px-3.5 font-semibold text-ink">
                   Edit trip
                 </button>
-                <button type="button" onClick={props.onRetry} className="min-h-tap rounded-full bg-brand px-4 font-bold text-ink">
+                <button type="button" onClick={props.onRetry} className="min-h-9 rounded-full bg-brand px-3.5 font-bold text-ink">
                   Try again
                 </button>
               </div>
@@ -430,30 +430,30 @@ export function BookingResultsMap(props: Props) {
           ) : null}
 
           {!ready && !props.error && (
-            <div className="mb-4 flex items-center gap-3 rounded-2xl border border-[#E6E4DF] bg-white px-5 py-4 text-sm text-ink shadow-sm">
-              <span className="size-5 shrink-0 animate-spin rounded-full border-2 border-brand border-r-transparent motion-reduce:animate-none" />
+            <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-[#E6E4DF] bg-white px-4 py-3 text-xs text-ink">
+              <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-brand border-r-transparent motion-reduce:animate-none" />
               <span className="font-medium">Calculating your route and live prices…</span>
             </div>
           )}
 
           {props.hourly && (
-            <div className="mb-4 rounded-2xl border border-orange-200 bg-brand-wash p-4 text-sm text-ink">
-              <strong className="block text-[15px] font-bold">
+            <div className="mb-3 rounded-xl border border-orange-200 bg-brand-wash p-3.5 text-xs text-ink">
+              <strong className="block text-[14px] font-bold">
                 {props.hourly.hours}-hour private driver · {props.hourly.itinerary}
               </strong>
-              <p className="mt-1 text-xs text-slate-700">
+              <p className="mt-1 text-slate-700">
                 Service area: {props.hourly.serviceArea}. Unlimited kilometres within the approved itinerary. Fuel, tolls, parking, ferries and driver return travel included.
               </p>
               {props.hourly.averageDurationMinutes && (
-                <p className="mt-1 text-xs text-slate-700">Average travel time: {props.hourly.averageDurationMinutes} minutes</p>
+                <p className="mt-1 text-slate-700">Average travel time: {props.hourly.averageDurationMinutes} minutes</p>
               )}
               {!props.quoteRequest && (
-                <p className="mt-1 text-xs text-slate-700">
+                <p className="mt-1 text-slate-700">
                   Overtime: {amount(props.hourly.overtimeRate)} {code}/hour. First 15 minutes free, then each started hour is charged. Price held for 30 minutes.
                 </p>
               )}
               {props.quoteRequest && (
-                <p className="mt-2 text-xs font-medium text-ink">
+                <p className="mt-1.5 font-medium text-ink">
                   {props.quoteRequestNote || "We’ll confirm your itinerary and price before payment."} Choose your vehicle and continue to request a quote.
                 </p>
               )}
@@ -461,14 +461,14 @@ export function BookingResultsMap(props: Props) {
           )}
 
           {arrived && (
-            <p className="mb-3 flex items-center gap-2 truncate rounded-xl bg-success-soft px-3.5 py-2.5 text-[13px] font-semibold text-success">
-              <span className="size-2 shrink-0 rounded-full bg-[#00B14F] shadow-[0_0_0_3px_rgba(0,177,79,.2)]" aria-hidden="true" />
+            <p className="mb-2.5 flex items-center gap-2 truncate rounded-lg bg-success-soft px-3 py-1.5 text-[12px] font-semibold text-success">
+              <span className="size-1.5 shrink-0 rounded-full bg-[#00B14F]" aria-hidden="true" />
               {arrived}
             </p>
           )}
 
-          {/* Stacked Waydidi Vehicle Cards (matching reference layout in Waydidi G7 style) */}
-          <ul className="grid gap-3.5">
+          {/* Stacked compact Waydidi Vehicle Cards (thin, full-width, crisp typography matching reference) */}
+          <ul className="grid gap-2.5">
             {props.vehicles.map((item) => {
               const active = item.id === selected?.id;
               const off = !ready || item.fits === false;
@@ -487,50 +487,50 @@ export function BookingResultsMap(props: Props) {
                     disabled={off}
                     aria-pressed={active}
                     onClick={() => props.onSelectVehicle(item.id)}
-                    className={`w-full rounded-[22px] border-2 p-4 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep disabled:cursor-not-allowed disabled:opacity-45 sm:p-5 ${
+                    className={`w-full rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep disabled:cursor-not-allowed disabled:opacity-45 sm:px-4 sm:py-3 ${
                       active
-                        ? "border-brand bg-brand-wash/75 shadow-[0_6px_22px_rgba(255,138,5,0.12)]"
-                        : "border-[#E6E4DF] bg-white enabled:hover:border-brand/50"
+                        ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
+                        : "border-[#E3E5E8] bg-white enabled:hover:border-brand/50"
                     }`}
                   >
                     {/* Top row: name + badge on left, price on right */}
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <strong className="text-[18px] font-black leading-tight tracking-[-.02em] text-ink sm:text-[20px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <strong className="text-[15px] font-bold leading-tight tracking-[-.01em] text-ink sm:text-[16px]">
                             {item.name}
                           </strong>
                           {badge === "best" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-white">
-                              <ThumbsUp size={11} aria-hidden="true" />
+                            <span className="inline-flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 text-[10.5px] font-semibold leading-none text-white">
+                              <ThumbsUp size={10} aria-hidden="true" />
                               {t("vehicle.bestForYou")}
                             </span>
                           )}
                           {badge === "popular" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand-deep">
-                              <Flame size={11} aria-hidden="true" />
+                            <span className="inline-flex items-center gap-1 rounded-full bg-brand-soft px-2 py-0.5 text-[10.5px] font-semibold leading-none text-brand-deep">
+                              <Flame size={10} aria-hidden="true" />
                               Most popular
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-[14px] font-semibold text-brand-deep">
+                        <p className="mt-0.5 text-[12px] font-medium leading-tight text-brand-deep">
                           {meta.subtitle}
                         </p>
                       </div>
 
                       <div className="shrink-0 text-right">
-                        <span className="block whitespace-nowrap text-ink">
+                        <span className="block whitespace-nowrap leading-tight text-ink">
                           {!props.quoteRequest && (
-                            <span className="text-[13px] font-semibold text-slate-600 sm:text-[14px]">{code} </span>
+                            <span className="text-[12px] font-semibold text-slate-600">{code} </span>
                           )}
-                          <strong className="text-[19px] font-black tabular-nums sm:text-[22px]">
+                          <strong className="text-[16px] font-bold tabular-nums sm:text-[17px]">
                             {props.quoteRequest ? (
                               "On request"
                             ) : !priceReady ? (
                               <span
                                 role="status"
                                 aria-label="Loading quote"
-                                className="inline-block h-5 w-20 animate-pulse rounded bg-slate-200"
+                                className="inline-block h-4 w-16 animate-pulse rounded bg-slate-200"
                               />
                             ) : (
                               amount(item.price)
@@ -538,36 +538,36 @@ export function BookingResultsMap(props: Props) {
                           </strong>
                         </span>
                         {!props.quoteRequest && priceReady && currency !== "THB" && (
-                          <span className="mt-0.5 block text-[12px] text-slate-500">~{thb(item.price)}</span>
+                          <span className="block text-[10.5px] leading-tight text-slate-500">~{thb(item.price)}</span>
                         )}
-                        <span className="mt-0.5 block text-[12px] text-slate-500">
+                        <span className="block text-[10.5px] leading-tight text-slate-400">
                           {props.hourly ? `${props.hourly.hours} hours` : props.returnTrip ? t("results.roundTrip") : t("results.totalPrice")}
                         </span>
                       </div>
                     </div>
 
-                    {/* Middle row: vehicle image + 2 highlight chips */}
-                    <div className="mt-3.5 grid grid-cols-[118px_minmax(0,1fr)] items-center gap-4 sm:grid-cols-[140px_minmax(0,1fr)]">
-                      <span className="grid h-[68px] place-items-center sm:h-[76px]">
+                    {/* Middle row: compact vehicle image + 2 concise chips */}
+                    <div className="mt-2 grid grid-cols-[96px_minmax(0,1fr)] items-center gap-3 sm:grid-cols-[112px_minmax(0,1fr)]">
+                      <span className="grid h-[46px] place-items-center sm:h-[52px]">
                         {item.image ? (
                           <Image
                             src={item.image}
                             alt=""
-                            width={220}
-                            height={140}
+                            width={180}
+                            height={110}
                             unoptimized
-                            className={`max-h-[68px] w-full object-contain sm:max-h-[76px] ${item.id === "comfort_suv" ? "scale-110" : ""}`}
+                            className={`max-h-[46px] w-full object-contain sm:max-h-[52px] ${item.id === "comfort_suv" ? "scale-110" : ""}`}
                           />
                         ) : (
-                          <CarFront size={46} className="text-slate-400" aria-hidden="true" />
+                          <CarFront size={34} className="text-slate-400" aria-hidden="true" />
                         )}
                       </span>
-                      <div className="flex flex-col items-start gap-1.5">
+                      <div className="flex flex-col items-start gap-1">
                         {meta.chips.map((chip) => (
                           <span
                             key={chip}
-                            className={`inline-block rounded-lg px-2.5 py-1 text-[13px] font-medium text-ink ${
-                              active ? "bg-white/95" : "bg-[#F4F4F2]"
+                            className={`inline-block rounded-md px-2 py-0.5 text-[11.5px] font-medium leading-4 text-ink ${
+                              active ? "bg-white/95" : "bg-[#F4F5F7]"
                             }`}
                           >
                             {chip}
@@ -577,26 +577,26 @@ export function BookingResultsMap(props: Props) {
                     </div>
 
                     {item.fits === false && (
-                      <p className="mt-2.5 text-[13px] font-semibold text-danger">Too small for your group</p>
+                      <p className="mt-1.5 text-[11.5px] font-semibold text-danger">Too small for your group</p>
                     )}
 
-                    {/* Bottom divider row: passenger/bag/carry-on icons + details trigger + selected check */}
-                    <div className="mt-3.5 flex items-center justify-between gap-2 border-t border-black/8 pt-3 text-[13px] text-slate-600">
-                      <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    {/* Bottom divider row: compact passenger/bag/carry-on icons + details trigger + selected check */}
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/8 pt-2 text-[11.5px] text-slate-600">
+                      <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
                         {item.passengers !== undefined && (
                           <span className="inline-flex items-center gap-1 font-medium">
-                            <Users size={15} className="text-slate-500" aria-hidden="true" />
+                            <Users size={13} className="text-slate-500" aria-hidden="true" />
                             <span>{meta.range}</span>
                           </span>
                         )}
                         {item.bags !== undefined && (
                           <>
                             <span className="inline-flex items-center gap-1 font-medium">
-                              <Luggage size={15} className="text-slate-500" aria-hidden="true" />
+                              <Luggage size={13} className="text-slate-500" aria-hidden="true" />
                               <span>{bagsCount} bags</span>
                             </span>
                             <span className="inline-flex items-center gap-1 font-medium">
-                              <Briefcase size={14} className="text-slate-500" aria-hidden="true" />
+                              <Briefcase size={12} className="text-slate-500" aria-hidden="true" />
                               <span>{bagsCount} carry-ons</span>
                             </span>
                           </>
@@ -616,20 +616,20 @@ export function BookingResultsMap(props: Props) {
                               setInfoId(item.id);
                             }
                           }}
-                          className="inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-brand-deep hover:bg-brand-soft/70"
+                          className="inline-flex items-center gap-0.5 rounded-full px-1 py-0.5 text-brand-deep hover:bg-brand-soft/70"
                         >
-                          <CircleHelp size={15} aria-hidden="true" />
+                          <CircleHelp size={13} aria-hidden="true" />
                           <span className="font-semibold">Details</span>
                         </span>
                       </span>
 
                       <span
                         aria-hidden="true"
-                        className={`grid size-6 shrink-0 place-items-center rounded-full border-2 transition ${
+                        className={`grid size-5 shrink-0 place-items-center rounded-full border-[1.5px] transition ${
                           active ? "border-brand bg-brand text-ink" : "border-slate-300 bg-white text-transparent"
                         }`}
                       >
-                        <Check size={14} strokeWidth={3} />
+                        <Check size={11} strokeWidth={3} />
                       </span>
                     </div>
                   </button>
@@ -642,11 +642,11 @@ export function BookingResultsMap(props: Props) {
           {ready &&
             !props.quoteRequest &&
             (cancelDeadlineAt(props.date, props.time) > clock ? (
-              <div className="mt-5 flex items-center gap-4 rounded-[22px] border border-[#BFE8CF] bg-gradient-to-br from-[#F1FBF5] to-[#E6F7EE] p-4 shadow-sm">
-                <CancelCalendar3D size={52} className="shrink-0" />
+              <div className="mt-3.5 flex items-center gap-3 rounded-xl border border-[#BFE8CF] bg-gradient-to-br from-[#F1FBF5] to-[#E6F7EE] p-3">
+                <CancelCalendar3D size={42} className="shrink-0" />
                 <div className="min-w-0">
-                  <p className="text-[16px] font-bold text-[#17563A]">FREE Cancellation {FULL_REFUND_HOURS}H</p>
-                  <p className="mt-1 text-[13px] leading-5 text-[#2B6A4D]">
+                  <p className="text-[13.5px] font-bold text-[#17563A]">FREE Cancellation {FULL_REFUND_HOURS}H</p>
+                  <p className="mt-0.5 text-[11.5px] leading-4 text-[#2B6A4D]">
                     Book today, lock the price. Cancel free until{" "}
                     <strong className="font-semibold text-[#17563A]">{cancelDeadline(props.date, props.time)}</strong>. After that,{" "}
                     {PARTIAL_REFUND_PERCENT}% is refunded until {PARTIAL_REFUND_HOURS} hours before pickup.{" "}
@@ -657,9 +657,9 @@ export function BookingResultsMap(props: Props) {
                 </div>
               </div>
             ) : cancelDeadlineAt(props.date, props.time, PARTIAL_REFUND_HOURS) >= clock ? (
-              <div className="mt-5 rounded-[22px] border border-[#F5D9A8] bg-[#FFF8EC] p-4">
-                <p className="text-[16px] font-bold text-[#7A4A00]">{PARTIAL_REFUND_PERCENT}% refundable</p>
-                <p className="mt-1 text-[13px] leading-5 text-[#6B4A16]">
+              <div className="mt-3.5 rounded-xl border border-[#F5D9A8] bg-[#FFF8EC] p-3">
+                <p className="text-[13.5px] font-bold text-[#7A4A00]">{PARTIAL_REFUND_PERCENT}% refundable</p>
+                <p className="mt-0.5 text-[11.5px] leading-4 text-[#6B4A16]">
                   Pickup is {PARTIAL_REFUND_HOURS}–{FULL_REFUND_HOURS} hours away. Cancel before{" "}
                   <strong className="font-semibold">{cancelDeadline(props.date, props.time, PARTIAL_REFUND_HOURS)}</strong> for a{" "}
                   {PARTIAL_REFUND_PERCENT}% refund.{" "}
@@ -673,7 +673,7 @@ export function BookingResultsMap(props: Props) {
 
         {/* Desktop right column: clean A → B map (no traffic colors) + Your Booking */}
         <aside className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex" aria-label="Your Booking">
-          <div className="overflow-hidden rounded-[22px] border border-[#E6E4DF] bg-white p-3 shadow-sm">
+          <div className="overflow-hidden rounded-[20px] border border-[#E6E4DF] bg-white p-3 shadow-sm">
             <RouteMapPanel
               pickup={props.pickup}
               dropoff={props.dropoff}
@@ -682,48 +682,48 @@ export function BookingResultsMap(props: Props) {
               className="h-[240px] w-full"
             />
           </div>
-          <div className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 text-ink shadow-sm">
-            <h2 className="text-[20px] font-black tracking-[-.02em]">Your Booking</h2>
+          <div className="rounded-[20px] border border-[#E6E4DF] bg-white p-5 text-ink shadow-sm">
+            <h2 className="text-[18px] font-black tracking-[-.02em]">Your Booking</h2>
             <div className="mt-3">{bookingSummary}</div>
           </div>
         </aside>
       </div>
 
-      {/* Sticky Bottom CTA Bar (matching reference structure in Waydidi style) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E6E4DF] bg-white px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_rgba(33,20,10,0.06)]">
+      {/* Compact Sticky Bottom CTA Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EAECEF] bg-white px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_18px_rgba(33,20,10,0.06)]">
         <div className="mx-auto max-w-[640px] lg:max-w-[1140px]">
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-2.5">
             <button
               type="button"
               onClick={() => setDetailsOpen(true)}
-              className="flex min-w-0 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+              className="flex min-w-0 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
             >
               <span className="min-w-0">
-                <span className="flex items-baseline gap-1.5">
-                  <strong className="whitespace-nowrap text-[18px] font-black text-ink">{fareText(total)}</strong>
-                  {!props.quoteRequest && <span className="text-[14px] text-slate-600">total</span>}
+                <span className="flex items-baseline gap-1">
+                  <strong className="whitespace-nowrap text-[15px] font-black text-ink">{fareText(total)}</strong>
+                  {!props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
                 </span>
-                <span className="block text-[12px] text-slate-500">
+                <span className="block text-[11px] leading-tight text-slate-500">
                   {!props.quoteRequest && priceReady && currency !== "THB"
                     ? `~${thb(total)} · Incl. VAT`
-                    : "Incl. VAT · Fixed private fare"}
+                    : "Incl. VAT"}
                 </span>
               </span>
-              <ChevronRight size={18} className="shrink-0 text-slate-400 lg:hidden" aria-hidden="true" />
+              <ChevronRight size={16} className="shrink-0 text-slate-400 lg:hidden" aria-hidden="true" />
             </button>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2">
               {props.onExtrasChange && (
                 <button
                   type="button"
                   onClick={() => setExtrasOpen(true)}
                   aria-label="Additional services"
-                  className="relative inline-flex min-h-tap items-center gap-1.5 rounded-full border border-[#E5E7EB] bg-white px-3.5 text-[14px] font-semibold text-ink transition hover:border-brand hover:bg-brand-wash/50"
+                  className="relative inline-flex min-h-9 items-center gap-1 rounded-full border border-[#E5E7EB] bg-white px-3 text-[12.5px] font-semibold text-ink transition hover:border-brand hover:bg-brand-wash/50"
                 >
-                  <Plus size={16} strokeWidth={2.5} className="text-brand-deep" aria-hidden="true" />
+                  <Plus size={14} strokeWidth={2.5} className="text-brand-deep" aria-hidden="true" />
                   <span>{t("addons.tag")}</span>
                   {extrasCount > 0 && (
-                    <span className="grid size-5 place-items-center rounded-full bg-brand text-[11px] font-black text-ink">
+                    <span className="grid size-4 place-items-center rounded-full bg-brand text-[10px] font-black text-ink">
                       {extrasCount}
                     </span>
                   )}
@@ -732,9 +732,9 @@ export function BookingResultsMap(props: Props) {
               <button
                 type="button"
                 onClick={() => setDetailsOpen(true)}
-                className="hidden items-center gap-1 text-[14px] font-semibold text-slate-600 hover:text-ink sm:inline-flex lg:hidden"
+                className="hidden items-center gap-1 text-[13px] font-semibold text-slate-600 hover:text-ink sm:inline-flex lg:hidden"
               >
-                <Info size={16} aria-hidden="true" />
+                <Info size={15} aria-hidden="true" />
                 Summary
               </button>
             </div>
@@ -744,7 +744,7 @@ export function BookingResultsMap(props: Props) {
             type="button"
             disabled={disabled}
             onClick={props.onContinue}
-            className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-full bg-brand px-6 text-[16px] font-black text-ink shadow-md shadow-orange-950/10 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
+            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-bold text-ink shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {ctaLabel}
           </button>

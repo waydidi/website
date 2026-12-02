@@ -97,57 +97,57 @@ export function BookingStepHeader({
   const km = quote ? quote.distanceMeters / 1000 : 0;
 
   return (
-    <div className="bg-white">
+    <div className="bg-[#F2F3F5]">
       {/* Top step navigation bar */}
-      <div className="border-b border-[#ECEAE4] bg-white">
-        <div className="mx-auto flex max-w-[1140px] items-center gap-3 px-4 py-3.5 sm:px-6">
+      <div className="border-b border-[#EAECEF] bg-white">
+        <div className="mx-auto flex max-w-[1140px] items-center gap-2.5 px-3.5 py-2.5 sm:px-6">
           <button
             type="button"
             onClick={onBack}
             aria-label="Go back"
-            className="grid size-10 shrink-0 place-items-center rounded-full bg-slate-100 text-ink transition hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+            className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F2F3F5] text-ink transition hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
           >
-            <ChevronLeft size={22} aria-hidden="true" />
+            <ChevronLeft size={18} aria-hidden="true" />
           </button>
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-[18px] font-black leading-tight tracking-[-.02em] text-ink sm:text-[20px]">
+            <h1 className="truncate text-[15px] font-bold leading-tight tracking-[-.015em] text-ink sm:text-[17px]">
               {title}
             </h1>
             {nextLabel && (
-              <p className="mt-0.5 truncate text-[13px] text-slate-500">
+              <p className="mt-0.5 truncate text-[11.5px] leading-tight text-slate-500">
                 Next: {nextLabel}
               </p>
             )}
           </div>
-          <span className="shrink-0 rounded-full border border-brand bg-brand-soft/70 px-3.5 py-1 text-[13px] font-bold text-brand-deep">
+          <span className="shrink-0 rounded-full border border-brand bg-white px-3 py-0.5 text-[11.5px] font-bold text-brand-deep">
             Step {stepNumber} of {totalSteps}
           </span>
         </div>
       </div>
 
-      {/* Expandable Trip / Itinerary summary bar */}
-      <div className="bg-canvas px-4 pt-3 sm:px-6">
+      {/* Expandable Trip / Itinerary summary bar (full-bleed white separated by thin grey strips) */}
+      <div className="py-1.5 lg:px-6 lg:pt-3 lg:pb-1">
         <div className="mx-auto max-w-[1140px]">
-          <div className="overflow-hidden rounded-[20px] border border-[#E6E4DF] bg-white shadow-[0_2px_10px_rgba(33,20,10,0.04)]">
+          <div className="overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(33,20,10,0.04)] lg:border lg:border-[#E6E4DF]">
             <button
               type="button"
               onClick={() => setExpanded((prev) => !prev)}
               aria-expanded={expanded}
-              className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-deep sm:px-5"
+              className="flex w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-slate-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-deep sm:px-5"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[15px] font-bold text-ink sm:text-[16px]">
+                <p className="truncate text-[14px] font-bold leading-snug text-ink sm:text-[15px]">
                   {shortMapPlace(pickup)}
                   {dropoff && dropoff !== pickup ? ` → ${shortMapPlace(dropoff)}` : ""}
                 </p>
-                <p className="mt-0.5 truncate text-[13px] text-slate-500">
+                <p className="mt-0.5 truncate text-[12px] text-slate-500">
                   {expanded
                     ? "Itinerary"
                     : `${formatShortDay(date)} · ${formatClock(date, time)} · ${passengers} ${passengers === 1 ? "adult" : "adults"}`}
                 </p>
               </div>
-              <span className="grid size-8 shrink-0 place-items-center rounded-full text-slate-600">
-                {expanded ? <ChevronUp size={20} aria-hidden="true" /> : <ChevronDown size={20} aria-hidden="true" />}
+              <span className="grid size-7 shrink-0 place-items-center rounded-full text-slate-600">
+                {expanded ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
               </span>
             </button>
 
