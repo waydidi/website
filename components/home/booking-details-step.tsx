@@ -217,7 +217,6 @@ export function BookingDetailsStep({
         area={area}
         onEditRoute={onEditRoute}
         onEditTrip={onEditTrip}
-        showMapInItinerary
       />
 
       <div className="mx-auto max-w-[680px] space-y-4 px-4 pt-4 sm:px-6">

@@ -407,13 +407,23 @@ export function BookingResultsMap(props: Props) {
         onEditRoute={props.onEditRoute ?? props.onEdit}
         onEditTrip={props.onEditTrip ?? props.onEdit}
         onVehicleDetails={selected ? () => setInfoId(selected.id) : undefined}
-        showMapInItinerary
-        hideMapOnDesktop
+        showMapInItinerary={false}
       />
 
       <div className="mx-auto grid max-w-[1140px] items-start gap-5 bg-white px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_390px] lg:bg-transparent lg:px-6 lg:pt-3">
-        {/* Main column: Full-width compact white sheet of vehicle cards */}
+        {/* Main column: Mobile A → B map above vehicle cards + compact white vehicle cards */}
         <div className="min-w-0">
+          {(props.quote?.pickup || props.area) && (
+            <div className="mb-2.5 lg:hidden">
+              <RouteMapPanel
+                pickup={props.pickup}
+                dropoff={props.dropoff}
+                quote={props.quote}
+                area={props.area}
+                className="h-[185px] w-full rounded-xl border border-[#E3E5E8] sm:h-[210px]"
+              />
+            </div>
+          )}
           {props.error ? (
             <div className="mb-3 rounded-xl border border-orange-200 bg-brand-soft/80 p-3.5 text-xs text-ink">
               <strong className="block font-bold">We couldn&apos;t calculate this route.</strong>

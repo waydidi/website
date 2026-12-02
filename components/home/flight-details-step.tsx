@@ -143,7 +143,6 @@ export function FlightDetailsStep({
         area={area}
         onEditRoute={onEditRoute}
         onEditTrip={onEditTrip}
-        showMapInItinerary
       />
 
       <div className="mx-auto max-w-[640px] px-4 pt-4 sm:px-6">

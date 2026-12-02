@@ -86,7 +86,7 @@ export function BookingStepHeader({
   onEditRoute,
   onEditTrip,
   onVehicleDetails,
-  showMapInItinerary = true,
+  showMapInItinerary = false,
   hideMapOnDesktop = false,
   defaultExpanded = false,
 }: StepHeaderProps) {

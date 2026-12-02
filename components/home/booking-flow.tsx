@@ -2199,7 +2199,6 @@ export function BookingFlow({
             area={hourlyMap}
             onEditRoute={() => setRouteEditOpen(true)}
             onEditTrip={() => setTripEditOpen(true)}
-            showMapInItinerary
           />
           <div className="mx-auto grid max-w-[1140px] items-start gap-6 px-4 pt-5 sm:px-6 lg:grid-cols-[1fr_420px]">
             {/* Checkout (Payso only — not selectable by client) */}
