@@ -1,8 +1,10 @@
 import { parseRouteStopSnapshots, stopTotalMinor } from "@/lib/route-stops";
 import { getMessages, translate } from "@/lib/i18n";
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import type { BookingExtras } from "@/lib/booking-extras";
 import { childSeatPng, exchangePng, ferryPng, logoPng } from "@/lib/pdf-addon-images";
+import { receiptFontBase64 } from "@/lib/pdf-receipt-font";
 import { offlineConfirmationLabel } from "@/lib/payment-methods";
 
 type Confirmation = {
@@ -29,17 +31,27 @@ function fitText(value: string, font: PDFFont, size: number, maxWidth: number) {
   return `${result.trim()}...`;
 }
 
-// The standard PDF font only covers Latin-1; drop other characters (e.g. Thai) rather than fail.
+// Embeds Noto Sans Thai so both English and Thai customer/location names render cleanly.
 function latin(value: string) {
-  return value.replace(/[^\x20-\x7E\xA0-\xFF]/g, "").replace(/\s+/g, " ").trim();
+  return value.replace(/[^\x20-\x7E\xA0-\xFF\u0E00-\u0E7F]/g, "").replace(/\s+/g, " ").trim();
 }
 
 export async function createConfirmationPdf(booking: Confirmation, extras?: BookingExtras) {
   // No creation/modification time is written: the same booking always makes the same bytes (a download is stable, and a stored copy can be compared).
   const pdf = await PDFDocument.create({ updateMetadata: false });
   const page = pdf.addPage([595, 842]);
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const hasThai = /[\u0E00-\u0E7F]/.test(JSON.stringify(booking) + JSON.stringify(extras ?? null));
+  let regular: PDFFont;
+  let bold: PDFFont;
+  if (hasThai) {
+    pdf.registerFontkit(fontkit);
+    const thaiFontBytes = Uint8Array.from(atob(receiptFontBase64), (c) => c.charCodeAt(0));
+    regular = await pdf.embedFont(thaiFontBytes, { subset: true });
+    bold = regular;
+  } else {
+    regular = await pdf.embedFont(StandardFonts.Helvetica);
+    bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  }
 
   // Header: Waydidi logo above the headline, booking reference on the right.
   page.drawRectangle({ x: 0, y: 714, width: 595, height: 128, color: orange });

@@ -23,11 +23,18 @@ export const metadata: Metadata = { title: "Trip details · Waydidi", robots: { 
 const steps = [
   { key: "confirmed", label: "Booking confirmed" },
   { key: "assigned", label: "Driver assigned" },
-  { key: "trip_started", label: "Driver on the way" },
-  { key: "passenger_verified", label: "On board" },
+  { key: "passenger_verified", label: "Passenger verified" },
+  { key: "trip_started", label: "On the way" },
   { key: "completed", label: "Trip completed" },
 ];
-const stepIndex: Record<string, number> = { assigned: 1, standby: 1, trip_started: 2, passenger_verified: 3, completed: 4 };
+const stepIndex: Record<string, number> = {
+  assigned: 1,
+  going_to_standby: 1,
+  standby: 1,
+  passenger_verified: 2,
+  trip_started: 3,
+  completed: 4,
+};
 
 function Row({ label, value }: { label: string; value: string }) {
   return <div className="flex justify-between gap-6 border-b border-slate-100 py-3 last:border-0"><dt className="text-slate-500">{label}</dt><dd className="text-right font-bold">{value}</dd></div>;

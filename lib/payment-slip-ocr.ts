@@ -1,11 +1,17 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
 import { parseSlipExtraction, SLIP_EXTRACTION_SCHEMA, type SlipExtraction, type SlipMime } from "@/lib/payment-slip-rules";
+import { logActivity } from "@/lib/sales-ai/activity-log";
+import { resolveModels } from "@/lib/sales-ai/model-config";
 
 // Reads a Thai bank-transfer / PromptPay slip with Claude vision into a fixed JSON shape.
-// The model only reads; every approval decision is made by assessSlip() in code.
+// The model only reads; every approval decision is made by code/Owner.
 
 export const SLIP_OCR_MODEL = "claude-opus-5-5";
+
+function slipOcrModel() {
+  return resolveModels(env as unknown as Record<string, string | undefined>).smart || SLIP_OCR_MODEL;
+}
 
 const SYSTEM = `You read Thai bank transfer and PromptPay payment slips for Waydidi Travel's finance team.
 Report exactly what is printed. Never guess a value you cannot read: use null and lower the confidence.
@@ -26,8 +32,10 @@ export const slipOcrConfigured = () => Boolean((env as unknown as Record<string,
 /** Returns the extraction, or throws when the request or its answer fails. */
 export async function readSlip(bytes: Uint8Array, mime: SlipMime, client?: Client): Promise<SlipExtraction> {
   const api = client ?? new Anthropic({ apiKey: (env as unknown as Record<string, string | undefined>).ANTHROPIC_API_KEY, timeout: 60_000, maxRetries: 1 });
+  const model = slipOcrModel();
+  const started = Date.now();
   const response = await api.messages.create({
-    model: SLIP_OCR_MODEL,
+    model,
     max_tokens: 4000,
     system: SYSTEM,
     output_config: { effort: "medium", format: { type: "json_schema", schema: SLIP_EXTRACTION_SCHEMA as unknown as Record<string, unknown> } },
@@ -36,6 +44,17 @@ export async function readSlip(bytes: Uint8Array, mime: SlipMime, client?: Clien
       { type: "text", text: "Read this payment slip." },
     ] }],
   });
+  await logActivity({
+    event: "model_call",
+    status: response.stop_reason === "refusal" || response.stop_reason === "max_tokens" ? "error" : "ok",
+    actor: "slip_ocr",
+    channel: "web",
+    model,
+    latencyMs: Date.now() - started,
+    inputTokens: response.usage?.input_tokens ?? null,
+    outputTokens: response.usage?.output_tokens ?? null,
+    summary: `Slip OCR extraction (${response.stop_reason ?? "end_turn"})`,
+  }).catch(() => undefined);
   if (response.stop_reason === "refusal" || response.stop_reason === "max_tokens") throw new Error(`Slip OCR stopped: ${response.stop_reason}`);
   const text = response.content.find((b) => b.type === "text");
   if (!text || text.type !== "text") throw new Error("Slip OCR returned no answer");

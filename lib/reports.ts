@@ -1,4 +1,5 @@
-import { and, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { env } from "cloudflare:workers";
+import { and, gte, inArray, isNull, lte, or } from "drizzle-orm";
 import { openPii, PII_COLUMNS } from "@/lib/pii";
 import { maskAccount } from "@/lib/driver-bank-rules";
 import { getDb } from "@/db";
@@ -144,15 +145,17 @@ export async function markWeekPaid(driverId: string, week: string, paymentRefere
   const end = new Date(new Date(`${week}T00:00:00Z`).getTime() + 6 * 86_400_000).toISOString().slice(0, 10);
   const group = (await driverPayouts({ from: week, to: end })).find((g) => g.driverId === driverId && g.week === week);
   const trips = group ? group.trips.filter(t=>t.cost!=null && t.status!=="paid") : [];
-  const now = new Date().toISOString(); let updated = 0;
-  for(const trip of trips){
-    if(trip.costSource === "journey") {
-      const rows = await getDb().update(journeyCosts).set({paymentStatus:"paid",updatedBy:adminEmail,updatedAt:now}).where(eq(journeyCosts.id,`${trip.reference}:${trip.leg}`)).returning();updated+=rows.length;
-    } else {
-      const rows = await getDb().update(bookingCosts).set({paymentStatus:"paid",paidAt:now,paymentReference:paymentReference||null,updatedBy:adminEmail,updatedAt:now}).where(eq(bookingCosts.bookingReference,trip.reference)).returning();updated+=rows.length;
-    }
-  }
-  return updated;
+  if (!trips.length) return 0;
+  const now = new Date().toISOString();
+  const ref = paymentReference || null;
+  // Atomic single D1 batch so partial weekly payout updates can never occur.
+  const statements = trips.map((trip) =>
+    trip.costSource === "journey"
+      ? env.DB.prepare("UPDATE journey_costs SET payment_status='paid',updated_by=?,updated_at=? WHERE id=? AND payment_status<>'paid'").bind(adminEmail, now, `${trip.reference}:${trip.leg}`)
+      : env.DB.prepare("UPDATE booking_costs SET payment_status='paid',paid_at=?,payment_reference=?,updated_by=?,updated_at=? WHERE booking_reference=? AND payment_status<>'paid'").bind(now, ref, adminEmail, now, trip.reference)
+  );
+  const results = (await env.DB.batch(statements)) as Array<{ meta?: { changes?: number } }>;
+  return results.reduce((sum: number, r) => sum + (r.meta?.changes ?? 0), 0);
 }
 
 // ---- CSV ----

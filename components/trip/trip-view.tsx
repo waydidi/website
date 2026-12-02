@@ -307,8 +307,9 @@ function LiveMap({ trip, time }: { trip: Trip; time: (value: string) => string }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Google Maps JS objects
   const mapState = useRef<{ map: any; car: any; target: any } | null>(null);
   const [mapsReady, setMapsReady] = useState(false);
-  const target = trip.dropoffPoint;
-  const targetLabel = t("trip.map.dropoff");
+  const isPrePickup = trip.stage === "on_the_way" || trip.stage === "waiting" || trip.stage === "assigned";
+  const target = isPrePickup ? (trip.pickupPoint ?? trip.dropoffPoint) : (trip.dropoffPoint ?? trip.pickupPoint);
+  const targetLabel = isPrePickup ? t("trip.map.pickup") : t("trip.map.dropoff");
 
   useEffect(() => {
     let cancelled = false;
@@ -335,7 +336,7 @@ function LiveMap({ trip, time }: { trip: Trip; time: (value: string) => string }
     if (!mapsReady || !mapRef.current || !window.google?.maps) return;
     const maps = window.google.maps;
     if (!mapState.current) {
-      const map = new maps.Map(mapRef.current, { disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: "cooperative", mapId: "DEMO_MAP_ID" });
+      const map = new maps.Map(mapRef.current, { disableDefaultUI: true, zoomControl: true, clickableIcons: false, gestureHandling: "cooperative" });
       const dot = (fill: string, scale: number) => ({ path: maps.SymbolPath.CIRCLE, fillColor: fill, fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 4, scale });
       mapState.current = {
         map,

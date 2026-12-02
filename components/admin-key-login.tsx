@@ -10,8 +10,10 @@ export function AdminKeyLogin({ configured }: { configured: boolean }) {
   const [mfa, setMfa] = useState(false);
   const [secret, setSecret] = useState<string | null>(null);
   const [code, setCode] = useState("");
-  // On by default: without it the session ends after 8 hours, and after 30 minutes without use (the cause of signing in again and again).
-  const [remember, setRemember] = useState(true);
+  const [useRecovery, setUseRecovery] = useState(false);
+  const [recoveryCode, setRecoveryCode] = useState("");
+  // Default off so Owner sessions expire after 8 hours / 30 minutes idle unless explicitly extended.
+  const [remember, setRemember] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -24,7 +26,7 @@ export function AdminKeyLogin({ configured }: { configured: boolean }) {
       const response = await fetch("/api/admin/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(mfa ? { code, remember } : { username, password: key }),
+        body: JSON.stringify(mfa ? (useRecovery ? { recoveryCode, remember } : { code, remember }) : { username, password: key }),
       });
       if (!response.ok) {
         const result = (await response.json().catch(() => null)) as { error?: string } | null;
@@ -75,8 +77,16 @@ export function AdminKeyLogin({ configured }: { configured: boolean }) {
           </>}
           {mfa && <div>
             {secret && <div className="mb-4 rounded-xl bg-amber-50 p-4"><p>Add this secret to your authenticator app, then enter its six-digit code.</p><code className="mt-2 block break-all select-all">{secret}</code></div>}
-            <label htmlFor="mfa-code" className="text-sm font-bold">Authenticator code</label>
-            <input id="mfa-code" autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value)} className="mt-2 w-full rounded-xl border p-4" />
+            {!useRecovery ? <>
+              <label htmlFor="mfa-code" className="text-sm font-bold">Authenticator code</label>
+              <input id="mfa-code" autoFocus autoComplete="one-time-code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} required value={code} onChange={e=>setCode(e.target.value)} className="mt-2 w-full rounded-xl border p-4" />
+            </> : <>
+              <label htmlFor="recovery-code" className="text-sm font-bold">Backup recovery code</label>
+              <input id="recovery-code" autoFocus autoComplete="off" maxLength={20} required placeholder="XXXXX-XXXXX" value={recoveryCode} onChange={e=>setRecoveryCode(e.target.value)} className="mt-2 w-full rounded-xl border p-4 font-mono uppercase" />
+            </>}
+            {!secret && <button type="button" onClick={() => { setUseRecovery(!useRecovery); setError(""); }} className="mt-2 text-xs font-semibold text-brand hover:underline">
+              {useRecovery ? "Use authenticator code instead" : "Use a backup recovery code"}
+            </button>}
           </div>}
           {/* Asked once with the ID and key; the choice is sent with the authenticator code. */}
           {!mfa && <label className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-700">

@@ -4,13 +4,15 @@ import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
 
 // Must match the Worker connected to this repo in Cloudflare Workers Builds,
-// or every Git build fails before it deploys.
-const WORKER_NAME = "waydidi-website";
+// or every Git build fails before it deploys. Set WAYDIDI_ENV=staging for
+// isolated staging builds/deploys without affecting production defaults.
+const IS_STAGING = process.env.WAYDIDI_ENV === "staging";
+const WORKER_NAME = process.env.WORKER_NAME || (IS_STAGING ? "waydidi-website-staging" : "waydidi-website");
 
-// The production D1 database bound to that Worker as DB. Not a secret: the ID
-// only resolves inside the owning Cloudflare account.
-const D1_DATABASE_NAME = "waydidi-website-db";
-const D1_DATABASE_ID = "604fb8a6-cdac-4b81-9e3b-63e170d23da8";
+// The D1 database bound to the Worker as DB. Not a secret: the ID only resolves
+// inside the owning Cloudflare account.
+const D1_DATABASE_NAME = process.env.D1_DATABASE_NAME || (IS_STAGING ? "waydidi-website-db-staging" : "waydidi-website-db");
+const D1_DATABASE_ID = process.env.D1_DATABASE_ID || (IS_STAGING ? "8a04d1eb-9e98-41fa-8306-38b8e9a6b3c6" : "604fb8a6-cdac-4b81-9e3b-63e170d23da8");
 
 const { d1, r2 } = hostingConfig;
 
