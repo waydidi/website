@@ -100,10 +100,20 @@ export async function requireCustomer(returnTo: string) {
   return customer;
 }
 
-/** Current driver-assignment status per booking reference (active assignments only). */
+/** Current driver-assignment status per booking reference (active assignments, outbound + return legs). */
 export async function driverStatuses(references: string[]) {
   if (!references.length) return new Map<string, string>();
-  const rows = await getDb().select({ reference: bookingAssignments.bookingReference, status: bookingAssignments.currentStatus })
-    .from(bookingAssignments).where(and(inArray(bookingAssignments.bookingReference, references.slice(0, 90)), eq(bookingAssignments.leg,"outbound"), isNull(bookingAssignments.revokedAt)));
-  return new Map(rows.map((row) => [row.reference, row.status]));
+  const rows = await getDb()
+    .select({ reference: bookingAssignments.bookingReference, leg: bookingAssignments.leg, status: bookingAssignments.currentStatus })
+    .from(bookingAssignments)
+    .where(and(inArray(bookingAssignments.bookingReference, references.slice(0, 90)), isNull(bookingAssignments.revokedAt)));
+  const map = new Map<string, string>();
+  for (const row of rows) {
+    const existing = map.get(row.reference);
+    // Show outbound unless outbound is already completed or absent and a return leg is active.
+    if (!existing || (row.leg === "return" && existing === "completed") || row.leg === "outbound") {
+      map.set(row.reference, row.status);
+    }
+  }
+  return map;
 }

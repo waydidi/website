@@ -102,6 +102,7 @@ type NavGroup = NavLink & { children?: NavLink[] };
 const SECTIONS: { title?: string; items: NavGroup[] }[] = [
   { items: [
     { href: "/admin/crm", label: "CRM", icon: Users },
+    { href: "/admin/quotations", label: "Quotations", icon: BookOpen },
     { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
     { href: "/admin/bookings", label: "Bookings", icon: BookOpen, children: [
       { href: "/admin/bookings?type=transfer", label: "Transfer", match: (p, t) => p.startsWith("/admin/bookings") && t !== "hourly" && t !== "tour" },
