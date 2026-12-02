@@ -51,7 +51,6 @@ import { validateBookingReview, type ReviewFieldErrors } from "@/lib/booking-rev
 import { VEHICLES, smallestFittingVehicle, vehicleFits, type VehicleId } from "@/lib/vehicles";
 import { cancellationConfig, cancellationFareMinor, displayCancellationOption, type CancellationConfig, type CancellationOption } from "@/lib/cancellation-options";
 import { recommendVehicles } from "@/lib/vehicle-recommendation";
-import { CancellationChoice } from "./cancellation-choice";
 import { MultiCityForm } from "./multi-city-form";
 import { RouteStopChoice } from "./route-stop-choice";
 import { selectedRouteStopIds, toggleRouteStop, type RouteStopCard, type RouteStopSelection } from "@/lib/route-stop-selection";
@@ -66,6 +65,8 @@ import { HOURLY_AREAS, type HourlyArea } from "@/lib/hourly-areas-data";
 import { hourlyCityAt, HOURLY_VEHICLES } from "@/lib/hourly-policy";
 import { cityOfText } from "@/lib/hourly-area-match";
 import { BookingDetailsStep } from "./booking-details-step";
+import { FlightDetailsStep } from "./flight-details-step";
+import { BookingStepHeader } from "./booking-step-header";
 import { SiteHeader } from "@/components/site-header";
 import { useCurrency } from "@/components/use-currency";
 import { inclusionLines, type Inclusions } from "@/lib/route-inclusions";
@@ -77,7 +78,7 @@ import enMessages from "@/messages/en.json";
 import { I18nProvider, useI18n } from "@/components/i18n-provider";
 import { fullName } from "@/lib/person-name";
 
-type Stage = "search" | "vehicle" | "details" | "payment" | "review" | "confirmation";
+type Stage = "search" | "vehicle" | "flight" | "details" | "payment" | "review" | "confirmation";
 type ServiceType = "transfer" | "hourly";
 export type Booking = {
   pickup: string;
@@ -1456,13 +1457,27 @@ export function BookingFlow({
       dropoff: hourlyQuote?.dropoff ? { lat: hourlyQuote.dropoff.lat, lng: hourlyQuote.dropoff.lng } : dropoffLoc ?? (demoDrop ? { lat: demoDrop.dropoff.latitude, lng: demoDrop.dropoff.longitude } : null),
     };
   }, [serviceType, hourlyQuote, hourlyArea, pickupLoc, dropoffLoc, booking.pickup, booking.dropoff]);
+  const isAirportOrigin = serviceType === "transfer" && isAirportPickup(booking.pickup);
+  const totalSteps = isAirportOrigin ? 4 : 3;
+  const detailsStepNumber = isAirportOrigin ? 3 : 2;
+  const checkoutStepNumber = isAirportOrigin ? 4 : 3;
+  const upgradeCandidate = useMemo(() => {
+    const idx = pricedVehicles.findIndex((v) => v.id === vehicle);
+    if (idx < 0) return null;
+    const next = pricedVehicles.slice(idx + 1).find((v) => v.fits !== false && v.price > chosenVehicle.price);
+    if (!next) return null;
+    const currentPrice = quoteSummary?.prices[chosenVehicle.id]?.total ?? chosenVehicle.price;
+    const nextPrice = quoteSummary?.prices[next.id]?.total ?? next.price;
+    return nextPrice > currentPrice ? { vehicle: next, delta: nextPrice - currentPrice } : null;
+  }, [pricedVehicles, vehicle, chosenVehicle, quoteSummary]);
+
   const mapView = stage === "vehicle" && ((serviceType === "transfer" && (!quoteRequest || demoRoute)) || Boolean(hourlyMap));
   const priceBar =
-    mapView ? null : stage === "vehicle"
+    mapView || stage === "flight" || stage === "details" || stage === "payment" ? null : stage === "vehicle"
       ? {
           label: chosenVehicle.name,
-          action: quoteRequest ? "Request a quote" : "Continue",
-          onClick: () => goToStage("details"),
+          action: quoteRequest ? "Request a quote" : isAirportOrigin ? "Next: Add flight details" : "Next: Passenger details",
+          onClick: () => goToStage(isAirportOrigin ? "flight" : "details"),
           disabled: !chosenVehicle.fits
             ? true
             : quoteRequest
@@ -1471,9 +1486,7 @@ export function BookingFlow({
               ? !fareQuote || routeLoading || (returnTrip && !(returnFareQuote && quoteSummary))
               : !hourlyQuote,
         }
-      : stage === "payment"
-        ? { label: chosenVehicle.name, action: "Review booking", onClick: continueToReview, disabled: !isOnline }
-        : stage === "review" && quoteRequest
+      : stage === "review" && quoteRequest
           ? {
               label: chosenVehicle.name,
               action: serviceType === "hourly" ? (hourlyRequestSubmitted ? "Request received" : "Request a quote") : "Contact us",
@@ -1695,11 +1708,11 @@ export function BookingFlow({
       >
         {stage === "search" ? (
           <SiteHeader overlay />
-        ) : mapView ? null : (
-          <header className="relative z-40 h-[70px] w-full bg-brand text-ink sm:h-[76px]">
-            <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between px-5">
+        ) : (
+          <header className="relative z-40 h-[62px] w-full bg-brand text-ink sm:h-[68px]">
+            <div className="mx-auto flex h-full w-full max-w-[1140px] items-center justify-between px-4 sm:px-6">
               <Link href="/" className="inline-flex text-white" aria-label={t("nav.home")}>
-                <WaydidiLogo className="h-[47px] w-auto sm:h-[43px] sm:w-[112px]" />
+                <WaydidiLogo className="h-[42px] w-auto sm:h-[40px] sm:w-[108px]" />
               </Link>
             </div>
           </header>
@@ -1822,9 +1835,9 @@ export function BookingFlow({
         )}
       </section>
 
-      {stage === "vehicle" && (
+      {["vehicle", "flight", "details", "payment"].includes(stage) && (
         <>
-          {/* "Edit" on the results screen: the homepage search box, without the service tabs. */}
+          {/* "Edit" on the results/step screens: the homepage search box, without the service tabs. */}
           <Sheet open={routeEditOpen} onOpenChange={(open) => { if (!open && (dateOpen || returnDateOpen || peopleOpen)) return; setRouteEditOpen(open); }}>
             <SheetContent
               side="bottom"
@@ -1964,9 +1977,8 @@ export function BookingFlow({
         </SheetContent>
       </Sheet>
 
-      {["details","payment","review"].includes(stage) && <div className="bg-slate-50 px-4 py-5"><CheckoutSummary cancellationOption={cancellationSettings.enabled?effectiveCancellationOption:undefined} fullRefundHours={cancellationSettings.fullRefundHours} booking={booking} vehicle={chosenVehicle.name} returnTrip={returnTrip} returnDate={returnDate} returnTime={returnTime}/></div>}
+      {stage === "review" && <div className="bg-slate-50 px-4 py-5"><CheckoutSummary cancellationOption={cancellationSettings.enabled?effectiveCancellationOption:undefined} fullRefundHours={cancellationSettings.fullRefundHours} booking={booking} vehicle={chosenVehicle.name} returnTrip={returnTrip} returnDate={returnDate} returnTime={returnTime}/></div>}
       {/* Keyed by stage so each step fades in rather than swapping abruptly. */}
-      {stage === "details" && !quoteRequest && <RouteStopChoice offers={routeStopOffers} selected={routeStopIds} onToggle={id => setStopSelection(current => toggleRouteStop(current, routeStopKey, id))} totalMinor={routeStopsTotalMinor} pending={routeStopsPending} error={routeStopsError} />}
       <div key={stage} className="animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none">
       {stage === "vehicle" && (
         (serviceType === "transfer" && (!quoteRequest || demoRoute)) || hourlyMap ? <BookingResultsMap
@@ -1998,6 +2010,7 @@ export function BookingFlow({
           }}
           onRetry={retryRoute}
           passengers={booking.passengers}
+          luggage={booking.luggage}
           onEditTrip={() => setTripEditOpen(true)}
           childSeats={booking.childSeats}
           exchangeStop={exchangeStop}
@@ -2005,7 +2018,9 @@ export function BookingFlow({
           memberTier={memberTier}
           giftVouchers={vouchers}
           onExtrasChange={(extras) => { setExchangeStop(extras.exchangeStop); setFerryHotel(extras.ferryHotelPeople); setBooking((current) => ({ ...current, childSeats: extras.childSeats })); }}
-          onContinue={() => goToStage("details")}
+          totalSteps={totalSteps}
+          nextStepLabel={isAirportOrigin ? "Add flight details" : "Passenger details"}
+          onContinue={() => goToStage(isAirportOrigin ? "flight" : "details")}
         /> : <section className="bg-white">
           <div className="mx-auto max-w-[760px] px-5 py-8 lg:py-12">
             <button
@@ -2078,6 +2093,31 @@ export function BookingFlow({
         </section>
       )}
 
+      {stage === "flight" && (
+        <FlightDetailsStep
+          pickup={booking.pickup}
+          dropoff={booking.dropoff}
+          date={booking.date}
+          time={booking.time}
+          passengers={booking.passengers}
+          luggage={booking.luggage}
+          vehicleName={chosenVehicle.name}
+          flightNumber={booking.flightNumber}
+          onFlightChange={(value) => change("flightNumber", value)}
+          total={quoteRequest && !demoRoute ? "Quote on request" : money(payable)}
+          totalSteps={totalSteps}
+          returnTrip={returnTrip}
+          returnDate={returnDate}
+          returnTime={returnTime}
+          quote={fareQuote}
+          area={hourlyMap}
+          onBack={() => goToStage("vehicle")}
+          onContinue={() => goToStage("details")}
+          onEditRoute={() => setRouteEditOpen(true)}
+          onEditTrip={() => setTripEditOpen(true)}
+        />
+      )}
+
       {stage === "details" && (
         <BookingDetailsStep
           booking={booking}
@@ -2098,37 +2138,82 @@ export function BookingFlow({
             specialRequests: traveller.notes && !current.specialRequests ? traveller.notes : current.specialRequests,
           }))}
           total={quoteRequest && !demoRoute ? "Quote on request" : money(payable)}
-          onBack={() => goToStage("vehicle")}
+          stepNumber={detailsStepNumber}
+          totalSteps={totalSteps}
+          vehicleName={chosenVehicle.name}
+          returnTrip={returnTrip}
+          returnDate={returnDate}
+          returnTime={returnTime}
+          quote={hourlyMap ? null : fareQuote}
+          area={hourlyMap}
+          onEditRoute={() => setRouteEditOpen(true)}
+          onEditTrip={() => setTripEditOpen(true)}
+          cancellationSettings={cancellationSettings}
+          cancellationOption={effectiveCancellationOption}
+          onCancellationChange={(value) => {
+            setCancellationOption(value);
+            setPromo(null);
+            setAutoPromoTried(false);
+          }}
+          baseFare={chosenVehicle.price}
+          onlinePayment={payment === "card"}
+          cancellationNoticeHours={cancellationNoticeHours}
+          upgradeVehicle={upgradeCandidate?.vehicle ?? null}
+          upgradeDelta={upgradeCandidate?.delta ?? 0}
+          onUpgradeVehicle={(id) => setVehicle(id)}
+          routeStopsSlot={!quoteRequest ? <RouteStopChoice offers={routeStopOffers} selected={routeStopIds} onToggle={id => setStopSelection(current => toggleRouteStop(current, routeStopKey, id))} totalMinor={routeStopsTotalMinor} pending={routeStopsPending} error={routeStopsError} /> : null}
+          onBack={() => goToStage(isAirportOrigin ? "flight" : "vehicle")}
           onContinue={continueToPayment}
         />
       )}
-      {stage === "payment" && cancellationSettings.enabled && !quoteRequest && <CancellationChoice config={cancellationSettings} option={effectiveCancellationOption} onChange={value=>{setCancellationOption(value);setPromo(null);setAutoPromoTried(false);}} fare={chosenVehicle.price} online={payment==="card"} hours={cancellationNoticeHours} />}
       {stage === "payment" && (
-        <section className="bg-[#F4F5F7] px-4 py-8 sm:px-6 lg:py-12">
-          <div className="mx-auto grid max-w-[1120px] items-start gap-6 lg:grid-cols-[1fr_440px]">
+        <section className="min-h-[calc(100svh-64px)] bg-canvas pb-24">
+          <BookingStepHeader
+            title="Checkout"
+            nextLabel={quoteRequest ? "Submit request" : "Confirmation"}
+            stepNumber={checkoutStepNumber}
+            totalSteps={totalSteps}
+            onBack={() => goToStage("details")}
+            pickup={booking.pickup}
+            dropoff={hourlyMap ? (booking.dropoff.trim() || booking.pickup) : booking.dropoff}
+            date={booking.date}
+            time={booking.time}
+            passengers={booking.passengers}
+            luggage={booking.luggage}
+            vehicleName={chosenVehicle.name}
+            flightNumber={booking.flightNumber}
+            returnTrip={returnTrip}
+            returnDate={returnDate}
+            returnTime={returnTime}
+            quote={hourlyMap ? null : fareQuote}
+            area={hourlyMap}
+            onEditRoute={() => setRouteEditOpen(true)}
+            onEditTrip={() => setTripEditOpen(true)}
+            showMapInItinerary
+          />
+          <div className="mx-auto grid max-w-[1140px] items-start gap-6 px-4 pt-5 sm:px-6 lg:grid-cols-[1fr_420px]">
             {/* Payment option */}
-            <div className="rounded-2xl bg-white p-5 sm:p-6">
-              <h2 className="flex items-center gap-3 text-[20px] font-semibold text-ink"><Wallet size={22} className="text-slate-600" aria-hidden="true" />{quoteRequest ? "Request your itinerary quote" : "Select payment option"}</h2>
-              {quoteRequest ? <p className="mt-5 text-sm text-slate-600">Operations will confirm your itinerary, availability and price before you choose a payment method.</p> : <div role="radiogroup" aria-label="Payment method" className="mt-5 grid gap-4">
+            <div className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-6">
+              <h2 className="flex items-center gap-3 text-[20px] font-black tracking-[-.02em] text-ink"><Wallet size={22} className="text-brand-deep" aria-hidden="true" />{quoteRequest ? "Request your itinerary quote" : "Checkout & payment"}</h2>
+              {quoteRequest ? <p className="mt-5 text-sm text-slate-600">Operations will confirm your itinerary, availability and price before you choose a payment method.</p> : <div role="radiogroup" aria-label="Payment method" className="mt-5 grid gap-3.5">
                 {([
-                  ["card", "Card or online payment", "You’ll continue to Stripe’s secure page to pay. Waydidi never receives or stores your card details."],
+                  ["card", "Online payment (Card / PromptPay)", "Continue to secure online checkout to complete your payment. Waydidi never stores your card details."],
                   ["cash", "Cash to driver", "Your booking is confirmed now. Pay the driver in Thai baht at pickup."],
                 ] as const).map(([id, label, note]) => {
                   const on = payment === id;
-                  return <div key={id} className={`rounded-2xl border transition-colors ${on ? "border-slate-200 bg-slate-50/70" : "border-slate-200 bg-white"}`}>
-                    <button type="button" role="radio" aria-checked={on} onClick={() => {setPayment(id);if(id==="cash"&&cancellationOption==="non_refundable")setCancellationOption("standard");}} className="flex min-h-[72px] w-full items-center gap-3 px-4 text-left sm:px-5">
+                  return <div key={id} className={`rounded-2xl border-2 transition-colors ${on ? "border-brand bg-brand-wash/45" : "border-[#E6E4DF] bg-white"}`}>
+                    <button type="button" role="radio" aria-checked={on} onClick={() => {setPayment(id);if(id==="cash"&&cancellationOption==="non_refundable")setCancellationOption("standard");}} className="flex min-h-[70px] w-full items-center gap-3 px-4 text-left sm:px-5">
                       <span className={`grid size-5 shrink-0 place-items-center rounded-full border-2 ${on ? "border-brand" : "border-slate-300"}`}>{on && <span className="size-2.5 rounded-full bg-brand" />}</span>
-                      <span className="flex-1 text-[17px] text-ink">{label}</span>
+                      <span className="flex-1 text-[16px] font-bold text-ink">{label}</span>
                       {id === "card"
                         ? <span className="flex items-center gap-1.5" aria-hidden="true">
                             <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] font-black italic tracking-tight text-[#1A1F71]">VISA</span>
                             <span className="flex rounded-md border border-slate-200 bg-white px-2 py-1.5"><span className="size-3.5 rounded-full bg-[#EB001B]" /><span className="-ml-1.5 size-3.5 rounded-full bg-[#F79E1B]/90" /></span>
-                            <span className="hidden rounded-md bg-[#2E77BC] px-2 py-1 text-[11px] font-black text-white sm:inline">AMEX</span>
-                            <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] font-bold text-brand-deep">+ more</span>
+                            <span className="hidden rounded-md bg-[#113566] px-2 py-1 text-[11px] font-black text-white sm:inline">PromptPay</span>
                           </span>
                         : <span className="grid size-9 place-items-center rounded-lg border border-slate-200 bg-white" aria-hidden="true"><span className="grid size-6 place-items-center rounded-full bg-emerald-500 text-[13px] font-black text-white">฿</span></span>}
                     </button>
-                    {on && <p className="flex items-start gap-2 px-4 pb-4 text-[14px] leading-6 text-slate-600 sm:px-5"><ShieldCheck size={18} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />{note}</p>}
+                    {on && <p className="flex items-start gap-2 px-4 pb-4 text-[13px] leading-5 text-slate-600 sm:px-5"><ShieldCheck size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />{note}</p>}
                   </div>;
                 })}
               </div>}
@@ -2147,20 +2232,31 @@ export function BookingFlow({
                   I agree to the <a href="/terms" target="_blank" className="font-semibold text-brand-deep underline underline-offset-2">booking terms</a> and <a href="/refund-policy" target="_blank" className="font-semibold text-brand-deep underline">cancellation policy</a>, and acknowledge the <a href="/privacy" target="_blank" className="font-semibold text-brand-deep underline underline-offset-2">privacy notice</a>.
                 </span>
               </label>
-              {fieldErrors.termsAccepted && <p id="terms-error" role="alert" className="mt-2 text-sm font-semibold text-red-700">{fieldErrors.termsAccepted}</p>}
+              {fieldErrors.termsAccepted && <p id="terms-error" role="alert" className="mt-2 text-sm font-semibold text-danger">{fieldErrors.termsAccepted}</p>}
               {error && (
-                <div role="alert" className="mt-5 rounded-2xl bg-red-50 p-4 text-sm font-semibold text-red-800">
+                <div role="alert" className="mt-5 rounded-2xl bg-danger-soft p-4 text-sm font-semibold text-danger">
                   <p>{error}</p>
                   <div className="mt-3 flex flex-wrap gap-2">
-                    <button type="button" onClick={continueToReview} disabled={!isOnline} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-4 text-white disabled:opacity-50"><RefreshCw size={16} /> Review again</button>
-                    <button type="button" onClick={() => { setError(""); goToStage("vehicle"); }} className="min-h-11 rounded-full border border-red-200 bg-white px-4 text-red-800">Review trip</button>
+                    <button type="button" onClick={continueToReview} disabled={!isOnline} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-4 text-white disabled:opacity-50"><RefreshCw size={16} /> Review summary</button>
+                    <button type="button" onClick={() => { setError(""); goToStage("vehicle"); }} className="min-h-11 rounded-full border border-red-200 bg-white px-4 text-danger">Change ride</button>
                   </div>
                 </div>
               )}
-              <button onClick={continueToReview} disabled={!isOnline} className="mt-5 flex h-12 w-full items-center justify-center rounded-xl bg-brand text-[16px] font-bold text-white hover:bg-brand-deep disabled:opacity-60">
-                {quoteRequest ? "Review booking" : `Review booking | ${money(payable)}`}
+              <button
+                type="button"
+                onClick={quoteRequest ? (serviceType === "hourly" ? () => void submitHourlyRequest() : continueToReview) : confirmBooking}
+                disabled={loading || !isOnline || (quoteRequest && serviceType === "hourly" && hourlyRequestSubmitted)}
+                className="mt-5 flex min-h-[52px] w-full items-center justify-center rounded-full bg-brand text-[16px] font-black text-ink shadow-md shadow-orange-950/10 transition hover:bg-brand-hover disabled:opacity-55"
+              >
+                {quoteRequest
+                  ? (hourlyRequestSubmitted ? "Quote request sent" : loading ? "Sending…" : "Submit quote request")
+                  : loading
+                    ? "Starting secure checkout…"
+                    : payment === "cash"
+                      ? `Confirm booking · ${money(payable)}`
+                      : `Pay now · ${money(payable)}`}
               </button>
-              <button onClick={() => goToStage("details")} className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-600"><ArrowLeft size={17} /> Back to details</button>
+              <button type="button" onClick={() => goToStage("details")} className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-ink"><ArrowLeft size={17} /> Back to passenger details</button>
             </div>
 
             <div className="grid gap-6 lg:sticky lg:top-6">
