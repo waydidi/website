@@ -203,10 +203,11 @@ export default function DriverTripClient({ token: initialToken }: { token: strin
   const gpsSeq = useRef(0);
   const lastGpsSent = useRef(0);
 
-  // Live GPS breadcrumb streaming while driver is en-route or on-trip (feeds live customer map, ETA & deviation alerts).
+  // Live GPS breadcrumb streaming while driver is on an active passenger trip (feeds live customer map, ETA & deviation alerts).
+  // Kept off prior to pickup (going_to_standby/standby) so only step-camera evidence photos carry GPS before the passenger boards.
   useEffect(() => {
     const activeStatus = trip?.assignment.currentStatus;
-    if (!activeStatus || !["going_to_standby", "standby", "passenger_verified", "trip_started", "passenger_picked_up"].includes(activeStatus)) return;
+    if (!activeStatus || !["trip_started", "passenger_picked_up"].includes(activeStatus)) return;
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
