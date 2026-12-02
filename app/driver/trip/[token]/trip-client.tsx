@@ -200,6 +200,39 @@ export default function DriverTripClient({ token: initialToken }: { token: strin
   const [clock, setClock] = useState(() => Date.now());
   const sending = useRef(false);
   const volatileStep = useRef<QueuedDriverStep | null>(null);
+  const gpsSeq = useRef(0);
+  const lastGpsSent = useRef(0);
+
+  // Live GPS breadcrumb streaming while driver is en-route or on-trip (feeds live customer map, ETA & deviation alerts).
+  useEffect(() => {
+    const activeStatus = trip?.assignment.currentStatus;
+    if (!activeStatus || !["going_to_standby", "standby", "passenger_verified", "trip_started", "passenger_picked_up"].includes(activeStatus)) return;
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const nowMs = Date.now();
+        if (nowMs - lastGpsSent.current < 15_000) return;
+        if (!Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy > 500) return;
+        lastGpsSent.current = nowMs;
+        gpsSeq.current += 1;
+        fetch("/api/driver/location", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...driverHeaders() },
+          body: JSON.stringify({
+            token: initialToken,
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracyMetres: Math.round(pos.coords.accuracy),
+            clientTimestamp: new Date(nowMs).toISOString(),
+            sequenceNumber: gpsSeq.current,
+          }),
+        }).catch(() => undefined);
+      },
+      () => undefined,
+      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 15_000 },
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [trip?.assignment.currentStatus, initialToken]);
   // After the Drop the link goes to "กรอกข้อมูลบัญชี" until the bank details are in: auto → form; done → the tick
   // after "ส่งข้อมูล"; edit → the form again from the tick; closed → back to the trip page.
   const [payoutStage, setPayoutStage] = useState<"auto" | "done" | "edit" | "closed">("auto");

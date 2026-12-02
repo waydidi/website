@@ -1,5 +1,7 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import fontkit from "@pdf-lib/fontkit";
 import { logoPng } from "@/lib/pdf-addon-images";
+import { receiptFontBase64 } from "@/lib/pdf-receipt-font";
 import { PDF_IMAGE_MAX_BYTES, PDF_IMAGE_MAX_PER_FILE, PDF_IMAGE_MAX_REDIRECTS, imageHeader, imageWithinLimits, pdfImageUrl, readCapped } from "@/lib/pdf-image-policy";
 import type { TripSnapshot } from "@/lib/smart-trips";
 
@@ -11,8 +13,8 @@ const pale = rgb(1, 0.965, 0.91);
 
 const hhmm = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const longDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "Date to be confirmed");
-// Standard PDF fonts cover Latin-1 only; drop other characters rather than fail.
-const latin = (v: string) => v.replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF]/g, "").replace(/\s+/g, " ").trim();
+// Embedded Noto Sans Thai preserves both English and Thai itinerary titles/addresses.
+const latin = (v: string | null | undefined) => String(v ?? "").replace(/[–—]/g, "-").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[^\x20-\x7E\xA0-\xFF\u0E00-\u0E7F]/g, "").replace(/\s+/g, " ").trim();
 
 function wrap(text: string, font: PDFFont, size: number, width: number) {
   const words = latin(text).split(" "); const lines: string[] = []; let cur = "";
@@ -59,9 +61,11 @@ async function image(pdf: PDFDocument, url: string | null, origin: string): Prom
 export async function createTripPdf(s: TripSnapshot, origin: string, preparedBy: string | null, dayNumber?: number) {
   // No creation time inside: the same version always makes the same file (the customer's and the Admin download match).
   const pdf = await PDFDocument.create({ updateMetadata: false });
+  pdf.registerFontkit(fontkit);
   pdf.setTitle(`${latin(s.title)} - ${s.ref}`);
-  const regular = await pdf.embedFont(StandardFonts.Helvetica);
-  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const thaiFontBytes = Uint8Array.from(atob(receiptFontBase64), (c) => c.charCodeAt(0));
+  const regular = await pdf.embedFont(thaiFontBytes, { subset: true });
+  const bold = regular;
   const logo = await pdf.embedPng(logoPng);
   const W = 595, H = 842, M = 48;
   let page: PDFPage = pdf.addPage([W, H]);
