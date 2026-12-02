@@ -4,24 +4,28 @@ import { useState } from "react";
 import { CarFront, ChevronDown, ChevronLeft, ChevronUp, Plane, Users } from "lucide-react";
 import { RouteMapPanel, shortMapPlace, type CleanMapArea, type CleanMapQuote } from "./route-map-panel";
 
+const SHORT_DAY_FMT = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "Asia/Bangkok",
+});
+
+const CLOCK_FMT = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Asia/Bangkok",
+});
+
 function formatShortDay(date: string) {
   if (!date) return "";
-  return new Date(`${date}T12:00:00+07:00`).toLocaleDateString("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    timeZone: "Asia/Bangkok",
-  });
+  return SHORT_DAY_FMT.format(new Date(`${date}T12:00:00+07:00`));
 }
 
 function formatClock(date: string, time: string, addMinutes = 0) {
   if (!date || !time) return time || "";
   const ms = new Date(`${date}T${time}:00+07:00`).getTime() + addMinutes * 60_000;
-  return new Date(ms).toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: "Asia/Bangkok",
-  });
+  return CLOCK_FMT.format(new Date(ms));
 }
 
 function splitPlace(value: string) {
@@ -52,6 +56,7 @@ export type StepHeaderProps = {
   onEditTrip?: () => void;
   onVehicleDetails?: () => void;
   showMapInItinerary?: boolean;
+  hideMapOnDesktop?: boolean;
   defaultExpanded?: boolean;
 };
 
@@ -82,6 +87,7 @@ export function BookingStepHeader({
   onEditTrip,
   onVehicleDetails,
   showMapInItinerary = true,
+  hideMapOnDesktop = false,
   defaultExpanded = false,
 }: StepHeaderProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -227,7 +233,7 @@ export function BookingStepHeader({
 
                 {/* Embedded clean A → B Map (Waydidi pins, NO traffic colors) */}
                 {showMapInItinerary && (quote?.pickup || area) && (
-                  <div className="mt-4">
+                  <div className={hideMapOnDesktop ? "mt-4 lg:hidden" : "mt-4"}>
                     <RouteMapPanel
                       pickup={pickup}
                       dropoff={dropoff}

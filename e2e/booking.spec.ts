@@ -46,10 +46,12 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 f
   await page.getByRole("textbox", { name: /Mobile number/i }).fill("81 234 5678");
   await page.getByRole("textbox", { name: "Email address" }).fill("test@example.com");
 
-  // Step 3 → Step 4: Checkout
+  // Step 3 → Step 4: Checkout (Payso only, not client-selectable)
   await page.getByRole("button", { name: "Next: Payment" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Checkout" })).toBeVisible();
   await expect(page.getByText("Step 4 of 4")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Checkout · Payso" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Payment method" })).toHaveCount(0);
 });
 
 test("manage booking page loads", async ({ page }) => {

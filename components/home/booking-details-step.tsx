@@ -42,9 +42,22 @@ type Traveller = { id: string; name: string; surname: string; email: string | nu
 
 const DIAL_CODES = COUNTRIES;
 
+const DEADLINE_DAY_FMT = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "Asia/Bangkok",
+});
+
+const DEADLINE_CLOCK_FMT = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Asia/Bangkok",
+});
+
 function Flag({ country, size }: { country: string; size: number }) {
-  // eslint-disable-next-line @next/next/no-img-element -- tiny local SVG, as in the locale picker
   return (
+    // eslint-disable-next-line @next/next/no-img-element -- tiny local SVG, as in the locale picker
     <img
       src={`/flags/${country}.svg`}
       alt=""
@@ -66,9 +79,7 @@ function formatDeadline(date: string, time: string, minusMinutes: number) {
   if (!date || !time) return "";
   const ms = new Date(`${date}T${time}:00+07:00`).getTime() - minusMinutes * 60_000;
   const d = new Date(ms);
-  const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "Asia/Bangkok" });
-  const clock = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Bangkok" });
-  return `${day} · ${clock}`;
+  return `${DEADLINE_DAY_FMT.format(d)} · ${DEADLINE_CLOCK_FMT.format(d)}`;
 }
 
 const field = (invalid: boolean) =>
@@ -720,9 +731,10 @@ export function BookingDetailsStep({
                   {upgradeVehicle.image ? (
                     <Image
                       src={upgradeVehicle.image}
-                      alt=""
+                      alt={upgradeVehicle.name}
                       width={180}
                       height={110}
+                      loading="eager"
                       unoptimized
                       className="max-h-[54px] w-full object-contain"
                     />

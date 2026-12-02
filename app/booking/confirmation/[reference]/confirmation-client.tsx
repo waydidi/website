@@ -9,7 +9,7 @@ import { finishBookingFunnel } from "@/lib/booking-funnel-client";
 import { isCommittedStatus } from "@/lib/booking-status";
 import { Check, Clock3, Download, Mail, RotateCw, XCircle, Navigation } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { PARTIAL_REFUND_HOURS } from "@/lib/refund-policy";
 
@@ -343,6 +343,7 @@ export default function ConfirmationClient({
               customerName={booking.customerName}
               customerPhone={booking.customerPhone}
               reference={booking.reference}
+              autoRedirect={booking.status === "confirmed"}
             />
           )}
         </div>
@@ -358,15 +359,18 @@ function AccountPrompt({
   customerName,
   customerPhone,
   reference,
+  autoRedirect,
 }: {
   email: string;
   customerName: string;
   customerPhone: string;
   reference: string;
+  autoRedirect: boolean;
 }) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(10);
-  const [autoPaused, setAutoPaused] = useState(false);
+  const [autoPaused, setAutoPaused] = useState(() => !autoRedirect);
+  const redirectedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -387,6 +391,8 @@ function AccountPrompt({
   const targetUrl = signedIn ? tripPath : `/account/sign-in?next=${encodeURIComponent(tripPath)}`;
 
   const prepareAndGo = useCallback(() => {
+    if (redirectedRef.current) return;
+    redirectedRef.current = true;
     if (!signedIn) {
       const { name, surname } = splitFullName(customerName);
       saveBookingSignInPrefill({ email, name, surname, phone: customerPhone, reference });

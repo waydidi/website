@@ -408,6 +408,7 @@ export function BookingResultsMap(props: Props) {
         onEditTrip={props.onEditTrip ?? props.onEdit}
         onVehicleDetails={selected ? () => setInfoId(selected.id) : undefined}
         showMapInItinerary
+        hideMapOnDesktop
       />
 
       <div className="mx-auto grid max-w-[1140px] items-start gap-6 px-4 pt-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_390px]">

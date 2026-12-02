@@ -42,13 +42,22 @@ test("isAirportPickup detects every Thai and international airport origin and ex
   }
 });
 
-test("route map and booking results remove traffic color overlays and preserve A-to-B pins", async () => {
+test("route map and booking results remove traffic color overlays, cache map engine, and preserve A-to-B pins", async () => {
   const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
   const mapSrc = await readFile(`${root}/components/home/route-map-panel.tsx`, "utf8");
   assert.doesNotMatch(resultsSrc, /TRAFFIC_COLORS|\/api\/route-traffic/);
   assert.doesNotMatch(mapSrc, /TRAFFIC_COLORS|\/api\/route-traffic/);
+  assert.match(mapSrc, /ensureMapEngine/);
+  assert.match(mapSrc, /invalidateSize\(\)/);
   assert.match(mapSrc, /waydidiPickupPin/);
   assert.match(mapSrc, /waydidiDropoffPin/);
+});
+
+test("Step 4 checkout is Payso-only (not client-selectable) and skips flight step if origin changes to non-airport", async () => {
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+  assert.match(flowSrc, /Checkout · Payso/);
+  assert.doesNotMatch(flowSrc, /role="radiogroup" aria-label="Payment method"/);
+  assert.match(flowSrc, /stage === "flight" && !isAirportOrigin/);
 });
 
 test("flight details step includes Skip flight tracking bottom sheet and average stats bar table", async () => {

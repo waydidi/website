@@ -29,6 +29,8 @@ export type CleanMapArea = {
   dropoff?: { lat: number; lng: number } | null;
 };
 
+type MapEngine = "idle" | "google" | "leaflet";
+
 const MAP_FONT = `-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
 
 const escapeHtml = (value: string) =>
@@ -79,7 +81,7 @@ function htmlOverlay(maps: any, map: any, position: any, html: string, anchor: "
       this.div = document.createElement("div");
       this.div.style.position = "absolute";
       this.div.innerHTML = html;
-      this.getPanes().floatPane.appendChild(this.div);
+      this.getPanes()?.floatPane.appendChild(this.div);
     }
     draw() {
       const point = this.getProjection()?.fromLatLngToDivPixel(position);
@@ -140,6 +142,53 @@ export function loadLeaflet() {
   return leafletPromise;
 }
 
+// Session-level singleton so /api/maps/config and map scripts are fetched at most once across steps.
+let resolvedEngine: MapEngine = "idle";
+let enginePromise: Promise<MapEngine> | null = null;
+
+function ensureMapEngine(): Promise<MapEngine> {
+  if (resolvedEngine !== "idle") return Promise.resolve(resolvedEngine);
+  if (typeof window !== "undefined" && window.google?.maps) {
+    resolvedEngine = "google";
+    return Promise.resolve("google");
+  }
+  enginePromise ??= (async (): Promise<MapEngine> => {
+    try {
+      const response = await fetch("/api/maps/config", { cache: "no-store" });
+      const { apiKey } = (await response.json()) as { apiKey?: string };
+      if (!apiKey) {
+        await loadLeaflet();
+        resolvedEngine = "leaflet";
+        return "leaflet";
+      }
+      await new Promise<void>((resolve, reject) => {
+        if (window.google?.maps) return resolve();
+        const existing = document.querySelector<HTMLScriptElement>("script[data-waydidi-google-maps]");
+        if (existing) {
+          existing.addEventListener("load", () => resolve(), { once: true });
+          existing.addEventListener("error", () => reject(new Error("Google Maps failed")), { once: true });
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=geometry&v=weekly`;
+        script.async = true;
+        script.dataset.waydidiGoogleMaps = "true";
+        script.addEventListener("load", () => resolve(), { once: true });
+        script.addEventListener("error", () => reject(new Error("Google Maps failed")), { once: true });
+        document.head.appendChild(script);
+      });
+      resolvedEngine = "google";
+      return "google";
+    } catch {
+      enginePromise = null;
+      await loadLeaflet();
+      resolvedEngine = "leaflet";
+      return "leaflet";
+    }
+  })();
+  return enginePromise;
+}
+
 /**
  * Clean A → B route map with Waydidi's teardrop pins and a solid brand route line
  * (explicitly without live traffic overlay colors). Supports Google Maps with automatic
@@ -164,41 +213,32 @@ export function RouteMapPanel({
 }) {
   const { t } = useI18n();
   const mapRef = useRef<HTMLDivElement>(null);
-  const [mapReady, setMapReady] = useState(false);
-  const [leafletReady, setLeafletReady] = useState(false);
+  const [engine, setEngine] = useState<MapEngine>(() =>
+    resolvedEngine !== "idle" ? resolvedEngine : "idle",
+  );
 
   useEffect(() => {
-    let cancelled = false;
-    async function load() {
-      if (window.google?.maps) {
-        setMapReady(true);
-        return;
-      }
-      const response = await fetch("/api/maps/config", { cache: "no-store" });
-      const { apiKey } = (await response.json()) as { apiKey?: string };
-      if (cancelled) return;
-      if (!apiKey) {
-        await loadLeaflet();
-        if (!cancelled) setLeafletReady(true);
-        return;
-      }
-      const existing = document.querySelector<HTMLScriptElement>("script[data-waydidi-google-maps]");
-      if (existing) {
-        existing.addEventListener("load", () => !cancelled && setMapReady(true), { once: true });
-        return;
-      }
-      const script = document.createElement("script");
-      script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=geometry&v=weekly`;
-      script.async = true;
-      script.dataset.waydidiGoogleMaps = "true";
-      script.addEventListener("load", () => !cancelled && setMapReady(true), { once: true });
-      document.head.appendChild(script);
-    }
-    load().catch(() => undefined);
+    if (engine !== "idle") return;
+    let alive = true;
+    ensureMapEngine()
+      .then((next) => {
+        if (alive) setEngine(next);
+      })
+      .catch(() => undefined);
     return () => {
-      cancelled = true;
+      alive = false;
     };
-  }, []);
+  }, [engine]);
+
+  const pickupLat = quote?.pickup?.latitude ?? null;
+  const pickupLng = quote?.pickup?.longitude ?? null;
+  const dropoffLat = quote?.dropoff?.latitude ?? null;
+  const dropoffLng = quote?.dropoff?.longitude ?? null;
+  const encodedPolyline = quote?.encodedPolyline ?? "";
+  const pathKey = quote?.path ? `${quote.path.length}:${quote.path[0]?.[0] ?? ""}` : "";
+  const areaKey = area
+    ? `${area.name}|${area.pickup?.lat ?? ""},${area.pickup?.lng ?? ""}|${area.dropoff?.lat ?? ""},${area.dropoff?.lng ?? ""}`
+    : "";
 
   const travelMinutes = quote ? quote.averageDurationMinutes ?? quote.durationSeconds / 60 : null;
   const travelText =
@@ -216,13 +256,16 @@ export function RouteMapPanel({
       ? `<div style="white-space:nowrap;border-radius:999px;background:#21140A;padding:5px 12px;font:600 12px/1.2 ${MAP_FONT};color:#FFFFFF;box-shadow:0 4px 12px rgba(0,0,0,.2)">${escapeHtml(travelText)} · ${escapeHtml(t("results.km", { km: (quote.distanceMeters / 1000).toFixed(1) }))}</div>`
       : "";
 
+  const pickupLabel = shortMapPlace(pickup);
+  const dropoffLabel = shortMapPlace(dropoff);
+
   // Google Maps renderer (no traffic colors).
   useEffect(() => {
-    if (!mapReady || !mapRef.current || !window.google?.maps) return;
+    if (engine !== "google" || !mapRef.current || !window.google?.maps) return;
     const maps = window.google.maps;
 
-    if (mode === "meeting_point" && quote?.pickup) {
-      const center = { lat: quote.pickup.latitude, lng: quote.pickup.longitude };
+    if (mode === "meeting_point" && pickupLat != null && pickupLng != null) {
+      const center = { lat: pickupLat, lng: pickupLng };
       const map = new maps.Map(mapRef.current, {
         center,
         zoom: 15,
@@ -264,10 +307,10 @@ export function RouteMapPanel({
       );
       const overlays = [
         ...(dropoffPoint
-          ? [htmlOverlay(maps, map, new maps.LatLng(dropoffPoint), waydidiDropoffPin(shortMapPlace(dropoff)), "point")]
+          ? [htmlOverlay(maps, map, new maps.LatLng(dropoffPoint), waydidiDropoffPin(dropoffLabel), "point")]
           : []),
         ...(pickupPoint
-          ? [htmlOverlay(maps, map, new maps.LatLng(pickupPoint), waydidiPickupPin(shortMapPlace(pickup)), "point")]
+          ? [htmlOverlay(maps, map, new maps.LatLng(pickupPoint), waydidiPickupPin(pickupLabel), "point")]
           : []),
       ];
       const bounds = new maps.LatLngBounds();
@@ -281,19 +324,19 @@ export function RouteMapPanel({
       };
     }
 
-    if (!quote?.pickup || !quote.dropoff) return;
+    if (pickupLat == null || pickupLng == null || dropoffLat == null || dropoffLng == null) return;
     const map = new maps.Map(mapRef.current, {
       disableDefaultUI: true,
       clickableIcons: false,
       gestureHandling: "cooperative",
       styles: GREY_MAP,
     });
-    const pickupCoord = { lat: quote.pickup.latitude, lng: quote.pickup.longitude };
-    const dropoffCoord = { lat: quote.dropoff.latitude, lng: quote.dropoff.longitude };
+    const pickupCoord = { lat: pickupLat, lng: pickupLng };
+    const dropoffCoord = { lat: dropoffLat, lng: dropoffLng };
     const route =
-      quote.encodedPolyline && maps.geometry?.encoding
-        ? maps.geometry.encoding.decodePath(quote.encodedPolyline)
-        : quote.path?.length
+      encodedPolyline && maps.geometry?.encoding
+        ? maps.geometry.encoding.decodePath(encodedPolyline)
+        : quote?.path?.length
           ? quote.path.map(([lat, lng]) => new maps.LatLng(lat, lng))
           : [new maps.LatLng(pickupCoord), new maps.LatLng(dropoffCoord)];
 
@@ -302,8 +345,8 @@ export function RouteMapPanel({
       new maps.Polyline({ map, path: route, strokeColor: ROUTE_STROKE, strokeOpacity: 1, strokeWeight: 5 }),
     ];
     const overlays = [
-      htmlOverlay(maps, map, new maps.LatLng(dropoffCoord), waydidiDropoffPin(shortMapPlace(dropoff)), "point"),
-      htmlOverlay(maps, map, new maps.LatLng(pickupCoord), waydidiPickupPin(shortMapPlace(pickup)), "point"),
+      htmlOverlay(maps, map, new maps.LatLng(dropoffCoord), waydidiDropoffPin(dropoffLabel), "point"),
+      htmlOverlay(maps, map, new maps.LatLng(pickupCoord), waydidiPickupPin(pickupLabel), "point"),
     ];
     const middle =
       routeBadge && routeMidpoint(route.map((pt: any) => [pt.lat(), pt.lng()] as [number, number]));
@@ -319,15 +362,16 @@ export function RouteMapPanel({
       overlays.forEach((o) => o.setMap(null));
       lines.forEach((l) => l.setMap(null));
     };
-  }, [mapReady, quote, area, pickup, dropoff, mode, meetingPointLabel, routeBadge]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on primitive geometry values for map stability
+  }, [engine, mode, pickupLat, pickupLng, dropoffLat, dropoffLng, encodedPolyline, pathKey, areaKey, pickupLabel, dropoffLabel, meetingPointLabel, routeBadge]);
 
   // Free Leaflet/OSM fallback renderer (no traffic colors).
   useEffect(() => {
     const L = (window as any).L;
-    if (!leafletReady || !L || !mapRef.current) return;
+    if (engine !== "leaflet" || !L || !mapRef.current) return;
 
-    if (mode === "meeting_point" && quote?.pickup) {
-      const center: [number, number] = [quote.pickup.latitude, quote.pickup.longitude];
+    if (mode === "meeting_point" && pickupLat != null && pickupLng != null) {
+      const center: [number, number] = [pickupLat, pickupLng];
       const map = L.map(mapRef.current, { zoomControl: false, attributionControl: true }).setView(center, 15);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
       const tiles = map.getPane("tilePane");
@@ -336,7 +380,9 @@ export function RouteMapPanel({
         icon: L.divIcon({ className: "", html: meetingPointPin(meetingPointLabel), iconSize: [0, 0] }),
         interactive: false,
       }).addTo(map);
+      const raf = requestAnimationFrame(() => map.invalidateSize());
       return () => {
+        cancelAnimationFrame(raf);
         map.remove();
       };
     }
@@ -366,7 +412,7 @@ export function RouteMapPanel({
       const bounds = shape.getBounds();
       if (dropoffPoint) {
         L.marker([dropoffPoint.lat, dropoffPoint.lng], {
-          icon: icon(waydidiDropoffPin(shortMapPlace(dropoff))),
+          icon: icon(waydidiDropoffPin(dropoffLabel)),
           interactive: false,
           zIndexOffset: 500,
         }).addTo(map);
@@ -374,24 +420,26 @@ export function RouteMapPanel({
       }
       if (pickupPoint) {
         L.marker([pickupPoint.lat, pickupPoint.lng], {
-          icon: icon(waydidiPickupPin(shortMapPlace(pickup))),
+          icon: icon(waydidiPickupPin(pickupLabel)),
           interactive: false,
           zIndexOffset: 1000,
         }).addTo(map);
         bounds.extend([pickupPoint.lat, pickupPoint.lng]);
       }
       map.fitBounds(bounds, { paddingTopLeft: [32, 48], paddingBottomRight: [32, 24] });
+      const raf = requestAnimationFrame(() => map.invalidateSize());
       return () => {
+        cancelAnimationFrame(raf);
         map.remove();
       };
     }
 
-    if (!quote?.pickup || !quote.dropoff) return;
-    const pickupCoord: [number, number] = [quote.pickup.latitude, quote.pickup.longitude];
-    const dropoffCoord: [number, number] = [quote.dropoff.latitude, quote.dropoff.longitude];
-    const path: [number, number][] = quote.encodedPolyline
-      ? decodePolyline(quote.encodedPolyline)
-      : quote.path?.length
+    if (pickupLat == null || pickupLng == null || dropoffLat == null || dropoffLng == null) return;
+    const pickupCoord: [number, number] = [pickupLat, pickupLng];
+    const dropoffCoord: [number, number] = [dropoffLat, dropoffLng];
+    const path: [number, number][] = encodedPolyline
+      ? decodePolyline(encodedPolyline)
+      : quote?.path?.length
         ? quote.path
         : [pickupCoord, dropoffCoord];
 
@@ -404,8 +452,8 @@ export function RouteMapPanel({
     L.polyline(path, { color: ROUTE_STROKE, weight: 5, opacity: 1, lineCap: "round", lineJoin: "round" }).addTo(map);
 
     const icon = (html: string) => L.divIcon({ className: "", html, iconSize: [0, 0] });
-    L.marker(dropoffCoord, { icon: icon(waydidiDropoffPin(shortMapPlace(dropoff))), interactive: false, zIndexOffset: 500 }).addTo(map);
-    L.marker(pickupCoord, { icon: icon(waydidiPickupPin(shortMapPlace(pickup))), interactive: false, zIndexOffset: 1000 }).addTo(map);
+    L.marker(dropoffCoord, { icon: icon(waydidiDropoffPin(dropoffLabel)), interactive: false, zIndexOffset: 500 }).addTo(map);
+    L.marker(pickupCoord, { icon: icon(waydidiPickupPin(pickupLabel)), interactive: false, zIndexOffset: 1000 }).addTo(map);
     const middle = routeBadge && routeMidpoint(path);
     if (middle) {
       L.marker(middle, {
@@ -416,10 +464,13 @@ export function RouteMapPanel({
     }
     const routeBounds = L.latLngBounds([...path, pickupCoord, dropoffCoord]);
     map.fitBounds(routeBounds, { paddingTopLeft: [48, 56], paddingBottomRight: [48, 28] });
+    const raf = requestAnimationFrame(() => map.invalidateSize());
     return () => {
+      cancelAnimationFrame(raf);
       map.remove();
     };
-  }, [leafletReady, quote, area, pickup, dropoff, mode, meetingPointLabel, routeBadge]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on primitive geometry values for map stability
+  }, [engine, mode, pickupLat, pickupLng, dropoffLat, dropoffLng, encodedPolyline, pathKey, areaKey, pickupLabel, dropoffLabel, meetingPointLabel, routeBadge]);
 
   return (
     <div className={`relative overflow-hidden rounded-2xl bg-[#EDEDED] ${className}`}>
