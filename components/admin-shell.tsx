@@ -136,6 +136,8 @@ const SECTIONS: { title?: string; items: NavGroup[] }[] = [
   ] },
   { title: "Operations", items: [
     { href: "/admin/operations", label: "Dispatch center", icon: MapPinned },
+    { href: "/admin/cost-approvals", label: "Cost approvals", icon: BarChart3 },
+    { href: "/admin/vehicles", label: "Vehicles", icon: Route },
     { href: "/admin/chat", label: "Website chat", icon: Users },
     { href: "/admin/ai-activity", label: "AI activity", icon: MessageCircle },
     { href: "/admin/delivery-reviews", label: "Delivery reviews", icon: MessageCircle },
