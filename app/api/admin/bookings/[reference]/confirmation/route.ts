@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { bookings } from "@/db/schema";
 import { getWaydidiAdmin } from "@/lib/admin";
+import { isCommittedStatus } from "@/lib/booking-status";
 import { bookingExtras } from "@/lib/booking-extras";
 import { createConfirmationPdf, confirmationPdfName } from "@/lib/confirmation-pdf";
 import { sendConfirmationEmail } from "@/lib/email";
@@ -20,6 +21,7 @@ export async function GET(_request: Request, context: { params: Promise<{ refere
   const { reference } = await context.params;
   const booking = await load(reference);
   if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+  if (!isCommittedStatus(booking.status)) return NextResponse.json({ error: "Confirmation PDF is only available for confirmed or completed bookings." }, { status: 409 });
   const pdf = await createConfirmationPdf(booking, await bookingExtras(booking));
   return new Response(new Blob([new Uint8Array(pdf)], { type: "application/pdf" }), { headers: {
     "Content-Type": "application/pdf",
@@ -35,6 +37,7 @@ export async function POST(request: Request, context: { params: Promise<{ refere
   const { reference } = await context.params;
   const booking = await load(reference);
   if (!booking) return NextResponse.json({ error: "Booking not found." }, { status: 404 });
+  if (!isCommittedStatus(booking.status)) return NextResponse.json({ error: "Confirmation PDF is only available for confirmed or completed bookings." }, { status: 409 });
   const extras = await bookingExtras(booking);
   const pdf = await createConfirmationPdf(booking, extras);
   const email = await sendConfirmationEmail({

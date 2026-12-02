@@ -4,13 +4,15 @@ import { validWhatsappSignature, whatsappConfigured } from "@/lib/channels";
 import { logActivity } from "@/lib/sales-ai/activity-log";
 import { recordDeliveryStatus, recordWhatsappMedia } from "@/lib/sales-ai/channel-events";
 import { whatsappMediaRef } from "@/lib/sales-ai/whatsapp-rules";
+import { constantTimeEqual } from "@/lib/security";
 
 // Meta WhatsApp Cloud API webhook. GET is Meta's one-time verification; POST carries messages and
 // delivery statuses. Everything is saved before the 200; any failure answers 503 so Meta retries,
 // and every write is keyed by Meta's ids, so a retry never duplicates a message, media record or status.
 export async function GET(request: Request) {
   const url = new URL(request.url), token = (env as unknown as Record<string, string | undefined>).WHATSAPP_VERIFY_TOKEN;
-  if (token && url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === token) return new Response(url.searchParams.get("hub.challenge") ?? "", { status: 200 });
+  const provided = url.searchParams.get("hub.verify_token") ?? "";
+  if (token && url.searchParams.get("hub.mode") === "subscribe" && constantTimeEqual(provided, token)) return new Response(url.searchParams.get("hub.challenge") ?? "", { status: 200 });
   return new Response("Forbidden", { status: 403 });
 }
 

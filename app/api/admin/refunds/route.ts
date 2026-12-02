@@ -9,7 +9,9 @@ const ref = z.string().regex(/^(?:[A-Z0-9]{4,12}|WD-[A-F0-9]{12})$/);
 
 // Admin: refund quote (calculated on the server) and the refunds already made.
 export async function GET(request: Request) {
-  if (!(await getWaydidiAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const admin = await getWaydidiAdmin();
+  if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (admin.role !== "owner" && admin.role !== "finance") return NextResponse.json({ error: "Owner or finance access required." }, { status: 403 });
   const url = new URL(request.url);
   const reference = ref.safeParse(url.searchParams.get("reference"));
   const reason = z.enum(reasons).safeParse(url.searchParams.get("reason") ?? "customer_cancellation");
@@ -36,6 +38,7 @@ export async function POST(request: Request) {
   if (!sameOrigin(request) || !isJsonRequest(request)) return NextResponse.json({ error: "Request blocked" }, { status: 403 });
   const admin = await getWaydidiAdmin();
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (admin.role !== "owner" && admin.role !== "finance") return NextResponse.json({ error: "Owner or finance access required." }, { status: 403 });
   const body = await request.json().catch(() => null);
   const reconcile = reconcileSchema.safeParse(body);
   if (reconcile.success) { await reconcileRefunds(reconcile.data.reference); return NextResponse.json({ refunds: await refundsFor(reconcile.data.reference) }); }

@@ -68,9 +68,11 @@ const worker = {
     let accessPath:string;
     try { accessPath=decodeURIComponent(url.pathname).replace(/\/+/g,"/"); } catch { return new Response("Invalid path",{status:400}); }
     const adminLanding = accessPath === "/admin";
-    if (adminLanding || (accessPath.startsWith("/api/admin/") && accessPath !== "/api/admin/session") || accessPath.startsWith("/admin/")) {
+    const ownerV1Api = accessPath.startsWith("/api/v1/admin/") || accessPath.startsWith("/api/v1/auth/owner/");
+    if (adminLanding || ownerV1Api || (accessPath.startsWith("/api/admin/") && accessPath !== "/api/admin/session") || accessPath.startsWith("/admin/")) {
       const staff = await staffForToken(env.DB, readCookie(request, STAFF_COOKIE));
       if (!staff) {
+        if (ownerV1Api) return withSecurityHeaders(Response.json({ ok: false, error: { code: "UNAUTHENTICATED", message: "Owner sign-in required." } }, { status: 401, headers: { "Cache-Control": "no-store" } }), url);
         // A link tapped outside the site (Telegram "Open booking") arrives without the Strict staff cookie: one hop through the site, then sign-in.
         const gate = adminGate({ method: request.method, accept: request.headers.get("accept"), secFetchSite: request.headers.get("sec-fetch-site"), hopped: url.searchParams.has(ADMIN_HOP_PARAM) });
         if (gate === "hop") {
@@ -81,8 +83,11 @@ const worker = {
         // The landing page renders its own sign-in form once cookie recovery is exhausted.
         if (gate === "json401") return withSecurityHeaders(Response.json({error:"Staff sign-in required."},{status:401}),url);
       }
+      if (staff && ownerV1Api && staff.role !== "owner") {
+        return withSecurityHeaders(Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Single-owner access required." } }, { status: 403, headers: { "Cache-Control": "no-store" } }), url);
+      }
       // /admin redirects signed-in non-operations roles to their own workspace.
-      if (staff && !adminLanding && !allowedStaffRoute(staff.role,accessPath,request.method)) return withSecurityHeaders(Response.json({error:"Your staff role does not permit this action."},{status:403}),url);
+      if (staff && !adminLanding && !ownerV1Api && !allowedStaffRoute(staff.role,accessPath,request.method)) return withSecurityHeaders(Response.json({error:"Your staff role does not permit this action."},{status:403}),url);
     }
 
     // MCP/discovery never read sessions, bypass maintenance, or use cached public content.

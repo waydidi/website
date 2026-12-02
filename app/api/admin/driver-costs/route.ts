@@ -7,11 +7,9 @@ import { getWaydidiAdmin } from "@/lib/admin";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { isChargeableStatus } from "@/lib/booking-status";
 
-const phoneValid=(value:string)=>/^[+0-9() .-]{7,30}$/u.test(value.trim());
-const emailValid=(value:string)=>/^\S+@\S+\.\S+$/u.test(value)&&value.length<=254;
-
 export async function GET(){
   const admin=await getWaydidiAdmin(); if(!admin)return NextResponse.json({error:"Unauthorized"},{status:401});
+  if(admin.role!=="owner")return NextResponse.json({error:"Owner access required."},{status:403});
   const [bookingRows,driverRows,costRows,assignmentRows]=await Promise.all([
     getDb().select().from(bookings).orderBy(desc(bookings.createdAt)).limit(200),
     getDb().select().from(drivers).orderBy(drivers.fullName),getDb().select().from(bookingCosts),
@@ -22,17 +20,12 @@ export async function GET(){
 
 export async function POST(request:Request){
   const admin=await getWaydidiAdmin(); if(!admin)return NextResponse.json({error:"Unauthorized"},{status:401});
+  if(admin.role!=="owner")return NextResponse.json({error:"Owner access required."},{status:403});
   if(!sameOrigin(request)||!isJsonRequest(request))return NextResponse.json({error:"Request blocked"},{status:403});
   const input=await request.json() as {action?:string;bookingReference?:string;driverId?:string;assignmentId?:string;fullName?:string;phone?:string;email?:string;agreedDriverCost?:number;additionalCosts?:number;paymentStatus?:string;paymentReference?:string;notes?:string};
   const now=new Date().toISOString();
 
   if(input.action==="assign_driver"||input.action==="create_driver")return NextResponse.json({error:"Assign drivers from the journey's Driver information section."},{status:400});
-  if(input.action==="create_driver"){
-    const fullName=input.fullName?.trim()??"",phone=input.phone?.trim()??"",email=input.email?.trim().toLowerCase()??"";
-    if(fullName.length<2||fullName.length>100||!phoneValid(phone)||(email&&!emailValid(email)))return NextResponse.json({error:"Enter a valid driver name, phone number, and email."},{status:400});
-    const driver={id:crypto.randomUUID(),fullName,phone,email:email||null,remindersEnabled:true,status:"active",createdAt:now,updatedAt:now};
-    await getDb().insert(drivers).values(driver); return NextResponse.json({driver});
-  }
 
   if(input.action==="rotate_link") {
     return operationsPost(new Request(request.url,{method:"POST",headers:request.headers,body:JSON.stringify(input)}));

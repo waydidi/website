@@ -87,6 +87,8 @@ const tabs = [
   { href: "/admin/trips", label: "Trip planner", mobileLabel: "Planner", title: "Trip planner", icon: Route },
   { href: "/admin/attractions", label: "Attractions", mobileLabel: "Places", title: "Attractions", icon: Route },
   { href: "/admin/route-stops", label: "Transfer stops", mobileLabel: "Stops", title: "Transfer stops", icon: Route },
+  { href: "/admin/operations", label: "Dispatch center", mobileLabel: "Dispatch", title: "Dispatch center", icon: MapPinned },
+  { href: "/admin/audit-logs", label: "Audit logs", mobileLabel: "Audit", title: "Audit logs", icon: Settings },
   { href: "/admin/suppliers", label: "Supplier contacts", mobileLabel: "Suppliers", title: "Supplier contacts", icon: Route },
 
 
@@ -131,12 +133,13 @@ const SECTIONS: { title?: string; items: NavGroup[] }[] = [
     { href: "/admin/blog", label: "Blog", icon: Newspaper },
     { href: "/admin/translations", label: "Translations", icon: Newspaper },
   ] },
-  { title: "People", items: [
-    { href: "/admin/staff", label: "Staff access", icon: Users },
+  { title: "Operations", items: [
+    { href: "/admin/operations", label: "Dispatch center", icon: MapPinned },
     { href: "/admin/chat", label: "Website chat", icon: Users },
     { href: "/admin/ai-activity", label: "AI activity", icon: MessageCircle },
     { href: "/admin/delivery-reviews", label: "Delivery reviews", icon: MessageCircle },
-    { href: "/admin/users", label: "Users", icon: Users },
+    { href: "/admin/audit-logs", label: "Audit logs", icon: Settings },
+    { href: "/admin/users", label: "Customers", icon: Users },
     { href: "/admin/partners", label: "Partners", icon: Building2 },
   ] },
 ];
