@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { COMMITTED_SQL } from "@/lib/booking-status";
 import type { SecurityDatabase } from "@/lib/worker-db";
 
 const db = () => env.DB as SecurityDatabase;
@@ -41,7 +42,7 @@ export async function customerLifetimeValueMinor(customerEmail: string, database
     .prepare(
       `SELECT COUNT(*) AS booking_count, COALESCE(SUM(CAST(ROUND(total * 100) AS INTEGER)), 0) AS lifetime_value_minor
        FROM bookings
-       WHERE lower(customer_email) = lower(?) AND status IN ('confirmed','completed') AND binned_at IS NULL`,
+       WHERE lower(customer_email) = lower(?) AND status IN (${COMMITTED_SQL}) AND binned_at IS NULL`,
     )
     .bind(customerEmail.trim())
     .first<{ booking_count: number; lifetime_value_minor: number }>();

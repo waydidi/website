@@ -1,6 +1,6 @@
 import { parseRouteStopSnapshots, stopTotalMinor } from "@/lib/route-stops";
 import { getMessages, translate } from "@/lib/i18n";
-import { PDFDocument, rgb, type PDFFont } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
 import fontkit from "@pdf-lib/fontkit";
 import type { BookingExtras } from "@/lib/booking-extras";
 import { childSeatPng, exchangePng, ferryPng, logoPng } from "@/lib/pdf-addon-images";
@@ -39,11 +39,19 @@ function latin(value: string) {
 export async function createConfirmationPdf(booking: Confirmation, extras?: BookingExtras) {
   // No creation/modification time is written: the same booking always makes the same bytes (a download is stable, and a stored copy can be compared).
   const pdf = await PDFDocument.create({ updateMetadata: false });
-  pdf.registerFontkit(fontkit);
   const page = pdf.addPage([595, 842]);
-  const thaiFontBytes = Uint8Array.from(atob(receiptFontBase64), (c) => c.charCodeAt(0));
-  const regular = await pdf.embedFont(thaiFontBytes, { subset: true });
-  const bold = regular;
+  const hasThai = /[\u0E00-\u0E7F]/.test(JSON.stringify(booking) + JSON.stringify(extras ?? null));
+  let regular: PDFFont;
+  let bold: PDFFont;
+  if (hasThai) {
+    pdf.registerFontkit(fontkit);
+    const thaiFontBytes = Uint8Array.from(atob(receiptFontBase64), (c) => c.charCodeAt(0));
+    regular = await pdf.embedFont(thaiFontBytes, { subset: true });
+    bold = regular;
+  } else {
+    regular = await pdf.embedFont(StandardFonts.Helvetica);
+    bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  }
 
   // Header: Waydidi logo above the headline, booking reference on the right.
   page.drawRectangle({ x: 0, y: 714, width: 595, height: 128, color: orange });

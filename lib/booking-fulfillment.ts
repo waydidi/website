@@ -6,7 +6,6 @@ import { bookings } from "@/db/schema";
 import { contactEmails } from "@/lib/booking-contacts";
 import { bookingExtras } from "@/lib/booking-extras";
 import { createConfirmationPdf } from "@/lib/confirmation-pdf";
-import { putFile } from "@/lib/file-store";
 import { prepareConfirmationEmail, sendPreparedEmail } from "@/lib/email";
 import { ensureDeliveryPayloads, readDeliveryEmail, freezeDeliveryEmail, beginDeliverySend, finishDeliverySend, closeDeliveryClaim, purgeDeliveryPayloads, bookingDeliverySummary, DELIVERY_MAX_AGE_MS, DELIVERY_LEASE_MS, type DeliveryClaim } from "@/lib/booking-delivery-db";
 import { sha256 } from "@/lib/security";
@@ -65,9 +64,8 @@ async function deliverBooking(booking:Booking) {
   let status="sent",error:string|null=null;
   try {
    if(job.channel==="pdf") {
-    const key=`confirmations/${booking.reference}.pdf`;
-    await putFile(key,await pdf(),"application/pdf");
-    await getDb().update(bookings).set({pdfKey:key,updatedAt:at}).where(eq(bookings.reference,booking.reference));
+    if(!env.BUCKET) {status="pending_configuration";error="PDF storage is not configured.";}
+    else {const key=`confirmations/${booking.reference}.pdf`;await env.BUCKET.put(key,await pdf(),{httpMetadata:{contentType:"application/pdf"}});await getDb().update(bookings).set({pdfKey:key,updatedAt:at}).where(eq(bookings.reference,booking.reference));}
    } else {
     let frozen=await readDeliveryEmail(env.DB,job.id);
     // Check old ambiguity before configuration, so a missing key cannot erase it.
