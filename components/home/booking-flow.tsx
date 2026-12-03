@@ -43,6 +43,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { WaydidiLogo } from "@/components/waydidi-logo";
+import { triggerPageLoading } from "@/components/page-transition-loader";
 import { BookingResultsMap, VehicleOption } from "@/components/booking-results-map";
 import {
   GoogleRoutePicker,
@@ -934,6 +935,7 @@ export function BookingFlow({
     next: Stage,
     { replace = false, scroll = true }: { replace?: boolean; scroll?: boolean } = {},
   ) {
+    if (!replace && next !== stage) triggerPageLoading(360);
     setStage(next);
     try {
       const entry = { waydidiStage: next };

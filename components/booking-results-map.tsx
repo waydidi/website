@@ -27,6 +27,7 @@ import { tierFreeAddons, type Tier } from "@/lib/member-tier-rules";
 import { freeAddonsWithGifts } from "@/lib/gift-rules";
 import { FULL_REFUND_HOURS, PARTIAL_REFUND_HOURS, PARTIAL_REFUND_PERCENT } from "@/lib/refund-policy";
 import { BookingStepHeader } from "@/components/home/booking-step-header";
+import { WaydidiBirdLoader } from "@/components/page-transition-loader";
 import {
   RouteMapPanel,
   loadLeaflet,
@@ -454,8 +455,8 @@ export function BookingResultsMap(props: Props) {
           ) : null}
 
           {!ready && !props.error && (
-            <div className="mb-3 flex items-center gap-2.5 rounded-xl border border-[#E6E4DF] bg-white px-4 py-3 text-xs text-ink">
-              <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-brand border-r-transparent motion-reduce:animate-none" />
+            <div className="mb-3 flex items-center gap-3 rounded-xl border border-[#E6E4DF] bg-white px-4 py-3 text-xs text-ink">
+              <WaydidiBirdLoader size={28} label="Calculating route" />
               <span className="font-medium">Calculating your route and live prices…</span>
             </div>
           )}

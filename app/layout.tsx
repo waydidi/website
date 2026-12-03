@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { WebsiteChat } from "@/components/website-chat";
+import { PageTransitionLoader } from "@/components/page-transition-loader";
 import { SITE_URL } from "@/lib/site";
 import type { Metadata, Viewport } from "next";
 import { env } from "cloudflare:workers";
@@ -61,6 +63,9 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
+        <Suspense fallback={null}>
+          <PageTransitionLoader />
+        </Suspense>
         <PublicPathHeader />
         <div id="main-content" tabIndex={-1}>{children}</div>
         <WebsiteChat />
