@@ -229,8 +229,8 @@ test('missing date, people, pickup time or pickup are asked; a reply fills them 
 test("the car follows the owner's rule: 3–4 people SUV, 5–10 van; a named car too small or more than 10 people is asked", async () => {
   const at = async (people, text) => { await tb.handleTripBuilder(message(`/add_trip 12 Dec, ${people} people, Hilton Sukhumvit 08:00, Grand Palace, THB 3,000${text}`), anna, deps(model(plan({ adults: people })))); return summary().body.text; };
   assert.match(await at(3, ''), /🚗 Comfort SUV \(อัตโนมัติตามจำนวนคน\)/);
-  assert.match(await at(6, ''), /🚗 Premium Minivan \(อัตโนมัติตามจำนวนคน\)/);
-  assert.match(await at(2, ', van'), /🚗 Premium Minivan\n/);
+  assert.match(await at(6, ''), /🚗 Minivan \(อัตโนมัติตามจำนวนคน\)/);
+  assert.match(await at(2, ', van'), /🚗 Minivan\n/);
   assert.match(await at(6, ', sedan'), /Economy sedan นั่งได้ 2 คน ไม่พอสำหรับ 6 คน/);
   assert.match(await at(11, ''), /11 คนเกินรถตู้ \(นั่งได้ 10 คน\)/);
   assert.equal(button(summary()), undefined);

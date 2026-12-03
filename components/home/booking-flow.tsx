@@ -223,7 +223,7 @@ const vehicles = [
   },
   {
     id: "premium_minivan",
-    name: "Premium Minivan",
+    name: "Minivan",
     tagline: "Comfort for larger groups",
     price: 2850,
     image: "/vehicle-premium-minivan.webp",

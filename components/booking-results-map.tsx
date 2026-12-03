@@ -125,26 +125,22 @@ const VEHICLE_MODELS: Record<string, string> = {
   premium_minivan: "Toyota Commuter or similar",
 };
 
-const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, string]; range: string }> = {
+const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, string] }> = {
   economy_sedan: {
-    subtitle: "Ideal for up to 2 people",
+    subtitle: "Comfortable private sedan",
     chips: ["Comfortable interior", "Medium space for luggage"],
-    range: "1–2",
   },
   comfort_bmw: {
     subtitle: "Executive sedan comfort",
     chips: ["Quiet business cabin", "Smooth highway ride"],
-    range: "1–2",
   },
   comfort_suv: {
     subtitle: "More space for everyone",
     chips: ["Great for small families", "Spacious luggage area"],
-    range: "1–4",
   },
   premium_minivan: {
     subtitle: "Great for bigger groups",
     chips: ["Built for maximum capacity", "Plenty of luggage room"],
-    range: "5–10",
   },
 };
 
@@ -485,9 +481,13 @@ export function BookingResultsMap(props: Props) {
               const meta = VEHICLE_HIGHLIGHTS[item.id] ?? {
                 subtitle: item.tagline,
                 chips: ["Private door-to-door", "Fixed total price"] as [string, string],
-                range: item.passengers ? `1–${item.passengers}` : "1–3",
               };
-              const bagsCount = item.bags ?? 3;
+              const subtitle =
+                item.id === "economy_sedan" && item.passengers !== undefined
+                  ? `Ideal for up to ${item.passengers} people`
+                  : meta.subtitle;
+              const paxLabel = item.passengers !== undefined ? `1–${item.passengers}` : null;
+              const bagsCount = item.bags;
 
               return (
                 <li key={item.id}>
@@ -523,7 +523,7 @@ export function BookingResultsMap(props: Props) {
                           )}
                         </div>
                         <p className="mt-0.5 text-[12px] font-medium leading-tight text-brand-deep">
-                          {meta.subtitle}
+                          {subtitle}
                         </p>
                       </div>
 
@@ -592,13 +592,13 @@ export function BookingResultsMap(props: Props) {
                     {/* Bottom divider row: compact passenger/bag/carry-on icons + details trigger + selected check */}
                     <div className="mt-2 flex items-center justify-between gap-2 border-t border-black/8 pt-2 text-[11.5px] text-slate-600">
                       <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                        {item.passengers !== undefined && (
+                        {paxLabel !== null && (
                           <span className="inline-flex items-center gap-1 font-medium">
                             <Users size={13} className="text-slate-500" aria-hidden="true" />
-                            <span>{meta.range}</span>
+                            <span>{paxLabel}</span>
                           </span>
                         )}
-                        {item.bags !== undefined && (
+                        {bagsCount !== undefined && (
                           <>
                             <span className="inline-flex items-center gap-1 font-medium">
                               <Luggage size={13} className="text-slate-500" aria-hidden="true" />

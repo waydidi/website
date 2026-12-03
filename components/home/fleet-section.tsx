@@ -5,7 +5,7 @@ const FLEET: { id: keyof typeof VEHICLES; name: string; models: string }[] = [
   { id: "economy_sedan", name: "Economy", models: "Toyota Corolla Altis or similar" },
   { id: "comfort_bmw", name: "Comfort BMW", models: "BMW 3 Series or similar" },
   { id: "comfort_suv", name: "Comfort SUV", models: "Toyota Fortuner or similar" },
-  { id: "premium_minivan", name: "Premium Minivan", models: "Toyota Commuter or similar" },
+  { id: "premium_minivan", name: "Minivan", models: "Toyota Commuter or similar" },
 ];
 
 const Person = () => <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" className="text-grey-text"><circle cx="12" cy="7.5" r="4.5" fill="currentColor" /><path d="M3 21c0-4.4 4-7.5 9-7.5s9 3.1 9 7.5z" fill="currentColor" /></svg>;

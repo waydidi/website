@@ -43,7 +43,7 @@ const FLEET = [
   { id: "economy_sedan", title: "Economy", models: "Comfortable 4-door sedan", image: "/vehicle-economy-sedan.webp" },
   { id: "comfort_bmw", title: "Comfort BMW", models: "BMW sedan or similar", image: "/vehicle-comfort-bmw.webp" },
   { id: "comfort_suv", title: "Comfort SUV", models: "Spacious SUV for families and luggage", image: "/vehicle-comfort-suv.webp" },
-  { id: "premium_minivan", title: "Premium Minivan", models: "Van for groups of up to 9", image: "/vehicle-premium-minivan.webp" },
+  { id: "premium_minivan", title: "Minivan", models: "Van for groups of up to 10", image: "/vehicle-premium-minivan.webp" },
 ] as const;
 
 const STEPS = [
