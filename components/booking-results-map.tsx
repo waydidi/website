@@ -120,15 +120,21 @@ type Props = {
 
 const VEHICLE_MODELS: Record<string, string> = {
   economy_sedan: "Toyota Corolla Altis or similar",
+  comfort_sedan: "Toyota Camry or similar",
   comfort_bmw: "BMW 3 Series or similar",
   comfort_suv: "Toyota Fortuner or similar",
   premium_minivan: "Toyota Commuter or similar",
+  luxury_minivan: "Toyota Alphard or similar",
 };
 
 const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, string] }> = {
   economy_sedan: {
     subtitle: "Comfortable private sedan",
     chips: ["Comfortable interior", "Medium space for luggage"],
+  },
+  comfort_sedan: {
+    subtitle: "Executive sedan comfort",
+    chips: ["Spacious rear legroom", "Smooth quiet ride"],
   },
   comfort_bmw: {
     subtitle: "Executive sedan comfort",
@@ -141,6 +147,10 @@ const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, str
   premium_minivan: {
     subtitle: "Great for bigger groups",
     chips: ["Built for maximum capacity", "Plenty of luggage room"],
+  },
+  luxury_minivan: {
+    subtitle: "First-class VIP lounge",
+    chips: ["Captain reclining seats", "Executive privacy cabin"],
   },
 };
 

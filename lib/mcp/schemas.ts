@@ -15,7 +15,7 @@ const check = (value: { date: string; time: string; service: string; hours?: num
   if (value.service === "hourly" && !value.hours) ctx.addIssue({ code: "custom", path: ["hours"], message: "Hourly service requires hours." });
 };
 export const quoteSchema = z.object(shape).strict().superRefine(check);
-export const linkSchema = z.object({ ...shape, vehicle: z.enum(["economy_sedan", "comfort_bmw", "comfort_suv", "premium_minivan"]) }).strict().superRefine(check);
+export const linkSchema = z.object({ ...shape, vehicle: z.enum(["economy_sedan", "comfort_sedan", "comfort_bmw", "comfort_suv", "premium_minivan", "luxury_minivan"]) }).strict().superRefine(check);
 const searchSchema = z.object({ query: place }).strict();
 export type QuoteInput = z.infer<typeof quoteSchema>;
 export type LinkInput = z.infer<typeof linkSchema>;
@@ -32,5 +32,5 @@ const required = ["pickup", "dropoff", "date", "time", "passengers", "bags"];
 export const toolDefinitions = [
   { name: "search_places", description: "Find Waydidi-known Thai destinations and airports from public static content. No Google lookup. Use an exact address for quotes; a city estimate is not a hotel quote.", inputSchema: { type: "object", properties: { query: { type: "string", minLength: 2, maxLength: 300 } }, required: ["query"], additionalProperties: false } },
   { name: "get_quote", description: "Get current per-vehicle THB estimates using website pricing, capacity and route inclusions. No reservation or price lock. Hourly availability may require operations review. Other currencies are approximate.", inputSchema: { type: "object", properties, required, additionalProperties: false } },
-  { name: "get_booking_link", description: "Create a prefilled waydidi.com search link, not a booking. The traveler must check the addresses and current price and complete checkout. No draft or customer data is saved.", inputSchema: { type: "object", properties: { ...properties, vehicle: { type: "string", enum: ["economy_sedan", "comfort_bmw", "comfort_suv", "premium_minivan"] } }, required: [...required, "vehicle"], additionalProperties: false } },
+  { name: "get_booking_link", description: "Create a prefilled waydidi.com search link, not a booking. The traveler must check the addresses and current price and complete checkout. No draft or customer data is saved.", inputSchema: { type: "object", properties: { ...properties, vehicle: { type: "string", enum: ["economy_sedan", "comfort_sedan", "comfort_bmw", "comfort_suv", "premium_minivan", "luxury_minivan"] } }, required: [...required, "vehicle"], additionalProperties: false } },
 ].map(t => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: t.name === "get_quote" } }));

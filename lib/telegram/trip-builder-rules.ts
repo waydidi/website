@@ -45,10 +45,12 @@ export function parseStaffPrice(text: string): { ok: true; thb: number } | { ok:
 }
 
 const VEHICLE_WORDS: [RegExp, VehicleId][] = [
-  [/\b(mini\s*van|minivan|van|commuter|alphard)\b|รถตู้/i, "premium_minivan"],
+  [/\b(alphard|premium\s*mini\s*van|luxury\s*mini\s*van)\b|อัลพาร์ด/i, "luxury_minivan"],
+  [/\b(mini\s*van|minivan|van|commuter)\b|รถตู้/i, "premium_minivan"],
   [/\b(suv|fortuner|pajero)\b|ฟอร์จูนเนอร์/i, "comfort_suv"],
   [/\bbmw\b/i, "comfort_bmw"],
-  [/\b(economy|sedan|camry|altis)\b|รถเก๋ง/i, "economy_sedan"],
+  [/\b(camry|comfort\s*sedan)\b|แคมรี่/i, "comfort_sedan"],
+  [/\b(economy|sedan|altis)\b|รถเก๋ง/i, "economy_sedan"],
 ];
 
 /** The owner's /add_trip car rule by number of people: 1–2 sedan, 3–4 SUV, 5–10 van (the van seats 10 at most). */

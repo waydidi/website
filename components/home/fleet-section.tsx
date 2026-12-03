@@ -3,9 +3,11 @@ import { VEHICLES } from "@/lib/vehicles";
 
 const FLEET: { id: keyof typeof VEHICLES; name: string; models: string }[] = [
   { id: "economy_sedan", name: "Economy", models: "Toyota Corolla Altis or similar" },
+  { id: "comfort_sedan", name: "Comfort", models: "Toyota Camry or similar" },
   { id: "comfort_bmw", name: "Comfort BMW", models: "BMW 3 Series or similar" },
   { id: "comfort_suv", name: "Comfort SUV", models: "Toyota Fortuner or similar" },
   { id: "premium_minivan", name: "Minivan", models: "Toyota Commuter or similar" },
+  { id: "luxury_minivan", name: "Premium Minivan", models: "Toyota Alphard or similar" },
 ];
 
 const Person = () => <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" className="text-grey-text"><circle cx="12" cy="7.5" r="4.5" fill="currentColor" /><path d="M3 21c0-4.4 4-7.5 9-7.5s9 3.1 9 7.5z" fill="currentColor" /></svg>;
@@ -17,7 +19,7 @@ export function FleetSection() {
     <div className="mx-auto max-w-[1024px] px-5 lg:px-0">
       <h2 id="fleet-heading" className="max-w-[560px] text-[32px] font-bold leading-[1.08] tracking-[-.03em] text-[#141414] sm:text-[40px]">Maximum comfort and safety for your trip</h2>
       <p className="mt-3 text-[17px] text-[#5A5A5A]">Licensed vehicles, professional drivers</p>
-      <ul tabIndex={0} className="-mx-5 mt-7 flex gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-4 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
+      <ul tabIndex={0} className="-mx-5 mt-7 flex gap-3 overflow-x-auto px-5 pb-2 [scrollbar-width:none] md:mx-0 md:grid md:grid-cols-3 md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
         {FLEET.map((car) => {
           const v = VEHICLES[car.id];
           return <li key={car.id} className="relative flex h-[420px] w-[251px] shrink-0 flex-col overflow-hidden rounded-[22px] border border-[#E4E4E1] bg-white md:h-auto md:w-auto">

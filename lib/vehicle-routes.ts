@@ -15,11 +15,23 @@ const inBangkok = (p: Point) => p.latitude >= 13.48 && p.latitude <= 13.97 && p.
 export const bmwAllowed = (from: Point, to: Point) => (isAirport(from) && inBangkok(to)) || (isAirport(to) && inBangkok(from));
 
 /** Every car class. tests/vehicle-routes.test.mjs keeps this equal to VEHICLES. */
-export const ALL_VEHICLES = ["economy_sedan", "comfort_bmw", "comfort_suv", "premium_minivan"];
+export const ALL_VEHICLES = [
+  "economy_sedan",
+  "comfort_sedan",
+  "comfort_bmw",
+  "comfort_suv",
+  "premium_minivan",
+  "luxury_minivan",
+];
 
-/** True when every car sold on this route has a price. A missing price means the area is not set up yet. */
+/** Optional classes shown automatically whenever an area prices them, without blocking routes that haven't set them yet. */
+export const OPTIONAL_VEHICLES = new Set(["comfort_sedan", "luxury_minivan"]);
+
+/** True when every required car sold on this route has a price. A missing price means the area is not set up yet. */
 export function routeHasAllPrices(prices: Record<string, unknown>, from: Point, to: Point) {
-  return ALL_VEHICLES.filter((id) => id !== "comfort_bmw" || bmwAllowed(from, to)).every((id) => Object.hasOwn(prices, id));
+  return ALL_VEHICLES
+    .filter((id) => !OPTIONAL_VEHICLES.has(id) && (id !== "comfort_bmw" || bmwAllowed(from, to)))
+    .every((id) => Object.hasOwn(prices, id));
 }
 
 /** Removes cars that aren't sold on this route from a price list. */

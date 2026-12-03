@@ -207,6 +207,13 @@ const vehicles = [
     image: "/vehicle-economy-sedan.webp",
   },
   {
+    id: "comfort_sedan",
+    name: "Comfort",
+    tagline: "Spacious executive sedan",
+    price: 1600,
+    image: "/vehicle-comfort-sedan.webp",
+  },
+  {
     id: "comfort_bmw",
     name: "Comfort BMW",
     tagline: "Premium sedan comfort",
@@ -227,6 +234,13 @@ const vehicles = [
     tagline: "Comfort for larger groups",
     price: 2850,
     image: "/vehicle-premium-minivan.webp",
+  },
+  {
+    id: "luxury_minivan",
+    name: "Premium Minivan",
+    tagline: "VIP luxury executive van",
+    price: 4500,
+    image: "/vehicle-luxury-minivan.webp",
   },
 ];
 

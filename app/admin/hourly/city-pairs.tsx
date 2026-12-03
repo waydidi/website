@@ -4,7 +4,13 @@ import { useEffect, useState } from "react";
 import type { CityPairSetting } from "@/lib/hourly-city-pricing";
 import { HOURLY_VEHICLES, hourlyOvertime } from "@/lib/hourly-policy";
 
-const NAMES = { economy_sedan: "Sedan", comfort_suv: "SUV", premium_minivan: "Minivan" };
+const NAMES = {
+  economy_sedan: "Sedan",
+  comfort_sedan: "Comfort",
+  comfort_suv: "SUV",
+  premium_minivan: "Minivan",
+  luxury_minivan: "Premium Minivan",
+};
 const EXAMPLES = [6, 10] as const;
 export default function HourlyCityPairs() {
   const [pairs, setPairs] = useState<CityPairSetting[]>([]);

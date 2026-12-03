@@ -2,6 +2,7 @@ import { getDb } from "@/db";
 import { hourlyCityPairRates, type hourlyQuotes } from "@/db/schema";
 import { CITY_TO_CITY_MIN_HOURS, HOURLY_MAX_HOURS, hourlyAreaSettings, priceForHours } from "@/lib/hourly-area-pricing";
 import { APPROVED_HOURLY_PAIRS, HOURLY_RATES, HOURLY_VEHICLES, OVERTIME_RATES, type HourlyVehicle } from "@/lib/hourly-policy";
+import { OPTIONAL_PRICING_VEHICLES } from "@/lib/pricing";
 
 /** Per car: whether the pair offers it, and the hourly rate it uses (from the pair's first city, so both directions match). */
 export type CityRate = { hourlyRate: number; active: boolean };
@@ -16,7 +17,7 @@ export async function hourlyCityPairSettings(): Promise<CityPairSetting[]> {
     return { id: pair.id, name: pair.name, active: meta?.active ?? true, maxDrivingMinutes: meta?.maxDrivingMinutes ?? 360,
       rates: Object.fromEntries(HOURLY_VEHICLES.map((v) => {
         const row = mine.find((r) => r.vehicleId === v);
-        return [v, { hourlyRate: home?.rates[v].hourlyRate ?? HOURLY_RATES[v], active: row ? row.active : true }];
+        return [v, { hourlyRate: home?.rates[v].hourlyRate ?? HOURLY_RATES[v], active: row ? row.active : !OPTIONAL_PRICING_VEHICLES.has(v) }];
       })) as CityPairSetting["rates"] };
   });
 }

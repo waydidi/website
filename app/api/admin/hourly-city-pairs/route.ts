@@ -9,7 +9,7 @@ import { sameOrigin, isJsonRequest } from "@/lib/security";
 
 // The price is hours × the city's hourly rate (set under Local hourly prices); here only which cars are offered.
 const rate = z.object({ active: z.boolean(), hourlyRate: z.number().optional() }).strict();
-const inputSchema = z.object({ id: z.string(), name: z.string().optional(), active: z.boolean(), maxDrivingMinutes: z.number().int().min(30).max(600), rates: z.object({ economy_sedan: rate, comfort_suv: rate, premium_minivan: rate }).strict() }).strict();
+const inputSchema = z.object({ id: z.string(), name: z.string().optional(), active: z.boolean(), maxDrivingMinutes: z.number().int().min(30).max(600), rates: z.object({ economy_sedan: rate, comfort_sedan: rate.optional(), comfort_suv: rate, premium_minivan: rate, luxury_minivan: rate.optional() }).strict() }).strict();
 export async function GET() {
   if (!await getWaydidiAdmin()) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   try { return NextResponse.json({ pairs: await hourlyCityPairSettings() }, { headers: { "Cache-Control": "no-store" } }); }
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
   if (!APPROVED_HOURLY_PAIRS.some((a) => a.id === p.id)) return NextResponse.json({ error: "Unknown city pair." }, { status: 400 });
   const now = new Date().toISOString();
   const rows = [{ id: `${p.id}:_pair`, pairId: p.id, vehicleId: "_pair", active: p.active, maxDrivingMinutes: p.maxDrivingMinutes, updatedAt: now },
-    ...HOURLY_VEHICLES.map((v) => ({ id: `${p.id}:${v}`, pairId: p.id, vehicleId: v, active: p.rates[v].active, extraHourRate: OVERTIME_RATES[v], updatedAt: now }))];
+    ...HOURLY_VEHICLES.flatMap((v) => p.rates[v] ? [{ id: `${p.id}:${v}`, pairId: p.id, vehicleId: v, active: p.rates[v]!.active, extraHourRate: OVERTIME_RATES[v], updatedAt: now }] : [])];
   const db = getDb();
   try {
     // D1 batch is transactional: a failed vehicle save cannot leave mixed rates.

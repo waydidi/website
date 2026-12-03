@@ -3,9 +3,11 @@ import { BOOKING_TIMEZONE, bangkokDepartureTimestamp, validBangkokPickup } from 
 
 export const vehicleIdSchema = z.enum([
   "economy_sedan",
+  "comfort_sedan",
   "comfort_bmw",
   "comfort_suv",
   "premium_minivan",
+  "luxury_minivan",
 ]);
 
 const placeIdSchema = z.string().trim().min(1).max(300);

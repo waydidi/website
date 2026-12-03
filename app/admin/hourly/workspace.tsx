@@ -7,7 +7,13 @@ import type { AreaRate, AreaSetting } from "@/lib/hourly-area-pricing";
 import HourlyCityPairs from "./city-pairs";
 import type { PricingVehicleId } from "@/lib/pricing";
 
-const CARS: [PricingVehicleId, string][] = [["economy_sedan", "Economy sedan"], ["comfort_suv", "Comfort SUV"], ["premium_minivan", "Premium Minivan"]];
+const CARS: [PricingVehicleId, string][] = [
+  ["economy_sedan", "Economy sedan"],
+  ["comfort_sedan", "Comfort (Camry)"],
+  ["comfort_suv", "Comfort SUV"],
+  ["premium_minivan", "Minivan (Commuter)"],
+  ["luxury_minivan", "Premium Minivan (Alphard)"],
+];
 const COLS: [keyof AreaRate, string][] = [["hourlyRate", "Per hour"]];
 
 // Small outline of a city's border, drawn from its lat/lng rings.
