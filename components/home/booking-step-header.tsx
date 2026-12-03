@@ -52,6 +52,7 @@ export type StepHeaderProps = {
   returnTime?: string;
   quote?: CleanMapQuote | null;
   area?: CleanMapArea | null;
+  onEditDate?: () => void;
   onEditRoute?: () => void;
   onEditTrip?: () => void;
   onVehicleDetails?: () => void;
@@ -83,6 +84,7 @@ export function BookingStepHeader({
   returnTime,
   quote = null,
   area = null,
+  onEditDate,
   onEditRoute,
   onEditTrip,
   onVehicleDetails,
@@ -158,10 +160,10 @@ export function BookingStepHeader({
                     {formatShortDay(date)}
                     {returnTrip && returnDate ? ` · Return ${formatShortDay(returnDate)}` : ""}
                   </p>
-                  {onEditRoute && (
+                  {(onEditDate || onEditRoute) && (
                     <button
                       type="button"
-                      onClick={onEditRoute}
+                      onClick={onEditDate ?? onEditRoute}
                       className="text-[14px] font-bold text-brand-deep hover:underline"
                     >
                       Change

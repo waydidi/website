@@ -73,6 +73,7 @@ export function FlightDetailsStep({
   area = null,
   onBack,
   onContinue,
+  onEditDate,
   onEditRoute,
   onEditTrip,
 }: {
@@ -94,6 +95,7 @@ export function FlightDetailsStep({
   area?: CleanMapArea | null;
   onBack: () => void;
   onContinue: () => void;
+  onEditDate?: () => void;
   onEditRoute?: () => void;
   onEditTrip?: () => void;
 }) {
@@ -141,6 +143,7 @@ export function FlightDetailsStep({
         returnTime={returnTime}
         quote={quote}
         area={area}
+        onEditDate={onEditDate}
         onEditRoute={onEditRoute}
         onEditTrip={onEditTrip}
       />

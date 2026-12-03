@@ -109,6 +109,7 @@ export function BookingDetailsStep({
   returnTime,
   quote = null,
   area = null,
+  onEditDate,
   onEditRoute,
   onEditTrip,
   cancellationSettings,
@@ -143,6 +144,7 @@ export function BookingDetailsStep({
   returnTime?: string;
   quote?: CleanMapQuote | null;
   area?: CleanMapArea | null;
+  onEditDate?: () => void;
   onEditRoute?: () => void;
   onEditTrip?: () => void;
   cancellationSettings?: CancellationConfig;
@@ -215,6 +217,7 @@ export function BookingDetailsStep({
         returnTime={returnTime}
         quote={quote}
         area={area}
+        onEditDate={onEditDate}
         onEditRoute={onEditRoute}
         onEditTrip={onEditTrip}
       />

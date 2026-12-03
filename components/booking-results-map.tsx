@@ -100,6 +100,7 @@ type Props = {
   error: string;
   onSelectVehicle: (id: string) => void;
   onEdit: () => void;
+  onEditDate?: () => void;
   onEditRoute?: () => void;
   onAddReturn?: () => void;
   onContinue: () => void;
@@ -409,6 +410,7 @@ export function BookingResultsMap(props: Props) {
         returnTime={props.returnTime}
         quote={props.quote}
         area={props.area}
+        onEditDate={props.onEditDate}
         onEditRoute={props.onEditRoute ?? props.onEdit}
         onEditTrip={props.onEditTrip ?? props.onEdit}
         onVehicleDetails={selected ? () => setInfoId(selected.id) : undefined}

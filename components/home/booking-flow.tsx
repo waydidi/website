@@ -12,6 +12,7 @@ import { earliestBangkokPickup } from "@/lib/booking-time";
 import {
   ArrowLeft,
   ArrowRight,
+  Briefcase,
   CalendarDays,
   CarFront,
   Check,
@@ -421,8 +422,9 @@ export function BookingFlow({
   // Results screen: "edit trip" popup (passengers, date and time).
   const [tripEditOpen, setTripEditOpen] = useState(false);
   const [routeEditOpen, setRouteEditOpen] = useState(false);
-  // Set when a return is added straight from the results screen, so prices refresh once it is chosen.
+  // Set when a return or departure date/time is changed straight from a step screen, so prices refresh once chosen.
   const [requoteReturn, setRequoteReturn] = useState(false);
+  const [requoteDeparture, setRequoteDeparture] = useState(false);
   // Promo code applied at the Payment step (amount set by the server).
   const [promo, setPromo] = useState<{ code: string; title: string; discount: number } | null>(null);
   const [promoInput, setPromoInput] = useState("");
@@ -986,20 +988,41 @@ export function BookingFlow({
     );
   const changeAdults = (value: number) => {
     const adults = Math.max(1, value);
-    fitVehicleToGroup(adults + childPassengers, booking.luggage);
+    const passengers = adults + childPassengers;
+    const cappedExtra = Math.min(extraBagSets, Math.max(0, MAX_GROUP_BAGS - passengers));
+    const bags = Math.min(MAX_GROUP_BAGS, passengers + cappedExtra);
+    fitVehicleToGroup(passengers, bags);
     setAdultPassengers(adults);
+    if (cappedExtra !== extraBagSets) setExtraBagSets(cappedExtra);
     setBooking((current) => ({
       ...current,
-      passengers: adults + childPassengers,
+      passengers,
+      luggage: bags,
     }));
   };
   const changeChildren = (value: number) => {
     const children = Math.max(0, value);
+    const passengers = adultPassengers + children;
+    const cappedExtra = Math.min(extraBagSets, Math.max(0, MAX_GROUP_BAGS - passengers));
+    const bags = Math.min(MAX_GROUP_BAGS, passengers + cappedExtra);
     setChildPassengers(children);
-    fitVehicleToGroup(adultPassengers + children, booking.luggage);
+    if (cappedExtra !== extraBagSets) setExtraBagSets(cappedExtra);
+    fitVehicleToGroup(passengers, bags);
     setBooking((current) => ({
       ...current,
-      passengers: adultPassengers + children,
+      passengers,
+      luggage: bags,
+    }));
+  };
+  const changeExtraBags = (value: number) => {
+    const passengers = adultPassengers + childPassengers;
+    const extra = Math.max(0, Math.min(Math.max(0, MAX_GROUP_BAGS - passengers), value));
+    const bags = Math.min(MAX_GROUP_BAGS, passengers + extra);
+    setExtraBagSets(extra);
+    fitVehicleToGroup(passengers, bags);
+    setBooking((current) => ({
+      ...current,
+      luggage: bags,
     }));
   };
 
@@ -1012,6 +1035,20 @@ export function BookingFlow({
     void search({ preventDefault() {} } as FormEvent<HTMLFormElement>);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requoteReturn, returnTrip]);
+
+  // Departure date/time updated from the Itinerary bottom popup on Steps 1–4: refresh live fares in place.
+  useEffect(() => {
+    if (!requoteDeparture) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRequoteDeparture(false);
+    if (stage === "search") return;
+    if (serviceType === "hourly") {
+      void search({ preventDefault() {} } as FormEvent<HTMLFormElement>);
+    } else if (!demoRoute && routeInfo?.pickupPlaceId && routeInfo.dropoffPlaceId) {
+      void calculateTransferQuotes(routeInfo);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requoteDeparture]);
 
   function applyHourlyQuoteResponse(response: Response, result: HourlyQuote & { error?: string; manualReview?: boolean; useTransfer?: boolean }) {
     if (!response.ok) {
@@ -1931,7 +1968,11 @@ export function BookingFlow({
             min={minPickupDate}
             minTime={minPickupTime}
             onOpenChange={setDateOpen}
-            onDone={() => { setDepartureSelected(true); setDateOpen(false); }}
+            onDone={() => {
+              setDepartureSelected(true);
+              setDateOpen(false);
+              if (!routeEditOpen && !tripEditOpen) setRequoteDeparture(true);
+            }}
           />
           {/* Return picker for the Edit sheet's "Add return". */}
           <DateTimePicker
@@ -1954,24 +1995,24 @@ export function BookingFlow({
           id="passenger-luggage-sheet"
           side="bottom"
           showCloseButton={false}
-          className="font-home max-h-[92dvh] overflow-y-auto rounded-t-[32px] border-0 bg-white px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 text-ink data-[state=open]:duration-500 motion-reduce:duration-0 sm:px-8 lg:left-1/2 lg:max-w-3xl lg:-translate-x-1/2"
+          className="font-home max-h-[92dvh] overflow-y-auto rounded-t-[28px] border-0 bg-white px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 text-ink data-[state=open]:duration-500 motion-reduce:duration-0 sm:px-7 lg:left-1/2 lg:max-w-xl lg:-translate-x-1/2"
         >
-          <div className="mx-auto h-1.5 w-16 rounded-full bg-slate-300" aria-hidden="true" />
-          <SheetHeader className="flex-row items-center justify-between px-0 pb-2 pt-5 text-left">
-            <SheetTitle className="text-[28px] font-semibold tracking-[-.03em] sm:text-[34px]">
-              {t("pax.title")}
+          <div className="mx-auto h-1 w-12 rounded-full bg-slate-300" aria-hidden="true" />
+          <SheetHeader className="flex-row items-center justify-between px-0 pb-2 pt-4 text-left">
+            <SheetTitle className="text-[22px] font-bold tracking-[-.02em] sm:text-[26px]">
+              Travelers
             </SheetTitle>
             <button
               type="button"
               onClick={() => setPeopleOpen(false)}
-              className="grid size-12 place-items-center rounded-full bg-slate-100 text-brand-deep transition hover:bg-orange-50"
+              className="grid size-10 place-items-center rounded-full bg-slate-100 text-brand-deep transition hover:bg-orange-50"
               aria-label={t("pax.close")}
             >
-              <X size={25} />
+              <X size={20} />
             </button>
           </SheetHeader>
 
-          <div className="grid gap-6 py-4">
+          <div className="grid gap-5 py-3">
             <SheetCounter
               label={t("pax.adults")}
               description={t("pax.adultsHint")}
@@ -1988,13 +2029,44 @@ export function BookingFlow({
               max={MAX_GROUP_PASSENGERS - adultPassengers}
               onChange={changeChildren}
             />
-            <SheetCounter label="Checked bags" description="Choose your luggage separately from passenger count. Tell us about oversized items in the booking notes." value={booking.luggage} min={0} max={MAX_GROUP_BAGS} onChange={value=>{fitVehicleToGroup(booking.passengers,value);setBooking(current=>({...current,luggage:value}));}} />
+            <SheetCounter
+              label={t("pax.extraBags")}
+              description={t("pax.extraBagsHint")}
+              value={extraBagSets}
+              min={0}
+              max={Math.max(0, MAX_GROUP_BAGS - (adultPassengers + childPassengers))}
+              onChange={changeExtraBags}
+            />
+          </div>
+
+          <p className="text-[12.5px] leading-5 text-slate-500">
+            {t("pax.note")}
+          </p>
+
+          <div className="mt-4 rounded-2xl bg-[#F5F6F8] px-4 py-3.5">
+            <p className="text-[12.5px] font-medium text-slate-500">{t("pax.groupCanBring")}</p>
+            <ul className="mt-2.5 grid gap-2 text-[14px] text-ink">
+              <li className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2.5 font-medium">
+                  <Luggage size={16} className="shrink-0 text-slate-600" aria-hidden="true" />
+                  {t("pax.checkedBags", { count: booking.luggage })}
+                </span>
+                <span className="text-[13px] text-slate-500">29 × 21 × 11 in</span>
+              </li>
+              <li className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2.5 font-medium">
+                  <Briefcase size={16} className="shrink-0 text-slate-600" aria-hidden="true" />
+                  {t("pax.carryOn", { count: booking.luggage })}
+                </span>
+                <span className="text-[13px] text-slate-500">22 × 14 × 9 in</span>
+              </li>
+            </ul>
           </div>
 
           <button
             type="button"
             onClick={() => setPeopleOpen(false)}
-            className="mt-5 min-h-14 w-full rounded-full bg-brand px-6 text-lg font-bold text-white transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
+            className="mt-5 min-h-[48px] w-full rounded-full bg-brand px-6 text-[16px] font-bold text-white transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
           >
             {t("common.done")}
           </button>
@@ -2027,6 +2099,7 @@ export function BookingFlow({
           error={pricingMessage}
           onSelectVehicle={setVehicle}
           onEdit={() => goToStage("search")}
+          onEditDate={() => setDateOpen(true)}
           onEditRoute={() => setRouteEditOpen(true)}
           onAddReturn={() => {
             if (!returnTrip) { setReturnDate(booking.date); setReturnTime(booking.time); }
@@ -2035,7 +2108,7 @@ export function BookingFlow({
           onRetry={retryRoute}
           passengers={booking.passengers}
           luggage={booking.luggage}
-          onEditTrip={() => setTripEditOpen(true)}
+          onEditTrip={() => setPeopleOpen(true)}
           childSeats={booking.childSeats}
           exchangeStop={exchangeStop}
           ferryHotelPeople={ferryHotelPick}
@@ -2137,8 +2210,9 @@ export function BookingFlow({
           area={hourlyMap}
           onBack={() => goToStage("vehicle")}
           onContinue={() => goToStage("details")}
+          onEditDate={() => setDateOpen(true)}
           onEditRoute={() => setRouteEditOpen(true)}
-          onEditTrip={() => setTripEditOpen(true)}
+          onEditTrip={() => setPeopleOpen(true)}
         />
       )}
 
@@ -2170,8 +2244,9 @@ export function BookingFlow({
           returnTime={returnTime}
           quote={hourlyMap ? null : fareQuote}
           area={hourlyMap}
+          onEditDate={() => setDateOpen(true)}
           onEditRoute={() => setRouteEditOpen(true)}
-          onEditTrip={() => setTripEditOpen(true)}
+          onEditTrip={() => setPeopleOpen(true)}
           cancellationSettings={cancellationSettings}
           cancellationOption={effectiveCancellationOption}
           onCancellationChange={(value) => {
@@ -2211,8 +2286,9 @@ export function BookingFlow({
             returnTime={returnTime}
             quote={hourlyMap ? null : fareQuote}
             area={hourlyMap}
+            onEditDate={() => setDateOpen(true)}
             onEditRoute={() => setRouteEditOpen(true)}
-            onEditTrip={() => setTripEditOpen(true)}
+            onEditTrip={() => setPeopleOpen(true)}
           />
           <div className="mx-auto grid max-w-[1140px] items-start gap-6 px-4 pt-5 sm:px-6 lg:grid-cols-[1fr_420px]">
             {/* Checkout (Payso only — not selectable by client) */}
@@ -2580,30 +2656,30 @@ function SheetCounter({
 }) {
   const { t } = useI18n();
   return (
-    <div className="flex items-center justify-between gap-5">
+    <div className="flex items-center justify-between gap-4">
       <span className="min-w-0">
-        <strong className="block text-lg font-semibold text-slate-950">{label}</strong>
-        <span className="mt-0.5 block text-base text-slate-500">{description}</span>
+        <strong className="block text-[15.5px] font-bold leading-snug text-ink">{label}</strong>
+        <span className="mt-0.5 block text-[13px] leading-snug text-slate-500">{description}</span>
       </span>
-      <span className="flex min-h-14 shrink-0 items-center rounded-full border border-slate-300 px-2">
+      <span className="flex h-10 shrink-0 items-center rounded-full border border-slate-300 px-1.5">
         <button
           type="button"
           onClick={() => onChange(Math.max(min, value - 1))}
           disabled={value <= min}
-          className="grid size-11 place-items-center rounded-full text-slate-700 transition hover:bg-orange-50 hover:text-brand-deep disabled:cursor-not-allowed disabled:text-slate-300"
+          className="grid size-8 place-items-center rounded-full text-slate-700 transition hover:bg-orange-50 hover:text-brand-deep disabled:cursor-not-allowed disabled:text-slate-300"
           aria-label={t("pax.decrease", { label })}
         >
-          <Minus size={19} />
+          <Minus size={16} />
         </button>
-        <strong className="w-10 text-center text-xl">{value}</strong>
+        <strong className="w-8 text-center text-[15px] font-bold tabular-nums text-ink">{value}</strong>
         <button
           type="button"
           onClick={() => onChange(max === undefined ? value + 1 : Math.min(max, value + 1))}
           disabled={max !== undefined && value >= max}
-          className="grid size-11 place-items-center rounded-full text-slate-700 transition hover:bg-orange-50 hover:text-brand-deep disabled:cursor-not-allowed disabled:text-slate-300"
+          className="grid size-8 place-items-center rounded-full text-slate-700 transition hover:bg-orange-50 hover:text-brand-deep disabled:cursor-not-allowed disabled:text-slate-300"
           aria-label={t("pax.increase", { label })}
         >
-          <Plus size={19} />
+          <Plus size={16} />
         </button>
       </span>
     </div>
