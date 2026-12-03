@@ -640,7 +640,7 @@ export function BookingDetailsStep({
                         <span
                           aria-hidden="true"
                           className={`grid size-5 place-items-center rounded-full border-2 ${
-                            selected ? "border-brand bg-brand text-ink" : "border-slate-300 bg-white text-transparent"
+                            selected ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-transparent"
                           }`}
                         >
                           <Check size={12} strokeWidth={3} />
@@ -749,7 +749,7 @@ export function BookingDetailsStep({
               <button
                 type="button"
                 onClick={() => onUpgradeVehicle(upgradeVehicle.id)}
-                className="mt-4 flex min-h-tap w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-black text-ink transition hover:bg-brand-hover"
+                className="mt-4 flex min-h-tap w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-black text-white transition hover:bg-brand-hover"
               >
                 Upgrade for +{money(upgradeDelta)}
               </button>
@@ -847,7 +847,7 @@ export function BookingDetailsStep({
                 <button
                   type="button"
                   onClick={onContinue}
-                  className="h-[50px] flex-1 rounded-full bg-brand text-[16px] font-black text-ink shadow-md shadow-orange-950/10 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+                  className="h-[50px] flex-1 rounded-full bg-brand text-[16px] font-black text-white shadow-md shadow-orange-950/10 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
                 >
                   {quoteRequired ? "Request a quote" : "Next: Payment"}
                 </button>

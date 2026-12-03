@@ -12,7 +12,7 @@ const FLEET: Record<string, { label: string; models: string; image: string }> = 
   economy_sedan: { label: "Economy", models: "Toyota Corolla Altis or similar", image: "/vehicle-economy-sedan.webp" },
   comfort_sedan: { label: "Comfort", models: "Toyota Camry or similar", image: "/vehicle-comfort-sedan.webp" },
   comfort_bmw: { label: "Comfort BMW", models: "BMW 3 Series or similar", image: "/vehicle-comfort-bmw.webp" },
-  comfort_suv: { label: "Comfort SUV", models: "Toyota Fortuner or similar", image: "/vehicle-comfort-suv.webp" },
+  comfort_suv: { label: "SUV", models: "Toyota Fortuner or similar", image: "/vehicle-comfort-suv.webp" },
   premium_minivan: { label: "Minivan", models: "Toyota Commuter or similar", image: "/vehicle-premium-minivan.webp" },
   luxury_minivan: { label: "Premium Minivan", models: "Toyota Alphard or similar", image: "/vehicle-luxury-minivan.webp" },
 };

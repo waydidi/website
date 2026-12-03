@@ -57,7 +57,7 @@ const vehicleNames: Record<string, string> = {
   economy_sedan: "Economy sedan",
   comfort_sedan: "Comfort (Camry)",
   comfort_bmw: "Comfort BMW",
-  comfort_suv: "Comfort SUV",
+  comfort_suv: "SUV",
   premium_minivan: "Minivan (Commuter)",
   luxury_minivan: "Premium Minivan (Alphard)",
 };

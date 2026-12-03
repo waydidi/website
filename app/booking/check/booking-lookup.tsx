@@ -435,7 +435,7 @@ export default function BookingLookup() {
                       <option value="economy_sedan">Economy sedan</option>
                       <option value="comfort_sedan">Comfort</option>
                       <option value="comfort_bmw">Comfort BMW</option>
-                      <option value="comfort_suv">Comfort SUV</option>
+                      <option value="comfort_suv">SUV</option>
                       <option value="premium_minivan">Minivan</option>
                       <option value="luxury_minivan">Premium Minivan</option>
                     </select>

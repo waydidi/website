@@ -10,7 +10,7 @@ import type { PricingVehicleId } from "@/lib/pricing";
 const CARS: [PricingVehicleId, string][] = [
   ["economy_sedan", "Economy sedan"],
   ["comfort_sedan", "Comfort (Camry)"],
-  ["comfort_suv", "Comfort SUV"],
+  ["comfort_suv", "SUV"],
   ["premium_minivan", "Minivan (Commuter)"],
   ["luxury_minivan", "Premium Minivan (Alphard)"],
 ];

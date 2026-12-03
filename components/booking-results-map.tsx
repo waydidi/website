@@ -437,7 +437,7 @@ export function BookingResultsMap(props: Props) {
                 <button type="button" onClick={props.onEdit} className="min-h-9 rounded-full bg-white px-3.5 font-semibold text-ink">
                   Edit trip
                 </button>
-                <button type="button" onClick={props.onRetry} className="min-h-9 rounded-full bg-brand px-3.5 font-bold text-ink">
+                <button type="button" onClick={props.onRetry} className="min-h-9 rounded-full bg-brand px-3.5 font-bold text-white">
                   Try again
                 </button>
               </div>
@@ -520,7 +520,7 @@ export function BookingResultsMap(props: Props) {
                             {item.name}
                           </strong>
                           {badge === "best" && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0FC964] px-2 py-0.5 text-[10.5px] font-bold leading-none text-[#072B16]">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-[#0FC964] px-2 py-0.5 text-[10.5px] font-bold leading-none text-white">
                               <ThumbsUp size={10} aria-hidden="true" />
                               {t("vehicle.bestForYou")}
                             </span>
@@ -645,7 +645,7 @@ export function BookingResultsMap(props: Props) {
                       <span
                         aria-hidden="true"
                         className={`grid size-5 shrink-0 place-items-center rounded-full border-[1.5px] transition ${
-                          active ? "border-brand bg-brand text-ink" : "border-slate-300 bg-white text-transparent"
+                          active ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-transparent"
                         }`}
                       >
                         <Check size={11} strokeWidth={3} />
@@ -722,7 +722,7 @@ export function BookingResultsMap(props: Props) {
                               aria-label="More ferry tickets"
                               disabled={ferry >= maxFerry}
                               onClick={() => setExtras({ ferryHotelPeople: ferry + 1 })}
-                              className="grid size-7 place-items-center rounded-full border border-brand bg-brand text-ink disabled:opacity-35"
+                              className="grid size-7 place-items-center rounded-full border border-brand bg-brand text-white disabled:opacity-35"
                             >
                               <Plus size={14} aria-hidden="true" />
                             </button>
@@ -807,7 +807,7 @@ export function BookingResultsMap(props: Props) {
                             aria-label="Add child seat"
                             disabled={seats >= maxSeats}
                             onClick={() => setExtras({ childSeats: seats + 1 })}
-                            className="grid size-7 place-items-center rounded-full border border-brand bg-brand text-ink disabled:opacity-35"
+                            className="grid size-7 place-items-center rounded-full border border-brand bg-brand text-white disabled:opacity-35"
                           >
                             <Plus size={14} aria-hidden="true" />
                           </button>
@@ -867,7 +867,7 @@ export function BookingResultsMap(props: Props) {
                         <span
                           aria-hidden="true"
                           className={`grid size-5 shrink-0 place-items-center rounded-full border-[1.5px] transition ${
-                            exchange ? "border-brand bg-brand text-ink" : "border-slate-300 bg-white text-transparent"
+                            exchange ? "border-brand bg-brand text-white" : "border-slate-300 bg-white text-transparent"
                           }`}
                         >
                           <Check size={11} strokeWidth={3} />
@@ -975,7 +975,7 @@ export function BookingResultsMap(props: Props) {
             type="button"
             disabled={disabled}
             onClick={props.onContinue}
-            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-bold text-ink shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
+            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {ctaLabel}
           </button>
@@ -1005,7 +1005,7 @@ export function BookingResultsMap(props: Props) {
                   <div className="flex flex-wrap items-center gap-2.5 border-b border-[#ECEAE4] py-4">
                     <p className="text-[17px] font-bold">Class: {info.name}</p>
                     {info.bestForYou && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-[#0FC964] px-2.5 py-0.5 text-[12px] font-bold text-[#072B16]">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#0FC964] px-2.5 py-0.5 text-[12px] font-bold text-white">
                         <ThumbsUp size={12} aria-hidden="true" />
                         {t("vehicle.bestForYou")}
                       </span>
@@ -1091,7 +1091,7 @@ export function BookingResultsMap(props: Props) {
                   </p>
                 </div>
                 <div className="px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-2">
-                  <DialogPrimitive.Close className="h-12 w-full rounded-full bg-brand text-[16px] font-black text-ink transition hover:bg-brand-hover">
+                  <DialogPrimitive.Close className="h-12 w-full rounded-full bg-brand text-[16px] font-black text-white transition hover:bg-brand-hover">
                     Close
                   </DialogPrimitive.Close>
                 </div>
@@ -1214,7 +1214,7 @@ export function VehicleOption({
       }`}
     >
       {(item.bestForYou || item.popular) && (
-        <span className={`absolute -top-2.5 left-4 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[.06em] ${item.bestForYou ? "bg-[#0FC964] text-[#072B16]" : "bg-ink text-white"}`}>
+        <span className={`absolute -top-2.5 left-4 rounded-full px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-[.06em] ${item.bestForYou ? "bg-[#0FC964] text-white" : "bg-ink text-white"}`}>
           {item.bestForYou ? t("vehicle.bestForYou") : "Most popular"}
         </span>
       )}

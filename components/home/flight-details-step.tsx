@@ -248,7 +248,7 @@ export function FlightDetailsStep({
                 type="button"
                 disabled={!flightDigits.trim()}
                 onClick={applyAirlineSearch}
-                className="min-h-tap rounded-full bg-brand px-5 text-sm font-bold text-ink transition hover:bg-brand-hover disabled:opacity-45"
+                className="min-h-tap rounded-full bg-brand px-5 text-sm font-bold text-white transition hover:bg-brand-hover disabled:opacity-45"
               >
                 Use {selectedAirline} {flightDigits || "…"}
               </button>
@@ -307,7 +307,7 @@ export function FlightDetailsStep({
           <button
             type="button"
             onClick={handleNext}
-            className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-full bg-brand px-6 text-[16px] font-black text-ink shadow-md shadow-orange-950/10 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+            className="mt-3 flex min-h-[50px] w-full items-center justify-center rounded-full bg-brand px-6 text-[16px] font-black text-white shadow-md shadow-orange-950/10 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
           >
             Next: Passenger details
           </button>
@@ -388,7 +388,7 @@ export function FlightDetailsStep({
                     setSkipSheetOpen(false);
                     window.setTimeout(() => inputRef.current?.focus(), 60);
                   }}
-                  className="flex min-h-[50px] w-full items-center justify-center rounded-full bg-brand px-6 text-[16px] font-black text-ink transition hover:bg-brand-hover"
+                  className="flex min-h-[50px] w-full items-center justify-center rounded-full bg-brand px-6 text-[16px] font-black text-white transition hover:bg-brand-hover"
                 >
                   Add flight details
                 </button>

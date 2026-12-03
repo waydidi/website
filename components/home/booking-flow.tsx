@@ -222,7 +222,7 @@ const vehicles = [
   },
   {
     id: "comfort_suv",
-    name: "Comfort SUV",
+    name: "SUV",
     tagline: "More room for every journey",
     price: 2200,
     popular: true,
@@ -2106,7 +2106,7 @@ export function BookingFlow({
               type="button"
               onClick={() => goToStage("payment")}
               disabled={!hourlyQuote && !quoteRequest}
-              className="mt-6 hidden min-h-14 w-full items-center justify-center gap-2 rounded-full bg-brand text-base font-black text-ink shadow-lg shadow-orange-900/15 transition hover:bg-brand-hover disabled:opacity-50 lg:flex"
+              className="mt-6 hidden min-h-14 w-full items-center justify-center gap-2 rounded-full bg-brand text-base font-black text-white shadow-lg shadow-orange-900/15 transition hover:bg-brand-hover disabled:opacity-50 lg:flex"
             >
               Continue with {chosenVehicle.name} <ArrowRight size={18} aria-hidden="true" />
             </button>
@@ -2266,7 +2266,7 @@ export function BookingFlow({
                 type="button"
                 onClick={quoteRequest ? (serviceType === "hourly" ? () => void submitHourlyRequest() : continueToReview) : confirmBooking}
                 disabled={loading || !isOnline || (quoteRequest && serviceType === "hourly" && hourlyRequestSubmitted)}
-                className="mt-5 flex min-h-[52px] w-full items-center justify-center rounded-full bg-brand text-[16px] font-black text-ink shadow-md shadow-orange-950/10 transition hover:bg-brand-hover disabled:opacity-55"
+                className="mt-5 flex min-h-[52px] w-full items-center justify-center rounded-full bg-brand text-[16px] font-black text-white shadow-md shadow-orange-950/10 transition hover:bg-brand-hover disabled:opacity-55"
               >
                 {quoteRequest
                   ? (hourlyRequestSubmitted ? "Quote request sent" : loading ? "Sending…" : "Submit quote request")
@@ -2434,12 +2434,12 @@ export function BookingFlow({
             {quoteRequest && serviceType === "hourly" ? (
               <>
                 {hourlyRequestSubmitted && <p role="status" className="mt-4 rounded-xl bg-emerald-900/40 p-4">Your request is with operations. We will contact you to confirm your itinerary and price.</p>}
-                <button onClick={submitHourlyRequest} disabled={loading || hourlyRequestSubmitted || !isOnline} className="mt-6 flex h-14 w-full items-center justify-center rounded-full bg-brand font-bold text-ink disabled:opacity-60">{hourlyRequestSubmitted ? "Request received" : loading ? "Sending request…" : "Request a quote"}</button>
+                <button onClick={submitHourlyRequest} disabled={loading || hourlyRequestSubmitted || !isOnline} className="mt-6 flex h-14 w-full items-center justify-center rounded-full bg-brand font-bold text-white disabled:opacity-60">{hourlyRequestSubmitted ? "Request received" : loading ? "Sending request…" : "Request a quote"}</button>
               </>
             ) : quoteRequest ? (
               <Link
                 href="/contact"
-                className="mt-6 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-brand font-bold text-ink"
+                className="mt-6 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-brand font-bold text-white"
               >
                 Contact us to confirm <ArrowRight size={19} />
               </Link>
@@ -2447,7 +2447,7 @@ export function BookingFlow({
               <button
                 onClick={confirmBooking}
                 disabled={loading || !isOnline}
-                className="mt-6 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-brand font-bold text-ink disabled:opacity-60"
+                className="mt-6 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-brand font-bold text-white disabled:opacity-60"
               >
                 {loading ? "Verifying booking…" : "Confirm and pay"}
                 {!loading && <ArrowRight size={19} />}
@@ -2500,7 +2500,7 @@ export function BookingFlow({
               <div className="no-print mt-8 flex flex-col gap-3 sm:flex-row">
                 <button
                   onClick={() => window.print()}
-                  className="flex h-13 items-center justify-center gap-2 rounded-full bg-brand px-7 font-bold text-ink"
+                  className="flex h-13 items-center justify-center gap-2 rounded-full bg-brand px-7 font-bold text-white"
                 >
                   <Printer size={19} /> Save confirmation as PDF
                 </button>
@@ -2541,7 +2541,7 @@ export function BookingFlow({
                 type="button"
                 onClick={priceBar.onClick}
                 disabled={priceBar.disabled}
-                className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full bg-brand px-5 font-black text-ink shadow-md shadow-orange-900/15 transition hover:bg-brand-hover disabled:opacity-50"
+                className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full bg-brand px-5 font-black text-white shadow-md shadow-orange-900/15 transition hover:bg-brand-hover disabled:opacity-50"
               >
                 {priceBar.action} <ArrowRight size={17} aria-hidden="true" />
               </button>

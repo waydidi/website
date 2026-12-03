@@ -76,7 +76,7 @@ test('a free-text /trip gets a check-first summary; only the tap builds, sends a
   assert.equal(m.calls, 1, 'the AI reads the text');
   assert.equal((await trips()).length, before, 'nothing is built before the tap');
   const s = summary();
-  assert.match(s.body.text, /ทริปใหม่ \(ร่าง\) ตรวจก่อนสร้าง[\s\S]*รับ 08:00 · 6 ชม\.[\s\S]*2 ผู้ใหญ่ · 🚗 Comfort SUV\n[\s\S]*📍 รับ: Hilton Sukhumvit, 1 Main Rd, Thailand \(Google Maps\)[\s\S]*🏁 ส่ง: ❔ ที่เดียวกับจุดรับ[\s\S]*เส้นทาง \(ใกล้ที่สุดก่อน\)[\s\S]*THB 3,500 \(ราคาที่พิมพ์\)[\s\S]*✅ ข้อมูลครบ/);
+  assert.match(s.body.text, /ทริปใหม่ \(ร่าง\) ตรวจก่อนสร้าง[\s\S]*รับ 08:00 · 6 ชม\.[\s\S]*2 ผู้ใหญ่ · 🚗 SUV\n[\s\S]*📍 รับ: Hilton Sukhumvit, 1 Main Rd, Thailand \(Google Maps\)[\s\S]*🏁 ส่ง: ❔ ที่เดียวกับจุดรับ[\s\S]*เส้นทาง \(ใกล้ที่สุดก่อน\)[\s\S]*THB 3,500 \(ราคาที่พิมพ์\)[\s\S]*✅ ข้อมูลครบ/);
   assert.ok(button(s), 'the สร้างทริป button is shown when nothing is missing');
   await tap(s, deps(m));
   const all = await trips();
@@ -124,7 +124,7 @@ test("the owner's example without commas is read by the AI and summarised", asyn
   await tb.handleTripBuilder(message('/add_trip 4 people, pickup graceland resort patong, grand palace, wat pho, pickup 9:00 am, 20/12/2026, trip 8 hours'), anna, deps(m, undefined, async () => 2800));
   const s = summary();
   assert.match(m.prompts[0], /4 people, pickup graceland resort patong/);
-  assert.match(s.body.text, /รับ 09:00 · 8 ชม\.[\s\S]*4 ผู้ใหญ่ · 🚗 Comfort SUV \(อัตโนมัติตามจำนวนคน\)[\s\S]*Graceland Resort Patong[\s\S]*ประมาณ THB 2,800 ตามเรทรายชั่วโมง \(8 ชม\.\)/);
+  assert.match(s.body.text, /รับ 09:00 · 8 ชม\.[\s\S]*4 ผู้ใหญ่ · 🚗 SUV \(อัตโนมัติตามจำนวนคน\)[\s\S]*Graceland Resort Patong[\s\S]*ประมาณ THB 2,800 ตามเรทรายชั่วโมง \(8 ชม\.\)/);
   assert.ok(button(s));
 });
 
@@ -228,7 +228,7 @@ test('missing date, people, pickup time or pickup are asked; a reply fills them 
 
 test("the car follows the owner's rule: 3–4 people SUV, 5–10 van; a named car too small or more than 10 people is asked", async () => {
   const at = async (people, text) => { await tb.handleTripBuilder(message(`/add_trip 12 Dec, ${people} people, Hilton Sukhumvit 08:00, Grand Palace, THB 3,000${text}`), anna, deps(model(plan({ adults: people })))); return summary().body.text; };
-  assert.match(await at(3, ''), /🚗 Comfort SUV \(อัตโนมัติตามจำนวนคน\)/);
+  assert.match(await at(3, ''), /🚗 SUV \(อัตโนมัติตามจำนวนคน\)/);
   assert.match(await at(6, ''), /🚗 Minivan \(อัตโนมัติตามจำนวนคน\)/);
   assert.match(await at(2, ', van'), /🚗 Minivan\n/);
   assert.match(await at(6, ', sedan'), /Economy sedan นั่งได้ 2 คน ไม่พอสำหรับ 6 คน/);
