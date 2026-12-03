@@ -1770,10 +1770,10 @@ export function BookingFlow({
         {stage === "search" ? (
           <SiteHeader overlay />
         ) : (
-          <header className="relative z-40 h-[48px] w-full bg-brand text-ink sm:h-[56px]">
+          <header className="relative z-40 h-[54px] w-full bg-brand text-ink sm:h-[60px]">
             <div className="mx-auto flex h-full w-full max-w-[1140px] items-center justify-between px-3.5 sm:px-6">
               <Link href="/" className="inline-flex text-white" aria-label={t("nav.home")}>
-                <WaydidiLogo className="h-[34px] w-auto sm:h-[36px] sm:w-[98px]" />
+                <WaydidiLogo className="h-[41px] w-auto sm:h-[43px] sm:w-[118px]" />
               </Link>
             </div>
           </header>
