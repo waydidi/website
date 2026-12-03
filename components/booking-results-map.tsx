@@ -8,7 +8,6 @@ import {
   ChevronRight,
   CircleHelp,
   Flame,
-  Info,
   Luggage,
   Minus,
   Pencil,
@@ -254,15 +253,23 @@ export function BookingResultsMap(props: Props) {
   );
   const freeSeatsMax = (props.memberTier?.freeChildSeats ?? 0) + (props.giftVouchers?.childSeat ? 1 : 0);
   const addonPrice = (amountVal: number) => (amountVal > 0 ? `+${money(amountVal)}` : "Free");
-  const total = selected
-    ? (props.priceBreakdown?.[selected.id]?.total ?? selected.price) +
-      addonsTotal(
+  const transportTotal = selected
+    ? (props.priceBreakdown?.[selected.id]?.total ?? selected.price)
+    : 0;
+  const extrasTotal = selected
+    ? addonsTotal(
         props.childSeats ?? 0,
         props.exchangeStop ?? false,
         freeNow,
         ferryAvailable ? ferry : 0,
       )
     : 0;
+  const total = transportTotal + extrasTotal;
+  const selectedAddonLabels = [
+    ferryAvailable && ferry > 0 ? `${ferry} × ${t("addons.ferryHotel")}` : "",
+    seats > 0 ? `${seats} × ${t("addons.childSeat")}` : "",
+    exchange ? t("addons.exchange") : "",
+  ].filter(Boolean);
   const passengers = props.passengers ?? 2;
   const luggage = props.luggage ?? Math.min(2, passengers);
   const { currency, money, thb } = useCurrency();
@@ -936,42 +943,33 @@ export function BookingResultsMap(props: Props) {
       {/* Compact Sticky Bottom CTA Bar */}
       <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EAECEF] bg-white px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_18px_rgba(33,20,10,0.06)]">
         <div className="mx-auto max-w-[640px] lg:max-w-[1140px]">
-          <div className="flex items-center justify-between gap-2.5">
-            <button
-              type="button"
-              onClick={() => setDetailsOpen(true)}
-              className="flex min-w-0 items-center gap-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
-            >
-              <span className="min-w-0">
-                <span className="flex items-baseline gap-1">
-                  <strong className="whitespace-nowrap text-[15px] font-black text-ink">{fareText(total)}</strong>
-                  {!props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
-                </span>
-                <span className="block text-[11px] leading-tight text-slate-500">
-                  {!props.quoteRequest && priceReady && currency !== "THB"
-                    ? `~${thb(total)} · Incl. VAT`
-                    : "Incl. VAT"}
-                </span>
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(true)}
+            aria-label="Open price details"
+            className="flex w-full items-center justify-between gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+          >
+            <span className="min-w-0">
+              <span className="flex items-baseline gap-1">
+                <strong className="whitespace-nowrap text-[15px] font-black text-ink">{fareText(total)}</strong>
+                {!props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
               </span>
-              <ChevronRight size={16} className="shrink-0 text-slate-400 lg:hidden" aria-hidden="true" />
-            </button>
+              <span className="block text-[11px] leading-tight text-slate-500">
+                {!props.quoteRequest && priceReady && currency !== "THB"
+                  ? `~${thb(total)} · Incl. VAT`
+                  : "Incl. VAT"}
+              </span>
+            </span>
 
-            <div className="flex items-center gap-2">
+            <span className="flex shrink-0 items-center gap-2">
               {extrasCount > 0 && (
                 <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-bold text-brand-deep">
                   +{extrasCount} add-on{extrasCount === 1 ? "" : "s"}
                 </span>
               )}
-              <button
-                type="button"
-                onClick={() => setDetailsOpen(true)}
-                className="inline-flex items-center gap-1 text-[12.5px] font-semibold text-slate-600 hover:text-ink lg:hidden"
-              >
-                <Info size={14} aria-hidden="true" />
-                Summary
-              </button>
-            </div>
-          </div>
+              <ChevronRight size={20} className="shrink-0 text-slate-600" aria-hidden="true" />
+            </span>
+          </button>
 
           <button
             type="button"
@@ -1103,21 +1101,75 @@ export function BookingResultsMap(props: Props) {
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
 
-      {/* Price & Route summary modal */}
+      {/* Price details bottom popup */}
       <DialogPrimitive.Root open={detailsOpen} onOpenChange={setDetailsOpen}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/45" />
-          <DialogPrimitive.Content className="font-home fixed left-1/2 top-1/2 z-[81] flex max-h-[85dvh] w-[calc(100%-32px)] max-w-[520px] -translate-x-1/2 -translate-y-1/2 flex-col rounded-[24px] bg-white text-ink shadow-2xl outline-none">
-            <div className="flex items-start justify-between px-5 pt-5">
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/45 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+          <DialogPrimitive.Content className="font-home fixed inset-x-0 bottom-0 z-[81] flex max-h-[85dvh] flex-col rounded-t-[24px] bg-white px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3 text-ink shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:left-1/2 sm:w-[520px] sm:-translate-x-1/2">
+            <div className="mx-auto h-1 w-12 rounded-full bg-slate-300" aria-hidden="true" />
+            <div className="flex items-center justify-between pt-4">
               <div>
-                <DialogPrimitive.Title className="text-[22px] font-black leading-tight">Your Booking</DialogPrimitive.Title>
-                <DialogPrimitive.Description className="sr-only">Trip details, price and route</DialogPrimitive.Description>
+                <DialogPrimitive.Title className="text-[22px] font-bold tracking-[-.02em] leading-tight">
+                  Price details
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Description className="sr-only">
+                  Transport, additional services and total fare breakdown
+                </DialogPrimitive.Description>
               </div>
-              <DialogPrimitive.Close className="grid size-10 place-items-center rounded-full hover:bg-slate-100" aria-label="Close">
-                <X size={22} />
+              <DialogPrimitive.Close
+                className="grid size-9 place-items-center rounded-full bg-slate-100 text-brand-deep transition hover:bg-orange-50"
+                aria-label="Close"
+              >
+                <X size={19} />
               </DialogPrimitive.Close>
             </div>
-            <div className="flex-1 overflow-y-auto px-5 pb-6 pt-4">{bookingSummary}</div>
+
+            <div className="mt-5 space-y-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-[15.5px] font-bold leading-snug text-ink">Transport</p>
+                  {selected && (
+                    <p className="mt-0.5 text-[13.5px] text-slate-600">
+                      {selected.name}
+                      {props.returnTrip ? " (Round trip)" : ""}
+                    </p>
+                  )}
+                </div>
+                <strong className="shrink-0 whitespace-nowrap text-[15.5px] font-bold tabular-nums text-ink">
+                  {fareText(transportTotal)}
+                </strong>
+              </div>
+
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="text-[15.5px] font-bold leading-snug text-ink">Additional services</p>
+                  {selectedAddonLabels.length > 0 && (
+                    <p className="mt-0.5 text-[13px] text-slate-600">{selectedAddonLabels.join(" · ")}</p>
+                  )}
+                </div>
+                <strong className="shrink-0 whitespace-nowrap text-[15.5px] font-bold tabular-nums text-ink">
+                  {props.quoteRequest ? "—" : money(extrasTotal)}
+                </strong>
+              </div>
+
+              <div className="border-t border-[#ECEAE4] pt-4">
+                <div className="flex items-baseline justify-between gap-4">
+                  <span className="text-[15px] font-medium text-ink">Total</span>
+                  <strong className="whitespace-nowrap text-[22px] font-black tabular-nums text-ink">
+                    {fareText(total)}
+                  </strong>
+                </div>
+                {!props.quoteRequest && priceReady && currency !== "THB" && (
+                  <p className="mt-1 text-right text-[12px] text-slate-500">
+                    Approx. {thb(total)} · Incl. VAT
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <DialogPrimitive.Close className="mt-6 flex h-12 w-full items-center justify-center rounded-full bg-brand text-[16px] font-bold text-white transition hover:bg-brand-hover">
+              Close
+            </DialogPrimitive.Close>
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
