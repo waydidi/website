@@ -1,7 +1,7 @@
 "use client";
 
 import { RouteStopsDetails } from "@/components/route-stops-details";
-import { SIGN_IN_EMAIL_KEY } from "@/lib/sign-in-handoff";
+import { saveBookingSignInPrefill, splitFullName } from "@/lib/sign-in-handoff";
 import { PurchasedCancellationPolicy } from "@/components/home/purchased-cancellation-policy";
 import type { CancellationOption } from "@/lib/cancellation-options";
 import { confirmationPaymentLabel } from "@/lib/confirmation-payment";
@@ -9,7 +9,7 @@ import { finishBookingFunnel } from "@/lib/booking-funnel-client";
 import { isCommittedStatus } from "@/lib/booking-status";
 import { Check, Clock3, Download, Mail, RotateCw, XCircle, Navigation } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { PARTIAL_REFUND_HOURS } from "@/lib/refund-policy";
 
@@ -337,41 +337,128 @@ export default function ConfirmationClient({
           </div>
           <RouteStopsDetails routeStopsJson={booking.routeStopsJson} />
           {booking.cancellationPolicy?.purchased && <PurchasedCancellationPolicy option={booking.cancellationPolicy.option} hours={booking.cancellationPolicy.tiers[0].minHours}/>}
-          {!cancelled && <AccountPrompt email={booking.customerEmail} reference={booking.reference} />}
+          {!cancelled && (
+            <AccountPrompt
+              email={booking.customerEmail}
+              customerName={booking.customerName}
+              customerPhone={booking.customerPhone}
+              reference={booking.reference}
+              autoRedirect={booking.status === "confirmed"}
+            />
+          )}
         </div>
       </div>
     </main>
   );
 }
 
-// Invites guests to keep this trip in an account; signed-in customers
-// get a link straight to it.
-function AccountPrompt({ email, reference }: { email: string; reference: string }) {
+// Automatically redirects customers to their account after 10 seconds on a successful booking.
+// Guests are handed straight into sign-in / registration with their booking details pre-filled.
+function AccountPrompt({
+  email,
+  customerName,
+  customerPhone,
+  reference,
+  autoRedirect,
+}: {
+  email: string;
+  customerName: string;
+  customerPhone: string;
+  reference: string;
+  autoRedirect: boolean;
+}) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState(10);
+  const [autoPaused, setAutoPaused] = useState(() => !autoRedirect);
+  const redirectedRef = useRef(false);
+
   useEffect(() => {
     let active = true;
     fetch("/api/account/session", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : { signedIn: false }))
-      .then((data: { signedIn?: boolean }) => { if (active) setSignedIn(Boolean(data.signedIn)); })
-      .catch(() => { if (active) setSignedIn(false); });
-    return () => { active = false; };
+      .then((data: { signedIn?: boolean }) => {
+        if (active) setSignedIn(Boolean(data.signedIn));
+      })
+      .catch(() => {
+        if (active) setSignedIn(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
-  if (signedIn === null) return null;
+
   const tripPath = `/account/trips/${encodeURIComponent(reference)}`;
+  const targetUrl = signedIn ? tripPath : `/account/sign-in?next=${encodeURIComponent(tripPath)}`;
+
+  const prepareAndGo = useCallback(() => {
+    if (redirectedRef.current) return;
+    redirectedRef.current = true;
+    if (!signedIn) {
+      const { name, surname } = splitFullName(customerName);
+      saveBookingSignInPrefill({ email, name, surname, phone: customerPhone, reference });
+    }
+    window.location.assign(targetUrl);
+  }, [signedIn, customerName, email, customerPhone, reference, targetUrl]);
+
+  useEffect(() => {
+    if (signedIn === null || autoPaused) return;
+    if (secondsLeft <= 0) {
+      prepareAndGo();
+      return;
+    }
+    const timer = window.setTimeout(() => setSecondsLeft((s) => s - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [signedIn, autoPaused, secondsLeft, prepareAndGo]);
+
+  if (signedIn === null) return null;
+
   return (
-    <div className="no-print mt-8 flex flex-col gap-4 rounded-3xl border border-slate-200 p-6 sm:flex-row sm:items-center sm:justify-between">
-      <div>
-        <p className="font-black">{signedIn ? "This trip is in your account." : "Keep all your trips in one place."}</p>
-        <p className="mt-1 text-sm text-slate-600">{signedIn ? "Track your driver, change the date or download receipts any time." : "Sign in with this email to see this booking, change it and download receipts. No password needed."}</p>
+    <div
+      className="no-print mt-8 overflow-hidden rounded-3xl border border-orange-200 bg-brand-wash/70 p-6 text-ink"
+      aria-live="polite"
+    >
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-[17px] font-black">
+            {signedIn ? "This trip is in your account." : "Keep all your trips in one place."}
+          </p>
+          <p className="mt-1 text-sm text-slate-700">
+            {autoPaused
+              ? signedIn
+                ? "Track your driver, change the date or download receipts any time."
+                : "Sign in or register with your pre-filled booking details. No password needed."
+              : signedIn
+                ? `Redirecting to your account in ${secondsLeft} second${secondsLeft === 1 ? "" : "s"}…`
+                : `Redirecting to sign in or create your account in ${secondsLeft} second${secondsLeft === 1 ? "" : "s"}… Your booking details will be pre-filled for you.`}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={prepareAndGo}
+            className="min-h-tap rounded-full bg-brand px-6 py-2.5 text-center text-sm font-black text-ink transition hover:bg-brand-hover"
+          >
+            {signedIn ? "Go to my account now" : "Continue to sign in / register"}
+          </button>
+          {!autoPaused && (
+            <button
+              type="button"
+              onClick={() => setAutoPaused(true)}
+              className="min-h-tap rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
+            >
+              Stay on this page
+            </button>
+          )}
+        </div>
       </div>
-      <Link
-        href={signedIn ? tripPath : `/account/sign-in?next=${encodeURIComponent(tripPath)}`}
-        // The email is handed to the sign-in form on this device, never put in the URL (history, logs, analytics).
-        onClick={signedIn ? undefined : () => { try { sessionStorage.setItem(SIGN_IN_EMAIL_KEY, email); } catch { /* the customer types it */ } }}
-        className="shrink-0 rounded-full bg-plum px-6 py-3 text-center font-bold text-white"
-      >
-        {signedIn ? "View in my account" : "Create account"}
-      </Link>
+      {!autoPaused && (
+        <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-orange-200/70" aria-hidden="true">
+          <div
+            className="h-full rounded-full bg-brand transition-all duration-1000 ease-linear"
+            style={{ width: `${((10 - secondsLeft) / 10) * 100}%` }}
+          />
+        </div>
+      )}
     </div>
   );
 }

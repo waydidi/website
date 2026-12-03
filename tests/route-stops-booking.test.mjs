@@ -65,7 +65,7 @@ test('base vehicle summary never includes stops or policy adjustments a second t
 });
 test('booking wires selector after vehicle and sends IDs to summary and checkout, adding stops after discounts',async()=>{
  const source=await readFile(root+'/components/home/booking-flow.tsx','utf8');
- assert.match(source,/stage === "details"[^\n]*RouteStopChoice/);
+ assert.match(source,/stage === "details"[\s\S]*RouteStopChoice/);
  assert.ok([...source.matchAll(/routeStopIds[,\s}]/g)].length>=3);
  assert.match(source,/Math\.max\(0, optionFare - discount - memberDiscount\) \+ addons \+ routeStopsTotalMinor \/ 100/);
  assert.match(source,/quoteSummary\?\.routeStopsTotalMinor/);

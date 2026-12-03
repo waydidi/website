@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
-import { SIGN_IN_EMAIL_KEY } from "@/lib/sign-in-handoff";
+import { readBookingSignInPrefill } from "@/lib/sign-in-handoff";
 import { ArrowLeft, BadgeCheck, CarFront } from "lucide-react";
 import { useTurnstile } from "@/components/use-turnstile";
 import type { SocialProvider } from "@/lib/social-auth";
@@ -56,21 +56,27 @@ const PROVIDERS: Record<SocialProvider, { label: string; icon: () => React.JSX.E
 export function SignInForm({ next, providers, providerError }: { next: string | null; providers: SocialProvider[]; providerError?: string }) {
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
+  const [prefillName, setPrefillName] = useState("");
+  const [prefillSurname, setPrefillSurname] = useState("");
+  const [prefillPhone, setPrefillPhone] = useState("");
+  const [prefillRef, setPrefillRef] = useState("");
+  const [signingUp, setSigningUp] = useState(false);
   useEffect(() => {
-    try {
-      const handed = sessionStorage.getItem(SIGN_IN_EMAIL_KEY);
-      sessionStorage.removeItem(SIGN_IN_EMAIL_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after hydration
-      if (handed) setEmail((current) => current || handed.slice(0, 254));
-    } catch { /* storage unavailable: the customer types it */ }
+    const handed = readBookingSignInPrefill();
+    if (!handed) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- read once after hydration
+    setEmail((current) => current || handed.email);
+    if (handed.name) setPrefillName(handed.name);
+    if (handed.surname) setPrefillSurname(handed.surname);
+    if (handed.phone) setPrefillPhone(handed.phone);
+    if (handed.reference) setPrefillRef(handed.reference);
+    if (handed.name || handed.phone || handed.reference) setSigningUp(true);
   }, []);
   const [code, setCode] = useState("");
   const [error, setError] = useState(providerError ? PROVIDER_ERRORS[providerError] ?? PROVIDER_ERRORS.failed : "");
   const [loading, setLoading] = useState(false);
   const turnstile = useTurnstile("sign_in", { visible: true });
   const [notice, setNotice] = useState("");
-  // Log in and sign up use the same email-code flow (a new email gets an account); the link only changes the wording.
-  const [signingUp, setSigningUp] = useState(false);
 
   async function post(path: string, body: object) {
     const response = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -90,7 +96,13 @@ export function SignInForm({ next, providers, providerError }: { next: string | 
   async function verify(event: FormEvent) {
     event.preventDefault();
     setLoading(true); setError("");
-    const result = await post("/api/account/verify", { email, code });
+    const result = await post("/api/account/verify", {
+      email,
+      code,
+      ...(prefillName.trim() ? { name: prefillName.trim() } : {}),
+      ...(prefillSurname.trim() ? { surname: prefillSurname.trim() } : {}),
+      ...(prefillPhone.trim() ? { phone: prefillPhone.trim() } : {}),
+    });
     if (!result.ok) { setLoading(false); return setError(result.error); }
     window.location.assign(safeNext(next));
   }
@@ -111,6 +123,30 @@ export function SignInForm({ next, providers, providerError }: { next: string | 
         </p>
         {error ? <p role="alert" className="mt-6 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p> : null}
         <form onSubmit={requestCode} noValidate className="mt-7 grid gap-4">
+          {Boolean(prefillRef || prefillName || prefillPhone) && (
+            <div className="rounded-xl border border-orange-200 bg-brand-wash/75 p-4 text-sm text-ink">
+              <p className="font-bold">
+                Pre-filled from your booking{prefillRef ? ` (${prefillRef})` : ""}
+              </p>
+              <p className="mt-0.5 text-xs text-slate-600">
+                Confirm your details below and we&apos;ll send a 6-digit code to finish creating your account.
+              </p>
+              <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="account-prefill-name" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">First name</label>
+                  <input id="account-prefill-name" type="text" maxLength={80} value={prefillName} onChange={(e) => setPrefillName(e.target.value)} placeholder="First name" className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-navy outline-none focus:border-brand" />
+                </div>
+                <div>
+                  <label htmlFor="account-prefill-surname" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Last name</label>
+                  <input id="account-prefill-surname" type="text" maxLength={80} value={prefillSurname} onChange={(e) => setPrefillSurname(e.target.value)} placeholder="Last name" className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-navy outline-none focus:border-brand" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="account-prefill-phone" className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">Phone / WhatsApp</label>
+                  <input id="account-prefill-phone" type="tel" maxLength={40} value={prefillPhone} onChange={(e) => setPrefillPhone(e.target.value)} placeholder="Phone number" className="mt-1 h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-navy outline-none focus:border-brand" />
+                </div>
+              </div>
+            </div>
+          )}
           <label htmlFor="account-email" className="sr-only">Email address</label>
           <input id="account-email" type="email" autoComplete="email" inputMode="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={input} placeholder="Email" />
           {/* The bot check: shown as a box that turns to "Success!" (Cloudflare Turnstile; hidden until it is set up). */}

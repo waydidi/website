@@ -4,7 +4,7 @@ export const AIRPORT_FREE_WAIT_MINUTES = 60;
 export const STANDARD_FREE_WAIT_MINUTES = 15;
 
 export function isAirportPickup(pickup: string) {
-  return /airport|\b(BKK|DMK|HKT|CNX|USM|KBV|CEI|UTP)\b|สนามบิน|机场/i.test(pickup);
+  return /airport|a[eé]roport|flughafen|aeropuerto|aeroporto|สนามบิน|ท่าอากาศยาน|机场|機場|空港|공항|suvarnabhumi|don\s*m[uo]e?ang|arrival\s+hall|international\s+terminal|domestic\s+terminal|\b(BKK|DMK|HKT|CNX|USM|KBV|CEI|UTP|HDY|URT|UTH|KKC|UBP|HHQ|TDX|TST|NST|PHS|BFV|KOP|LOE|LPT|MAQ|NAW|NNT|PRH|ROI|SNO|THS|UNN)\b/i.test(pickup);
 }
 
 type Lang = "en" | "th" | "zh";

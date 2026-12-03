@@ -11,7 +11,8 @@ after(()=>vite.close());
 const {recommendVehicles}=await vite.ssrLoadModule('/lib/vehicle-recommendation.ts');
 test('vehicle details badge uses capacity recommendation rather than cheapest price',async()=>{
  const source=await readFile(new URL('../components/booking-results-map.tsx',import.meta.url),'utf8');
- assert.match(source,/info\.bestForYou && <span/);
+ assert.match(source,/info\.bestForYou && \(/);
+ assert.doesNotMatch(source,/info\.id === cheapest\?\.id && <span[^>]*Best/);
 });
 test('smallest fitting class is best, next fitting class upgrades comfort',()=>{
  assert.deepEqual(recommendVehicles(2,2,'economy_sedan'),{best:'economy_sedan',upgrade:'comfort_bmw'});
