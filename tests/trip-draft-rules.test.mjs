@@ -75,7 +75,7 @@ test('the summary is ready only when nothing is missing or unsure', () => {
 
 test('the summary shows the route with times, the car rule, the drop-off and what is asked', () => {
   const text = rules.tripDraftSummary(ready({ moved: [{ stopId: 's1', name: 'Big Buddha', reason: 'closed_by_then' }], warnings: ['Big Buddha closes at 17:30; arrival is 18:00.'] }));
-  assert.match(text, /รับ 09:00 · 8 ชม\.\n👥 4 ผู้ใหญ่ · 🚗 Comfort SUV \(อัตโนมัติตามจำนวนคน\)\n📍 รับ: Graceland Resort, Patong \(Google Maps\)\n🏁 ส่ง: ❔ ที่เดียวกับจุดรับ/);
+  assert.match(text, /รับ 09:00 · 8 ชม\.\n👥 4 ผู้ใหญ่ · 🚗 SUV \(อัตโนมัติตามจำนวนคน\)\n📍 รับ: Graceland Resort, Patong \(Google Maps\)\n🏁 ส่ง: ❔ ที่เดียวกับจุดรับ/);
   assert.match(text, /09:00 รับที่จุดรับ\n1\. 09:40–10:40 Big Buddha\n11:20 ถึงจุดส่ง/);
   assert.match(text, /↪️ ย้าย Big Buddha เพราะถ้าไปตามระยะทางจะถึงหลังปิด/);
   assert.match(text, /ประมาณ THB 2,800 ตามเรทรายชั่วโมง \(8 ชม\.\)/);

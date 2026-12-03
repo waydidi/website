@@ -20,13 +20,17 @@ test('a route needs a price for every car sold on it, and nothing more',()=>{
  assert.equal(routeHasAllPrices({},BKK,PATTAYA),false);
 });
 
-test('results list shows Comfort BMW only when the route quote priced it',()=>{
- const pattaya=limitVehicles({economy_sedan:1,comfort_bmw:2,comfort_suv:3,premium_minivan:4},BKK,PATTAYA);
- assert.deepEqual(ALL_VEHICLES.filter(id=>transferVehicleListed(id,pattaya)),['economy_sedan','comfort_suv','premium_minivan']);
+test('results list shows Comfort BMW only when the route quote priced it, and shows Comfort / Premium Minivan when priced',()=>{
+ const pattaya=limitVehicles({economy_sedan:1,comfort_sedan:1.5,comfort_bmw:2,comfort_suv:3,premium_minivan:4,luxury_minivan:5},BKK,PATTAYA);
+ assert.deepEqual(ALL_VEHICLES.filter(id=>transferVehicleListed(id,pattaya)),['economy_sedan','comfort_sedan','comfort_suv','premium_minivan','luxury_minivan']);
+ const basic=limitVehicles({economy_sedan:1,comfort_bmw:2,comfort_suv:3,premium_minivan:4},BKK,PATTAYA);
+ assert.deepEqual(ALL_VEHICLES.filter(id=>transferVehicleListed(id,basic)),['economy_sedan','comfort_suv','premium_minivan']);
  const city=limitVehicles({economy_sedan:1,comfort_bmw:2,comfort_suv:3,premium_minivan:4},BKK,SUKHUMVIT);
  assert.equal(transferVehicleListed('comfort_bmw',city),true);
  assert.equal(transferVehicleListed('comfort_bmw',null),false);
  assert.equal(transferVehicleListed('economy_sedan',null),true);
+ assert.equal(transferVehicleListed('comfort_sedan',null),true);
+ assert.equal(transferVehicleListed('luxury_minivan',null),true);
 });
 test('sample routes (Pattaya, Koh Kood) never price Comfort BMW',()=>{
  assert.equal('comfort_bmw' in DEMO_PRICES,false);

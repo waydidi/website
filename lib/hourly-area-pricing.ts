@@ -1,7 +1,7 @@
 import { getDb } from "@/db";
 import { hourlyAreaRates } from "@/db/schema";
 import { HOURLY_AREAS } from "@/lib/hourly-areas-data";
-import { VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
+import { OPTIONAL_PRICING_VEHICLES, VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
 import { HOURLY_RATES, HOURLY_VEHICLES, OVERTIME_RATES } from "@/lib/hourly-policy";
 
 // By-the-hour prices per city and car: hours × the car's hourly rate.
@@ -14,9 +14,11 @@ export const HOURLY_MAX_HOURS = 10;
 // Starting prices for every city (BMW is not offered by the hour).
 export const DEFAULT_AREA_RATES: Record<PricingVehicleId, AreaRate> = {
   economy_sedan: { hourlyRate: HOURLY_RATES.economy_sedan },
+  comfort_sedan: { hourlyRate: HOURLY_RATES.comfort_sedan },
   comfort_bmw: { hourlyRate: HOURLY_RATES.premium_minivan },
   comfort_suv: { hourlyRate: HOURLY_RATES.comfort_suv },
   premium_minivan: { hourlyRate: HOURLY_RATES.premium_minivan },
+  luxury_minivan: { hourlyRate: HOURLY_RATES.luxury_minivan },
 };
 
 export const priceForHours = (rate: AreaRate, hours: number) => hours * rate.hourlyRate;
@@ -32,7 +34,8 @@ export async function hourlyAreaSettings(): Promise<AreaSetting[]> {
     const rates = Object.fromEntries(VEHICLE_IDS.map((v) => {
       const row = mine.find((r) => r.vehicleId === v);
       const d = DEFAULT_AREA_RATES[v];
-      return [v, row ? { hourlyRate: row.hourlyRate, active: v !== "comfort_bmw" && row.active } : { ...d, active: v !== "comfort_bmw" }];
+      const defaultActive = v !== "comfort_bmw" && !OPTIONAL_PRICING_VEHICLES.has(v);
+      return [v, row ? { hourlyRate: row.hourlyRate, active: v !== "comfort_bmw" && row.active } : { ...d, active: defaultActive }];
     })) as AreaSetting["rates"];
     return { slug: area.slug, active: meta ? meta.active : true, sortOrder: meta?.sortOrder ?? index, rates };
   }).sort((a, b) => a.sortOrder - b.sortOrder);

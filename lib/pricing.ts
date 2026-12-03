@@ -4,11 +4,18 @@ import { pricingAreas, pricingRules } from "@/db/schema";
 
 export const VEHICLE_IDS = [
   "economy_sedan",
+  "comfort_sedan",
   "comfort_bmw",
   "comfort_suv",
   "premium_minivan",
+  "luxury_minivan",
 ] as const;
 export type PricingVehicleId = (typeof VEHICLE_IDS)[number];
+/** Newer vehicle classes that stay hidden for an area until the admin enters a positive price. */
+export const OPTIONAL_PRICING_VEHICLES = new Set<PricingVehicleId>([
+  "comfort_sedan",
+  "luxury_minivan",
+]);
 import { pointInPolygon, validPolygon, type Point } from "./geo";
 export { pointInPolygon, validPolygon, type Point };
 
@@ -49,7 +56,7 @@ export async function pricesForArea(areaId: string, distanceMeters: number) {
           rule.active &&
           VEHICLE_IDS.includes(rule.vehicleId as PricingVehicleId),
       )
-      .map((rule) => {
+      .flatMap((rule) => {
         const excessKm = Math.max(
           0,
           Math.ceil(distanceMeters / 1000 - rule.includedDistanceKm),
@@ -57,7 +64,13 @@ export async function pricesForArea(areaId: string, distanceMeters: number) {
         const raw =
           rule.fixedPrice ?? rule.basePrice + excessKm * rule.extraPricePerKm;
         const total = Math.ceil(raw / 50) * 50;
-        return [
+        if (
+          total <= 0 &&
+          OPTIONAL_PRICING_VEHICLES.has(rule.vehicleId as PricingVehicleId)
+        ) {
+          return [];
+        }
+        return [[
           rule.vehicleId,
           {
             total,
@@ -66,7 +79,7 @@ export async function pricesForArea(areaId: string, distanceMeters: number) {
               ? 0
               : Math.max(0, raw - rule.basePrice),
           },
-        ];
+        ]];
       }),
   );
 }

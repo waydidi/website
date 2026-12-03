@@ -93,8 +93,8 @@ test('07:00: the Admin group gets today\'s confirmed legs once, with driver and 
   const msg = sent[0];
   assert.equal(String(msg.chat_id), ADMIN);
   assert.match(msg.text, /^📋 <b>งานวันนี้<\/b> · 5 พ\.ย\. 2569 · 2 งาน\n⚠️ ยังไม่มีคนขับ 1 งาน/);
-  assert.match(msg.text, /<b>09:00<\/b> · TODAY1 · Phuket Airport → Kata Beach Resort\n {4}🚗 Comfort SUV · 2 คน · 👤 Somchai Jaidee · ✅ จ่ายแล้ว/);
-  assert.match(msg.text, /<b>17:30<\/b> · ROUND1 \(ขากลับ\) · Kata Beach Resort → Phuket Airport\n {4}🚗 Comfort SUV · 2 คน · ⚠️ ยังไม่มีคนขับ · 💵 เก็บเงินสด/);
+  assert.match(msg.text, /<b>09:00<\/b> · TODAY1 · Phuket Airport → Kata Beach Resort\n {4}🚗 SUV · 2 คน · 👤 Somchai Jaidee · ✅ จ่ายแล้ว/);
+  assert.match(msg.text, /<b>17:30<\/b> · ROUND1 \(ขากลับ\) · Kata Beach Resort → Phuket Airport\n {4}🚗 SUV · 2 คน · ⚠️ ยังไม่มีคนขับ · 💵 เก็บเงินสด/);
   for (const ref of ['CANCEL1', 'BIN1', 'UNPAID1', 'OTHER1', 'TOMORROW1']) assert.doesNotMatch(msg.text, new RegExp(ref));
 });
 

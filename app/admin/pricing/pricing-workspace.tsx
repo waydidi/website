@@ -55,16 +55,18 @@ type Area = {
 };
 const vehicleNames: Record<string, string> = {
   economy_sedan: "Economy sedan",
+  comfort_sedan: "Comfort (Camry)",
   comfort_bmw: "Comfort BMW",
-  comfort_suv: "Comfort SUV",
-  premium_minivan: "Premium Minivan",
+  comfort_suv: "SUV",
+  premium_minivan: "Minivan (Commuter)",
+  luxury_minivan: "Premium Minivan (Alphard)",
 };
 const defaultRules = () =>
   Object.keys(vehicleNames).map((vehicleId, index) => ({
     vehicleId,
-    basePrice: [800, 1100, 1300, 1600][index],
+    basePrice: [800, 0, 1100, 1300, 1600, 0][index],
     includedDistanceKm: 35,
-    extraPricePerKm: [12, 16, 18, 22][index],
+    extraPricePerKm: [12, 0, 16, 18, 22, 0][index],
     fixedPrice: null,
   }));
 const blankArea = (): Area => ({
@@ -410,7 +412,8 @@ export default function PricingWorkspace({ email }: { email: string }) {
                           <h2 className="text-xl font-black">Vehicle prices</h2>
                           <p className="mt-1 text-sm text-slate-500">
                             Set fixed fares or distance allowances for this
-                            area.
+                            area. Leave Comfort (Camry) or Premium Minivan
+                            (Alphard) at 0 to keep them hidden until priced.
                           </p>
                         </div>
                         <span

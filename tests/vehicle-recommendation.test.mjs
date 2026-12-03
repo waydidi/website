@@ -15,7 +15,8 @@ test('vehicle details badge uses capacity recommendation rather than cheapest pr
  assert.doesNotMatch(source,/info\.id === cheapest\?\.id && <span[^>]*Best/);
 });
 test('smallest fitting class is best, next fitting class upgrades comfort',()=>{
- assert.deepEqual(recommendVehicles(2,2,'economy_sedan'),{best:'economy_sedan',upgrade:'comfort_bmw'});
+ assert.deepEqual(recommendVehicles(2,2,'economy_sedan'),{best:'economy_sedan',upgrade:'comfort_sedan'});
+ assert.deepEqual(recommendVehicles(2,2,'comfort_sedan'),{best:'economy_sedan',upgrade:'comfort_bmw'});
  assert.deepEqual(recommendVehicles(4,3,'comfort_suv'),{best:'comfort_suv',upgrade:'premium_minivan'});
 });
 test('no upgrade at top class or when no class fits',()=>{

@@ -433,9 +433,11 @@ export default function BookingLookup() {
                     Vehicle
                     <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className="mt-2 h-13 w-full rounded-xl border border-slate-200 bg-slate-50 px-4">
                       <option value="economy_sedan">Economy sedan</option>
+                      <option value="comfort_sedan">Comfort</option>
                       <option value="comfort_bmw">Comfort BMW</option>
-                      <option value="comfort_suv">Comfort SUV</option>
-                      <option value="premium_minivan">Premium minivan</option>
+                      <option value="comfort_suv">SUV</option>
+                      <option value="premium_minivan">Minivan</option>
+                      <option value="luxury_minivan">Premium Minivan</option>
                     </select>
                   </label>
                   <label className="font-bold sm:col-span-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, ChevronDown, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useState } from "react";
 import {
   Sheet,
@@ -37,7 +37,7 @@ export function DateTimePicker({
 }) {
   const { locale, t } = useI18n();
   const departure = kind === "departure";
-  const title = t(departure ? "picker.departure" : "picker.return");
+  const title = departure ? "Select date" : t("picker.return");
   const selected = dateFromValue(date);
   const [visibleMonth, setVisibleMonth] = useState(
     () => new Date(selected.getFullYear(), selected.getMonth(), 1),
@@ -66,19 +66,19 @@ export function DateTimePicker({
         className="max-h-[96dvh] overflow-y-auto rounded-t-[32px] border-0 bg-white px-5 pb-[max(24px,env(safe-area-inset-bottom))] pt-3 text-ink data-[state=open]:duration-500 motion-reduce:duration-0 sm:px-8 md:inset-x-auto md:bottom-auto md:left-1/2 md:top-1/2 md:max-h-[92dvh] md:w-[min(94vw,880px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-[32px] md:px-8 md:pb-6 md:pt-8 md:shadow-2xl md:data-[state=open]:slide-in-from-bottom-0 md:data-[state=closed]:slide-out-to-bottom-0 md:data-[state=open]:zoom-in-95 md:data-[state=closed]:zoom-out-95 md:data-[state=open]:duration-200"
       >
         {/* Grab handle: the picker is a bottom sheet on phones and a centred popup from tablet up. */}
-        <div className="mx-auto h-1.5 w-16 rounded-full bg-slate-300 md:hidden" aria-hidden="true" />
+        <div className="mx-auto h-1 w-12 rounded-full bg-slate-300 md:hidden" aria-hidden="true" />
         {/* From tablet up the popup is two months and a bottom bar; the title stays for screen readers. */}
-        <SheetHeader className="flex-row items-center justify-between px-0 pb-3 pt-5 text-left md:sr-only">
-          <SheetTitle className="text-[28px] font-semibold tracking-[-.03em] sm:text-[34px]">
+        <SheetHeader className="flex-row items-center justify-between px-0 pb-3 pt-4 text-left md:sr-only">
+          <SheetTitle className="text-[22px] font-bold tracking-[-.02em] sm:text-[26px]">
             {title}
           </SheetTitle>
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="grid size-12 place-items-center rounded-full bg-slate-100 text-brand-deep transition hover:bg-orange-50"
+            className="grid size-10 place-items-center rounded-full bg-slate-100 text-brand-deep transition hover:bg-orange-50"
             aria-label={t(departure ? "picker.closeDeparture" : "picker.closeReturn")}
           >
-            <X size={25} />
+            <X size={20} />
           </button>
         </SheetHeader>
         <div className="grid gap-10 py-2 sm:px-4 md:grid-cols-2 md:px-0 md:py-0">
@@ -192,12 +192,12 @@ function CalendarMonth({
             className="grid size-11 place-items-center rounded-full bg-slate-100 transition disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-300"
             aria-label={t("picker.previousMonth")}
           >
-            <ArrowLeft size={20} />
+            <ChevronLeft size={20} />
           </button>
         ) : (
           <span />
         )}
-        <h3 className="text-center text-xl font-bold">
+        <h3 className="text-center text-lg font-bold">
           {month.toLocaleDateString(intlLocale(locale), {
             month: "long",
             year: "numeric",
@@ -207,10 +207,10 @@ function CalendarMonth({
           <button
             type="button"
             onClick={onNext}
-            className={`grid size-11 place-items-center rounded-full bg-slate-100 ${nextMobileOnly ? "md:hidden" : ""}`}
+            className={`grid size-10 place-items-center rounded-full bg-slate-100 ${nextMobileOnly ? "md:hidden" : ""}`}
             aria-label={t("picker.nextMonth")}
           >
-            <ArrowRight size={20} />
+            <ChevronRight size={20} />
           </button>
         ) : (
           <span />

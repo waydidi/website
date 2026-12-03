@@ -7,7 +7,14 @@ import { Eye, X } from "lucide-react";
 import type { listPromotions } from "@/lib/promo-admin";
 
 type Row = Awaited<ReturnType<typeof listPromotions>>[number];
-const VEHICLES = [["economy_sedan", "Economy sedan"], ["comfort_bmw", "Comfort BMW"], ["comfort_suv", "Comfort SUV"], ["premium_minivan", "Premium Minivan"]] as const;
+const VEHICLES = [
+  ["economy_sedan", "Economy sedan"],
+  ["comfort_sedan", "Comfort (Camry)"],
+  ["comfort_bmw", "Comfort BMW"],
+  ["comfort_suv", "SUV"],
+  ["premium_minivan", "Minivan (Commuter)"],
+  ["luxury_minivan", "Premium Minivan (Alphard)"],
+] as const;
 const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 16) : "");
 const fromLocal = (value: string) => (value ? new Date(`${value}:00+07:00`).toISOString() : null);

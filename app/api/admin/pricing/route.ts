@@ -40,13 +40,31 @@ export async function GET() {
   const rules = await getDb().select().from(pricingRules);
   return NextResponse.json(
     {
-      areas: areas.map((area) => ({
-        ...area,
-        polygons: JSON.parse(
-          area.draftGeometryJson ?? area.publishedGeometryJson ?? "[]",
-        ),
-        rules: rules.filter((rule) => rule.areaId === area.id),
-      })),
+      areas: areas.map((area) => {
+        const byVehicle = new Map(
+          rules
+            .filter((rule) => rule.areaId === area.id)
+            .map((rule) => [rule.vehicleId, rule]),
+        );
+        return {
+          ...area,
+          polygons: JSON.parse(
+            area.draftGeometryJson ?? area.publishedGeometryJson ?? "[]",
+          ),
+          rules: VEHICLE_IDS.map(
+            (vehicleId) =>
+              byVehicle.get(vehicleId) ?? {
+                areaId: area.id,
+                vehicleId,
+                basePrice: 0,
+                includedDistanceKm: 35,
+                extraPricePerKm: 0,
+                fixedPrice: null,
+                active: true,
+              },
+          ),
+        };
+      }),
     },
     { headers: { "Cache-Control": "no-store" } },
   );
