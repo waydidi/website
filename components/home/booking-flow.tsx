@@ -524,7 +524,10 @@ export function BookingFlow({
     try {
       const raw = sessionStorage.getItem(RECOVERY_DRAFT_KEY);
       const draft = raw ? (JSON.parse(raw) as BookingRecoveryDraft) : null;
-      const valid = draft?.version === 1 && Date.now() - draft.savedAt < RECOVERY_DRAFT_TTL;
+      const valid =
+        draft?.version === 1 &&
+        draft.stage !== "search" &&
+        Date.now() - draft.savedAt < RECOVERY_DRAFT_TTL;
       if (valid && draft) {
         restoringDraftRef.current = true;
         restoredStageRef.current = draft.stage;
@@ -775,6 +778,14 @@ export function BookingFlow({
 
   useEffect(() => {
     if (!draftReady || stage === "confirmation") return;
+    if (stage === "search") {
+      try {
+        sessionStorage.removeItem(RECOVERY_DRAFT_KEY);
+      } catch {
+        // Ignore storage errors in private browsing.
+      }
+      return;
+    }
     const draft: BookingRecoveryDraft = {
       version: 1,
       savedAt: Date.now(),
