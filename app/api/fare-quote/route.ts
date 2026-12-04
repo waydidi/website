@@ -77,10 +77,16 @@ export async function POST(request: Request) {
     ]);
     if (!pickup.location || !dropoff.location)
       throw new Error("PLACE_LOCATION_MISSING");
-    const area = await matchPublishedArea({
-      lat: dropoff.location.latitude,
-      lng: dropoff.location.longitude,
-    });
+    const area = await matchPublishedArea(
+      {
+        lat: dropoff.location.latitude,
+        lng: dropoff.location.longitude,
+      },
+      {
+        lat: pickup.location.latitude,
+        lng: pickup.location.longitude,
+      },
+    );
     if (!area || area.pricingType === "manual")
       return NextResponse.json(
         { error: "This destination needs a custom quote", manualReview: true },

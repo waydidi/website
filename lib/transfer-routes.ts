@@ -63,14 +63,14 @@ export function transferHubs(routes:TransferRoute[]){
 }
 
 type PricingDeps = {
- matchArea:(point:Point)=>Promise<{id:string;pricingType:string}|null>;
+ matchArea:(destination:Point,origin?:Point)=>Promise<{id:string;pricingType:string}|null>;
  prices:(areaId:string,distanceMeters:number)=>Promise<Record<string,{total:number}>>;
 };
 export type PricedTransfer = TransferRoute & {pricesMinor:Record<string,number>};
 /** No demo fares, network routing calls, or fallback prices. Missing pricing fails closed. */
 export async function quoteTransferRoute(route:TransferRoute, deps:PricingDeps):Promise<PricedTransfer|null> {
  try {
-  const area=await deps.matchArea({lat:route.to.lat,lng:route.to.lng});
+  const area=await deps.matchArea({lat:route.to.lat,lng:route.to.lng},{lat:route.from.lat,lng:route.from.lng});
   if(!area || area.pricingType==='manual')return null;
   const from={latitude:route.from.lat,longitude:route.from.lng},to={latitude:route.to.lat,longitude:route.to.lng};
  const prices=limitVehicles(await deps.prices(area.id,route.distanceMeters),from,to);

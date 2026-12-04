@@ -62,7 +62,7 @@ export async function suggestFormPrice(service: FormService, a: FormAnswers): Pr
   // Always compute transfer suggestions from live D1 pricing areas and rules.
   const [from, to] = await Promise.all([geocode(a.pickup), geocode(a.dropoff)]);
   if (!from || !to) return null;
-  const area = await matchPublishedArea(to) ?? await matchPublishedArea(from);
+  const area = await matchPublishedArea(to, from) ?? await matchPublishedArea(from, to);
   if (!area) return null;
   const prices = await pricesForArea(area.id, await drivingMeters(from, to));
   const base = prices[a.vehicle]?.total;

@@ -4,7 +4,13 @@ import { getDb } from "@/db";
 import { pricingAreas, pricingAudit, pricingRules } from "@/db/schema";
 import { getWaydidiAdmin } from "@/lib/admin";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
-import { validPolygon, VEHICLE_IDS, type Point } from "@/lib/pricing";
+import {
+  isOriginScope,
+  validPolygon,
+  VEHICLE_IDS,
+  type OriginScope,
+  type Point,
+} from "@/lib/pricing";
 
 type RuleInput = {
   vehicleId: string;
@@ -19,6 +25,7 @@ type AreaInput = {
   code: string;
   color: string;
   pricingType: string;
+  originCode?: string;
   priority: number;
   polygons: Point[][];
   rules: RuleInput[];
@@ -41,13 +48,17 @@ export async function GET() {
   return NextResponse.json(
     {
       areas: areas.map((area) => {
+        const areaRules = rules.filter((rule) => rule.areaId === area.id);
         const byVehicle = new Map(
-          rules
-            .filter((rule) => rule.areaId === area.id)
-            .map((rule) => [rule.vehicleId, rule]),
+          areaRules.map((rule) => [rule.vehicleId, rule]),
         );
+        const firstOrigin = areaRules[0]?.originCode;
+        const originCode: OriginScope = isOriginScope(firstOrigin)
+          ? firstOrigin
+          : "ANY";
         return {
           ...area,
+          originCode,
           polygons: JSON.parse(
             area.draftGeometryJson ?? area.publishedGeometryJson ?? "[]",
           ),
@@ -83,6 +94,8 @@ export async function POST(request: Request) {
     input.id && /^[a-z0-9-]{8,80}$/.test(input.id)
       ? input.id
       : crypto.randomUUID();
+  const originCode: OriginScope =
+    input.originCode === undefined ? "ANY" : (input.originCode as OriginScope);
   if (input.action !== "archive") {
     if (
       !input.name?.trim() ||
@@ -90,6 +103,7 @@ export async function POST(request: Request) {
       !/^[A-Z0-9_]{2,50}$/.test(input.code) ||
       !/^#[0-9A-Fa-f]{6}$/.test(input.color) ||
       !["hybrid", "fixed", "manual"].includes(input.pricingType) ||
+      !isOriginScope(originCode) ||
       !Number.isInteger(input.priority) ||
       input.priority < 0 ||
       input.priority > 999
@@ -190,7 +204,7 @@ export async function POST(request: Request) {
         input.rules.map((rule) => ({
           id: crypto.randomUUID(),
           areaId: id,
-          originCode: "ANY",
+          originCode,
           vehicleId: rule.vehicleId,
           basePrice: rule.basePrice,
           includedDistanceKm: rule.includedDistanceKm,
@@ -211,7 +225,11 @@ export async function POST(request: Request) {
       areaId: id,
       action: input.action,
       actorEmail: user.email,
-      detailsJson: JSON.stringify({ name: input.name, code: input.code }),
+      detailsJson: JSON.stringify({
+        name: input.name,
+        code: input.code,
+        originCode,
+      }),
       createdAt: now,
     });
   return NextResponse.json({

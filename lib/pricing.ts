@@ -1,6 +1,29 @@
 import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { pricingAreas, pricingRules } from "@/db/schema";
+import { pointInPolygon, validPolygon, type Point } from "./geo";
+import {
+  ORIGIN_SCOPES,
+  ORIGIN_SCOPE_LABELS,
+  ORIGIN_SCOPE_SHORT_LABELS,
+  isAirportPoint,
+  isOriginScope,
+  matchesOriginScope,
+  type OriginScope,
+} from "./pricing-origin";
+
+export {
+  ORIGIN_SCOPES,
+  ORIGIN_SCOPE_LABELS,
+  ORIGIN_SCOPE_SHORT_LABELS,
+  isAirportPoint,
+  isOriginScope,
+  matchesOriginScope,
+  pointInPolygon,
+  validPolygon,
+  type OriginScope,
+  type Point,
+};
 
 export const VEHICLE_IDS = [
   "economy_sedan",
@@ -16,27 +39,42 @@ export const OPTIONAL_PRICING_VEHICLES = new Set<PricingVehicleId>([
   "comfort_sedan",
   "luxury_minivan",
 ]);
-import { pointInPolygon, validPolygon, type Point } from "./geo";
-export { pointInPolygon, validPolygon, type Point };
 
-export async function matchPublishedArea(destination: Point) {
-  const areas = await getDb()
-    .select()
-    .from(pricingAreas)
-    .where(eq(pricingAreas.status, "published"))
-    .orderBy(desc(pricingAreas.priority));
+export async function matchPublishedArea(
+  destination: Point,
+  origin?: Point | null,
+) {
+  const db = getDb();
+  const [areas, rules] = await Promise.all([
+    db
+      .select()
+      .from(pricingAreas)
+      .where(eq(pricingAreas.status, "published"))
+      .orderBy(desc(pricingAreas.priority)),
+    db
+      .select({
+        areaId: pricingRules.areaId,
+        originCode: pricingRules.originCode,
+      })
+      .from(pricingRules),
+  ]);
+
+  const originByArea = new Map<string, string>();
+  for (const rule of rules) {
+    if (!originByArea.has(rule.areaId)) {
+      originByArea.set(rule.areaId, rule.originCode || "ANY");
+    }
+  }
+
   for (const area of areas) {
     try {
       const polygons = JSON.parse(
         area.publishedGeometryJson ?? "[]",
       ) as Point[][];
-      if (
-        polygons.some(
-          (polygon) =>
-            validPolygon(polygon) && pointInPolygon(destination, polygon),
-        )
-      )
+      const originCode = originByArea.get(area.id) ?? "ANY";
+      if (matchesOriginScope(originCode, destination, polygons, origin)) {
         return area;
+      }
     } catch {
       continue;
     }

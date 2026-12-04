@@ -24,6 +24,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { attachPlaceAutocomplete, loadMaps } from "@/lib/google-places";
+import {
+  ORIGIN_SCOPES,
+  ORIGIN_SCOPE_LABELS,
+  ORIGIN_SCOPE_SHORT_LABELS,
+  type OriginScope,
+} from "@/lib/pricing-origin";
 
 // The Google Maps script ships without TypeScript types in this project.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -48,6 +54,7 @@ type Area = {
   code: string;
   color: string;
   pricingType: "hybrid" | "fixed" | "manual";
+  originCode: OriginScope;
   priority: number;
   status: string;
   version: number;
@@ -76,6 +83,7 @@ const blankArea = (): Area => ({
   code: `AREA_${Date.now().toString().slice(-6)}`,
   color: "#FF8A05",
   pricingType: "hybrid",
+  originCode: "ANY",
   priority: 50,
   status: "draft",
   version: 1,
@@ -146,7 +154,7 @@ export default function PricingWorkspace({ email }: { email: string }) {
         .find((area) => area.status !== "archived" && area.polygons.some(inside));
       setTestResult(
         match
-          ? `${place.address} → ${match.name} (${match.pricingType})`
+          ? `${place.address} → ${match.name} (${match.pricingType}${match.originCode !== "ANY" ? ` · ${ORIGIN_SCOPE_SHORT_LABELS[match.originCode]}` : ""})`
           : `${place.address} → Manual quotation`,
       );
       if (testMarker.current) testMarker.current.setMap(null);
@@ -340,6 +348,9 @@ export default function PricingWorkspace({ email }: { email: string }) {
                       </strong>
                       <span className="text-xs capitalize text-slate-500">
                         {area.pricingType} · {area.status}
+                        {area.originCode !== "ANY"
+                          ? ` · ${ORIGIN_SCOPE_SHORT_LABELS[area.originCode]}`
+                          : ""}
                       </span>
                     </span>
                     <span className="text-xs font-bold text-slate-400">
@@ -479,6 +490,9 @@ export default function PricingWorkspace({ email }: { email: string }) {
                                                     [key]: Number(
                                                       event.target.value,
                                                     ),
+                                                    ...(key === "basePrice"
+                                                      ? { fixedPrice: null }
+                                                      : {}),
                                                   }
                                                 : item,
                                           ),
@@ -537,6 +551,24 @@ export default function PricingWorkspace({ email }: { email: string }) {
                           <option value="hybrid">Zone + distance hybrid</option>
                           <option value="fixed">Fixed price</option>
                           <option value="manual">Manual quotation</option>
+                        </select>
+                      </label>
+                      <label className="text-sm font-bold">
+                        Origin scope
+                        <select
+                          value={selected.originCode}
+                          onChange={(e) =>
+                            update({
+                              originCode: e.target.value as OriginScope,
+                            })
+                          }
+                          className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-white px-4"
+                        >
+                          {ORIGIN_SCOPES.map((scope) => (
+                            <option key={scope} value={scope}>
+                              {ORIGIN_SCOPE_LABELS[scope]}
+                            </option>
+                          ))}
                         </select>
                       </label>
                       <label className="text-sm font-bold">
