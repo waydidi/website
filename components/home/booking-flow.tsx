@@ -319,8 +319,8 @@ export function BookingFlow({
   const [exchangeStop, setExchangeStop] = useState(false);
   const [ferryHotelPick, setFerryHotel] = useState(0);
   const [booking, setBooking] = useState<Booking>({
-    pickup: initialRoute?.pickup ?? "Suvarnabhumi Airport (BKK)",
-    dropoff: initialRoute?.dropoff ?? "Grande Centre Point Sukhumvit 55, Bangkok",
+    pickup: initialRoute?.pickup ?? "",
+    dropoff: initialRoute?.dropoff ?? "",
     date: defaultPickupDate,
     time: "09:00",
     passengers: 2,
@@ -750,14 +750,6 @@ export function BookingFlow({
       .then((response) => response.json() as Promise<{ apiKey?: string }>)
       .then(({ apiKey }) => {
         setMapsAvailable(Boolean(apiKey));
-        // Prototype: with live pricing off, pre-fill the demo route so one tap
-        // on Choose a vehicle opens the map screen. Leaves typed or restored trips alone.
-        if (!apiKey && !restoringDraftRef.current) {
-          setBooking((current) => current.dropoff === "Grande Centre Point Sukhumvit 55, Bangkok"
-            ? { ...current, pickup: "Suvarnabhumi Airport (BKK)", dropoff: "Hilton Pattaya" }
-            : current);
-          setDepartureSelected(true);
-        }
       })
       .catch(() => undefined);
   }, []);

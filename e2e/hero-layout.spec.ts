@@ -79,6 +79,8 @@ for (const width of [1440, 1280, 1100, 1024]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
+    await page.getByRole("button", { name: /Departure/ }).click();
+    await page.getByRole("button", { name: "Done" }).click();
     const result = await page.evaluate(() => {
       const form = document.querySelector("#booking-search")!;
       const button = [...form.querySelectorAll("button[aria-expanded]")].find((b) => /\d{1,2}:\d{2}/.test(b.textContent ?? "") && b.getBoundingClientRect().width > 0)!;
