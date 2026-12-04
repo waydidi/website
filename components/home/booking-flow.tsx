@@ -1834,36 +1834,34 @@ export function BookingFlow({
         )}
 
         {stage === "search" && (
-          <>
-            {/* City pages only: the homepage hero is plain Waydidi orange on every screen size. */}
-            {/* Starts below the 97px header so the nav always sits on solid
-                orange. The masks fade the photo itself into the orange, left and
-                top, rather than stacking overlay layers on it. */}
-            <div
-              aria-hidden="true"
-              className={`pointer-events-none absolute inset-0 ${hero?.image ? "" : "hidden"}`}
-            >
-              <Image
-                src={hero?.image ?? "/hero-driver-customer.webp"}
-                alt=""
-                fill
-                priority
-                // The Worker has no Cloudflare Images binding, so the
-                // optimizer route would fail; serve the file as-is.
-                unoptimized
-                className="object-cover object-[65%_30%]"
-              />
-              {/* Darken toward the text side so the headline and form stay readable. */}
-              <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,10,12,.88)_0%,rgba(10,10,12,.62)_45%,rgba(10,10,12,.25)_100%)]" />
-              <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#0E0F12] to-transparent" />
-            </div>
-          </>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+          >
+            <Image
+              src={hero?.image ?? "/hero-home.webp"}
+              alt=""
+              fill
+              priority
+              // The Worker has no Cloudflare Images binding, so the
+              // optimizer route would fail; serve the file as-is.
+              unoptimized
+              className={hero?.image ? "object-cover object-[65%_30%]" : "object-cover object-center"}
+            />
+            {/* City pages keep dark gradient scrims; homepage hero shows the full-bleed photo with no gradient. */}
+            {hero?.image && (
+              <>
+                <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,10,12,.88)_0%,rgba(10,10,12,.62)_45%,rgba(10,10,12,.25)_100%)]" />
+                <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#0E0F12] to-transparent" />
+              </>
+            )}
+          </div>
         )}
         {stage === "search" && (
-          <div className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${hero && !hero.homeSpacing ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]" : "pb-12 pt-[94px] md:pb-14 md:pt-[120px] lg:pb-16"}`}>
-            <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:max-w-[820px]"}>
+          <div className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${hero && !hero.homeSpacing ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]" : "pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"}`}>
+            <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]"}>
               {hero?.top}
-              <h1 className={`${locale === "en" ? "" : "text-balance "}${hero ? "font-semibold tracking-[-.03em] md:tracking-[-.02em]" : "font-semibold tracking-[-.02em]"} ${hero ? "mt-3 text-[32px] leading-[1.1] sm:text-[44px]" : "text-[26px] leading-[1.2] sm:text-[32px] md:text-[38px]"}`}>
+              <h1 className={`${locale === "en" ? "" : "text-balance "}${hero ? "font-semibold tracking-[-.03em] md:tracking-[-.02em]" : "font-semibold tracking-[-.02em] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]"} ${hero ? "mt-3 text-[32px] leading-[1.1] sm:text-[44px]" : "text-[26px] leading-[1.2] sm:text-[32px] md:text-[38px]"}`}>
                 {hero?.title ?? t("hero.title")}
               </h1>
               {hero?.subtitle && (
