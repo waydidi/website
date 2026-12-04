@@ -87,7 +87,7 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
 
   return (
     <header
-      className={`z-40 h-[70px] w-full transition-[background-color,color,box-shadow] duration-300 sm:h-[76px] ${overlay ? "fixed inset-x-0 top-0" : "sticky top-0"} ${light ? "bg-white text-[#E57A00] shadow-[0_2px_12px_rgba(0,0,0,.08)]" : solid ? "bg-brand text-white" : "bg-transparent text-white"}`}
+      className={`z-40 w-full transition-[background-color,color,box-shadow] duration-300 ${overlay ? "fixed inset-x-0 top-0 h-[65px] sm:h-[71px]" : "sticky top-0 h-[70px] sm:h-[76px]"} ${light ? "bg-white text-[#E57A00] shadow-[0_2px_12px_rgba(0,0,0,.08)]" : solid ? "bg-brand text-white" : "bg-transparent text-white"}`}
     >
       {/* Content sits in a 1160px column (1200px with its side padding), like the hero below it. */}
       <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between px-5">
@@ -125,7 +125,7 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
           aria-expanded={menuOpen}
           aria-controls="mobile-menu"
           aria-label={menuOpen ? t("nav.closeMenu") : t("nav.openMenu")}
-          className="flex h-10 items-center gap-2 rounded-full px-1 text-[16px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+          className={`flex h-10 items-center gap-2 rounded-full px-1 text-[16px] font-medium transition-colors duration-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current ${light ? "text-black" : "text-white"}`}
         >
           <span>{t("nav.menu")}</span>
           {menuOpen ? <X size={20} /> : <Menu size={20} />}
