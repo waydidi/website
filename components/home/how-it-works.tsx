@@ -1,94 +1,138 @@
 "use client";
 
+import { Check, UserRound } from "lucide-react";
 import Image from "next/image";
 import { useI18n } from "@/components/i18n-provider";
 import type { MessageKey } from "@/lib/i18n";
 
-// "How it works": three illustrated steps in a free horizontal scroll (no snapping).
 function BookVisual() {
-  // Screenshot of Waydidi's choose-car screen, shown as a phone screen.
-  return <Image src="/how-it-works-book.webp" alt="Waydidi car choice screen: Suvarnabhumi Airport to Hilton Pattaya with Economy sedan THB 1,400 selected" width={600} height={1105} unoptimized className="absolute left-1/2 top-[4%] h-[92%] w-auto max-w-none -translate-x-1/2 rounded-[22px] border-4 border-white shadow-[0_14px_30px_rgba(0,0,0,.14)]" />;
-}
+  return (
+    <div className="relative flex size-full items-end justify-center overflow-hidden bg-[#FFF1DF] px-4 pt-5">
+      {/* Sleek iPhone confirmation mockup branded for Waydidi Thailand */}
+      <div className="relative flex h-[92%] w-[86%] max-w-[270px] flex-col rounded-t-[32px] border-[6px] border-b-0 border-[#15161C] bg-white px-4 pt-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.14)]">
+        {/* Top notch + status bar */}
+        <div className="relative flex items-center justify-between text-[10px] font-semibold text-[#15161C]">
+          <span>9:41</span>
+          <span
+            aria-hidden="true"
+            className="absolute left-1/2 top-[-10px] h-[18px] w-[86px] -translate-x-1/2 rounded-b-[12px] bg-[#15161C]"
+          />
+          <span className="flex items-center gap-1" aria-hidden="true">
+            <span className="inline-flex items-end gap-[1.5px]">
+              <span className="h-[4px] w-[2px] rounded-xs bg-[#15161C]" />
+              <span className="h-[6px] w-[2px] rounded-xs bg-[#15161C]" />
+              <span className="h-[8px] w-[2px] rounded-xs bg-[#15161C]" />
+            </span>
+            <span className="inline-block h-[8px] w-[14px] rounded-[2.5px] border border-[#15161C] p-[1px]">
+              <span className="block size-full rounded-[1px] bg-[#15161C]" />
+            </span>
+          </span>
+        </div>
 
-const BOARD = [
-  { flight: "TG921", city: "FRANKFURT", status: "LANDED" },
-  { flight: "EK372", city: "DUBAI", status: "10:50" },
-  { flight: "SQ706", city: "SINGAPORE", status: "11:05" },
-];
+        {/* Orange check circle + confirmation title */}
+        <div className="mt-5 flex flex-col items-center text-center">
+          <span className="grid size-[48px] place-items-center rounded-full bg-brand text-white shadow-[0_6px_16px_rgba(255,138,5,0.3)]">
+            <Check size={24} strokeWidth={3} aria-hidden="true" />
+          </span>
+          <p className="mt-3 text-[14px] font-semibold tracking-[-.01em] text-[#15161C]">
+            Your trip is confirmed!
+          </p>
+        </div>
 
-function Flaps({ text, dim }: { text: string; dim?: boolean }) {
-  return <span className="flex gap-[2px]">{[...text].map((c, i) => <span key={i} className={`grid h-[18px] w-[12px] place-items-center rounded-[2px] bg-[#1E1E1E] font-mono text-[10px] ${dim ? "text-white/45" : "text-white"}`}>{c === " " ? "" : c}</span>)}</span>;
+        {/* Assigned Thailand vehicle & driver card */}
+        <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-[#ECEEF2] bg-white px-3 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+          <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-[#FFF2E2] text-brand-deep">
+            <UserRound size={16} aria-hidden="true" />
+            <span
+              aria-hidden="true"
+              className="absolute -bottom-0.5 -right-0.5 grid size-3.5 place-items-center rounded-full bg-[#16A34A] text-white ring-2 ring-white"
+            >
+              <Check size={8} strokeWidth={3.5} />
+            </span>
+          </span>
+          <div className="min-w-0 text-left">
+            <p className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-[#15161C]">
+              <span className="truncate">Toyota Alphard</span>
+              <span className="shrink-0 rounded bg-[#E5E7EB] px-1.5 py-0.5 text-[9.5px] font-medium text-[#475569]">
+                White
+              </span>
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-[#64748B]">
+              Somchai K.
+            </p>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function MeetVisual() {
-  return <div className="relative w-[90%]">
-    <div className="rounded-2xl bg-[#0E0E0E] p-3 shadow-[0_12px_30px_rgba(0,0,0,.25)]">
-      <p className="flex justify-between text-[11px] text-white/60"><span>Arrivals</span><span>09:02</span></p>
-      <ul className="mt-2 grid gap-1.5">
-        {BOARD.map((row, i) => <li key={row.flight} className="flex items-center justify-between gap-2 border-t border-white/10 pt-1.5">
-          <span className="flex gap-1.5"><Flaps text={row.flight} dim={i > 0} /><Flaps text={row.city.slice(0, 6)} dim={i > 0} /></span>
-          <Flaps text={row.status} dim={i > 0} />
-        </li>)}
-      </ul>
-    </div>
-    <div className="relative mx-auto -mt-3 w-[72%] rotate-2 rounded-xl bg-white px-4 py-3 text-center shadow-[0_14px_28px_rgba(0,0,0,.14)]">
-      <p className="text-[10px] font-bold tracking-wide text-brand">WAYDIDI</p>
-      <p className="text-[24px] font-bold leading-tight text-charcoal">M. Johnson</p>
-      <p className="text-[10px] text-grey-text">TG921 · Arrivals, Gate 3</p>
-    </div>
-  </div>;
+  return (
+    <Image
+      src="/how-it-works-meet.webp"
+      alt="English-speaking Waydidi driver holding open the door of a private black car for a traveler"
+      fill
+      unoptimized
+      className="object-cover object-center"
+    />
+  );
 }
-
-// Route drawn on a simple street grid; the dot travels from the airport to the hotel.
-const ROUTE = "M 60 175 L 60 135 L 140 135 L 140 75 L 235 75 L 235 45";
 
 function RideVisual() {
-  const streetsX = [20, 60, 100, 140, 180, 235, 280];
-  const streetsY = [15, 45, 75, 105, 135, 175, 215, 255, 295];
-  return <div className="absolute inset-0">
-    <svg viewBox="0 0 300 330" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 size-full" aria-hidden="true">
-      <rect width="300" height="330" fill="#F1F0EC" />
-      {streetsX.map((x) => <line key={`v${x}`} x1={x} y1="0" x2={x} y2="330" stroke="#E0DED8" strokeWidth={x === 60 || x === 140 ? 5 : 2} />)}
-      {streetsY.map((y) => <line key={`h${y}`} x1="0" y1={y} x2="300" y2={y} stroke="#E0DED8" strokeWidth={y === 135 ? 5 : 2} />)}
-      <path d={ROUTE} fill="none" stroke="#FF8A05" strokeOpacity=".18" strokeWidth="10" strokeLinejoin="round" />
-      <path d={ROUTE} fill="none" stroke="#FF8A05" strokeWidth="4" strokeLinejoin="round" strokeLinecap="round" strokeDasharray="305" className="hiw-route">
-        {/* Same clock as the car below, so the line grows right behind it from the airport to the hotel. */}
-        <animate attributeName="stroke-dashoffset" values="305;0;0" keyTimes="0;.7;1" dur="4s" repeatCount="indefinite" />
-      </path>
-      <circle cx="235" cy="45" r="14" fill="#FF8A05" opacity=".18" className="hiw-pulse" />
-      <circle cx="235" cy="45" r="7" fill="#FF8A05" />
-      {/* Airport marker */}
-      <circle cx="60" cy="190" r="13" fill="#1C1C1C" />
-      <path d="M 60 181 l 2 7 l 7 3 l 0 2 l -7 -1 l -1 5 l 2 2 l 0 1.5 l -3 -1 l -3 1 l 0 -1.5 l 2 -2 l -1 -5 l -7 1 l 0 -2 l 7 -3 z" fill="#fff" />
-      <circle r="6" fill="#fff" stroke="#1C1C1C" strokeWidth="3" className="hiw-car">
-        <animateMotion dur="4s" repeatCount="indefinite" keyPoints="0;1;1" keyTimes="0;.7;1" calcMode="linear" path={ROUTE} />
-      </circle>
-    </svg>
-    <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#F1F0EC] via-[#F1F0EC]/95 to-transparent px-5 pb-5 pt-10">
-      <p className="text-[20px] font-bold text-charcoal">Hilton Pattaya</p>
-      <p className="text-[12px] text-grey-text">1 h 27 min · 122 km</p>
-    </div>
-  </div>;
+  return (
+    <Image
+      src="/how-it-works-ride.webp"
+      alt="Passenger relaxing comfortably inside an air-conditioned private vehicle in Thailand"
+      fill
+      unoptimized
+      className="object-cover object-center"
+    />
+  );
 }
 
-const VISUALS = [<BookVisual key="book" />, <MeetVisual key="meet" />, <RideVisual key="ride" />];
+const VISUALS = [
+  <BookVisual key="book" />,
+  <MeetVisual key="meet" />,
+  <RideVisual key="ride" />,
+];
 
 export function HowItWorks() {
   const { t } = useI18n();
-  return <section aria-labelledby="how-heading" className="font-home bg-white py-10">
-    <div className="mx-auto max-w-[1180px] px-5 lg:px-0">
-      <h2 id="how-heading" className="text-[28px] font-bold leading-[1.1] tracking-[-.03em] text-charcoal">{t("how.title")}</h2>
-      <p className="mt-2 text-[15px] text-[#4A4A4A]">{t("how.subtitle")}</p>
-    </div>
-    {/* Free horizontal scroll: no snap, so cards stop wherever the swipe ends. */}
-    <ol tabIndex={0} className="mx-auto mt-6 flex max-w-[1180px] gap-4 overflow-x-auto px-5 pb-2 [scrollbar-width:none] lg:px-0 [&::-webkit-scrollbar]:hidden">
-      {VISUALS.map((visual, i) => <li key={i} className="w-[82%] max-w-[340px] shrink-0">
-        <div className="relative grid aspect-[10/11] place-items-center overflow-hidden rounded-3xl border border-[#E6E4DE] bg-gradient-to-b from-[#F6F5F2] to-[#EDECE8]">
-          {visual}
-        </div>
-        <h3 className="mt-5 text-[20px] font-bold text-charcoal"><span className="text-grey-soft">{i + 1}.</span> {t(`how.step${i + 1}.title` as MessageKey)}</h3>
-        <p className="mt-1.5 text-[14px] leading-6 text-[#4A4A4A]">{t(`how.step${i + 1}.text` as MessageKey)}</p>
-      </li>)}
-    </ol>
-  </section>;
+  return (
+    <section aria-labelledby="how-heading" className="font-home bg-white py-10 sm:py-14">
+      <div className="mx-auto max-w-[1180px] px-5 lg:px-0">
+        <h2
+          id="how-heading"
+          className="text-[26px] font-semibold leading-[1.15] tracking-[-.02em] text-[#15161C] sm:text-[30px]"
+        >
+          {t("how.title")}
+        </h2>
+      </div>
+      {/* Horizontal scroll on mobile/tablet (matches HolidayCab), clean 3-column grid on desktop */}
+      <ol
+        tabIndex={0}
+        className="mx-auto mt-6 flex max-w-[1180px] gap-4 overflow-x-auto px-5 pb-3 [scrollbar-width:none] lg:grid lg:grid-cols-3 lg:gap-6 lg:overflow-visible lg:px-0 [&::-webkit-scrollbar]:hidden"
+      >
+        {VISUALS.map((visual, i) => (
+          <li
+            key={i}
+            className="flex w-[78%] max-w-[330px] shrink-0 flex-col overflow-hidden rounded-[20px] bg-white shadow-[0_2px_14px_rgba(15,23,42,0.06)] ring-1 ring-[#ECEEF2] lg:w-auto lg:max-w-none"
+          >
+            <div className="relative aspect-[16/13] w-full overflow-hidden rounded-[18px] bg-[#F6F5F2]">
+              {visual}
+            </div>
+            <div className="flex flex-1 flex-col px-5 pb-6 pt-5">
+              <h3 className="text-[20px] font-semibold leading-[1.25] tracking-[-.015em] text-[#15161C]">
+                {i + 1}. {t(`how.step${i + 1}.title` as MessageKey)}
+              </h3>
+              <p className="mt-2.5 text-[15px] leading-[1.55] text-[#4A4F5A]">
+                {t(`how.step${i + 1}.text` as MessageKey)}
+              </p>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
 }
