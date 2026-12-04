@@ -1601,7 +1601,7 @@ export function BookingFlow({
             : `overflow-visible rounded-[22px] bg-white px-5 pb-5 pt-2 text-[#15161C] shadow-xl shadow-orange-950/15 lg:grid lg:items-center lg:gap-0 lg:rounded-full lg:px-3 lg:py-2 ${
                 isHourly
                   ? "lg:grid-cols-[1.45fr_1.35fr_1fr_1.2fr_auto]"
-                  : "lg:grid-cols-[1.15fr_1.15fr_1.6fr_1.2fr_auto]"
+                  : "lg:grid-cols-[1.35fr_1fr_2fr_1.15fr_auto]"
               }`
         }
       >
@@ -1690,8 +1690,8 @@ export function BookingFlow({
             </>
           ) : (
             /* Transfer Row 3: Departure and Return in the same row */
-            <div className={`order-3 grid grid-cols-2 items-center border-b border-[#EAECEF] py-3 ${compact ? "" : "lg:border-b-0 lg:border-r lg:border-[#EAECEF] lg:py-2"}`}>
-              <div className={`relative flex min-w-0 items-center border-r border-[#EAECEF] pr-2.5 ${compact ? "" : "lg:pl-4 lg:pr-3"}`}>
+            <div className={`order-3 grid grid-cols-2 items-center border-b border-[#EAECEF] py-3 ${compact ? "" : `lg:border-b-0 lg:border-r lg:border-[#EAECEF] lg:py-2 ${returnTrip ? "lg:grid-cols-2" : "lg:grid-cols-[1.45fr_0.9fr]"}`}`}>
+              <div className={`relative flex min-w-0 items-center border-r border-[#EAECEF] pr-2.5 ${compact ? "" : "lg:pl-3.5 lg:pr-2.5"}`}>
                 <button
                   type="button"
                   onClick={() => setDateOpen(true)}
@@ -1846,7 +1846,7 @@ export function BookingFlow({
               // The Worker has no Cloudflare Images binding, so the
               // optimizer route would fail; serve the file as-is.
               unoptimized
-              className={hero?.image ? "object-cover object-[65%_30%]" : "object-cover object-center"}
+              className={hero?.image ? "object-cover object-[65%_30%]" : "object-cover object-center lg:object-[50%_18%]"}
             />
             {/* City pages keep dark gradient scrims; homepage hero uses a uniform 15% black overlay. */}
             {hero?.image ? (

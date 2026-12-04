@@ -9,7 +9,7 @@ function BookVisual() {
   return (
     <div className="relative flex size-full items-end justify-center overflow-hidden bg-[#FFF1DF] px-4 pt-5">
       {/* Sleek iPhone confirmation mockup branded for Waydidi Thailand */}
-      <div className="relative flex h-[92%] w-[86%] max-w-[270px] flex-col rounded-t-[32px] border-[6px] border-b-0 border-[#15161C] bg-white px-4 pt-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.14)]">
+      <div className="relative flex h-[92%] w-[90%] max-w-[285px] flex-col rounded-t-[32px] border-[6px] border-b-0 border-[#15161C] bg-white px-3 pt-2.5 shadow-[0_12px_28px_rgba(15,23,42,0.14)]">
         {/* Top notch + status bar */}
         <div className="relative flex items-center justify-between text-[10px] font-semibold text-[#15161C]">
           <span>9:41</span>
@@ -40,9 +40,9 @@ function BookVisual() {
         </div>
 
         {/* Assigned Thailand vehicle & driver card */}
-        <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-[#ECEEF2] bg-white px-3 py-2.5 shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
-          <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-[#FFF2E2] text-brand-deep">
-            <UserRound size={16} aria-hidden="true" />
+        <div className="mt-3.5 flex items-center gap-2 rounded-xl border border-[#ECEEF2] bg-white px-2.5 py-2 shadow-[0_2px_10px_rgba(15,23,42,0.05)]">
+          <span className="relative grid size-7 shrink-0 place-items-center rounded-full bg-[#FFF2E2] text-brand-deep">
+            <UserRound size={15} aria-hidden="true" />
             <span
               aria-hidden="true"
               className="absolute -bottom-0.5 -right-0.5 grid size-3.5 place-items-center rounded-full bg-[#16A34A] text-white ring-2 ring-white"
@@ -50,14 +50,14 @@ function BookVisual() {
               <Check size={8} strokeWidth={3.5} />
             </span>
           </span>
-          <div className="min-w-0 text-left">
-            <p className="flex items-center gap-1.5 text-[12px] font-semibold leading-tight text-[#15161C]">
-              <span className="truncate">Toyota Alphard</span>
-              <span className="shrink-0 rounded bg-[#E5E7EB] px-1.5 py-0.5 text-[9.5px] font-medium text-[#475569]">
+          <div className="min-w-0 flex-1 text-left">
+            <p className="flex items-center gap-1 text-[11.5px] font-semibold leading-tight text-[#15161C]">
+              <span className="whitespace-nowrap">Toyota Alphard</span>
+              <span className="shrink-0 rounded bg-[#E5E7EB] px-1 py-0.5 text-[9px] font-medium text-[#475569]">
                 White
               </span>
             </p>
-            <p className="mt-0.5 truncate text-[11px] text-[#64748B]">
+            <p className="mt-0.5 truncate text-[10.5px] text-[#64748B]">
               Somchai K.
             </p>
           </div>
