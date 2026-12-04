@@ -1758,5 +1758,69 @@
   "salesQuote.message": {
     "text": "นี่คือใบเสนอราคาจาก Waydidi:\n{route}\nวันที่: {date} เวลา {time}\nผู้โดยสาร: {passengers} คน, กระเป๋า: {bags} ใบ\nรถ: {car}\nราคา: ฿{price} ต่อคัน\nใช้ได้ถึง {validUntil} (เวลาประเทศไทย)\n\nยืนยันและจองได้ที่: {url}",
     "status": "machine"
+  },
+  "partnerHub.title": {
+    "text": "พาร์ทเนอร์ฮับ",
+    "status": "machine"
+  },
+  "partnerHub.nav.bookings": {
+    "text": "การจองของฉัน",
+    "status": "machine"
+  },
+  "partnerHub.nav.history": {
+    "text": "ประวัติลูกค้า",
+    "status": "machine"
+  },
+  "partnerHub.nav.settings": {
+    "text": "ตั้งค่า",
+    "status": "machine"
+  },
+  "partnerHub.category.hotel": {
+    "text": "โรงแรม",
+    "status": "machine"
+  },
+  "partnerHub.category.store": {
+    "text": "ร้านค้า",
+    "status": "machine"
+  },
+  "partnerHub.settings.address": {
+    "text": "ที่อยู่",
+    "status": "machine"
+  },
+  "partnerHub.settings.phone": {
+    "text": "เบอร์โทรศัพท์",
+    "status": "machine"
+  },
+  "partnerHub.settings.category": {
+    "text": "ประเภทธุรกิจ",
+    "status": "machine"
+  },
+  "partnerHub.settings.save": {
+    "text": "บันทึกการเปลี่ยนแปลง",
+    "status": "machine"
+  },
+  "partnerHub.settings.saved": {
+    "text": "บันทึกการตั้งค่าแล้ว",
+    "status": "machine"
+  },
+  "partnerHub.theme.light": {
+    "text": "โหมดสว่าง",
+    "status": "machine"
+  },
+  "partnerHub.theme.dark": {
+    "text": "โหมดมืด",
+    "status": "machine"
+  },
+  "partnerHub.theme.schedule": {
+    "text": "ปรับอัตโนมัติ (เวลาไทย): 06:01–18:00 สว่าง · 18:01–06:00 มืด",
+    "status": "machine"
+  },
+  "partnerHub.cta.become": {
+    "text": "ร่วมเป็นพาร์ทเนอร์กับเรา",
+    "status": "machine"
+  },
+  "partnerHub.cta.signIn": {
+    "text": "เข้าสู่ระบบพาร์ทเนอร์ฮับ",
+    "status": "machine"
   }
 }

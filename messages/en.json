@@ -438,5 +438,21 @@
   "trips.faq.cancel.a": "Refunds follow the policy shown when you book. See our refund policy page for the current terms.",
   "ride.expired": "This search link has expired. Please search again.",
   "results.chooseVehicle": "Choose your vehicle",
-  "salesQuote.message": "Here is your Waydidi quote:\n{route}\nDate: {date} at {time}\nPassengers: {passengers}, bags: {bags}\nCar: {car}\nPrice: ฿{price} per car\nValid until {validUntil} (Thailand time)\n\nAccept and book here: {url}"
+  "salesQuote.message": "Here is your Waydidi quote:\n{route}\nDate: {date} at {time}\nPassengers: {passengers}, bags: {bags}\nCar: {car}\nPrice: ฿{price} per car\nValid until {validUntil} (Thailand time)\n\nAccept and book here: {url}",
+  "partnerHub.title": "Partner Hub",
+  "partnerHub.nav.bookings": "My bookings",
+  "partnerHub.nav.history": "History",
+  "partnerHub.nav.settings": "Setting",
+  "partnerHub.category.hotel": "Hotel",
+  "partnerHub.category.store": "Store",
+  "partnerHub.settings.address": "Address",
+  "partnerHub.settings.phone": "Phone number",
+  "partnerHub.settings.category": "Category",
+  "partnerHub.settings.save": "Save changes",
+  "partnerHub.settings.saved": "Settings saved.",
+  "partnerHub.theme.light": "Light mode",
+  "partnerHub.theme.dark": "Dark mode",
+  "partnerHub.theme.schedule": "Auto schedule (Bangkok): 06:01–18:00 Light · 18:01–06:00 Dark",
+  "partnerHub.cta.become": "Become our partner",
+  "partnerHub.cta.signIn": "Sign in to Partner Hub"
 }
