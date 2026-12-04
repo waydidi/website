@@ -163,6 +163,10 @@
     "text": "คู่มือรับที่สนามบิน",
     "status": "machine"
   },
+  "nav.meetAndGreet": {
+    "text": "จุดนัดพบ Meet & Greet (BKK & DMK)",
+    "status": "reviewed"
+  },
   "nav.about": {
     "text": "เกี่ยวกับ Waydidi",
     "status": "machine"

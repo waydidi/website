@@ -163,6 +163,10 @@
     "text": "机场接机指南",
     "status": "machine"
   },
+  "nav.meetAndGreet": {
+    "text": "机场举牌接机点 (BKK / DMK)",
+    "status": "reviewed"
+  },
   "nav.about": {
     "text": "关于 Waydidi",
     "status": "machine"
