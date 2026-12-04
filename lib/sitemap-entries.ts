@@ -41,6 +41,7 @@ export function sitemapEntries(input: {
     ...(input.transferCitySlugs ?? []).map(slug=>page(`/transfers/city/${slug}`,'weekly',.8)),
     page("", "weekly", 1),
     page("/help", "monthly", .7),
+    page("/meet-and-greet", "monthly", .8),
     page("/destinations", "monthly", .9),
     ...input.pageSlugs.map((slug) => page(`/${slug}`, "monthly", .75)),
     ...input.destinationSlugs.map((slug) => page(`/destinations/${slug}`, "monthly", .8)),

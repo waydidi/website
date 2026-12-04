@@ -36,6 +36,7 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
               title={t("footer.trips")}
               links={[
                 { label: t("nav.hourlyDriver"), href: "/hourly-driver" },
+                { label: t("nav.meetAndGreet"), href: "/meet-and-greet" },
                 { label: t("nav.pickupGuide"), href: "/airport-pickup-instructions" },
                 { label: t("footer.luggagePolicy"), href: "/luggage-policy" },
               ]}
