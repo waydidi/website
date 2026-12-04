@@ -23,6 +23,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { WaydidiLogo } from "@/components/waydidi-logo";
+import { attachPlaceAutocomplete, loadMaps } from "@/lib/google-places";
 
 // The Google Maps script ships without TypeScript types in this project.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -111,36 +112,50 @@ export default function PricingWorkspace({ email }: { email: string }) {
     // Loads data; state only changes after the fetch resolves.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     load();
-    fetch("/api/maps/config")
-      .then((r) => r.json())
-      .then(({ apiKey }: { apiKey: string }) => {
-        if (!apiKey) return;
-        if (window.google?.maps) {
-          setMapReady(true);
-          return;
-        }
-        let script = document.querySelector<HTMLScriptElement>(
-          "script[data-waydidi-google-maps]",
-        );
-        if (!script) {
-          script = document.createElement("script");
-          script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&v=weekly`;
-          script.async = true;
-          script.dataset.waydidiGoogleMaps = "true";
-          document.head.appendChild(script);
-        }
-        script.addEventListener("load", () => setMapReady(true), {
-          once: true,
-        });
-      });
+    let cancelled = false;
+    void loadMaps().then((ok) => {
+      if (!cancelled && ok) setMapReady(true);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [load]);
   useEffect(() => {
     if (!mapReady || !searchInput.current || !window.google?.maps?.places) return;
     const maps = window.google.maps;
-    const autocomplete = new maps.places.Autocomplete(searchInput.current, { componentRestrictions:{country:"th"},fields:["formatted_address","geometry","name"] });
-    autocomplete.addListener("place_changed",()=>{const place=autocomplete.getPlace();const location=place.geometry?.location;if(!location||!mapInstance.current)return;const point={lat:location.lat(),lng:location.lng()};const inside=(polygon:Point[])=>{let hit=false;for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){const a=polygon[i],b=polygon[j];if(((a.lng>point.lng)!==(b.lng>point.lng))&&point.lat<((b.lat-a.lat)*(point.lng-a.lng))/(b.lng-a.lng||Number.EPSILON)+a.lat)hit=!hit;}return hit;};const match=[...areas].sort((a,b)=>b.priority-a.priority).find(area=>area.status!=="archived"&&area.polygons.some(inside));setTestResult(match?`${place.formatted_address||place.name} → ${match.name} (${match.pricingType})`:`${place.formatted_address||place.name} → Manual quotation`);if(testMarker.current)testMarker.current.setMap(null);testMarker.current=new maps.Marker({map:mapInstance.current,position:point});mapInstance.current.panTo(point);mapInstance.current.setZoom(11);});
-    return()=>maps.event.clearInstanceListeners(autocomplete);
-  },[mapReady,areas]);
+    const autocomplete = attachPlaceAutocomplete(searchInput.current, (place) => {
+      const point = place.location;
+      if (!point || !mapInstance.current) return;
+      const inside = (polygon: Point[]) => {
+        let hit = false;
+        for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+          const a = polygon[i],
+            b = polygon[j];
+          if (
+            a.lng > point.lng !== b.lng > point.lng &&
+            point.lat <
+              ((b.lat - a.lat) * (point.lng - a.lng)) / (b.lng - a.lng || Number.EPSILON) + a.lat
+          ) {
+            hit = !hit;
+          }
+        }
+        return hit;
+      };
+      const match = [...areas]
+        .sort((a, b) => b.priority - a.priority)
+        .find((area) => area.status !== "archived" && area.polygons.some(inside));
+      setTestResult(
+        match
+          ? `${place.address} → ${match.name} (${match.pricingType})`
+          : `${place.address} → Manual quotation`,
+      );
+      if (testMarker.current) testMarker.current.setMap(null);
+      testMarker.current = new maps.Marker({ map: mapInstance.current, position: point });
+      mapInstance.current.panTo(point);
+      mapInstance.current.setZoom(11);
+    });
+    return () => autocomplete.dispose();
+  }, [mapReady, areas]);
   const update = (patch: Partial<Area>) =>
     setAreas((current) =>
       current.map((area) =>

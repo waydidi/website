@@ -3,12 +3,6 @@ import { expect, test } from "@playwright/test";
 test("customer sees the complete server-priced total and retries one change request without duplicate submission", async ({ page }) => {
   await page.addInitScript(() => {
     window.google = { maps: {
-      TravelMode: { DRIVING: "DRIVING" },
-      DirectionsService: class {
-        route(_request: unknown, callback: (result: unknown, status: string) => void) {
-          callback({ routes: [{ legs: [{ distance: { text: "10 km", value: 10000 }, duration: { text: "20 min", value: 1200 } }] }] }, "OK");
-        }
-      },
       places: {
         AutocompleteSessionToken: class {},
         AutocompleteSuggestion: {
@@ -30,6 +24,7 @@ test("customer sees the complete server-priced total and retries one change requ
   const change = { id: "changed-request", status: "pending", pickup: "New pickup", dropoff: "New dropoff", pickupDate: "2030-12-01", pickupTime: "11:00", vehicleName: "Economy sedan", originalTotal: 1200, revisedTotal: 1600, priceDifference: 400, reason: null, createdAt: "2026-10-25T01:00:00Z" };
   await page.route(/\/api\/bookings\/manage(?:\?.*)?$/, route => route.fulfill({ json: { booking, eligibility: { canReschedule: true, canCancel: false }, changeRequests: submitted ? [change] : [] } }));
   await page.route("**/api/bookings/manage/change-history*", route => route.fulfill({ json: { events: submitted ? [{ id: "submitted", requestId: "changed-request", status: "submitted", originalMinor: 120000, revisedMinor: 160000, differenceMinor: 40000, createdAt: "2026-10-25T01:00:00Z" }] : [], hasMore: false } }));
+  await page.route("**/api/routes/compute", route => route.fulfill({ json: { distance: "10 km", duration: "20 min", distanceMeters: 10000, durationSeconds: 1200, encodedPolyline: "" } }));
   await page.route("**/api/fare-quote", route => route.fulfill({ json: { quoteId: "changed-quote", distanceMeters: 10000, durationSeconds: 1200, prices: { economy_sedan: { total: 1400 } } } }));
   await page.route("**/api/bookings/manage/change-request", async route => {
     const input = route.request().postDataJSON() as { preview?: boolean; requestId: string; expectedRevisedTotalMinor: number };
