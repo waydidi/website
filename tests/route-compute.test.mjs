@@ -61,11 +61,13 @@ test("decodeEncodedPolyline decodes the standard Google encoded polyline sample"
   assert.ok(Math.abs(points[2].lng - -126.453) < 1e-4);
 });
 
-test("GoogleRoutePicker does not reference legacy DirectionsService or DirectionsRenderer", () => {
+test("GoogleRoutePicker uses Routes API without DirectionsService/DirectionsRenderer and preserves selected Place IDs on fallback", () => {
   const source = readFileSync(new URL("../components/google-route-picker.tsx", import.meta.url), "utf8");
   assert.equal(/DirectionsService/.test(source), false);
   assert.equal(/DirectionsRenderer/.test(source), false);
   assert.equal(/\/api\/routes\/compute/.test(source), true);
+  assert.equal(/importLibrary\("routes"\)/.test(source), true);
+  assert.equal(/emitFallbackOrClear/.test(source), true);
 });
 
 test("Admin PricingWorkspace uses Places API (New) attachPlaceAutocomplete instead of legacy Autocomplete", () => {

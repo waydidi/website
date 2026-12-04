@@ -9,7 +9,11 @@ import {
   type PlaceSuggestionItem,
   type SelectedPlace,
 } from "@/lib/google-places";
-import { decodeEncodedPolyline } from "@/lib/route-compute";
+import {
+  decodeEncodedPolyline,
+  formatRouteDistance,
+  formatRouteDuration,
+} from "@/lib/route-compute";
 import { ArrowRight, Building2, MapPin, Plane, Route, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog as DialogPrimitive } from "radix-ui";
@@ -123,6 +127,8 @@ export function GoogleRoutePicker({
   const mapRef = useRef<HTMLDivElement>(null);
   const pickupPlaceIdRef = useRef("");
   const dropoffPlaceIdRef = useRef("");
+  const pickupLocationRef = useRef<{ lat: number; lng: number } | null>(null);
+  const dropoffLocationRef = useRef<{ lat: number; lng: number } | null>(null);
   const calculateRef = useRef<(() => void) | null>(null);
   const autocompletesRef = useRef<any[]>([]);
   const [mapReady, setMapReady] = useState(false);
@@ -165,11 +171,94 @@ export function GoogleRoutePicker({
       polyline?.setMap(null);
       polyline = null;
     };
+    const drawPolylinePath = (path: { lat: number; lng: number }[]) => {
+      clearPolyline();
+      if (!map || !path.length) return;
+      polyline = new maps.Polyline({
+        path,
+        map,
+        strokeColor: "#FF8A05",
+        strokeWeight: 5,
+      });
+      const routeBounds = new maps.LatLngBounds();
+      for (const point of path) routeBounds.extend(point);
+      map.fitBounds(routeBounds);
+    };
+    const computeViaMapsJsRoutes = async (
+      originPlaceId: string,
+      destinationPlaceId: string,
+      originAddress: string,
+      destinationAddress: string,
+    ): Promise<RouteInfo | null> => {
+      if (typeof maps.importLibrary !== "function") return null;
+      try {
+        const routesLib = await maps.importLibrary("routes");
+        const RouteCtor = routesLib?.Route;
+        if (typeof RouteCtor?.computeRoutes !== "function") return null;
+        const origin = originPlaceId
+          ? { placeId: originPlaceId }
+          : (pickupLocationRef.current ?? originAddress);
+        const destination = destinationPlaceId
+          ? { placeId: destinationPlaceId }
+          : (dropoffLocationRef.current ?? destinationAddress);
+        const result = await RouteCtor.computeRoutes({
+          origin,
+          destination,
+          travelMode: "DRIVING",
+          fields: ["distanceMeters", "durationMillis", "path"],
+        });
+        const route = result?.routes?.[0];
+        const distanceMeters = Number(route?.distanceMeters ?? 0);
+        const durationSeconds = Math.round(Number(route?.durationMillis ?? 0) / 1000);
+        if (!distanceMeters || !durationSeconds) return null;
+        if (map && Array.isArray(route?.path) && route.path.length) {
+          const path = route.path
+            .map((pt: any) => ({
+              lat: typeof pt.lat === "function" ? pt.lat() : Number(pt.lat),
+              lng: typeof pt.lng === "function" ? pt.lng() : Number(pt.lng),
+            }))
+            .filter((pt: { lat: number; lng: number }) => Number.isFinite(pt.lat) && Number.isFinite(pt.lng));
+          drawPolylinePath(path);
+        } else {
+          clearPolyline();
+        }
+        return {
+          distance: formatRouteDistance(distanceMeters),
+          duration: formatRouteDuration(durationSeconds),
+          distanceMeters,
+          durationSeconds,
+          pickupPlaceId: originPlaceId,
+          dropoffPlaceId: destinationPlaceId,
+        };
+      } catch {
+        return null;
+      }
+    };
+    const emitFallbackOrClear = (originPlaceId: string, destinationPlaceId: string) => {
+      clearPolyline();
+      if (originPlaceId && destinationPlaceId) {
+        // Both places were genuinely chosen from Google suggestions; keep their Place IDs
+        // so Search proceeds to /api/fare-quote instead of showing a false "select both" error.
+        const fallbackInfo: RouteInfo = {
+          distance: "",
+          duration: "",
+          distanceMeters: 0,
+          durationSeconds: 0,
+          pickupPlaceId: originPlaceId,
+          dropoffPlaceId: destinationPlaceId,
+        };
+        setRouteInfo(fallbackInfo);
+        onRouteChange(fallbackInfo);
+        return;
+      }
+      setRouteInfo(null);
+      onRouteChange(null);
+    };
     const calculate = () => {
       const originAddress = pickupRef.current?.value.trim() ?? "";
       const destinationAddress = dropoffRef.current?.value.trim() ?? "";
-      const originPlaceId = pickupPlaceIdRef.current.trim();
-      const destinationPlaceId = dropoffPlaceIdRef.current.trim();
+      let originPlaceId = pickupPlaceIdRef.current.trim();
+      let destinationPlaceId = dropoffPlaceIdRef.current.trim();
       if ((!originAddress && !originPlaceId) || (!destinationAddress && !destinationPlaceId)) return;
 
       activeAbort?.abort();
@@ -179,80 +268,112 @@ export function GoogleRoutePicker({
 
       void (async () => {
         try {
-          const response = await fetch("/api/routes/compute", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              origin: {
-                ...(originPlaceId ? { placeId: originPlaceId } : {}),
-                ...(originAddress ? { address: originAddress } : {}),
-              },
-              destination: {
-                ...(destinationPlaceId ? { placeId: destinationPlaceId } : {}),
-                ...(destinationAddress ? { address: destinationAddress } : {}),
-              },
-            }),
-            signal: controller.signal,
-          });
-          if (version !== requestVersion) return;
-          if (!response.ok) {
-            clearPolyline();
-            setRouteInfo(null);
-            onRouteChange(null);
-            return;
-          }
-          const data = (await response.json()) as {
-            distance?: string;
-            duration?: string;
-            distanceMeters?: number;
-            durationSeconds?: number;
-            encodedPolyline?: string;
-          };
-          if (version !== requestVersion) return;
-          if (!data.distance || !data.duration || !data.distanceMeters || !data.durationSeconds) {
-            clearPolyline();
-            setRouteInfo(null);
-            onRouteChange(null);
-            return;
-          }
-          if (map && data.encodedPolyline) {
-            const path = decodeEncodedPolyline(data.encodedPolyline);
-            clearPolyline();
-            if (path.length) {
-              polyline = new maps.Polyline({
-                path,
-                map,
-                strokeColor: "#FF8A05",
-                strokeWeight: 5,
-              });
-              const routeBounds = new maps.LatLngBounds();
-              for (const point of path) routeBounds.extend(point);
-              map.fitBounds(routeBounds);
+          // If a default preset (e.g. "Suvarnabhumi Airport (BKK)") is still in the box
+          // without a resolved Place ID, resolve it automatically so users don't have to re-pick it.
+          if (!originPlaceId && originAddress) {
+            const preset = POPULAR_DESTINATIONS.find(
+              (item) => item.name.toLowerCase() === originAddress.toLowerCase(),
+            );
+            if (preset) {
+              const resolved = await resolveQueryPlace(preset.query);
+              if (version !== requestVersion) return;
+              if (resolved?.placeId) {
+                originPlaceId = resolved.placeId;
+                pickupPlaceIdRef.current = resolved.placeId;
+                pickupLocationRef.current = resolved.location ?? preset.location;
+                onPickupPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+              }
             }
-          } else {
-            clearPolyline();
           }
-          const info: RouteInfo = {
-            distance: data.distance,
-            duration: data.duration,
-            distanceMeters: Number(data.distanceMeters),
-            durationSeconds: Number(data.durationSeconds),
-            pickupPlaceId: pickupPlaceIdRef.current,
-            dropoffPlaceId: dropoffPlaceIdRef.current,
-          };
-          setRouteInfo(info);
-          onRouteChange(info);
+          if (!destinationPlaceId && destinationAddress) {
+            const preset = POPULAR_DESTINATIONS.find(
+              (item) => item.name.toLowerCase() === destinationAddress.toLowerCase(),
+            );
+            if (preset) {
+              const resolved = await resolveQueryPlace(preset.query);
+              if (version !== requestVersion) return;
+              if (resolved?.placeId) {
+                destinationPlaceId = resolved.placeId;
+                dropoffPlaceIdRef.current = resolved.placeId;
+                dropoffLocationRef.current = resolved.location ?? preset.location;
+                onDropoffPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+              }
+            }
+          }
+
+          let info: RouteInfo | null = null;
+          try {
+            const response = await fetch("/api/routes/compute", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                origin: {
+                  ...(originPlaceId ? { placeId: originPlaceId } : {}),
+                  ...(originAddress ? { address: originAddress } : {}),
+                },
+                destination: {
+                  ...(destinationPlaceId ? { placeId: destinationPlaceId } : {}),
+                  ...(destinationAddress ? { address: destinationAddress } : {}),
+                },
+              }),
+              signal: controller.signal,
+            });
+            if (version !== requestVersion) return;
+            if (response.ok) {
+              const data = (await response.json()) as {
+                distance?: string;
+                duration?: string;
+                distanceMeters?: number;
+                durationSeconds?: number;
+                encodedPolyline?: string;
+              };
+              if (version !== requestVersion) return;
+              if (data.distance && data.duration && data.distanceMeters && data.durationSeconds) {
+                if (map && data.encodedPolyline) {
+                  drawPolylinePath(decodeEncodedPolyline(data.encodedPolyline));
+                } else {
+                  clearPolyline();
+                }
+                info = {
+                  distance: data.distance,
+                  duration: data.duration,
+                  distanceMeters: Number(data.distanceMeters),
+                  durationSeconds: Number(data.durationSeconds),
+                  pickupPlaceId: originPlaceId,
+                  dropoffPlaceId: destinationPlaceId,
+                };
+              }
+            }
+          } catch (error) {
+            if ((error as { name?: string })?.name === "AbortError" || version !== requestVersion) return;
+          }
+
+          if (!info) {
+            info = await computeViaMapsJsRoutes(
+              originPlaceId,
+              destinationPlaceId,
+              originAddress,
+              destinationAddress,
+            );
+            if (version !== requestVersion) return;
+          }
+
+          if (info) {
+            setRouteInfo(info);
+            onRouteChange(info);
+          } else {
+            emitFallbackOrClear(originPlaceId, destinationPlaceId);
+          }
         } catch (error) {
           if ((error as { name?: string })?.name === "AbortError" || version !== requestVersion) return;
-          clearPolyline();
-          setRouteInfo(null);
-          onRouteChange(null);
+          emitFallbackOrClear(originPlaceId, destinationPlaceId);
         }
       })();
     };
     calculateRef.current = calculate;
     const selectPickup = (place: SelectedPlace) => {
       pickupPlaceIdRef.current = place.placeId ?? "";
+      pickupLocationRef.current = place.location ?? null;
       onPickupPlaceChange?.(pickupPlaceIdRef.current, place.location);
       onPickupChange(
         place.address || pickupRef.current?.value || "",
@@ -261,6 +382,7 @@ export function GoogleRoutePicker({
     };
     const selectDropoff = (place: SelectedPlace) => {
       dropoffPlaceIdRef.current = place.placeId ?? "";
+      dropoffLocationRef.current = place.location ?? null;
       onDropoffChange(
         place.address ||
           dropoffRef.current?.value ||
@@ -348,10 +470,12 @@ export function GoogleRoutePicker({
   const applyPlaceSelection = (field: "pickup" | "dropoff", place: SelectedPlace) => {
     if (field === "pickup") {
       pickupPlaceIdRef.current = place.placeId;
+      pickupLocationRef.current = place.location ?? null;
       onPickupPlaceChange?.(place.placeId, place.location);
       onPickupChange(place.address);
     } else {
       dropoffPlaceIdRef.current = place.placeId;
+      dropoffLocationRef.current = place.location ?? null;
       onDropoffPlaceChange?.(place.placeId, place.location);
       onDropoffChange(place.address);
     }
@@ -421,7 +545,7 @@ export function GoogleRoutePicker({
                 openMobileSheet("pickup");
               }
             }}
-            onChange={(event) => { pickupPlaceIdRef.current = ""; onPickupPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onPickupChange(event.target.value); }}
+            onChange={(event) => { pickupPlaceIdRef.current = ""; pickupLocationRef.current = null; onPickupPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onPickupChange(event.target.value); }}
             className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
             placeholder={t("route.pickupPlaceholder")}
             aria-label={t("route.pickupLabel")}
@@ -445,7 +569,7 @@ export function GoogleRoutePicker({
                 openMobileSheet("dropoff");
               }
             }}
-            onChange={(event) => { dropoffPlaceIdRef.current = ""; onDropoffPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onDropoffChange(event.target.value); }}
+            onChange={(event) => { dropoffPlaceIdRef.current = ""; dropoffLocationRef.current = null; onDropoffPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onDropoffChange(event.target.value); }}
             className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
             placeholder={optionalDropoff ? "Same as pickup if empty" : t("route.dropoffPlaceholder")}
             aria-label={t("route.dropoffLabel")}
@@ -644,7 +768,7 @@ export function GoogleRoutePicker({
               <Route size={17} className="text-brand-deep" />
               Location details
             </span>
-            {routeInfo && (
+            {routeInfo && routeInfo.distance && routeInfo.duration && (
               <>
                 <span>{routeInfo.distance}</span>
                 <span className="text-slate-400">
