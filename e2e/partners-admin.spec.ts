@@ -9,6 +9,17 @@ test("partner join page shows the application form", async ({ page }) => {
   await expect(page.getByRole("textbox", { name: "Work email" })).toBeVisible();
 });
 
+test("partner hub redirects unauthenticated visitors to business partner sign-in", async ({ page }) => {
+  await page.goto("/partner/hub");
+  await expect(page).toHaveURL(/\/partner\/sign-in/);
+  await expect(page.getByRole("heading", { name: "Partner sign in" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Account" })).toBeVisible();
+  await expect(page.getByLabel("Password", { exact: true })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Stay signed in for 30 days" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Google/i })).toHaveCount(0);
+});
+
 test("admin sign-in form", async ({ page }) => {
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "Admin sign in" })).toBeVisible();

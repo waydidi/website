@@ -1711,3 +1711,27 @@ export const partnerProfileAudit = sqliteTable(
   },
   (table) => [index("idx_partner_profile_audit_partner").on(table.partnerId, table.createdAt)],
 );
+
+export const partnerCredentials = sqliteTable("partner_credentials", {
+  partnerId: text("partner_id").primaryKey().references(() => partnerProfiles.id, { onDelete: "cascade" }),
+  username: text("username"),
+  passwordHash: text("password_hash").notNull(),
+  passwordUpdatedAt: text("password_updated_at").notNull(),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+});
+
+export const partnerSessions = sqliteTable(
+  "partner_sessions",
+  {
+    id: text("id").primaryKey(),
+    partnerId: text("partner_id").notNull().references(() => partnerProfiles.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    userAgent: text("user_agent"),
+    expiresAt: text("expires_at").notNull(),
+    createdAt: text("created_at").notNull(),
+    lastUsedAt: text("last_used_at").notNull(),
+    revokedAt: text("revoked_at"),
+  },
+  (table) => [index("idx_partner_sessions_partner").on(table.partnerId, table.expiresAt)],
+);

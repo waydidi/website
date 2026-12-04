@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CheckCircle2, LoaderCircle, Store } from "lucide-react";
+import { Building2, CheckCircle2, KeyRound, LoaderCircle, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { PartnerMeDto } from "@/lib/partner-hub";
 import type { PartnerCategory } from "@/lib/partner-hub-rules";
@@ -31,6 +31,13 @@ export function PartnerSettingsPanel({ initialPartner }: { initialPartner: Partn
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [savedNotice, setSavedNotice] = useState("");
+
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState("");
+  const [pwNotice, setPwNotice] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -91,6 +98,41 @@ export function PartnerSettingsPanel({ initialPartner }: { initialPartner: Partn
       setError("Network error while saving settings. Please try again.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function onPasswordSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setPwError("");
+    setPwNotice("");
+    if (newPassword.length < 8) {
+      setPwError("New password must be at least 8 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPwError("New passwords do not match.");
+      return;
+    }
+    setPwBusy(true);
+    try {
+      const res = await fetch("/api/partner-hub/auth/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ currentPassword, newPassword }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        setPwError(data.error ?? "Could not update password. Please try again.");
+      } else {
+        setCurrentPassword("");
+        setNewPassword("");
+        setConfirmPassword("");
+        setPwNotice("Password updated.");
+      }
+    } catch {
+      setPwError("Network error while updating password. Please try again.");
+    } finally {
+      setPwBusy(false);
     }
   }
 
@@ -244,6 +286,12 @@ export function PartnerSettingsPanel({ initialPartner }: { initialPartner: Partn
             <dt className="text-[12px] font-bold uppercase tracking-wider text-[var(--ph-text-muted)]">Email</dt>
             <dd className="mt-1 font-semibold text-[var(--ph-text)]">{initialPartner.email}</dd>
           </div>
+          {initialPartner.username && (
+            <div>
+              <dt className="text-[12px] font-bold uppercase tracking-wider text-[var(--ph-text-muted)]">Partner ID</dt>
+              <dd className="mt-1 font-mono font-semibold text-[var(--ph-text)]">{initialPartner.username}</dd>
+            </div>
+          )}
           <div>
             <dt className="text-[12px] font-bold uppercase tracking-wider text-[var(--ph-text-muted)]">Referral code</dt>
             <dd className="mt-1 font-mono font-bold text-[var(--ph-nav-active-text)]">{initialPartner.referralCode}</dd>
@@ -255,6 +303,96 @@ export function PartnerSettingsPanel({ initialPartner }: { initialPartner: Partn
             </dd>
           </div>
         </dl>
+      </section>
+
+      {/* Partner Hub password update */}
+      <section className="rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] p-5 shadow-[var(--ph-shadow)] sm:p-6">
+        <div className="flex items-center gap-2">
+          <KeyRound size={18} className="text-brand" aria-hidden="true" />
+          <h2 className="text-[16px] font-bold text-[var(--ph-text)]">Partner Hub password</h2>
+        </div>
+        <p className="mt-1 text-[13.5px] text-[var(--ph-text-muted)]">
+          Update the password used to sign in to your Business Partner Hub. Updating signs out other devices.
+        </p>
+
+        <form onSubmit={onPasswordSubmit} className="mt-4 grid gap-4 sm:grid-cols-3">
+          <label className="grid gap-1.5 text-[13.5px] font-bold text-[var(--ph-text)]">
+            Current password
+            <input
+              required
+              type="password"
+              autoComplete="current-password"
+              maxLength={200}
+              value={currentPassword}
+              onChange={(e) => {
+                setCurrentPassword(e.target.value);
+                setPwError("");
+                setPwNotice("");
+              }}
+              className="min-h-tap w-full rounded-xl border border-[var(--ph-border)] bg-[var(--ph-input-bg)] px-3.5 text-[15px] font-normal text-[var(--ph-text)] outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/25"
+            />
+          </label>
+          <label className="grid gap-1.5 text-[13.5px] font-bold text-[var(--ph-text)]">
+            New password
+            <input
+              required
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={200}
+              value={newPassword}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                setPwError("");
+                setPwNotice("");
+              }}
+              placeholder="At least 8 characters"
+              className="min-h-tap w-full rounded-xl border border-[var(--ph-border)] bg-[var(--ph-input-bg)] px-3.5 text-[15px] font-normal text-[var(--ph-text)] outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/25"
+            />
+          </label>
+          <label className="grid gap-1.5 text-[13.5px] font-bold text-[var(--ph-text)]">
+            Confirm new password
+            <input
+              required
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={200}
+              value={confirmPassword}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                setPwError("");
+                setPwNotice("");
+              }}
+              className="min-h-tap w-full rounded-xl border border-[var(--ph-border)] bg-[var(--ph-input-bg)] px-3.5 text-[15px] font-normal text-[var(--ph-text)] outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/25"
+            />
+          </label>
+
+          {pwError && (
+            <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-[13.5px] font-semibold text-danger sm:col-span-3">
+              {pwError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3 sm:col-span-3">
+            <button
+              type="submit"
+              disabled={pwBusy}
+              className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-[var(--ph-border)] bg-[var(--ph-surface-subtle)] px-6 text-[14px] font-bold text-[var(--ph-text)] transition hover:border-brand hover:text-[var(--ph-nav-active-text)] disabled:opacity-60"
+            >
+              {pwBusy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+              {pwBusy ? "Updating…" : "Update password"}
+            </button>
+            <span role="status" aria-live="polite" className="inline-flex items-center gap-1.5 text-[14px] font-semibold text-success">
+              {pwNotice && (
+                <>
+                  <CheckCircle2 size={16} aria-hidden="true" />
+                  {pwNotice}
+                </>
+              )}
+            </span>
+          </div>
+        </form>
       </section>
     </div>
   );

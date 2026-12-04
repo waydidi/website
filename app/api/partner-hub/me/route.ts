@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   if (!auth.ok) return auth.response;
 
   return NextResponse.json(
-    { partner: toPartnerMeDto(auth.partner) },
+    { partner: toPartnerMeDto(auth.partner, auth.username) },
     { headers: NO_STORE_HEADERS },
   );
 }

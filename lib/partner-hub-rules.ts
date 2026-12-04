@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { partnerPasswordSchema, partnerUsernameSchema } from "@/lib/partner-hub-auth-rules";
 
 // Pure Partner Hub validation, commission, and PDPA masking rules.
 // Kept free of runtime/database imports so unit tests run directly with `node --test`.
@@ -57,11 +58,17 @@ export const partnerApplySchema = z
     phone: partnerPhoneSchema,
     address: partnerAddressSchema,
     category: partnerCategorySchema,
+    username: partnerUsernameSchema.optional(),
+    password: partnerPasswordSchema.optional(),
     agree: z.literal(true, { message: "Please accept the partner terms." }),
     turnstileToken: z.string().trim().max(4096).optional(),
     company: z.string().max(0, "Invalid submission.").optional(), // honeypot
   })
-  .strict();
+  .strict()
+  .refine((data) => !data.username || Boolean(data.password), {
+    path: ["password"],
+    message: "Set a password when choosing a partner ID.",
+  });
 
 export type PartnerApplyInput = z.infer<typeof partnerApplySchema>;
 
