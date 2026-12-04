@@ -1848,12 +1848,14 @@ export function BookingFlow({
               unoptimized
               className={hero?.image ? "object-cover object-[65%_30%]" : "object-cover object-center"}
             />
-            {/* City pages keep dark gradient scrims; homepage hero shows the full-bleed photo with no gradient. */}
-            {hero?.image && (
+            {/* City pages keep dark gradient scrims; homepage hero uses a uniform 15% black overlay. */}
+            {hero?.image ? (
               <>
                 <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,10,12,.88)_0%,rgba(10,10,12,.62)_45%,rgba(10,10,12,.25)_100%)]" />
                 <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#0E0F12] to-transparent" />
               </>
+            ) : (
+              <div className="absolute inset-0 bg-black/15" />
             )}
           </div>
         )}
