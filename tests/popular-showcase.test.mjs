@@ -78,9 +78,12 @@ test("sightseeing day trips cover every city page with valid split photos and li
   }
 });
 
-test("SplitRoutePhoto enforces 0.3s (duration-300) smooth left-to-right and right-to-left transitions", () => {
+test("SplitRoutePhoto enforces 0.3s (duration-300) smooth left-to-right and right-to-left hover + click transitions", () => {
   const source = readFileSync(path.join(root, "components/split-route-photo.tsx"), "utf8");
   assert.equal(/duration-300/.test(source), true);
   assert.equal(/transition-\[width\]/.test(source), true);
   assert.equal(/w-\[100cqw\]/.test(source), true);
+  assert.equal(/onPointerEnter/.test(source), true);
+  assert.equal(/onPointerMove/.test(source), true);
+  assert.equal(/onPointerLeave/.test(source), true);
 });

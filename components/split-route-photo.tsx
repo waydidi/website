@@ -29,9 +29,28 @@ export function SplitRoutePhoto({
     <div
       className={`@container relative flex ${aspectClass} w-full overflow-hidden rounded-[18px] bg-brand-tint select-none`}
       data-split-state={expanded}
+      onPointerMove={(event) => {
+        if (event.pointerType !== "mouse") return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width <= 0) return;
+        const ratio = (event.clientX - rect.left) / rect.width;
+        if (expanded === "split") {
+          setExpanded(ratio < 0.5 ? "origin" : "destination");
+        } else if (expanded === "origin" && ratio > 0.72) {
+          setExpanded("destination");
+        } else if (expanded === "destination" && ratio < 0.28) {
+          setExpanded("origin");
+        }
+      }}
+      onPointerLeave={(event) => {
+        if (event.pointerType === "mouse") setExpanded("split");
+      }}
     >
       <button
         type="button"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setExpanded("origin");
+        }}
         onClick={() => setExpanded((current) => nextSplitExpandState(current, "origin"))}
         aria-pressed={expanded === "origin"}
         aria-label={
@@ -68,6 +87,9 @@ export function SplitRoutePhoto({
 
       <button
         type="button"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setExpanded("destination");
+        }}
         onClick={() => setExpanded((current) => nextSplitExpandState(current, "destination"))}
         aria-pressed={expanded === "destination"}
         aria-label={
