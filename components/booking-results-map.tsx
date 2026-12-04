@@ -28,6 +28,7 @@ import { freeAddonsWithGifts } from "@/lib/gift-rules";
 import { FULL_REFUND_HOURS, PARTIAL_REFUND_HOURS, PARTIAL_REFUND_PERCENT } from "@/lib/refund-policy";
 import { BookingStepHeader } from "@/components/home/booking-step-header";
 import { WaydidiBirdLoader } from "@/components/page-transition-loader";
+import { SkeletonReveal, VehicleResultsSkeleton } from "@/components/ui/skeleton-reveal";
 import {
   RouteMapPanel,
   loadLeaflet,
@@ -58,7 +59,7 @@ export type Vehicle = {
   id: string;
   name: string;
   tagline: string;
-  price: number;
+  price: number | null;
   image?: string;
   popular?: boolean;
   bestForYou?: boolean;
@@ -97,6 +98,7 @@ type Props = {
   priceBreakdown?: Record<string, { outbound: number; return: number; total: number }>;
   checkoutReady?: boolean;
   loading: boolean;
+  searchCycle?: number;
   error: string;
   onSelectVehicle: (id: string) => void;
   onEdit: () => void;
@@ -244,8 +246,11 @@ export function BookingResultsMap(props: Props) {
   const cheapest = props.quoteRequest
     ? undefined
     : props.vehicles
-        .filter((v) => v.fits !== false)
-        .reduce<Vehicle | undefined>((best, v) => (!best || v.price < best.price ? v : best), undefined);
+        .filter((v) => v.fits !== false && v.price !== null)
+        .reduce<Vehicle | undefined>(
+          (best, v) => (!best || (v.price ?? Infinity) < (best.price ?? Infinity) ? v : best),
+          undefined,
+        );
   const freeNow = freeAddonsWithGifts(
     tierFreeAddons(props.memberTier, props.childSeats ?? 0, props.exchangeStop ?? false),
     props.childSeats ?? 0,
@@ -255,7 +260,7 @@ export function BookingResultsMap(props: Props) {
   const freeSeatsMax = (props.memberTier?.freeChildSeats ?? 0) + (props.giftVouchers?.childSeat ? 1 : 0);
   const addonPrice = (amountVal: number) => (amountVal > 0 ? `+${money(amountVal)}` : "Free");
   const transportTotal = selected
-    ? (props.priceBreakdown?.[selected.id]?.total ?? selected.price)
+    ? (props.priceBreakdown?.[selected.id]?.total ?? selected.price ?? 0)
     : 0;
   const extrasTotal = selected
     ? addonsTotal(
@@ -276,9 +281,10 @@ export function BookingResultsMap(props: Props) {
   const { currency, money, thb } = useCurrency();
 
   const ready = Boolean(props.quote || (props.area && props.checkoutReady !== false));
-  const priceReady = ready && !props.loading && props.checkoutReady !== false;
-  const disabled = !ready || props.loading || !selected || selected.fits === false || props.checkoutReady === false;
-  const fareText = (value: number) => (props.quoteRequest ? "Quote on request" : !priceReady ? "Calculating…" : money(value));
+  const priceReady = ready && !props.loading && props.checkoutReady !== false && (props.quoteRequest || selected?.price !== null);
+  const showSkeleton = !props.error && !props.quoteRequest && (!ready || props.loading || props.checkoutReady === false);
+  const disabled = !ready || props.loading || !selected || selected.fits === false || props.checkoutReady === false || (!props.quoteRequest && selected.price === null);
+  const fareText = (value: number | null) => (props.quoteRequest ? "Quote on request" : !priceReady || value === null ? "Calculating…" : money(value));
   const [code, amount] = [money(0).split(" ")[0], (v: number) => money(v).split(" ")[1]];
 
   const totalSteps = props.totalSteps ?? 3;
@@ -492,7 +498,12 @@ export function BookingResultsMap(props: Props) {
             </p>
           )}
 
-          {/* Stacked compact Waydidi Vehicle Cards (thin, full-width, crisp typography matching reference) */}
+          {/* Stacked compact Waydidi Vehicle Cards wrapped in Transitions.dev SkeletonReveal */}
+          <SkeletonReveal
+            loading={showSkeleton}
+            cycleKey={props.searchCycle ?? 0}
+            skeleton={<VehicleResultsSkeleton count={Math.max(3, props.vehicles.length)} />}
+          >
           <ul className="grid gap-2.5">
             {props.vehicles.map((item) => {
               const active = item.id === selected?.id;
@@ -555,7 +566,7 @@ export function BookingResultsMap(props: Props) {
                           <strong className="text-[16px] font-bold tabular-nums sm:text-[17px]">
                             {props.quoteRequest ? (
                               "On request"
-                            ) : !priceReady ? (
+                            ) : !priceReady || item.price === null ? (
                               <span
                                 role="status"
                                 aria-label="Loading quote"
@@ -566,7 +577,7 @@ export function BookingResultsMap(props: Props) {
                             )}
                           </strong>
                         </span>
-                        {!props.quoteRequest && priceReady && currency !== "THB" && (
+                        {!props.quoteRequest && priceReady && item.price !== null && currency !== "THB" && (
                           <span className="block text-[10.5px] leading-tight text-slate-500">~{thb(item.price)}</span>
                         )}
                         <span className="block text-[10.5px] leading-tight text-slate-400">
@@ -666,6 +677,7 @@ export function BookingResultsMap(props: Props) {
               );
             })}
           </ul>
+          </SkeletonReveal>
 
           {/* Inline Additional service section directly below the vehicle cards */}
           {props.onExtrasChange && (
@@ -1288,7 +1300,9 @@ export function VehicleOption({
         {tooSmall && <span className="mt-1 block text-xs font-semibold text-danger">Too small for your group</span>}
       </span>
       <span className="text-right">
-        <strong className="block text-lg font-black text-ink">{priceText ?? money(item.price)}</strong>
+        <strong className="block text-lg font-black text-ink">
+          {priceText ?? (item.price !== null ? money(item.price) : "—")}
+        </strong>
         {note && <span className="block text-xs text-slate-500">{note}</span>}
       </span>
     </button>
