@@ -63,6 +63,8 @@ test("Step 4 checkout is Payso-only (not client-selectable) and skips flight ste
   assert.match(flowSrc, /pickup:\s*initialRoute\?\.pickup\s*\?\?\s*""/);
   assert.match(flowSrc, /dropoff:\s*initialRoute\?\.dropoff\s*\?\?\s*""/);
   assert.doesNotMatch(flowSrc, /Grande Centre Point Sukhumvit 55, Bangkok/);
+  assert.match(flowSrc, /draft\.stage !== "search"/);
+  assert.match(flowSrc, /if \(stage === "search"\) \{\s*try \{\s*sessionStorage\.removeItem\(RECOVERY_DRAFT_KEY\)/);
 });
 
 test("flight details step includes Skip flight tracking bottom sheet and average stats bar table", async () => {
