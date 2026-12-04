@@ -402,7 +402,7 @@ export function GoogleRoutePicker({
     : POPULAR_DESTINATIONS;
 
   const fieldClass =
-    "w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#8E95A2]";
+    "w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
   return (
     <>
       <label className={`block min-w-0 ${connectedMobile ? "order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : ""}`}>
