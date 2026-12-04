@@ -1861,7 +1861,7 @@ export function BookingFlow({
           <div className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${hero && !hero.homeSpacing ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]" : "pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"}`}>
             <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]"}>
               {hero?.top}
-              <h1 className={`${locale === "en" ? "" : "text-balance "}${hero ? "font-semibold tracking-[-.03em] md:tracking-[-.02em]" : "font-semibold tracking-[-.02em] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]"} ${hero ? "mt-3 text-[32px] leading-[1.1] sm:text-[44px]" : "text-[26px] leading-[1.2] sm:text-[32px] md:text-[38px]"}`}>
+              <h1 className={`${locale === "en" ? "" : "text-balance "}${hero ? "font-semibold tracking-[-.03em] md:tracking-[-.02em]" : "font-semibold tracking-[-.02em] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]"} ${hero ? "mt-3 text-[32px] leading-[1.1] sm:text-[44px]" : "text-[calc(26px-0.5pt)] leading-[1.2] sm:text-[calc(32px-0.5pt)] md:text-[calc(38px-0.5pt)]"}`}>
                 {hero?.title ?? t("hero.title")}
               </h1>
               {hero?.subtitle && (
