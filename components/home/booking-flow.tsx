@@ -58,6 +58,7 @@ import { DurationPicker } from "./duration-picker";
 import { transferVehicleListed } from "@/lib/vehicle-routes";
 import { isRideId, parseRideSearch, rideSearchKey, rideUrl, type RideSearch } from "@/lib/ride-search-rules";
 import { AreaPicker } from "./area-picker";
+import { HeroServiceTabs } from "./hero-service-tabs";
 import { HourlyAreaMap } from "./hourly-area-map";
 const shortPlaceName = (v: string) => v.split(",")[0]?.trim() || v;
 import { HOURLY_AREAS, type HourlyArea } from "@/lib/hourly-areas-data";
@@ -1826,22 +1827,31 @@ export function BookingFlow({
               )}
             </div>
             <form id="booking-search" onSubmit={search} className="font-search w-full scroll-mt-28">
-              <div className="mb-4 flex items-center gap-6 border-b border-white/25 md:mb-6">
-                <button
-                  onClick={() => { showMultiCity(false); if (serviceType === "hourly") { change("dropoff", transferDropoff.current); setHourlyDropoffId(""); } setServiceType("transfer"); setHourlyQuote(null); }}
-                  type="button"
-                  className={`-mb-px border-b-[2.5px] pb-2.5 text-[15px] transition sm:text-[16px] ${!multiCityOpen && serviceType === "transfer" ? "border-white font-semibold text-white" : "border-transparent font-medium text-white/80 hover:text-white"}`}
-                >
-                  {t("hero.transfer")}
-                </button>
-                <button
-                  onClick={() => { showMultiCity(false); if (serviceType !== "hourly") { transferDropoff.current = booking.dropoff; change("dropoff", ""); setHourlyDropoffId(""); } setServiceType("hourly"); setFareQuote(null); setPricingMessage(""); }}
-                  type="button"
-                  className={`-mb-px border-b-[2.5px] pb-2.5 text-[15px] transition sm:text-[16px] ${!multiCityOpen && serviceType === "hourly" ? "border-white font-semibold text-white" : "border-transparent font-medium text-white/80 hover:text-white"}`}
-                >
-                  {t("hero.hourly")}
-                </button>
-              </div>
+              <HeroServiceTabs
+                activeTab={multiCityOpen ? null : serviceType}
+                transferLabel={t("hero.transfer")}
+                hourlyLabel={t("hero.hourly")}
+                onSelect={(tab) => {
+                  showMultiCity(false);
+                  if (tab === "transfer") {
+                    if (serviceType === "hourly") {
+                      change("dropoff", transferDropoff.current);
+                      setHourlyDropoffId("");
+                    }
+                    setServiceType("transfer");
+                    setHourlyQuote(null);
+                  } else {
+                    if (serviceType !== "hourly") {
+                      transferDropoff.current = booking.dropoff;
+                      change("dropoff", "");
+                      setHourlyDropoffId("");
+                    }
+                    setServiceType("hourly");
+                    setFareQuote(null);
+                    setPricingMessage("");
+                  }
+                }}
+              />
               {multiCityOpen ? <MultiCityForm t={t} /> : searchCard(false)}
               {/* Under the search box, like Daytrip's "+ Multi-city trip". Only when the owner has multi-city on. */}
               {multiCity && !multiCityOpen && serviceType === "transfer" && <button type="button" onClick={() => showMultiCity(true)} className="mt-4 inline-flex h-10 items-center gap-2 rounded-full px-1 text-[16px] font-medium text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Plus size={18} aria-hidden="true" />{t("multiCity.button")}</button>}
