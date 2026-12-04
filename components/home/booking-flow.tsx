@@ -57,7 +57,6 @@ import { DateTimePicker } from "./date-time-picker";
 import { DurationPicker } from "./duration-picker";
 import { transferVehicleListed } from "@/lib/vehicle-routes";
 import { isRideId, parseRideSearch, rideSearchKey, rideUrl, type RideSearch } from "@/lib/ride-search-rules";
-import { AreaPicker } from "./area-picker";
 import { HeroServiceTabs } from "./hero-service-tabs";
 import { HourlyAreaMap } from "./hourly-area-map";
 const shortPlaceName = (v: string) => v.split(",")[0]?.trim() || v;
@@ -366,6 +365,7 @@ export function BookingFlow({
   const [pickupPlaceId, setPickupPlaceId] = useState("");
   // By the hour: the city the driver works in, and an optional drop-off.
   const [hourlyArea, setHourlyArea] = useState("");
+  const [durationSelected, setDurationSelected] = useState(false);
   const [hourlyDropoffId, setHourlyDropoffId] = useState("");
   // The Transfer "To" address, kept while the By the hour tab uses the field.
   const transferDropoff = useRef("");
@@ -380,6 +380,13 @@ export function BookingFlow({
   const [dropoffLoc, setDropoffLoc] = useState<{ lat: number; lng: number } | null>(null);
   const pickupCity = (pickupLoc ? hourlyCityAt(pickupLoc) : null) ?? cityOfText(booking.pickup);
   const dropoffCity = (dropoffLoc ? hourlyCityAt(dropoffLoc) : null) ?? cityOfText(booking.dropoff);
+  const resolvedHourlyArea = pickupCity || hourlyArea || hourlyAreas[0]?.slug || "bangkok";
+  useEffect(() => {
+    if (serviceType === "hourly" && pickupCity && pickupCity !== hourlyArea) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setHourlyArea(pickupCity);
+    }
+  }, [serviceType, pickupCity, hourlyArea]);
   const cityToCity = serviceType === "hourly" && (hourlyQuote?.cityToCity ?? Boolean(booking.dropoff.trim() && pickupCity && dropoffCity && pickupCity !== dropoffCity));
   // City-to-city trips can't be booked for fewer than 6 hours.
   useEffect(() => {
@@ -1104,12 +1111,13 @@ export function BookingFlow({
         setPricingMessage(t(needsDropoff ? "search.enterAddresses" : "search.enterPickup"));
         return;
       }
-      // By the hour prices from the chosen area even without Maps.
+      // By the hour prices from the resolved pickup area even without Maps.
       if (serviceType === "hourly") {
-        if (!hourlyArea) { setPricingMessage("Choose the area where your driver will be."); return; }
+        const activeArea = resolvedHourlyArea;
+        if (activeArea !== hourlyArea) setHourlyArea(activeArea);
         try {
           setLoading(true); setPricingMessage("");
-          const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupText:booking.pickup.trim(),areaSlug:hourlyArea,...(booking.dropoff.trim()?{dropoffText:booking.dropoff.trim()}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
+          const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupText:booking.pickup.trim(),areaSlug:activeArea,...(booking.dropoff.trim()?{dropoffText:booking.dropoff.trim()}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
           const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
           if (applyHourlyQuoteResponse(response, result)) goToStage("vehicle");
         } catch { setPricingMessage(t("search.hourlyTempUnavailable")); }
@@ -1182,12 +1190,13 @@ export function BookingFlow({
       return;
     }
     if (serviceType === "hourly" && (!hourlyQuote || Date.parse(hourlyQuote.expiresAt) <= Date.now())) {
-      if (!hourlyArea) { setPricingMessage("Choose the area where your driver will be."); return; }
       if (!pickupPlaceId) { setPricingMessage(t("search.selectPickup")); return; }
+      const activeArea = resolvedHourlyArea;
+      if (activeArea !== hourlyArea) setHourlyArea(activeArea);
       if (booking.dropoff.trim() && !hourlyDropoffId) { setPricingMessage("Choose your drop-off from the suggestions, or leave it empty."); return; }
       try {
         setLoading(true); setPricingMessage("");
-        const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupPlaceId,areaSlug:hourlyArea,...(hourlyDropoffId&&booking.dropoff.trim()?{dropoffPlaceId:hourlyDropoffId}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
+        const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupPlaceId,areaSlug:activeArea,...(hourlyDropoffId&&booking.dropoff.trim()?{dropoffPlaceId:hourlyDropoffId}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
         const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
         if (!applyHourlyQuoteResponse(response, result)) return;
       } catch { setPricingMessage(t("search.hourlyTempUnavailable")); return; }
@@ -1566,6 +1575,7 @@ export function BookingFlow({
   // The search box rows (Daytrip flat hairline layout); reused by the "Edit" sheet on the results screen.
   const searchCard = (compact: boolean) => {
     const travelersText = `${booking.passengers} ${booking.passengers === 1 ? "person" : "people"}, ${booking.luggage} ${booking.luggage === 1 ? "set of bags" : "sets of bags"}`;
+    const isHourly = serviceType === "hourly";
     const peopleButton = (
       <button
         type="button"
@@ -1576,7 +1586,7 @@ export function BookingFlow({
         aria-label={t("hero.travellersLabel", { passengers: booking.passengers, bags: booking.luggage })}
       >
         <span className="block text-[12.5px] font-semibold leading-[18px] text-[#15161C]">
-          Travelers &amp; Luggages
+          {isHourly ? "Travelers" : "Travelers & Luggages"}
         </span>
         <span className="mt-0.5 block truncate text-[15px] font-semibold leading-[22px] text-[#15161C]">
           {travelersText}
@@ -1589,27 +1599,17 @@ export function BookingFlow({
           compact
             ? "overflow-visible rounded-[20px] bg-white px-1 pb-2 pt-1 text-[#15161C]"
             : `overflow-visible rounded-[22px] bg-white px-5 pb-5 pt-2 text-[#15161C] shadow-xl shadow-orange-950/15 lg:grid lg:items-center lg:gap-0 lg:rounded-full lg:px-3 lg:py-2 ${
-                serviceType === "hourly"
-                  ? "lg:grid-cols-[0.9fr_1.15fr_1.1fr_1.45fr_1.15fr_auto]"
+                isHourly
+                  ? "lg:grid-cols-[1.45fr_1.35fr_1fr_1.2fr_auto]"
                   : "lg:grid-cols-[1.15fr_1.15fr_1.6fr_1.2fr_auto]"
               }`
         }
       >
         <div className={`flex w-full flex-col overflow-visible bg-white ${compact ? "" : "lg:contents lg:w-auto"}`}>
-          {serviceType === "hourly" && (
-            <div className={`order-first border-b border-[#EAECEF] ${compact ? "" : "lg:border-b-0 lg:border-r lg:border-[#EAECEF]"}`}>
-              <AreaPicker
-                minimal
-                areas={hourlyAreas}
-                value={hourlyArea}
-                onChange={(slug) => { setHourlyArea(slug); setHourlyQuote(null); setPricingMessage(""); }}
-                className={`block w-full min-w-0 py-3 text-left ${compact ? "" : "lg:px-4 lg:py-2"}`}
-              />
-            </div>
-          )}
           <GoogleRoutePicker
             pickup={booking.pickup}
             dropoff={booking.dropoff}
+            pickupLabel={isHourly ? "Pick-up" : undefined}
             onPickupChange={(value) => {
               change("pickup", value);
               setFareQuote(null);
@@ -1618,61 +1618,117 @@ export function BookingFlow({
             }}
             onDropoffChange={(value) => {
               change("dropoff", value);
-              if (serviceType === "hourly") { setHourlyDropoffId(""); setHourlyQuote(null); }
+              if (isHourly) { setHourlyDropoffId(""); setHourlyQuote(null); }
               setFareQuote(null);
               setReturnFareQuote(null);
               setQuoteSummary(null);
             }}
             onRouteChange={handleRouteChange}
-            pickupOnly={serviceType === "hourly"}
-            optionalDropoff={serviceType === "hourly"}
+            pickupOnly={isHourly}
+            optionalDropoff={false}
             onDropoffPlaceChange={(id, loc) => { setHourlyDropoffId(id); setDropoffLoc(loc ?? null); setHourlyQuote(null); }}
-            bounds={serviceType === "hourly" ? areaBounds : null}
+            bounds={isHourly ? areaBounds : null}
             onPickupPlaceChange={(id, loc) => { setPickupPlaceId(id); if (loc !== undefined) setPickupLoc(loc); setHourlyQuote(null); }}
             prefill={routePrefill}
             connectedMobile
           />
-          {/* Row 3: Departure and Return (or Duration for hourly) in the same row */}
-          <div className={`order-3 grid grid-cols-2 items-center border-b border-[#EAECEF] py-3 ${compact ? "" : "lg:border-b-0 lg:border-r lg:border-[#EAECEF] lg:py-2"}`}>
-            <div className={`relative flex min-w-0 items-center border-r border-[#EAECEF] pr-2.5 ${compact ? "" : "lg:pl-4 lg:pr-3"}`}>
-              <button
-                type="button"
-                onClick={() => setDateOpen(true)}
-                className="min-w-0 flex-1 text-left"
-                aria-expanded={dateOpen}
-              >
-                <span className="block text-[12.5px] font-semibold leading-[18px] text-[#15161C]">
-                  {t("hero.departure")}
-                </span>
-                {departureSelected ? (
-                  <span className="mt-0.5 block truncate text-[14.5px] font-normal leading-[21px] text-[#15161C]">
-                    {shortDate(booking.date, locale)}, {formatTimeLabel(booking.time, locale)}
-                  </span>
-                ) : (
-                  <span className="mt-0.5 block truncate text-[15px] font-normal leading-[21px] text-[#8E95A2]">
-                    Add date and time
-                  </span>
-                )}
-              </button>
-              {departureSelected && (
+          {isHourly ? (
+            <>
+              {/* Hourly Row 2: Departure (full-width row matching Daytrip By the hour UI) */}
+              <div className={`order-2 relative flex min-w-0 items-center border-b border-[#EAECEF] py-3 ${compact ? "" : "lg:border-b-0 lg:border-r lg:border-[#EAECEF] lg:px-4 lg:py-2"}`}>
                 <button
                   type="button"
-                  onClick={() => {
-                    setDepartureSelected(false);
-                    setReturnTrip(false);
-                    setReturnDateOpen(false);
-                    setFareQuote(null);
-                    setReturnFareQuote(null);
-                    setQuoteSummary(null);
-                  }}
-                  className="ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600 transition hover:bg-slate-300"
-                  aria-label={t("hero.removeDeparture")}
+                  onClick={() => setDateOpen(true)}
+                  className="min-w-0 flex-1 text-left"
+                  aria-expanded={dateOpen}
                 >
-                  <X size={11} strokeWidth={2.75} />
+                  <span className="block text-[12.5px] font-semibold leading-[18px] text-[#15161C]">
+                    {t("hero.departure")}
+                  </span>
+                  {departureSelected ? (
+                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[22px] text-[#15161C]">
+                      {shortDate(booking.date, locale)}, {formatTimeLabel(booking.time, locale)}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[22px] text-[#8E95A2]">
+                      Add date and time
+                    </span>
+                  )}
                 </button>
-              )}
-            </div>
-            {serviceType === "transfer" ? (
+                {departureSelected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepartureSelected(false);
+                      setHourlyQuote(null);
+                    }}
+                    className="ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600 transition hover:bg-slate-300"
+                    aria-label={t("hero.removeDeparture")}
+                  >
+                    <X size={11} strokeWidth={2.75} />
+                  </button>
+                )}
+              </div>
+              {/* Hourly Row 3: Duration (full-width row matching Daytrip By the hour UI) */}
+              <div className={`order-3 border-b border-[#EAECEF] ${compact ? "" : "lg:border-b-0 lg:border-r lg:border-[#EAECEF]"}`}>
+                <DurationPicker
+                  minimal
+                  selected={durationSelected}
+                  placeholder="How many hours"
+                  value={booking.bookedHours}
+                  options={Array.from({ length: 8 }, (_, i) => i + 3).filter((h) => !cityToCity || h >= 6)}
+                  label={t("hero.duration")}
+                  format={(hours) => t("hero.hours", { count: hours })}
+                  onChange={(hours) => {
+                    setDurationSelected(true);
+                    change("bookedHours", hours);
+                    setHourlyQuote(null);
+                  }}
+                  className={`block w-full min-w-0 py-3 text-left ${compact ? "" : "lg:px-4 lg:py-2"}`}
+                />
+              </div>
+            </>
+          ) : (
+            /* Transfer Row 3: Departure and Return in the same row */
+            <div className={`order-3 grid grid-cols-2 items-center border-b border-[#EAECEF] py-3 ${compact ? "" : "lg:border-b-0 lg:border-r lg:border-[#EAECEF] lg:py-2"}`}>
+              <div className={`relative flex min-w-0 items-center border-r border-[#EAECEF] pr-2.5 ${compact ? "" : "lg:pl-4 lg:pr-3"}`}>
+                <button
+                  type="button"
+                  onClick={() => setDateOpen(true)}
+                  className="min-w-0 flex-1 text-left"
+                  aria-expanded={dateOpen}
+                >
+                  <span className="block text-[12.5px] font-semibold leading-[18px] text-[#15161C]">
+                    {t("hero.departure")}
+                  </span>
+                  {departureSelected ? (
+                    <span className="mt-0.5 block truncate text-[14.5px] font-normal leading-[21px] text-[#15161C]">
+                      {shortDate(booking.date, locale)}, {formatTimeLabel(booking.time, locale)}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[21px] text-[#8E95A2]">
+                      Add date and time
+                    </span>
+                  )}
+                </button>
+                {departureSelected && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDepartureSelected(false);
+                      setReturnTrip(false);
+                      setReturnDateOpen(false);
+                      setFareQuote(null);
+                      setReturnFareQuote(null);
+                      setQuoteSummary(null);
+                    }}
+                    className="ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600 transition hover:bg-slate-300"
+                    aria-label={t("hero.removeDeparture")}
+                  >
+                    <X size={11} strokeWidth={2.75} />
+                  </button>
+                )}
+              </div>
               <div className="relative flex min-w-0 items-center pl-3.5 lg:pr-3">
                 <button
                   type="button"
@@ -1715,18 +1771,8 @@ export function BookingFlow({
                   </button>
                 )}
               </div>
-            ) : (
-              <DurationPicker
-                minimal
-                value={booking.bookedHours}
-                options={Array.from({ length: 8 }, (_, i) => i + 3).filter((h) => !cityToCity || h >= 6)}
-                label={cityToCity ? "Duration (city-to-city)" : t("hero.duration")}
-                format={(hours) => t("hero.hours", { count: hours })}
-                onChange={(hours) => { change("bookedHours", hours); setHourlyQuote(null); }}
-                className="block w-full min-w-0 pl-3.5 text-left lg:pr-3"
-              />
-            )}
-          </div>
+            </div>
+          )}
           {peopleButton}
         </div>
         <div className={`mt-2 flex items-center ${compact ? "" : "lg:order-5 lg:mt-0 lg:pl-2"}`}>

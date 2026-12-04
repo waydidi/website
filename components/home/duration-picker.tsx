@@ -7,7 +7,27 @@ import { useEffect, useRef, useState } from "react";
 const ROW = 48;
 
 // Duration field for hourly bookings: opens a centred wheel, like setting an alarm.
-export function DurationPicker({ value, options, label, format, onChange, className, minimal = false }: { value: number; options: number[]; label: string; format: (n: number) => string; onChange: (n: number) => void; className: string; minimal?: boolean }) {
+export function DurationPicker({
+  value,
+  options,
+  label,
+  format,
+  onChange,
+  className,
+  minimal = false,
+  selected = true,
+  placeholder = "How many hours",
+}: {
+  value: number;
+  options: number[];
+  label: string;
+  format: (n: number) => string;
+  onChange: (n: number) => void;
+  className: string;
+  minimal?: boolean;
+  selected?: boolean;
+  placeholder?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
   const wheel = useRef<HTMLDivElement>(null);
@@ -34,7 +54,12 @@ export function DurationPicker({ value, options, label, format, onChange, classN
     <DialogPrimitive.Trigger asChild>
       <button type="button" className={className}>
         {!minimal && <Clock3 size={18} className="shrink-0" />}
-        <span className="block min-w-0 text-left"><span className={minimal ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[18px] font-normal text-slate-500"}>{label}</span><span className={minimal ? "mt-0.5 block truncate text-[15px] leading-[22px] font-normal text-[#15161C]" : "block text-base/[22px] font-normal text-ink"}>{format(value)}</span></span>
+        <span className="block min-w-0 text-left">
+          <span className={minimal ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[18px] font-normal text-slate-500"}>{label}</span>
+          <span className={minimal ? `mt-0.5 block truncate text-[15px] leading-[22px] font-normal ${selected ? "text-[#15161C]" : "text-[#8E95A2]"}` : "block text-base/[22px] font-normal text-ink"}>
+            {selected ? format(value) : placeholder}
+          </span>
+        </span>
       </button>
     </DialogPrimitive.Trigger>
     <DialogPrimitive.Portal>

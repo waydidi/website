@@ -35,6 +35,7 @@ export function GoogleRoutePicker({
   optionalDropoff = false,
   onDropoffPlaceChange,
   bounds,
+  pickupLabel,
 }: {
   pickup: string;
   dropoff: string;
@@ -53,6 +54,7 @@ export function GoogleRoutePicker({
   onDropoffPlaceChange?: (placeId: string, location?: { lat: number; lng: number } | null) => void;
   /** Favour suggestions inside this box (the chosen hourly area). */
   bounds?: { south: number; west: number; north: number; east: number } | null;
+  pickupLabel?: string;
 }) {
   const { t } = useI18n();
   const pickupRef = useRef<HTMLInputElement>(null);
@@ -188,7 +190,7 @@ export function GoogleRoutePicker({
         <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
         {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
         <span className="block min-w-0 flex-1">
-          <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{t("route.from")}</span>
+          <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{pickupLabel ?? t("route.from")}</span>
           <input
             ref={pickupRef}
             required
