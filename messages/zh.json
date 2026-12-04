@@ -1758,5 +1758,69 @@
   "salesQuote.message": {
     "text": "这是您的 Waydidi 报价：\n{route}\n日期：{date} {time}\n乘客：{passengers} 位，行李：{bags} 件\n车型：{car}\n价格：每车 ฿{price}\n有效期至 {validUntil}（泰国时间）\n\n接受并预订：{url}",
     "status": "machine"
+  },
+  "partnerHub.title": {
+    "text": "合作伙伴中心",
+    "status": "machine"
+  },
+  "partnerHub.nav.bookings": {
+    "text": "我的预订",
+    "status": "machine"
+  },
+  "partnerHub.nav.history": {
+    "text": "客户历史",
+    "status": "machine"
+  },
+  "partnerHub.nav.settings": {
+    "text": "设置",
+    "status": "machine"
+  },
+  "partnerHub.category.hotel": {
+    "text": "酒店",
+    "status": "machine"
+  },
+  "partnerHub.category.store": {
+    "text": "商店",
+    "status": "machine"
+  },
+  "partnerHub.settings.address": {
+    "text": "地址",
+    "status": "machine"
+  },
+  "partnerHub.settings.phone": {
+    "text": "电话号码",
+    "status": "machine"
+  },
+  "partnerHub.settings.category": {
+    "text": "类别",
+    "status": "machine"
+  },
+  "partnerHub.settings.save": {
+    "text": "保存更改",
+    "status": "machine"
+  },
+  "partnerHub.settings.saved": {
+    "text": "设置已保存。",
+    "status": "machine"
+  },
+  "partnerHub.theme.light": {
+    "text": "浅色模式",
+    "status": "machine"
+  },
+  "partnerHub.theme.dark": {
+    "text": "深色模式",
+    "status": "machine"
+  },
+  "partnerHub.theme.schedule": {
+    "text": "自动切换（曼谷时间）：06:01–18:00 浅色 · 18:01–06:00 深色",
+    "status": "machine"
+  },
+  "partnerHub.cta.become": {
+    "text": "成为我们的合作伙伴",
+    "status": "machine"
+  },
+  "partnerHub.cta.signIn": {
+    "text": "登录合作伙伴中心",
+    "status": "machine"
   }
 }

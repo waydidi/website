@@ -1,5 +1,4 @@
 import { expect, test } from "@playwright/test";
-import { WHATSAPP_URL } from "../lib/contact";
 import { closeDevNotice, devNotice } from "./dev-notice";
 
 // Popups are Radix dialogs: focus moves inside, Esc closes, focus returns to the opener.
@@ -20,25 +19,8 @@ test("maintenance sign-in popup works with the keyboard", async ({ page }) => {
   await expect(dialog).toBeHidden();
 });
 
-test("homepage under-development popup: WhatsApp link, focus kept inside, Esc closes", async ({ page }) => {
+test("homepage does not show the under-development popup", async ({ page }) => {
   await page.goto("/");
-  await page.waitForLoadState("networkidle");
-  const dialog = devNotice(page);
-  await expect(dialog).toBeVisible();
-  await expect(dialog).toContainText("You cannot book through the website right now.");
-  // Centred on every screen size (on phones too, not pinned to the bottom), with a gap at each side.
-  const box = (await dialog.boundingBox())!, view = page.viewportSize()!;
-  expect(Math.abs(box.y + box.height / 2 - view.height / 2)).toBeLessThan(2);
-  expect(Math.abs(box.x + box.width / 2 - view.width / 2)).toBeLessThan(2);
-  expect(box.x).toBeGreaterThanOrEqual(16);
-  await expect(dialog.getByRole("link", { name: "Contact us on WhatsApp" })).toHaveAttribute("href", WHATSAPP_URL);
-  for (let i = 0; i < 6; i++) {
-    await page.keyboard.press("Tab");
-    expect(await dialog.evaluate((el) => el.contains(document.activeElement))).toBe(true);
-  }
-  await page.keyboard.press("Escape");
-  await expect(dialog).toBeHidden();
-  await page.goto("/partners");
   await page.waitForLoadState("networkidle");
   await expect(devNotice(page)).toHaveCount(0);
 });

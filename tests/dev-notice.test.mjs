@@ -59,35 +59,18 @@ function pages(dir = join(root, 'app'), out = []) {
   return out;
 }
 
-test('the homepage shows the under-development notice with the WhatsApp link from lib/contact', async () => {
+test('the homepage no longer shows the under-development notice', async () => {
   const { HomePage } = await vite.ssrLoadModule('/components/home/home-page.tsx');
   const { DevNotice } = await vite.ssrLoadModule(NOTICE);
-  const { WHATSAPP, WHATSAPP_URL } = await vite.ssrLoadModule('/lib/contact.ts');
-  const notices = findAll(HomePage({ locale: 'en' }), DevNotice);
-  assert.equal(notices.length, 1);
-  const { props } = notices[0];
-  assert.equal(props.title, "We're under development");
-  assert.equal(props.body, 'You cannot book through the website right now. If you want to book our service, please contact us on WhatsApp:');
-  assert.equal(props.whatsapp, WHATSAPP);
-  assert.equal(props.whatsappUrl, WHATSAPP_URL);
-  assert.equal(props.contactLabel, en['devNotice.contact']);
-  assert.equal(props.closeLabel, en['devNotice.close']);
+  assert.equal(findAll(HomePage({ locale: 'en' }), DevNotice).length, 0);
+  assert.equal(findAll(HomePage({ locale: 'th' }), DevNotice).length, 0);
+  assert.equal(findAll(HomePage({ locale: 'zh' }), DevNotice).length, 0);
 });
 
-test('the notice is shown in Thai and Chinese on the hand-translated homepages', async () => {
-  const { HomePage } = await vite.ssrLoadModule('/components/home/home-page.tsx');
-  const { DevNotice } = await vite.ssrLoadModule(NOTICE);
-  const th = JSON.parse(readFileSync(new URL('../messages/th.json', import.meta.url), 'utf8'));
-  const [notice] = findAll(HomePage({ locale: 'th' }), DevNotice);
-  assert.equal(notice.props.title, th['devNotice.title'].text);
-});
-
-test('only the homepage pulls in the notice: no other page, layout or the shared booking form', () => {
-  assert.equal(reaches('/app/page.tsx', NOTICE), true);
+test('no page, layout, or shared booking form pulls in the under-development notice', () => {
+  assert.equal(reaches('/app/page.tsx', NOTICE), false);
   assert.equal(reaches('/components/home/booking-flow.tsx', NOTICE), false, 'the shared booking form must not show it');
-  const others = pages().filter((page) => page !== '/app/page.tsx');
-  assert.ok(others.includes('/app/airport-transfer/page.tsx') && others.includes('/app/maintenance/page.tsx') && others.includes('/app/layout.tsx'));
-  for (const page of others) assert.equal(reaches(page, NOTICE), false, `${page} must not show the homepage notice`);
+  for (const page of pages()) assert.equal(reaches(page, NOTICE), false, `${page} must not show the dev notice`);
 });
 
 test('the notice text is approved for the site translator, so every language sees it translated', () => {

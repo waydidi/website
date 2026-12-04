@@ -1,6 +1,5 @@
 import { env } from "cloudflare:workers";
 import type { FormAnswers, FormService } from "@/lib/booking-form";
-import { demoTripFor } from "@/lib/demo-route";
 import { cityOfText } from "@/lib/hourly-area-match";
 import { areaHourlyPrices } from "@/lib/hourly-area-pricing";
 import { matchPublishedArea, pricesForArea, type Point } from "@/lib/pricing";
@@ -60,18 +59,15 @@ export async function suggestFormPrice(service: FormService, a: FormAnswers): Pr
   }
   if (service !== "transfer" || !a.dropoff) return null;
 
-  // Priced sample routes (e.g. Suvarnabhumi → Pattaya) work without any map lookup.
-  const demo = demoTripFor(a.pickup, a.dropoff);
-  let base: number | undefined, areaId = "", areaName = "";
-  if (demo) { base = demo.prices[a.vehicle]; areaId = `sample-${demo.id}`; areaName = `Sample route (${demo.id})`; }
-  else {
-    const [from, to] = await Promise.all([geocode(a.pickup), geocode(a.dropoff)]);
-    if (!from || !to) return null;
-    const area = await matchPublishedArea(to) ?? await matchPublishedArea(from);
-    if (!area) return null;
-    const prices = await pricesForArea(area.id, await drivingMeters(from, to));
-    base = prices[a.vehicle]?.total; areaId = area.id; areaName = area.name;
-  }
+  // Always compute transfer suggestions from live D1 pricing areas and rules.
+  const [from, to] = await Promise.all([geocode(a.pickup), geocode(a.dropoff)]);
+  if (!from || !to) return null;
+  const area = await matchPublishedArea(to) ?? await matchPublishedArea(from);
+  if (!area) return null;
+  const prices = await pricesForArea(area.id, await drivingMeters(from, to));
+  const base = prices[a.vehicle]?.total;
+  const areaId = area.id;
+  const areaName = area.name;
   if (!base) return null;
   const out = leg(base, a.date, { service: "transfer", areaId });
   const back = a.returnTrip && a.returnDate ? leg(base, a.returnDate, { service: "transfer", areaId }) : null;
