@@ -652,4 +652,41 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   .t-tabs-pill, .t-tab, .t-badge, .t-badge-dot, .t-error-msg { animation: none !important; transition: none !important; }
   .t-input { animation: none !important; transform: none !important; }
   .waydidi-bird-loader, .waydidi-bird-loader-wrap, .waydidi-progress-bar { animation: none !important; }
+  .partner-hub-theme, .partner-hub-theme * { transition: none !important; }
+}
+
+/* Partner Hub automatic fixed Light/Dark theme (Asia/Bangkok: 06:01–18:00 Light, 18:01–06:00 Dark).
+   Scoped to .partner-hub-theme so public pages stay untouched. */
+.partner-hub-theme[data-partner-theme="light"] {
+  --ph-bg: #f5f6f8;
+  --ph-surface: #ffffff;
+  --ph-surface-subtle: #f3f4f6;
+  --ph-sidebar: #ffffff;
+  --ph-border: #e5e7eb;
+  --ph-text: #211726;
+  --ph-text-muted: #5b616e;
+  --ph-input-bg: #f9fafb;
+  --ph-nav-active-bg: #fff2e2;
+  --ph-nav-active-text: #b85e00;
+  --ph-badge-bg: #fff2e2;
+  --ph-badge-text: #b85e00;
+  --ph-shadow: 0 2px 12px rgba(33, 23, 38, 0.06);
+  color-scheme: light;
+}
+
+.partner-hub-theme[data-partner-theme="dark"] {
+  --ph-bg: #15161c;
+  --ph-surface: #1d1f27;
+  --ph-surface-subtle: #262934;
+  --ph-sidebar: #191b22;
+  --ph-border: #2e3240;
+  --ph-text: #f5f6f8;
+  --ph-text-muted: #a4abb8;
+  --ph-input-bg: #232630;
+  --ph-nav-active-bg: rgba(255, 138, 5, 0.16);
+  --ph-nav-active-text: #ffb156;
+  --ph-badge-bg: rgba(255, 138, 5, 0.18);
+  --ph-badge-text: #ffb156;
+  --ph-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
 }
