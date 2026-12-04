@@ -35,7 +35,6 @@ import { assignedDriverUrls } from "@/lib/trip-links";
 import Link from "next/link";
 import { NotionCalendar } from "@/components/bookings-admin/notion-calendar";
 import { AdminKeyLogin } from "@/components/admin-key-login";
-import { PaymentReconciliationButton } from "@/components/payment-reconciliation-button";
 import { backfillUnifiedPaymentFields } from "@/lib/payment-backfill";
 import { editableFrom } from "@/lib/booking-edit";
 
@@ -129,12 +128,6 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
   const cardDriverLinks = await assignedDriverUrls(rows.filter((r) => r.status === "confirmed").flatMap((r) => (r.returnDate && r.returnTime ? (["outbound", "return"] as const) : ([journey(r).shown.leg] as const)).map((leg) => ({ reference: r.reference, leg }))));
   // Round trips the customer pays in two parts: the price to collect for each trip.
   const splits = await legSplits(activeRows.filter((r) => r.returnDate && r.returnTime).map((r) => r.reference)).catch(() => new Map());
-  const confirmed = activeRows.filter((row) => row.status === "confirmed").length;
-  const pending = activeRows.filter((row) => row.status === "pending_payment").length;
-  const emailIssues = activeRows.filter(
-    (row) => row.status === "confirmed" && row.emailStatus !== "sent",
-  ).length;
-  const pendingRefunds = activeRows.filter((row) => row.refundStatus === "awaiting_approval").length;
 
   // Bin & restore | Forms as icons, at the bottom right of the page.
   const extraLinks = <div className="flex items-center gap-0.5 text-slate-900">
@@ -150,23 +143,11 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
         </nav>
         <header className="mt-5 flex items-start justify-between gap-3">
           <div className="min-w-0"><h1 className="text-[24px] font-semibold tracking-tight">{view === "bin" ? "Bin & restore" : view === "forms" ? "Booking forms" : "Bookings"}</h1>
-            <p className="mt-1 text-[13px] text-slate-500">{view === "bin" ? "Archived after 30 days in the bin. Financial documents and policy records are retained." : "Latest 100 bookings"}</p>
+            {view === "bin" && <p className="mt-1 text-[13px] text-slate-500">Archived after 30 days in the bin. Financial documents and policy records are retained.</p>}
           </div>
           <CreateMenu service={type} waiting={formsReceived} />
         </header>
-        <div className="mt-4 flex flex-wrap items-center gap-2 text-[12px]">
-          <span className="rounded-md bg-emerald-50 px-2.5 py-1 text-emerald-800">{confirmed} confirmed</span>
-          <span className="rounded-md bg-amber-50 px-2.5 py-1 text-amber-900">{pending} pending</span>
-          {pendingRefunds > 0 && <span className="rounded-md bg-orange-50 px-2.5 py-1 text-orange-800">{pendingRefunds} refund approvals</span>}
-          {emailIssues > 0 && <span className="rounded-md bg-red-50 px-2.5 py-1 text-red-800">{emailIssues} email issues</span>}
-          <PaymentReconciliationButton auto={pending > 0} />
-        </div>
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Service" className="inline-flex max-w-full flex-wrap gap-1 rounded-[10px] border border-slate-200 bg-white p-1">
-            {([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([id, label]) => <Link key={id} role="tab" aria-selected={type === id} href={`/admin/bookings?type=${id}&mode=${mode}${view !== "active" ? `&view=${view}` : ""}`} className={`rounded-md px-3 py-2 text-[13px] ${type === id ? "bg-[#FF8A05] font-medium text-white" : "text-slate-600 hover:bg-slate-50"}`}>{label}</Link>)}
-          </div>
-          {(mode !== "list" || view === "forms") && <div className="flex items-center gap-2">{mode === "cards" && <BookingFilterButton />}<ViewPicker mode={mode} type={type} /></div>}
-        </div>
+        {(mode !== "list" || view === "forms") && <div className="mt-5 flex items-center justify-end gap-2">{mode === "cards" && <BookingFilterButton />}<ViewPicker mode={mode} type={type} /></div>}
         {view === "forms" ? <FormsTable service={type} openForm={q.form} /> : (mode === "calendar" || mode === "board") && view !== "bin" ? <NotionCalendar serviceType={type} view={mode === "board" ? "board" : "calendar"} /> : <>
         {/* Phones: a row of swipeable booking cards for each service, under its own headline. The bin keeps the table. */}
         {mode === "cards" && view !== "bin" && <div>{([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([service, title]) => {
