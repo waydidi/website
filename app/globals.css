@@ -1,9 +1,7 @@
 @import "tailwindcss";
-/* Inter (SIL OFL) for the homepage search form only; see .font-search. */
-@import "@fontsource-variable/inter/index.css";
-/* Figtree (SIL OFL) for the whole homepage; see .font-home. A free font chosen as the closest match to the licensed
-   Matter that Daytrip uses: its 36px headline is within 2% of Matter's width. One variable file covers weights 300-900. */
-@import "@fontsource-variable/figtree/index.css";
+/* Inter (SIL OFL) for the homepage search form (.font-search) and Figtree (SIL OFL) for the whole homepage
+   (.font-home; closest free match to Daytrip's Matter). Self-hosted from public/fonts via app/fonts.css. */
+@import "./fonts.css";
 
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";
@@ -648,10 +646,106 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   animation: waydidi-bird-sweep 1.1s linear infinite;
 }
 
+/* Transitions.dev — Skeleton loader and reveal
+   Uses CSS Grid 1/1 stacking so skeleton and real content occupy the exact
+   same layout slot with zero CLS, then cross-fade + un-blur as one motion. */
+:root {
+  --pulse-dur: 1000ms;
+  --pulse-count: infinite;
+  --pulse-min: 0.5;
+  --reveal-dur: 400ms;
+  --reveal-blur: 2px;
+  --reveal-ease: ease-in-out;
+}
+
+.t-skel {
+  display: grid;
+  position: relative;
+}
+.t-skel-skeleton,
+.t-skel-content {
+  grid-area: 1 / 1;
+  min-width: 0;
+  transition:
+    opacity var(--reveal-dur) var(--reveal-ease),
+    filter var(--reveal-dur) var(--reveal-ease);
+}
+.t-skel-skeleton {
+  z-index: 1;
+  opacity: 1;
+  filter: blur(0);
+}
+.t-skel-content {
+  z-index: 2;
+  opacity: 0;
+  filter: blur(var(--reveal-blur));
+  pointer-events: none;
+}
+.t-skel.is-revealed .t-skel-skeleton {
+  opacity: 0;
+  filter: blur(var(--reveal-blur));
+  pointer-events: none;
+}
+.t-skel.is-revealed .t-skel-content {
+  opacity: 1;
+  filter: blur(0);
+  pointer-events: auto;
+}
+.t-skel.is-resetting .t-skel-skeleton,
+.t-skel.is-resetting .t-skel-content {
+  transition: none !important;
+}
+.t-skel-skeleton.is-pulsing > * {
+  animation: t-skel-pulse var(--pulse-dur) ease-in-out var(--pulse-count);
+}
+@keyframes t-skel-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: var(--pulse-min); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t-tabs-pill, .t-tab, .t-badge, .t-badge-dot, .t-error-msg { animation: none !important; transition: none !important; }
   .t-input { animation: none !important; transform: none !important; }
+  .t-skel-skeleton, .t-skel-content { transition: none !important; filter: none !important; }
+  .t-skel-skeleton.is-pulsing > * { animation: none !important; }
   .waydidi-bird-loader, .waydidi-bird-loader-wrap, .waydidi-progress-bar { animation: none !important; }
+  .partner-hub-theme, .partner-hub-theme * { transition: none !important; }
+}
+
+/* Partner Hub automatic fixed Light/Dark theme (Asia/Bangkok: 06:01–18:00 Light, 18:01–06:00 Dark).
+   Scoped to .partner-hub-theme so public pages stay untouched. */
+.partner-hub-theme[data-partner-theme="light"] {
+  --ph-bg: #f5f6f8;
+  --ph-surface: #ffffff;
+  --ph-surface-subtle: #f3f4f6;
+  --ph-sidebar: #ffffff;
+  --ph-border: #e5e7eb;
+  --ph-text: #211726;
+  --ph-text-muted: #5b616e;
+  --ph-input-bg: #f9fafb;
+  --ph-nav-active-bg: #fff2e2;
+  --ph-nav-active-text: #b85e00;
+  --ph-badge-bg: #fff2e2;
+  --ph-badge-text: #b85e00;
+  --ph-shadow: 0 2px 12px rgba(33, 23, 38, 0.06);
+  color-scheme: light;
+}
+
+.partner-hub-theme[data-partner-theme="dark"] {
+  --ph-bg: #15161c;
+  --ph-surface: #1d1f27;
+  --ph-surface-subtle: #262934;
+  --ph-sidebar: #191b22;
+  --ph-border: #2e3240;
+  --ph-text: #f5f6f8;
+  --ph-text-muted: #a4abb8;
+  --ph-input-bg: #232630;
+  --ph-nav-active-bg: rgba(255, 138, 5, 0.16);
+  --ph-nav-active-text: #ffb156;
+  --ph-badge-bg: rgba(255, 138, 5, 0.18);
+  --ph-badge-text: #ffb156;
+  --ph-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  color-scheme: dark;
 }
 
 .no-scrollbar {

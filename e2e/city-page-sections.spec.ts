@@ -14,7 +14,7 @@ test("every city page keeps its hero and footer and gets the sections, in Daytri
   for (const href of await cities(page)) {
     await page.goto(href);
     await expect(page.getByRole("heading", { level: 1 }), href).toBeVisible();
-    await expect(page.getByRole("button", { name: /choose a vehicle/i }), `${href} keeps the booking form`).toBeVisible();
+    await expect(page.getByRole("button", { name: /^search$/i }), `${href} keeps the booking form`).toBeVisible();
     await expect(page.locator("footer").last(), `${href} keeps the footer`).toBeVisible();
     const headings = await outsideHeadings(page);
     // Sections that every city has, in order; the two route sections and the route link lists appear only for cities with routes.

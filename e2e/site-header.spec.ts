@@ -54,14 +54,14 @@ for (const [width, height, bar, logo, full] of sizes) {
   });
 }
 
-test("the homepage header over the hero has the same bar height", async ({ page }) => {
+test("the homepage header over the hero has the trimmed overlay bar height", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await closeDevNotice(page);
-  expect(await page.locator("header").first().evaluate(element => element.getBoundingClientRect().height)).toBe(76);
+  expect(await page.locator("header").first().evaluate(element => element.getBoundingClientRect().height)).toBe(69);
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await page.locator("header").first().evaluate(element => element.getBoundingClientRect().height)).toBe(70);
+  expect(await page.locator("header").first().evaluate(element => element.getBoundingClientRect().height)).toBe(63);
 });
 
 test("the two menus list their items and every item goes to a Waydidi page", async ({ page }) => {

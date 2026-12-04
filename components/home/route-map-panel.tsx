@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
 import { useEffect, useRef, useState } from "react";
-import { decodePolyline } from "@/lib/demo-route";
+import { decodePolyline } from "@/lib/polyline";
 
 declare global {
   interface Window {
