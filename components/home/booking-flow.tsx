@@ -45,12 +45,18 @@ import {
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { triggerPageLoading } from "@/components/page-transition-loader";
 import { BookingResultsMap, VehicleOption } from "@/components/booking-results-map";
+import { SkeletonReveal, VehicleResultsSkeleton } from "@/components/ui/skeleton-reveal";
 import {
   GoogleRoutePicker,
   type RouteInfo,
 } from "@/components/google-route-picker";
 import { validateBookingReview, type ReviewFieldErrors } from "@/lib/booking-review";
-import { VEHICLES, smallestFittingVehicle, vehicleFits, type VehicleId } from "@/lib/vehicles";
+import {
+  CLIENT_VEHICLE_CAPACITY as VEHICLES,
+  smallestFittingClientVehicle as smallestFittingVehicle,
+  clientVehicleFits as vehicleFits,
+  type ClientVehicleId as VehicleId,
+} from "@/lib/vehicle-catalog";
 import { cancellationConfig, cancellationFareMinor, displayCancellationOption, type CancellationConfig, type CancellationOption } from "@/lib/cancellation-options";
 import { recommendVehicles } from "@/lib/vehicle-recommendation";
 import { MultiCityForm } from "./multi-city-form";
@@ -196,35 +202,30 @@ const defaultPickupDate = new Date(Date.now() + 86_400_000).toLocaleDateString(
   { timeZone: "Asia/Bangkok" },
 );
 
-// Every navigation label resolves to a page that actually exists. Header,
-// mobile drawer and footer all read from here so they cannot drift apart.
+// Vehicle display metadata only — all fares come strictly from D1 API quotes.
 const vehicles = [
   {
     id: "economy_sedan",
     name: "Economy sedan",
     tagline: "Affordable and practical",
-    price: 1250,
     image: "/vehicle-economy-sedan.webp",
   },
   {
     id: "comfort_sedan",
     name: "Comfort",
     tagline: "Spacious executive sedan",
-    price: 1600,
     image: "/vehicle-comfort-sedan.webp",
   },
   {
     id: "comfort_bmw",
     name: "Comfort BMW",
     tagline: "Premium sedan comfort",
-    price: 1800,
     image: "/vehicle-comfort-bmw.webp",
   },
   {
     id: "comfort_suv",
     name: "SUV",
     tagline: "More room for every journey",
-    price: 2200,
     popular: true,
     image: "/vehicle-comfort-suv.webp",
   },
@@ -232,14 +233,12 @@ const vehicles = [
     id: "premium_minivan",
     name: "Minivan",
     tagline: "Comfort for larger groups",
-    price: 2850,
     image: "/vehicle-premium-minivan.webp",
   },
   {
     id: "luxury_minivan",
     name: "Premium Minivan",
     tagline: "VIP luxury executive van",
-    price: 4500,
     image: "/vehicle-luxury-minivan.webp",
   },
 ];
@@ -316,6 +315,7 @@ export function BookingFlow({
     bookedHours: 3,
   });
   const [vehicle, setVehicle] = useState("economy_sedan");
+  const [searchCycle, setSearchCycle] = useState(0);
   const { currency, money, thb } = useCurrency();
   const payment = "card" as const;
   const [cancellationSettings,setCancellationSettings] = useState<CancellationConfig>(()=>cancellationConfig({}));
@@ -816,7 +816,7 @@ export function BookingFlow({
         passengers: VEHICLES[item.id as VehicleId].passengers,
         bags: VEHICLES[item.id as VehicleId].bags,
         fits: vehicleFits(item.id as VehicleId, booking.passengers, booking.luggage),
-        price: hourlyQuote?.prices[item.id]?.total ?? quoteSummary?.prices[item.id]?.total ?? fareQuote?.prices[item.id]?.total ?? item.price,
+        price: hourlyQuote?.prices[item.id]?.total ?? quoteSummary?.prices[item.id]?.total ?? fareQuote?.prices[item.id]?.total ?? null,
       })),
     [serviceType, fareQuote, hourlyQuote, quoteSummary, booking.passengers, booking.luggage],
   );
@@ -846,7 +846,8 @@ export function BookingFlow({
       setVehicle((pricedVehicles.find((item) => item.fits) ?? pricedVehicles[0]).id);
     }
   }, [pricedVehicles, vehicle]);
-  const optionFare = cancellationSettings.enabled ? cancellationFareMinor(Math.round(chosenVehicle.price*100),effectiveCancellationOption,cancellationSettings)/100 : chosenVehicle.price;
+  const chosenBasePrice = chosenVehicle.price ?? 0;
+  const optionFare = cancellationSettings.enabled ? cancellationFareMinor(Math.round(chosenBasePrice*100),effectiveCancellationOption,cancellationSettings)/100 : chosenBasePrice;
   const recommendations = recommendVehicles(booking.passengers,booking.luggage,vehicle,pricedVehicles.map(v=>v.id));
   const discount = promo?.discount ?? 0;
   const tierFree = tierFreeAddons(quoteRequest ? null : memberTier, booking.childSeats, exchangeStop);
@@ -1107,11 +1108,15 @@ export function BookingFlow({
       // By the hour prices from the chosen area even without Maps.
       if (serviceType === "hourly") {
         if (!hourlyArea) { setPricingMessage("Choose the area where your driver will be."); return; }
+        setHourlyQuote(null);
+        setPricingMessage("");
+        setLoading(true);
+        setSearchCycle((c) => c + 1);
+        goToStage("vehicle");
         try {
-          setLoading(true); setPricingMessage("");
           const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupText:booking.pickup.trim(),areaSlug:hourlyArea,...(booking.dropoff.trim()?{dropoffText:booking.dropoff.trim()}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
           const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
-          if (applyHourlyQuoteResponse(response, result)) goToStage("vehicle");
+          applyHourlyQuoteResponse(response, result);
         } catch { setPricingMessage(t("search.hourlyTempUnavailable")); }
         finally { setLoading(false); }
         return;
@@ -1122,6 +1127,7 @@ export function BookingFlow({
       setFareQuote(null);
       setReturnFareQuote(null);
       setQuoteSummary(null);
+      setSearchCycle((c) => c + 1);
       goToStage("vehicle");
       return;
     }
@@ -1130,26 +1136,39 @@ export function BookingFlow({
       setPricingMessage(t("search.selectBoth"));
       return;
     }
-    if (serviceType === "hourly" && (!hourlyQuote || Date.parse(hourlyQuote.expiresAt) <= Date.now())) {
+    if (serviceType === "hourly") {
       if (!hourlyArea) { setPricingMessage("Choose the area where your driver will be."); return; }
       if (!pickupPlaceId) { setPricingMessage(t("search.selectPickup")); return; }
       if (booking.dropoff.trim() && !hourlyDropoffId) { setPricingMessage("Choose your drop-off from the suggestions, or leave it empty."); return; }
-      try {
-        setLoading(true); setPricingMessage("");
-        const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupPlaceId,areaSlug:hourlyArea,...(hourlyDropoffId&&booking.dropoff.trim()?{dropoffPlaceId:hourlyDropoffId}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
-        const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
-        if (!applyHourlyQuoteResponse(response, result)) return;
-      } catch { setPricingMessage(t("search.hourlyTempUnavailable")); return; }
-      finally { setLoading(false); }
-    }
-    if (serviceType === "transfer") {
-      if (routeInfo?.pickupPlaceId && routeInfo.dropoffPlaceId) {
-        const ready = await calculateTransferQuotes(routeInfo);
-        if (!ready) return;
+      if (!hourlyQuote || Date.parse(hourlyQuote.expiresAt) <= Date.now()) {
+        setHourlyQuote(null);
+        setPricingMessage("");
+        setLoading(true);
+        setSearchCycle((c) => c + 1);
+        goToStage("vehicle");
+        try {
+          const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupPlaceId,areaSlug:hourlyArea,...(hourlyDropoffId&&booking.dropoff.trim()?{dropoffPlaceId:hourlyDropoffId}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
+          const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
+          applyHourlyQuoteResponse(response, result);
+        } catch { setPricingMessage(t("search.hourlyTempUnavailable")); }
+        finally { setLoading(false); }
+        return;
       }
+      goToStage("vehicle");
+      return;
+    }
+    if (serviceType === "transfer" && routeInfo?.pickupPlaceId && routeInfo.dropoffPlaceId) {
+      setFareQuote(null);
+      setReturnFareQuote(null);
+      setQuoteSummary(null);
+      setPricingMessage("");
+      setSearchCycle((c) => c + 1);
+      goToStage("vehicle");
+      const ready = await calculateTransferQuotes(routeInfo);
+      if (ready) void rememberRide(routeInfo);
+      return;
     }
     goToStage("vehicle");
-    if (serviceType === "transfer" && routeInfo?.pickupPlaceId && routeInfo.dropoffPlaceId) void rememberRide(routeInfo);
   }
 
   // Gives the results their own address, /reservation?ride=…, so a refresh,
@@ -1466,15 +1485,17 @@ export function BookingFlow({
   }, [stage, isAirportOrigin]);
 
   const upgradeCandidate = useMemo(() => {
+    const currentPrice = quoteSummary?.prices[chosenVehicle.id]?.total ?? chosenVehicle.price;
+    if (currentPrice === null) return null;
     const targetId = recommendations.upgrade;
     const next = targetId
-      ? pricedVehicles.find((v) => v.id === targetId && v.fits !== false)
+      ? pricedVehicles.find((v) => v.id === targetId && v.fits !== false && v.price !== null)
       : pricedVehicles
           .slice(Math.max(0, pricedVehicles.findIndex((v) => v.id === vehicle) + 1))
-          .find((v) => v.fits !== false && v.price > chosenVehicle.price);
+          .find((v) => v.fits !== false && v.price !== null && v.price > currentPrice);
     if (!next) return null;
-    const currentPrice = quoteSummary?.prices[chosenVehicle.id]?.total ?? chosenVehicle.price;
     const nextPrice = quoteSummary?.prices[next.id]?.total ?? next.price;
+    if (nextPrice === null) return null;
     return nextPrice > currentPrice ? { vehicle: next, delta: nextPrice - currentPrice } : null;
   }, [pricedVehicles, recommendations.upgrade, vehicle, chosenVehicle, quoteSummary]);
 
@@ -2041,7 +2062,8 @@ export function BookingFlow({
           returnTrip={hourlyMap ? false : returnTrip}
           priceBreakdown={quoteSummary?.prices}
           checkoutReady={serviceType === "hourly" ? Boolean(hourlyQuote) || quoteRequest : !returnTrip || Boolean(returnFareQuote && quoteSummary)}
-          loading={routeLoading}
+          loading={serviceType === "hourly" ? loading : routeLoading}
+          searchCycle={searchCycle}
           error={pricingMessage}
           onSelectVehicle={setVehicle}
           onEdit={() => goToStage("search")}
@@ -2108,18 +2130,26 @@ export function BookingFlow({
               <p className="mt-3 text-sm text-slate-600">Unlimited kilometres within the approved itinerary. Fuel, tolls, parking, ferries and driver return travel included. Overtime: {money(hourlyQuote.prices[chosenVehicle.id]?.extraHourRate ?? 0)}/hour; the first 15 minutes are free, then each started hour is charged.</p>
             </>; })()}
             <h2 className="mt-8 text-sm font-black uppercase tracking-[.12em] text-ink">Choose your ride</h2>
-            <div className="mt-3 space-y-3">
-              {pricedVehicles.map((item) => (
-                <VehicleOption
-                  key={item.id}
-                  item={{...item,bestForYou:item.id===recommendations.best}}
-                  active={vehicle === item.id}
-                  disabled={!hourlyQuote && !quoteRequest}
-                  note={serviceType === "hourly" ? `${booking.bookedHours} hours` : undefined}
-                  priceText={quoteRequest ? "On request" : undefined}
-                  onSelect={() => setVehicle(item.id)}
-                />
-              ))}
+            <div className="mt-3">
+              <SkeletonReveal
+                loading={!quoteRequest && (loading || routeLoading)}
+                cycleKey={searchCycle}
+                skeleton={<VehicleResultsSkeleton count={4} />}
+              >
+                <div className="space-y-3">
+                  {pricedVehicles.map((item) => (
+                    <VehicleOption
+                      key={item.id}
+                      item={{...item,bestForYou:item.id===recommendations.best}}
+                      active={vehicle === item.id}
+                      disabled={!hourlyQuote && !quoteRequest}
+                      note={serviceType === "hourly" ? `${booking.bookedHours} hours` : undefined}
+                      priceText={quoteRequest ? "On request" : undefined}
+                      onSelect={() => setVehicle(item.id)}
+                    />
+                  ))}
+                </div>
+              </SkeletonReveal>
             </div>
             <button
               type="button"
@@ -2200,7 +2230,7 @@ export function BookingFlow({
             setPromo(null);
             setAutoPromoTried(false);
           }}
-          baseFare={chosenVehicle.price}
+          baseFare={chosenBasePrice}
           onlinePayment={payment === "card"}
           cancellationNoticeHours={cancellationNoticeHours}
           upgradeVehicle={upgradeCandidate?.vehicle ?? null}
