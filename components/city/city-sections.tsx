@@ -1,7 +1,14 @@
 import Link from "next/link";
 import { BadgeCheck, CarFront, Headphones, Luggage, MapPin, MessageCircle, Plane, ShieldCheck, UserRoundCheck } from "lucide-react";
 import { HomeFaq } from "@/components/home/home-faq";
+import { SplitRoutePhoto } from "@/components/split-route-photo";
+import { TopDayTripsSection } from "@/components/city/top-day-trips-section";
 import { WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
+import {
+  DESTINATION_NAME_BY_SLUG,
+  buildSightseeingDayTrips,
+  type PublishedDayTripPackage,
+} from "@/lib/popular-showcase";
 import { destinations, type Destination } from "@/lib/public-content";
 import { TRANSFER_ROUTES, cityRoutes, transferBookingUrl, type PricedTransfer, type TransferPlace, type TransferRoute } from "@/lib/transfer-routes";
 
@@ -36,19 +43,37 @@ const headingClass = "text-[26px] font-semibold leading-tight tracking-[-.02em] 
 type RouteHref = (route: TransferRoute) => string;
 
 function RouteCard({ route, other, href, from, here }: { route: TransferRoute; other: TransferPlace; href: string; from?: number; here: string }) {
-  // The photo is the city at the other end. A trip inside this city (an airport to the centre) has no other city to show.
+  const originPhoto = photoFor(destinations.find((d) => d.slug === route.from.destination));
+  const destPhoto = photoFor(destinations.find((d) => d.slug === route.to.destination));
+  const hasSplit = Boolean(
+    originPhoto && destPhoto && route.from.destination !== route.to.destination,
+  );
+  // Single photo fallback when only one end has a photo or both are inside the same city.
   const photo = other.destination === here ? undefined : photoFor(destinations.find((d) => d.slug === other.destination));
   const airport = /airport/i.test(route.from.name + route.to.name);
   const Icon = airport ? Plane : MapPin;
+  const originName = DESTINATION_NAME_BY_SLUG[route.from.destination] ?? route.from.name;
+  const destName = DESTINATION_NAME_BY_SLUG[route.to.destination] ?? route.to.name;
+
   return <li>
-    <Link href={href} className="group block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
+    {hasSplit && originPhoto && destPhoto ? (
+      <SplitRoutePhoto
+        originPhoto={originPhoto}
+        destinationPhoto={destPhoto}
+        originName={originName}
+        destinationName={destName}
+        aspectClass="aspect-[4/3]"
+      />
+    ) : (
       <div className="relative aspect-[4/3] overflow-hidden rounded-[18px] bg-brand-tint">
         {photo
           // eslint-disable-next-line @next/next/no-img-element -- the Worker has no image optimizer; these are small local files
-          ? <img src={photo} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-500 group-hover:scale-105" />
+          ? <img src={photo} alt="" loading="lazy" className="absolute inset-0 h-full w-full object-cover" />
           : <Icon size={40} aria-hidden="true" className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-brand-text" />}
       </div>
-      <h3 className="mt-3 text-[16px] font-semibold leading-snug text-ink">{route.from.name} to {route.to.name}</h3>
+    )}
+    <Link href={href} className="group mt-3 block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
+      <h3 className="text-[16px] font-semibold leading-snug text-ink group-hover:text-brand-deep">{route.from.name} to {route.to.name}</h3>
       <p className="mt-1 text-[14px] text-slate-600">{duration(route.durationMinutes)} · {Math.round(route.distanceMeters / 1000)} km</p>
       <p className="mt-1 text-[14px] font-semibold text-brand-deep">{from ? `From ${baht(from)}` : "Get a price"}</p>
     </Link>
@@ -95,11 +120,22 @@ function RouteLinks({ title, routes, link }: { title: string; routes: TransferRo
   </section>;
 }
 
-export function CitySections({ d, priced, routePages }: { d: Destination; priced: PricedTransfer[]; routePages: boolean }) {
+export function CitySections({
+  d,
+  priced,
+  routePages,
+  publishedPackages = [],
+}: {
+  d: Destination;
+  priced: PricedTransfer[];
+  routePages: boolean;
+  publishedPackages?: PublishedDayTripPackage[];
+}) {
   const { from, to } = cityRoutes(TRANSFER_ROUTES, d.slug);
   const prices = new Map(priced.map((route) => [route.slug, Math.min(...Object.values(route.pricesMinor))]));
   const link: RouteHref = (route) => routePages ? `/transfers/${route.slug}` : transferBookingUrl(route);
   const others = destinations.filter((place) => place.slug !== d.slug);
+  const dayTrips = buildSightseeingDayTrips({ publishedPackages });
   return <>
     {/* Trust strip */}
     <section aria-label="Why book with Waydidi" className="border-b border-slate-200 bg-canvas">
@@ -110,6 +146,8 @@ export function CitySections({ d, priced, routePages }: { d: Destination; priced
 
     <RouteSection title={`Popular routes from ${d.name}`} routes={from} side="to" link={link} prices={prices} here={d.slug} />
     <RouteSection title={`Popular routes to ${d.name}`} routes={to} side="from" link={link} prices={prices} here={d.slug} />
+
+    <TopDayTripsSection items={dayTrips} citySlug={d.slug} cityName={d.name} />
 
     {/* Why Waydidi */}
     <section aria-label="Why Waydidi" className="px-3 py-6 sm:px-5">

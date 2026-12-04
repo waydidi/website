@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { TransferLinks } from "./transfer-links";
 import { DestinationCards } from "./destination-cards";
 import { HowItWorks } from "@/components/home/how-it-works";
+import { PopularTransferRoutes } from "@/components/home/popular-transfer-routes";
+import { TopDayTripsSection } from "@/components/city/top-day-trips-section";
 import { HomeFaq } from "@/components/home/home-faq";
 import { getMessages, type Locale } from "@/lib/i18n";
 import { BookingFlow } from "./booking-flow";
@@ -13,6 +15,15 @@ import { FleetSection } from "./fleet-section";
 import { HomeTagline } from "./tagline";
 import { TransferPartners } from "./transfer-partners";
 import { DealsSection } from "./deals-section";
+import { fromPrice, listPackages, type PackageView } from "@/lib/packages";
+import {
+  buildPopularTransferItems,
+  buildSightseeingDayTrips,
+} from "@/lib/popular-showcase";
+import {
+  publishedTransferRoutes,
+  transferPagesEnabled,
+} from "@/lib/transfer-routes-server";
 import { TripadvisorReviewsBar } from "./tripadvisor-reviews";
 
 // The booking flow is interactive and owns the page; the marketing sections
@@ -20,13 +31,35 @@ import { TripadvisorReviewsBar } from "./tripadvisor-reviews";
 // as HTML rather than as part of the client bundle. Shared by the homepage and
 // the search results address (/reservation); homepage-only extras such as the
 // "under development" notice come in as children.
-export function HomeContent({ locale, children }: { locale: Locale; children?: ReactNode }) {
+export async function HomeContent({ locale, children }: { locale: Locale; children?: ReactNode }) {
   const messages = getMessages(locale);
+  const [pricedTransfers, publishedPackages] = await Promise.all([
+    publishedTransferRoutes().catch(() => []),
+    listPackages({ publishedOnly: true }).catch(() => [] as PackageView[]),
+  ]);
+  const pricesMinorBySlug = Object.fromEntries(
+    pricedTransfers.map((route) => [route.slug, Math.min(...Object.values(route.pricesMinor))]),
+  );
+  const transferItems = buildPopularTransferItems({
+    pricesMinorBySlug,
+    routePagesEnabled: transferPagesEnabled(),
+  });
+  const dayTripItems = buildSightseeingDayTrips({
+    publishedPackages: publishedPackages.map((pkg) => ({
+      slug: pkg.slug,
+      city: pkg.city,
+      name: pkg.name,
+      fromPriceThb: fromPrice(pkg),
+    })),
+  });
+
   return (
     <BookingFlow locale={locale} messages={messages} multiCity={multiCityEnabled()}>
       {children}
       <TripadvisorReviewsBar />
       <HowItWorks />
+      <PopularTransferRoutes items={transferItems} />
+      <TopDayTripsSection items={dayTripItems} />
       {/* Hidden for now: "Where Waydidi takes you" map. */}
       {SHOW_MAP && <ThailandDestinationMap />}
       <DestinationCards />

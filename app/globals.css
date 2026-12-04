@@ -747,3 +747,11 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   --ph-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
