@@ -3,6 +3,8 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { PRE_HIDE } from "../lib/site-languages.ts";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
@@ -72,7 +74,7 @@ test("SkeletonReveal runs on GPU compositor properties (opacity + transform) and
   }
 });
 
-test("Site translation pre-hide does not blank the whole body for LCP and skips URL-language routes", () => {
+test("Site translation pre-hide does not blank the whole body for LCP, skips URL-language routes, and parses as valid top-level JS", () => {
   const globals = read("app/globals.css");
   assert.doesNotMatch(globals, /html\.wd-tx body\s*\{\s*visibility:\s*hidden/);
   assert.match(globals, /html\.wd-tx #main-content/);
@@ -81,4 +83,7 @@ test("Site translation pre-hide does not blank the whole body for LCP and skips 
   assert.match(langs, /dataset\.urlLanguage/);
   assert.match(langs, /800/);
   assert.doesNotMatch(langs, /2500/);
+
+  // Must parse cleanly as a top-level <script> (no illegal top-level return).
+  assert.doesNotThrow(() => new vm.Script(PRE_HIDE));
 });

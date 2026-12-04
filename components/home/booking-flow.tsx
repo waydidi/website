@@ -1915,7 +1915,7 @@ export function BookingFlow({
               />
               {multiCityOpen ? <MultiCityForm t={t} /> : searchCard(false)}
               {/* Under the search box, like Daytrip's "+ Multi-city trip". Only when the owner has multi-city on. */}
-              {multiCity && !multiCityOpen && serviceType === "transfer" && <button type="button" onClick={() => showMultiCity(true)} className="mt-4 inline-flex min-h-tap cursor-pointer items-center gap-2 rounded-full px-1.5 text-[16px] font-medium text-white [text-shadow:0_1px_8px_rgba(0,0,0,0.55)] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Plus size={18} aria-hidden="true" />{t("multiCity.button")}</button>}
+              {multiCity && !multiCityOpen && serviceType === "transfer" && <button type="button" onClick={() => showMultiCity(true)} className="relative mt-4 inline-flex h-10 cursor-pointer items-center gap-2 rounded-full px-1.5 text-[16px] font-medium text-white [text-shadow:0_1px_8px_rgba(0,0,0,0.55)] before:absolute before:-inset-1 before:content-[''] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Plus size={18} aria-hidden="true" />{t("multiCity.button")}</button>}
               <DateTimePicker
                 open={dateOpen}
                 kind="departure"

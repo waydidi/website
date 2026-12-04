@@ -45,7 +45,7 @@ export const STYLE: Record<Exclude<SiteLang, "en">, string> = {
 
 /** Inline <head> script: softly fades only text blocks briefly when client translation is coming
  *  (skipping server-translated URL routes and keeping hero imagery paintable for LCP, max 800ms). */
-export const PRE_HIDE = `try{var d=document.documentElement;if(d.dataset.urlLanguage)return;var m=document.cookie.match(/(?:^|; )waydidi-lang=([a-z]+)/);var p=location.pathname;if(m&&m[1]!=="en"&&!/^\\/(admin|admin-setup|driver|drivers\\/portal|account|partner|trip|booking|checkout|pay|chat-pay|quote|marketing|liff|api|webhooks?|itinerary|f|s|agency|th|zh|ko|fr|de|vi|ru|es|id|fil|hi)(\\/|$)/.test(p)){d.classList.add("wd-tx");setTimeout(function(){d.classList.remove("wd-tx")},800)}}catch(e){}`;
+export const PRE_HIDE = `try{var d=document.documentElement;var m=document.cookie.match(/(?:^|; )waydidi-lang=([a-z]+)/);var p=location.pathname;if(!d.dataset.urlLanguage&&m&&m[1]!=="en"&&!/^\\/(admin|admin-setup|driver|drivers\\/portal|account|partner|trip|booking|checkout|pay|chat-pay|quote|marketing|liff|api|webhooks?|itinerary|f|s|agency|th|zh|ko|fr|de|vi|ru|es|id|fil|hi)(\\/|$)/.test(p)){d.classList.add("wd-tx");setTimeout(function(){d.classList.remove("wd-tx")},800)}}catch(e){}`;
 
 // ---- Shared by the page translator and Admin → Translations (page scan + cost estimate) ----
 
