@@ -75,7 +75,7 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
             <Link href="/privacy">{t("footer.privacy")}</Link>
           </div>
         </div>
-        <div className="pb-12"><FooterLegal /></div>
+        <div className="pb-10"><FooterLegal locale={locale} /></div>
       </div>
     </footer>
   );

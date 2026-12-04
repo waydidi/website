@@ -1,9 +1,7 @@
 @import "tailwindcss";
-/* Inter (SIL OFL) for the homepage search form only; see .font-search. */
-@import "@fontsource-variable/inter/index.css";
-/* Figtree (SIL OFL) for the whole homepage; see .font-home. A free font chosen as the closest match to the licensed
-   Matter that Daytrip uses: its 36px headline is within 2% of Matter's width. One variable file covers weights 300-900. */
-@import "@fontsource-variable/figtree/index.css";
+/* Inter (SIL OFL) for the homepage search form (.font-search) and Figtree (SIL OFL) for the whole homepage
+   (.font-home; closest free match to Daytrip's Matter). Self-hosted from public/fonts via app/fonts.css. */
+@import "./fonts.css";
 
 @import "tw-animate-css";
 @import "../vendor/shadcn-tailwind-4.13.0.css";

@@ -5,11 +5,11 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 f
   await page.goto("/");
   await page.waitForLoadState("networkidle"); // let React take over the form before clicking
   await closeDevNotice(page);
-  await expect(page.getByRole("heading", { level: 1, name: "Your Thailand Journey Starts Here" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Private transfers with English-speaking drivers in Thailand." })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Pickup location" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Drop-off location" })).toBeVisible();
 
-  await page.getByRole("button", { name: "Choose a vehicle" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
 
   // Step 1: Select your ride (airport origin → 4-step flow)
   await expect(page.getByRole("heading", { level: 1, name: "Select your ride" })).toBeVisible();
