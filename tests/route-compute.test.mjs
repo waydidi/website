@@ -67,3 +67,9 @@ test("GoogleRoutePicker does not reference legacy DirectionsService or Direction
   assert.equal(/DirectionsRenderer/.test(source), false);
   assert.equal(/\/api\/routes\/compute/.test(source), true);
 });
+
+test("Admin PricingWorkspace uses Places API (New) attachPlaceAutocomplete instead of legacy Autocomplete", () => {
+  const source = readFileSync(new URL("../app/admin/pricing/pricing-workspace.tsx", import.meta.url), "utf8");
+  assert.equal(/new\s+maps\.places\.Autocomplete\b/.test(source), false);
+  assert.equal(/attachPlaceAutocomplete/.test(source), true);
+});
