@@ -52,7 +52,7 @@ test("choosing it opens the multi-city form at /?tripType=multiCity, and the Tra
   await expect(form.getByRole("listitem"), "two legs to start").toHaveCount(2);
   await form.getByRole("button", { name: "Add another leg" }).click();
   await expect(form.getByRole("listitem")).toHaveCount(3);
-  await page.locator("#booking-search").getByRole("button", { name: "Transfer" }).click();
+  await page.locator("#booking-search").getByRole("tab", { name: "Transfer" }).click();
   await expect(form).toBeHidden();
   expect(new URL(page.url()).searchParams.has("tripType")).toBe(false);
   await expect(button).toBeVisible();

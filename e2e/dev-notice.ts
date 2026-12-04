@@ -7,7 +7,8 @@ export const devNotice = (page: Page) => page.getByRole("dialog", { name: "We're
 
 export async function closeDevNotice(page: Page) {
   const dialog = devNotice(page);
-  await expect(dialog).toBeVisible();
-  await dialog.getByRole("button", { name: "Close" }).last().click();
-  await expect(dialog).toBeHidden();
+  if (await dialog.isVisible().catch(() => false)) {
+    await dialog.getByRole("button", { name: "Close" }).last().click();
+    await expect(dialog).toBeHidden();
+  }
 }

@@ -1,11 +1,71 @@
 "use client";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
-import { attachPlaceAutocomplete, loadMaps, type SelectedPlace } from "@/lib/google-places";
+import {
+  attachPlaceAutocomplete,
+  fetchPlaceSuggestions,
+  loadMaps,
+  resolveQueryPlace,
+  type PlaceSuggestionItem,
+  type SelectedPlace,
+} from "@/lib/google-places";
 import { decodeEncodedPolyline } from "@/lib/route-compute";
-import { MapPin, Route } from "lucide-react";
+import { ArrowRight, Building2, MapPin, Plane, Route, X } from "lucide-react";
+import Link from "next/link";
+import { Dialog as DialogPrimitive } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { useI18n } from "@/components/i18n-provider";
+
+const POPULAR_DESTINATIONS: {
+  name: string;
+  subtitle: string;
+  query: string;
+  kind: "airport" | "city";
+  location: { lat: number; lng: number };
+}[] = [
+  {
+    name: "Suvarnabhumi Airport (BKK)",
+    subtitle: "Bangkok, Thailand",
+    query: "Suvarnabhumi Airport, Bangkok, Thailand",
+    kind: "airport",
+    location: { lat: 13.69, lng: 100.7501 },
+  },
+  {
+    name: "Phuket International Airport (HKT)",
+    subtitle: "Phuket, Thailand",
+    query: "Phuket International Airport, Phuket, Thailand",
+    kind: "airport",
+    location: { lat: 8.1132, lng: 98.3169 },
+  },
+  {
+    name: "Chiang Mai International Airport (CNX)",
+    subtitle: "Chiang Mai, Thailand",
+    query: "Chiang Mai International Airport, Chiang Mai, Thailand",
+    kind: "airport",
+    location: { lat: 18.7668, lng: 98.9626 },
+  },
+  {
+    name: "Bangkok",
+    subtitle: "Thailand",
+    query: "Bangkok, Thailand",
+    kind: "city",
+    location: { lat: 13.7563, lng: 100.5018 },
+  },
+  {
+    name: "Koh Chang",
+    subtitle: "Trat, Thailand",
+    query: "Ko Chang, Trat, Thailand",
+    kind: "city",
+    location: { lat: 12.047, lng: 102.3137 },
+  },
+  {
+    name: "Krabi",
+    subtitle: "Thailand",
+    query: "Krabi, Thailand",
+    kind: "city",
+    location: { lat: 8.0863, lng: 98.9063 },
+  },
+];
 
 declare global {
   interface Window {
@@ -36,6 +96,7 @@ export function GoogleRoutePicker({
   optionalDropoff = false,
   onDropoffPlaceChange,
   bounds,
+  pickupLabel,
 }: {
   pickup: string;
   dropoff: string;
@@ -54,6 +115,7 @@ export function GoogleRoutePicker({
   onDropoffPlaceChange?: (placeId: string, location?: { lat: number; lng: number } | null) => void;
   /** Favour suggestions inside this box (the chosen hourly area). */
   bounds?: { south: number; west: number; north: number; east: number } | null;
+  pickupLabel?: string;
 }) {
   const { t } = useI18n();
   const pickupRef = useRef<HTMLInputElement>(null);
@@ -65,6 +127,11 @@ export function GoogleRoutePicker({
   const autocompletesRef = useRef<any[]>([]);
   const [mapReady, setMapReady] = useState(false);
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
+  const [activeSheet, setActiveSheet] = useState<"pickup" | "dropoff" | null>(null);
+  const [sheetQuery, setSheetQuery] = useState("");
+  const [sheetResults, setSheetResults] = useState<PlaceSuggestionItem[]>([]);
+  const [sheetLoading, setSheetLoading] = useState(false);
+  const sheetInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -238,44 +305,333 @@ export function GoogleRoutePicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefill?.nonce, mapReady]);
 
+  // Mobile/tablet bottom sheet: live Google Places search while typing.
+  useEffect(() => {
+    if (!activeSheet) return;
+    const trimmed = sheetQuery.trim();
+    if (trimmed.length < 2) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const items = await fetchPlaceSuggestions(trimmed, bounds);
+      if (!cancelled) {
+        setSheetResults(items);
+        setSheetLoading(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeSheet, sheetQuery, bounds]);
+
+  const updateSheetQuery = (value: string) => {
+    setSheetQuery(value);
+    if (value.trim().length < 2) {
+      setSheetResults([]);
+      setSheetLoading(false);
+    } else {
+      setSheetLoading(true);
+    }
+  };
+
+  const isCompactViewport = () =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
+
+  const openMobileSheet = (field: "pickup" | "dropoff") => {
+    setSheetQuery("");
+    setSheetResults([]);
+    setSheetLoading(false);
+    setActiveSheet(field);
+    window.setTimeout(() => sheetInputRef.current?.focus(), 60);
+  };
+
+  const applyPlaceSelection = (field: "pickup" | "dropoff", place: SelectedPlace) => {
+    if (field === "pickup") {
+      pickupPlaceIdRef.current = place.placeId;
+      onPickupPlaceChange?.(place.placeId, place.location);
+      onPickupChange(place.address);
+    } else {
+      dropoffPlaceIdRef.current = place.placeId;
+      onDropoffPlaceChange?.(place.placeId, place.location);
+      onDropoffChange(place.address);
+    }
+    if (!pickupOnly) window.setTimeout(() => calculateRef.current?.(), 0);
+  };
+
+  const pickPopularDestination = (preset: (typeof POPULAR_DESTINATIONS)[number]) => {
+    if (!activeSheet) return;
+    const field = activeSheet;
+    applyPlaceSelection(field, {
+      placeId: "",
+      address: preset.name,
+      location: preset.location,
+    });
+    setActiveSheet(null);
+    // Resolve real Google Place ID in background so live fare quotes work seamlessly.
+    void resolveQueryPlace(preset.query).then((resolved) => {
+      if (!resolved) return;
+      if (field === "pickup") {
+        pickupPlaceIdRef.current = resolved.placeId;
+        onPickupPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+      } else {
+        dropoffPlaceIdRef.current = resolved.placeId;
+        onDropoffPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+      }
+      if (!pickupOnly) window.setTimeout(() => calculateRef.current?.(), 0);
+    });
+  };
+
+  const pickLiveSuggestion = async (item: PlaceSuggestionItem) => {
+    if (!activeSheet) return;
+    const field = activeSheet;
+    setActiveSheet(null);
+    const resolved = await item.resolve();
+    if (resolved) {
+      applyPlaceSelection(field, resolved);
+    } else {
+      applyPlaceSelection(field, { placeId: item.placeId, address: item.fullText, location: null });
+    }
+  };
+
+  const matchingPopular = sheetQuery.trim().length >= 2
+    ? POPULAR_DESTINATIONS.filter(
+        (d) =>
+          d.name.toLowerCase().includes(sheetQuery.trim().toLowerCase()) ||
+          d.subtitle.toLowerCase().includes(sheetQuery.trim().toLowerCase()),
+      )
+    : POPULAR_DESTINATIONS;
+
   const fieldClass =
-    "w-full bg-transparent text-base font-normal text-slate-950 outline-none placeholder:font-normal placeholder:text-slate-400";
+    "w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#8E95A2]";
   return (
     <>
-      <label className={`block min-w-0 ${connectedMobile ? "order-2 md:order-1" : ""}`}>
-        <span className={`flex min-h-14 items-center gap-3 px-4 transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5 ${connectedMobile ? "rounded-[14px] border border-slate-200 shadow-none md:min-h-[80px] md:gap-4 md:px-5 lg:min-h-[54px]! lg:gap-3 lg:rounded-none lg:border-0 lg:focus-within:ring-0" : "rounded-xl border border-slate-200 shadow-sm"}`}>
-        <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className={`block text-[13px]/[20px] font-normal text-slate-500 ${connectedMobile ? "md:text-[17px]/[24px] lg:text-[13px]/[20px]" : ""}`}>{t("route.from")}</span>
+      <label className={`block min-w-0 ${connectedMobile ? "order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : ""}`}>
+        <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
+        {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
+        <span className="block min-w-0 flex-1">
+          <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{pickupLabel ?? t("route.from")}</span>
           <input
             ref={pickupRef}
             required
             value={pickup}
+            onClick={(event) => {
+              if (connectedMobile && isCompactViewport()) {
+                event.preventDefault();
+                event.currentTarget.blur();
+                openMobileSheet("pickup");
+              }
+            }}
             onChange={(event) => { pickupPlaceIdRef.current = ""; onPickupPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onPickupChange(event.target.value); }}
-            className={`${fieldClass} ${connectedMobile ? "md:mt-1 md:text-[19px] md:font-semibold lg:mt-0 lg:text-[15px]" : ""}`}
+            className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
             placeholder={t("route.pickupPlaceholder")}
             aria-label={t("route.pickupLabel")}
             autoComplete="off"
           />
         </span></span>
       </label>
-      {(!pickupOnly || optionalDropoff) && <label className={`block min-w-0 ${connectedMobile ? "order-3 md:order-2 lg:border-l lg:border-slate-200" : "mt-3 lg:mt-0"}`}>
-        <span className={`flex min-h-14 items-center gap-3 px-4 transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5 ${connectedMobile ? "rounded-[14px] border border-slate-200 shadow-none md:min-h-[80px] md:gap-4 md:px-5 lg:min-h-[54px]! lg:gap-3 lg:rounded-none lg:border-0 lg:focus-within:ring-0" : "rounded-xl border border-slate-200 shadow-sm"}`}>
-        <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className={`block text-[13px]/[20px] font-normal text-slate-500 ${connectedMobile ? "md:text-[17px]/[24px] lg:text-[13px]/[20px]" : ""}`}>{optionalDropoff ? "Drop-off (optional)" : t("route.to")}</span>
+      {(!pickupOnly || optionalDropoff) && <label className={`block min-w-0 ${connectedMobile ? "order-2 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : "mt-3 lg:mt-0"}`}>
+        <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
+        {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
+        <span className="block min-w-0 flex-1">
+          <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{optionalDropoff ? "Drop-off (optional)" : t("route.to")}</span>
           <input
             ref={dropoffRef}
             required={!optionalDropoff}
             value={dropoff}
+            onClick={(event) => {
+              if (connectedMobile && isCompactViewport()) {
+                event.preventDefault();
+                event.currentTarget.blur();
+                openMobileSheet("dropoff");
+              }
+            }}
             onChange={(event) => { dropoffPlaceIdRef.current = ""; onDropoffPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onDropoffChange(event.target.value); }}
-            className={`${fieldClass} ${connectedMobile ? "md:mt-1 md:text-[19px] md:font-semibold lg:mt-0 lg:text-[15px]" : ""}`}
+            className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
             placeholder={optionalDropoff ? "Same as pickup if empty" : t("route.dropoffPlaceholder")}
             aria-label={t("route.dropoffLabel")}
             autoComplete="off"
           />
         </span></span>
       </label>}
+      {connectedMobile && (
+        <DialogPrimitive.Root
+          open={activeSheet !== null}
+          onOpenChange={(open) => {
+            if (!open) setActiveSheet(null);
+          }}
+        >
+          <DialogPrimitive.Portal>
+            <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/45 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+            <DialogPrimitive.Content className="font-home fixed inset-x-0 bottom-0 z-[81] flex h-[70dvh] max-h-[70dvh] flex-col rounded-t-[24px] bg-white pt-3 text-[#15161C] shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-[640px] sm:-translate-x-1/2">
+              <div className="mx-auto h-1 w-11 shrink-0 rounded-full bg-slate-300" aria-hidden="true" />
+              <div className="flex items-center justify-between px-5 pb-3 pt-4">
+                <DialogPrimitive.Title className="text-[22px] font-bold tracking-[-.02em] leading-tight text-[#15161C]">
+                  {activeSheet === "dropoff" ? "Where to?" : "Where from?"}
+                </DialogPrimitive.Title>
+                <DialogPrimitive.Description className="sr-only">
+                  Search or choose a popular Thai airport or city
+                </DialogPrimitive.Description>
+                <DialogPrimitive.Close
+                  className="grid size-9 place-items-center rounded-full bg-[#F2F4F7] text-brand-deep transition hover:bg-orange-50"
+                  aria-label="Close location search"
+                >
+                  <X size={19} />
+                </DialogPrimitive.Close>
+              </div>
+
+              <div className="px-5 pb-3">
+                <div className="flex h-[50px] items-center rounded-xl border-2 border-brand bg-white px-3.5 transition focus-within:ring-2 focus-within:ring-brand/25">
+                  <input
+                    ref={sheetInputRef}
+                    value={sheetQuery}
+                    onChange={(event) => updateSheetQuery(event.target.value)}
+                    placeholder="City, hotel, airport"
+                    aria-label={activeSheet === "dropoff" ? "Search drop-off location" : "Search pick-up location"}
+                    autoComplete="off"
+                    className="w-full bg-transparent text-[16px] font-normal text-[#15161C] outline-none placeholder:text-[#6B7280]"
+                  />
+                  {sheetQuery && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateSheetQuery("");
+                        sheetInputRef.current?.focus();
+                      }}
+                      className="ml-2 grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
+                      aria-label="Clear search"
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-3">
+                {sheetQuery.trim().length >= 2 ? (
+                  <ul className="divide-y divide-[#F3F4F6]">
+                    {sheetLoading && (
+                      <li className="py-3 text-[14px] text-slate-500">Searching places…</li>
+                    )}
+                    {!sheetLoading &&
+                      sheetResults.map((item) => (
+                        <li key={item.placeId}>
+                          <button
+                            type="button"
+                            onClick={() => void pickLiveSuggestion(item)}
+                            className="flex w-full items-center gap-3.5 py-3 text-left transition hover:bg-orange-50/50"
+                          >
+                            <MapPin size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[15.5px] font-medium leading-snug text-[#15161C]">
+                                {item.mainText}
+                              </span>
+                              <span className="mt-0.5 block truncate text-[13.5px] leading-snug text-[#6B7280]">
+                                {item.secondaryText}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    {!sheetLoading &&
+                      sheetResults.length === 0 &&
+                      matchingPopular.map((preset) => (
+                        <li key={preset.name}>
+                          <button
+                            type="button"
+                            onClick={() => pickPopularDestination(preset)}
+                            className="flex w-full items-center gap-3.5 py-3 text-left transition hover:bg-orange-50/50"
+                          >
+                            {preset.kind === "airport" ? (
+                              <Plane size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                            ) : (
+                              <Building2 size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                            )}
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[15.5px] font-medium leading-snug text-[#15161C]">
+                                {preset.name}
+                              </span>
+                              <span className="mt-0.5 block truncate text-[13.5px] leading-snug text-[#6B7280]">
+                                {preset.subtitle}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    {!sheetLoading && sheetResults.length === 0 && (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!activeSheet) return;
+                            applyPlaceSelection(activeSheet, {
+                              placeId: "",
+                              address: sheetQuery.trim(),
+                              location: null,
+                            });
+                            setActiveSheet(null);
+                          }}
+                          className="flex w-full items-center gap-3.5 py-3 text-left transition hover:bg-orange-50/50"
+                        >
+                          <MapPin size={20} className="shrink-0 text-brand-deep" aria-hidden="true" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[15px] font-medium text-[#15161C]">
+                              Use &ldquo;{sheetQuery.trim()}&rdquo;
+                            </span>
+                            <span className="mt-0.5 block text-[13px] text-[#6B7280]">
+                              Enter address directly
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    )}
+                  </ul>
+                ) : (
+                  <ul className="divide-y divide-[#F3F4F6]">
+                    {POPULAR_DESTINATIONS.map((preset) => (
+                      <li key={preset.name}>
+                        <button
+                          type="button"
+                          onClick={() => pickPopularDestination(preset)}
+                          className="flex w-full items-center gap-3.5 py-3 text-left transition hover:bg-orange-50/50"
+                        >
+                          {preset.kind === "airport" ? (
+                            <Plane size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                          ) : (
+                            <Building2 size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                          )}
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-[15.5px] font-medium leading-snug text-[#15161C]">
+                              {preset.name}
+                            </span>
+                            <span className="mt-0.5 block truncate text-[13.5px] leading-snug text-[#6B7280]">
+                              {preset.subtitle}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="shrink-0 border-t border-[#EAECEF] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3.5">
+                <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-[#4B5563]">
+                  <Route size={17} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                  <span>Can&apos;t find it or need a custom trip?</span>
+                  <Link
+                    href="/contact"
+                    onClick={() => setActiveSheet(null)}
+                    className="inline-flex items-center gap-1 font-semibold text-brand-deep hover:underline"
+                  >
+                    Request a custom route
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            </DialogPrimitive.Content>
+          </DialogPrimitive.Portal>
+        </DialogPrimitive.Root>
+      )}
       {showPreviewMap && mapReady && !pickupOnly && (
         <div className={`col-span-full border-t border-slate-200 bg-white p-3 ${connectedMobile ? "order-6 md:order-7 md:col-span-2 lg:col-span-full" : ""}`}>
           <div

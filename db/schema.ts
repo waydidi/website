@@ -1660,3 +1660,54 @@ export const bookingFunnelTourLinks = sqliteTable("booking_funnel_tour_links", {
 export const bookingFunnelOptouts = sqliteTable("booking_funnel_optouts", {
   journeyHash: text("journey_hash").primaryKey(), createdAt: text("created_at").notNull(),
 });
+
+// Partner Hub: Hotel and Store partners with authenticated portal access.
+export const partnerProfiles = sqliteTable(
+  "partner_profiles",
+  {
+    id: text("id").primaryKey(),
+    customerId: text("customer_id").unique(),
+    email: text("email").notNull(),
+    businessName: text("business_name").notNull(),
+    contactName: text("contact_name").notNull(),
+    category: text("category").notNull(), // hotel | store
+    address: text("address").notNull(),
+    phone: text("phone").notNull(),
+    status: text("status").notNull().default("pending"), // pending | approved | paused | declined
+    commissionPercent: real("commission_percent").notNull().default(8),
+    discountPercent: real("discount_percent").notNull().default(5),
+    referralCode: text("referral_code").notNull().unique(),
+    storefrontId: text("storefront_id"),
+    decidedAt: text("decided_at"),
+    decidedBy: text("decided_by"),
+    createdAt: text("created_at").notNull(),
+    updatedAt: text("updated_at").notNull(),
+  },
+  (table) => [index("idx_partner_profiles_status").on(table.status, table.createdAt)],
+);
+
+export const partnerBookings = sqliteTable(
+  "partner_bookings",
+  {
+    bookingReference: text("booking_reference").primaryKey().references(() => bookings.reference),
+    partnerId: text("partner_id").notNull().references(() => partnerProfiles.id),
+    attributionVia: text("attribution_via").notNull(), // portal | qr | code | admin
+    commissionMinor: integer("commission_minor").notNull().default(0),
+    settledAt: text("settled_at"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("idx_partner_bookings_partner").on(table.partnerId, table.createdAt)],
+);
+
+export const partnerProfileAudit = sqliteTable(
+  "partner_profile_audit",
+  {
+    id: text("id").primaryKey(),
+    partnerId: text("partner_id").notNull().references(() => partnerProfiles.id),
+    actorType: text("actor_type").notNull(), // partner | staff
+    actorId: text("actor_id").notNull(),
+    changesJson: text("changes_json").notNull(),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("idx_partner_profile_audit_partner").on(table.partnerId, table.createdAt)],
+);

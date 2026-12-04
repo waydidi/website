@@ -3,10 +3,10 @@ import { expect, test } from "@playwright/test";
 test("partner join page shows the application form", async ({ page }) => {
   await page.goto("/partners");
   await page.waitForLoadState("networkidle");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Earn");
-  await page.getByRole("link", { name: "Apply to join" }).first().click();
-  await expect(page.getByRole("textbox", { name: "Your name or business name" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Email" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Local drivers. Thailand-wide reach.");
+  await page.getByRole("link", { name: "Become our partner" }).first().click();
+  await expect(page.getByRole("textbox", { name: "Business name" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Work email" })).toBeVisible();
 });
 
 test("admin sign-in form", async ({ page }) => {

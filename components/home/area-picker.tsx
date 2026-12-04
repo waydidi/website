@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { HourlyArea } from "@/lib/hourly-areas-data";
 
 // Hourly service area: a field that opens a centred list of Waydidi cities.
-export function AreaPicker({ areas, value, onChange, className, label = "Area" }: { areas: HourlyArea[]; value: string; onChange: (slug: string) => void; className: string; label?: string }) {
+export function AreaPicker({ areas, value, onChange, className, label = "Area", minimal = false }: { areas: HourlyArea[]; value: string; onChange: (slug: string) => void; className: string; label?: string; minimal?: boolean }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const chosen = areas.find((a) => a.slug === value);
@@ -15,10 +15,10 @@ export function AreaPicker({ areas, value, onChange, className, label = "Area" }
   return <DialogPrimitive.Root open={open} onOpenChange={(o) => { setOpen(o); if (!o) setQuery(""); }}>
     <DialogPrimitive.Trigger asChild>
       <button type="button" className={className} aria-label={chosen ? `${label}: ${chosen.name}` : `Choose ${label.toLowerCase()}`}>
-        <MapPinned size={19} className="shrink-0 text-slate-950" aria-hidden="true" />
-        <span className="min-w-0 text-left">
-          <span className="block text-[13px]/[18px] font-normal text-slate-500">{label}</span>
-          <span className={`block truncate text-[15px]/[22px] ${chosen ? "text-slate-950" : "text-slate-400"}`}>{chosen?.name ?? "Choose city"}</span>
+        {!minimal && <MapPinned size={19} className="shrink-0 text-slate-950" aria-hidden="true" />}
+        <span className="block min-w-0 text-left">
+          <span className={minimal ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[18px] font-normal text-slate-500"}>{label}</span>
+          <span className={minimal ? `mt-0.5 block truncate text-[15.5px] leading-[22px] ${chosen ? "text-[#15161C]" : "text-[#8E95A2]"}` : `block truncate text-[15px]/[22px] ${chosen ? "text-slate-950" : "text-slate-400"}`}>{chosen?.name ?? "Choose city"}</span>
         </span>
       </button>
     </DialogPrimitive.Trigger>

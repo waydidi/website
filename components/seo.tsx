@@ -7,7 +7,9 @@ export type Crumb = { name: string; path: string };
  * Public profiles of Waydidi on other sites (Facebook page, Instagram, LINE Official Account,
  * TripAdvisor…), shown to Google as `sameAs`. Add only accounts Waydidi owns.
  */
-export const SOCIAL_PROFILES: string[] = [];
+export const SOCIAL_PROFILES: string[] = [
+  "https://www.tripadvisor.com/Attraction_Review-g293916-d34547135-Reviews-Waydidi_Travel_Thailand-Bangkok.html",
+];
 
 /** Link-preview image (LINE, Facebook, WhatsApp, X): 1200×630 JPEG. */
 export const SHARE_IMAGE = { url: `${SITE_URL}/og/waydidi.jpg`, width: 1200, height: 630, alt: "A Waydidi driver taking a passenger through Bangkok" };
