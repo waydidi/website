@@ -72,8 +72,6 @@ import { BookingStepHeader } from "./booking-step-header";
 import { SiteHeader } from "@/components/site-header";
 import { useCurrency } from "@/components/use-currency";
 import { inclusionLines, type Inclusions } from "@/lib/route-inclusions";
-import { DEMO_PICKUP, demoTripFor, fetchDemoRoute } from "@/lib/demo-route";
-import { resolveInclusions, ROUTE_RULES } from "@/lib/route-inclusions";
 import { formatTimeLabel } from "./dates";
 import { formatDate, translate, type Locale, type MessageKey, type Messages } from "@/lib/i18n";
 import enMessages from "@/messages/en.json";
@@ -1120,61 +1118,10 @@ export function BookingFlow({
       }
       setPricingMessage("");
       setQuoteRequest(true);
-      const trip = serviceType === "transfer" ? demoTripFor(booking.pickup, booking.dropoff) : null;
-      const demo = Boolean(trip);
-      setDemoRoute(demo);
-      if (demo) {
-        setFareQuote(null);
-        goToStage("vehicle");
-        const route = await fetchDemoRoute(trip);
-        const prices = trip!.prices;
-        const demoInclusions = resolveInclusions({ lat: DEMO_PICKUP.latitude, lng: DEMO_PICKUP.longitude }, { lat: trip!.dropoff.latitude, lng: trip!.dropoff.longitude }, ROUTE_RULES);
-        // Save the sample route as a real quote so it can be booked (cash or card).
-        let ids: { quoteId?: string; returnQuoteId?: string | null; prices?: Record<string, { total: number; basePrice: number; distanceSurcharge: number }>; returnPrices?: Record<string, { total: number; basePrice: number; distanceSurcharge: number }> | null } = {};
-        try {
-          const res = await fetch("/api/demo-quote", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pickup: booking.pickup, dropoff: booking.dropoff, date: booking.date, time: booking.time, ...(returnTrip ? { returnDate, returnTime } : {}), distanceMeters: route.distanceMeters, durationSeconds: route.durationSeconds }) });
-          if (res.ok) ids = await res.json();
-        } catch { /* stays a quote request */ }
-        if (ids.quoteId && (!returnTrip || ids.returnQuoteId)) setQuoteRequest(false);
-        setFareQuote({
-          quoteId: ids.quoteId ?? "demo",
-          area: { id: "demo", name: "Prototype", color: "#FF8A05", pricingType: "demo" },
-          distanceMeters: route.distanceMeters,
-          durationSeconds: route.durationSeconds,
-          path: route.path,
-          pickup: DEMO_PICKUP,
-          dropoff: trip!.dropoff,
-          inclusions: demoInclusions,
-          prices: ids.prices ?? Object.fromEntries(Object.entries(prices).map(([id, total]) => [id, { total, basePrice: total, distanceSurcharge: 0 }])),
-          expiresAt: new Date(Date.now() + 30*60_000).toISOString(),
-        });
-        // Prototype round trip: the return leg reuses the sample route and prices.
-        if (returnTrip) {
-          const journey = (quoteId: string, pickup: string, dropoff: string, date: string, time: string): QuoteJourney => ({ quoteId, pickup, dropoff, departureDate: date, departureTime: time, timezone: "Asia/Bangkok", distanceMeters: route.distanceMeters, durationSeconds: route.durationSeconds });
-          setReturnFareQuote({
-            quoteId: ids.returnQuoteId ?? "demo-return",
-            area: { id: "demo", name: "Prototype", color: "#FF8A05", pricingType: "demo" },
-            distanceMeters: route.distanceMeters,
-            durationSeconds: route.durationSeconds,
-            path: [...route.path].reverse(),
-            pickup: trip!.dropoff,
-            dropoff: DEMO_PICKUP,
-            inclusions: demoInclusions,
-            prices: ids.returnPrices ?? Object.fromEntries(Object.entries(prices).map(([id, total]) => [id, { total, basePrice: total, distanceSurcharge: 0 }])),
-            expiresAt: new Date(Date.now() + 30*60_000).toISOString(),
-          });
-          setQuoteSummary({
-            currency: "THB",
-            outbound: journey(ids.quoteId ?? "demo", booking.pickup, booking.dropoff, booking.date, booking.time),
-            return: journey(ids.returnQuoteId ?? "demo-return", booking.dropoff, booking.pickup, returnDate, returnTime),
-            prices: Object.fromEntries(Object.entries(prices).map(([id, total]) => { const out = ids.prices?.[id]?.total ?? total, back = ids.returnPrices?.[id]?.total ?? total; return [id, { outbound: out, return: back, total: out + back }]; })),
-          });
-        } else {
-          setReturnFareQuote(null);
-          setQuoteSummary(null);
-        }
-        return;
-      }
+      setDemoRoute(false);
+      setFareQuote(null);
+      setReturnFareQuote(null);
+      setQuoteSummary(null);
       goToStage("vehicle");
       return;
     }
@@ -1499,16 +1446,13 @@ export function BookingFlow({
     if (serviceType !== "hourly") return null;
     const geo = HOURLY_AREAS.find((a) => a.slug === (hourlyQuote?.area.id ?? hourlyArea));
     if (!geo) return null;
-    // Without Google, known sample places still get a pin.
-    const typedPickup = /suvarnabhumi|\bbkk\b/i.test(booking.pickup) ? { lat: DEMO_PICKUP.latitude, lng: DEMO_PICKUP.longitude } : null;
-    const demoDrop = booking.dropoff.trim() ? demoTripFor("Suvarnabhumi", booking.dropoff) : null;
     return {
       name: geo.name,
       polygons: geo.polygons,
-      pickup: hourlyQuote?.pickup ? { lat: hourlyQuote.pickup.lat, lng: hourlyQuote.pickup.lng } : pickupLoc ?? typedPickup,
-      dropoff: hourlyQuote?.dropoff ? { lat: hourlyQuote.dropoff.lat, lng: hourlyQuote.dropoff.lng } : dropoffLoc ?? (demoDrop ? { lat: demoDrop.dropoff.latitude, lng: demoDrop.dropoff.longitude } : null),
+      pickup: hourlyQuote?.pickup ? { lat: hourlyQuote.pickup.lat, lng: hourlyQuote.pickup.lng } : pickupLoc ?? null,
+      dropoff: hourlyQuote?.dropoff ? { lat: hourlyQuote.dropoff.lat, lng: hourlyQuote.dropoff.lng } : dropoffLoc ?? null,
     };
-  }, [serviceType, hourlyQuote, hourlyArea, pickupLoc, dropoffLoc, booking.pickup, booking.dropoff]);
+  }, [serviceType, hourlyQuote, hourlyArea, pickupLoc, dropoffLoc]);
   const isAirportOrigin = serviceType === "transfer" && isAirportPickup(booking.pickup);
   const totalSteps = isAirportOrigin ? 4 : 3;
   const detailsStepNumber = isAirportOrigin ? 3 : 2;

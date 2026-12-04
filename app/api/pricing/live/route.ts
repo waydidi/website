@@ -1,0 +1,109 @@
+import { desc, eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { hourlyAreaRates, pricingAreas, pricingRules } from "@/db/schema";
+import { VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
+
+const NO_STORE = { "Cache-Control": "no-store" } as const;
+
+/**
+ * Live D1-only pricing catalog for published transfer areas and active hourly areas.
+ * Returns starting fares computed solely from database rows (no static fallback tables).
+ */
+export async function GET() {
+  try {
+    const db = getDb();
+    const [areas, rules, hourlyRows] = await Promise.all([
+      db
+        .select({
+          id: pricingAreas.id,
+          name: pricingAreas.name,
+          pricingType: pricingAreas.pricingType,
+          priority: pricingAreas.priority,
+        })
+        .from(pricingAreas)
+        .where(eq(pricingAreas.status, "published"))
+        .orderBy(desc(pricingAreas.priority)),
+      db
+        .select({
+          areaId: pricingRules.areaId,
+          vehicleId: pricingRules.vehicleId,
+          basePrice: pricingRules.basePrice,
+          fixedPrice: pricingRules.fixedPrice,
+        })
+        .from(pricingRules)
+        .where(eq(pricingRules.active, true)),
+      db
+        .select({
+          areaSlug: hourlyAreaRates.areaSlug,
+          vehicleId: hourlyAreaRates.vehicleId,
+          hourlyRate: hourlyAreaRates.hourlyRate,
+        })
+        .from(hourlyAreaRates)
+        .where(eq(hourlyAreaRates.active, true)),
+    ]);
+
+    const rulesByArea = new Map<string, Record<string, number>>();
+    for (const r of rules) {
+      if (!VEHICLE_IDS.includes(r.vehicleId as PricingVehicleId)) continue;
+      const fare = r.fixedPrice ?? r.basePrice;
+      if (!Number.isFinite(fare) || fare <= 0) continue;
+      const bucket = rulesByArea.get(r.areaId) ?? {};
+      bucket[r.vehicleId] = fare;
+      rulesByArea.set(r.areaId, bucket);
+    }
+
+    const transferAreas = areas
+      .filter((a) => a.pricingType !== "manual")
+      .flatMap((a) => {
+        const vehicleBaseThb = rulesByArea.get(a.id);
+        if (!vehicleBaseThb || !Object.keys(vehicleBaseThb).length) return [];
+        const minThb = Math.min(...Object.values(vehicleBaseThb));
+        return [
+          {
+            id: a.id,
+            name: a.name,
+            minPriceThb: minThb,
+            minPriceMinor: Math.round(minThb * 100),
+            vehicleBaseThb,
+          },
+        ];
+      });
+
+    const hourlyByArea = new Map<string, Record<string, number>>();
+    for (const row of hourlyRows) {
+      if (row.vehicleId === "_area") continue;
+      if (!VEHICLE_IDS.includes(row.vehicleId as PricingVehicleId)) continue;
+      if (!Number.isFinite(row.hourlyRate) || row.hourlyRate <= 0) continue;
+      const bucket = hourlyByArea.get(row.areaSlug) ?? {};
+      bucket[row.vehicleId] = row.hourlyRate;
+      hourlyByArea.set(row.areaSlug, bucket);
+    }
+
+    const hourlyAreas = Array.from(hourlyByArea.entries()).map(([slug, hourlyRateThb]) => {
+      const minHourlyThb = Math.min(...Object.values(hourlyRateThb));
+      return {
+        slug,
+        minHourlyRateThb: minHourlyThb,
+        minHourlyRateMinor: Math.round(minHourlyThb * 100),
+        hourlyRateThb,
+      };
+    });
+
+    return NextResponse.json(
+      {
+        source: "d1",
+        currency: "THB",
+        fetchedAt: new Date().toISOString(),
+        transferAreas,
+        hourlyAreas,
+      },
+      { headers: NO_STORE },
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Live pricing is temporarily unavailable." },
+      { status: 503, headers: NO_STORE },
+    );
+  }
+}
