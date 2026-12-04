@@ -53,13 +53,15 @@ export default function RootLayout({
         {unsupportedBrowserCheckEnabled(env) && <script dangerouslySetInnerHTML={{ __html: UNSUPPORTED_BROWSER_SCRIPT }} />}
         <link rel="icon" href="/favicon.png" type="image/png" sizes="256x256" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+        <link rel="preload" href="/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         {/* Visitors who chose another language: hide the English for a moment while it is translated. */}
         <script dangerouslySetInnerHTML={{ __html: PRE_HIDE }} />
       </head>
       <body className="antialiased">
         <a
           href="#main-content"
-          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-white focus:px-5 focus:py-3 focus:font-bold focus:text-brand-text focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-brand"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-white focus:px-5 focus:py-3 focus:font-bold focus:text-brand-deep focus:shadow-lg focus:outline-none focus:ring-2 focus:ring-brand-deep"
         >
           Skip to main content
         </a>
