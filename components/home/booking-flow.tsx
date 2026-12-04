@@ -1,7 +1,7 @@
 "use client";
 import { parseMcpPrefill } from "@/lib/mcp/booking-link";
 import { bindFunnelCheckout, bookingFunnelId, useBookingFunnel } from "@/lib/booking-funnel-client";
-import { CheckoutSummary } from "./checkout-summary";
+import dynamic from "next/dynamic";
 
 import { addonsTotal, CHILD_SEAT_THB, EXCHANGE_STOP_THB, FERRY_HOTEL_THB } from "@/lib/addons";
 import { TIERS, tierDiscount, tierFreeAddons, type Tier } from "@/lib/member-tier-rules";
@@ -10,12 +10,14 @@ import { isAirportPickup } from "@/lib/waiting-policy";
 import { routePrefillKey } from "@/lib/route-prefill";
 import { earliestBangkokPickup } from "@/lib/booking-time";
 import {
+  AlertCircle,
   ArrowLeft,
   ArrowRight,
   Briefcase,
   Check,
   CheckCircle2,
   ChevronDown,
+  Loader2,
   Luggage,
   MapPin,
   Minus,
@@ -41,7 +43,6 @@ import {
 } from "@/components/ui/sheet";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { triggerPageLoading } from "@/components/page-transition-loader";
-import { BookingResultsMap, VehicleOption } from "@/components/booking-results-map";
 import { SkeletonReveal, VehicleResultsSkeleton } from "@/components/ui/skeleton-reveal";
 import {
   GoogleRoutePicker,
@@ -56,7 +57,6 @@ import {
 } from "@/lib/vehicle-catalog";
 import { cancellationConfig, cancellationFareMinor, displayCancellationOption, type CancellationConfig, type CancellationOption } from "@/lib/cancellation-options";
 import { recommendVehicles } from "@/lib/vehicle-recommendation";
-import { MultiCityForm } from "./multi-city-form";
 import { RouteStopChoice } from "./route-stop-choice";
 import { selectedRouteStopIds, toggleRouteStop, type RouteStopCard, type RouteStopSelection } from "@/lib/route-stop-selection";
 import { DateTimePicker } from "./date-time-picker";
@@ -64,14 +64,41 @@ import { DurationPicker } from "./duration-picker";
 import { transferVehicleListed } from "@/lib/vehicle-routes";
 import { isRideId, parseRideSearch, rideSearchKey, rideUrl, type RideSearch } from "@/lib/ride-search-rules";
 import { HeroServiceTabs } from "./hero-service-tabs";
-import { HourlyAreaMap } from "./hourly-area-map";
 const shortPlaceName = (v: string) => v.split(",")[0]?.trim() || v;
 import { HOURLY_AREAS, type HourlyArea } from "@/lib/hourly-areas-data";
 import { hourlyCityAt, HOURLY_VEHICLES } from "@/lib/hourly-policy";
 import { cityOfText } from "@/lib/hourly-area-match";
-import { BookingDetailsStep } from "./booking-details-step";
-import { FlightDetailsStep } from "./flight-details-step";
 import { BookingStepHeader } from "./booking-step-header";
+
+// Lazy-load post-search and secondary workflow bundles so the homepage hero hydrates faster.
+const BookingResultsMap = dynamic(
+  () => import("@/components/booking-results-map").then((mod) => mod.BookingResultsMap),
+  {
+    loading: () => (
+      <div className="mx-auto max-w-[1140px] px-4 py-6">
+        <VehicleResultsSkeleton count={4} />
+      </div>
+    ),
+  },
+);
+const VehicleOption = dynamic(
+  () => import("@/components/booking-results-map").then((mod) => mod.VehicleOption),
+);
+const CheckoutSummary = dynamic(
+  () => import("./checkout-summary").then((mod) => mod.CheckoutSummary),
+);
+const MultiCityForm = dynamic(
+  () => import("./multi-city-form").then((mod) => mod.MultiCityForm),
+);
+const HourlyAreaMap = dynamic(
+  () => import("./hourly-area-map").then((mod) => mod.HourlyAreaMap),
+);
+const BookingDetailsStep = dynamic(
+  () => import("./booking-details-step").then((mod) => mod.BookingDetailsStep),
+);
+const FlightDetailsStep = dynamic(
+  () => import("./flight-details-step").then((mod) => mod.FlightDetailsStep),
+);
 import { SiteHeader } from "@/components/site-header";
 import { useCurrency } from "@/components/use-currency";
 import { inclusionLines, type Inclusions } from "@/lib/route-inclusions";
@@ -1615,7 +1642,7 @@ export function BookingFlow({
                       {shortDate(booking.date, locale)}, {formatTimeLabel(booking.time, locale)}
                     </span>
                   ) : (
-                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[22px] text-[#8E95A2]">
+                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[22px] text-[#5B616E]">
                       Add date and time
                     </span>
                   )}
@@ -1627,10 +1654,10 @@ export function BookingFlow({
                       setDepartureSelected(false);
                       setHourlyQuote(null);
                     }}
-                    className="ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600 transition hover:bg-slate-300"
+                    className="relative ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-700 transition before:absolute before:-inset-3 before:content-[''] hover:bg-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
                     aria-label={t("hero.removeDeparture")}
                   >
-                    <X size={11} strokeWidth={2.75} />
+                    <X size={11} strokeWidth={2.75} aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -1671,7 +1698,7 @@ export function BookingFlow({
                       {shortDate(booking.date, locale)}, {formatTimeLabel(booking.time, locale)}
                     </span>
                   ) : (
-                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[21px] text-[#8E95A2]">
+                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[21px] text-[#5B616E]">
                       Add date and time
                     </span>
                   )}
@@ -1687,10 +1714,10 @@ export function BookingFlow({
                       setReturnFareQuote(null);
                       setQuoteSummary(null);
                     }}
-                    className="ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600 transition hover:bg-slate-300"
+                    className="relative ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-700 transition before:absolute before:-inset-3 before:content-[''] hover:bg-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
                     aria-label={t("hero.removeDeparture")}
                   >
-                    <X size={11} strokeWidth={2.75} />
+                    <X size={11} strokeWidth={2.75} aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -1708,7 +1735,7 @@ export function BookingFlow({
                   className="min-w-0 flex-1 text-left"
                   aria-label={returnTrip ? t("hero.editReturnLabel") : t("hero.addReturnLabel")}
                 >
-                  <span className={`block text-[12.5px] font-semibold leading-[18px] ${returnTrip ? "text-[#15161C]" : "text-[#9AA0AC]"}`}>
+                  <span className={`block text-[12.5px] font-semibold leading-[18px] ${returnTrip ? "text-[#15161C]" : "text-[#5B616E]"}`}>
                     {t("picker.return")}
                   </span>
                   {returnTrip ? (
@@ -1716,7 +1743,7 @@ export function BookingFlow({
                       {shortDate(returnDate, locale)}, {formatTimeLabel(returnTime, locale)}
                     </span>
                   ) : (
-                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[21px] text-[#9AA0AC]">
+                    <span className="mt-0.5 block truncate text-[15px] font-normal leading-[21px] text-[#5B616E]">
                       Optional
                     </span>
                   )}
@@ -1729,10 +1756,10 @@ export function BookingFlow({
                       setReturnFareQuote(null);
                       setQuoteSummary(null);
                     }}
-                    className="ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-600 transition hover:bg-slate-300"
+                    className="relative ml-1 grid size-5 shrink-0 place-items-center rounded-full bg-slate-200 text-slate-700 transition before:absolute before:-inset-3 before:content-[''] hover:bg-slate-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
                     aria-label={t("hero.removeReturn")}
                   >
-                    <X size={11} strokeWidth={2.75} />
+                    <X size={11} strokeWidth={2.75} aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -1742,9 +1769,12 @@ export function BookingFlow({
         </div>
         <div className={`mt-2 flex items-center ${compact ? "" : "lg:order-5 lg:mt-0 lg:pl-2"}`}>
           <button
-            className="flex h-[50px] w-full items-center justify-center whitespace-nowrap rounded-full bg-brand px-8 text-[16px] font-bold text-white transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 lg:h-[52px] lg:w-auto lg:px-9"
+            disabled={loading}
+            aria-busy={loading}
+            className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand px-8 text-[16px] font-bold text-ink shadow-[0_1px_2px_rgba(33,20,10,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] transition duration-150 hover:bg-brand-hover active:scale-[0.985] disabled:cursor-wait disabled:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 lg:h-[52px] lg:w-auto lg:px-9"
             type="submit"
           >
+            {loading && <Loader2 size={17} className="animate-spin" aria-hidden="true" />}
             {loading ? t("hero.calculating") : t("hero.seePrices")}
           </button>
         </div>
@@ -1803,24 +1833,44 @@ export function BookingFlow({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
           >
-            <Image
-              src={hero?.image ?? "/hero-home.webp"}
-              alt=""
-              fill
-              priority
-              // The Worker has no Cloudflare Images binding, so the
-              // optimizer route would fail; serve the file as-is.
-              unoptimized
-              className={hero?.image ? "object-cover object-[65%_30%]" : "object-cover object-center lg:object-[50%_18%]"}
-            />
-            {/* City pages keep dark gradient scrims; homepage hero uses a uniform 15% black overlay. */}
+            {hero?.image ? (
+              <Image
+                src={hero.image}
+                alt=""
+                fill
+                priority
+                // The Worker has no Cloudflare Images binding, so the
+                // optimizer route would fail; serve the file as-is.
+                unoptimized
+                className="object-cover object-[65%_30%]"
+              />
+            ) : (
+              <picture className="block h-full w-full">
+                <source
+                  media="(max-width: 767px)"
+                  srcSet="/hero-home-mobile.webp"
+                  type="image/webp"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element -- responsive static WebP pair (67KB mobile / 330KB desktop) */}
+                <img
+                  src="/hero-home.webp"
+                  alt=""
+                  width={2000}
+                  height={1334}
+                  fetchPriority="high"
+                  decoding="async"
+                  className="h-full w-full object-cover object-center lg:object-[50%_18%]"
+                />
+              </picture>
+            )}
+            {/* City pages keep dark gradient scrims; homepage hero uses a top-and-bottom scrim for crisp contrast. */}
             {hero?.image ? (
               <>
                 <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,10,12,.88)_0%,rgba(10,10,12,.62)_45%,rgba(10,10,12,.25)_100%)]" />
                 <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#0E0F12] to-transparent" />
               </>
             ) : (
-              <div className="absolute inset-0 bg-black/15" />
+              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,17,21,0.52)_0%,rgba(15,17,21,0.22)_45%,rgba(15,17,21,0.58)_100%)]" />
             )}
           </div>
         )}
@@ -1865,7 +1915,7 @@ export function BookingFlow({
               />
               {multiCityOpen ? <MultiCityForm t={t} /> : searchCard(false)}
               {/* Under the search box, like Daytrip's "+ Multi-city trip". Only when the owner has multi-city on. */}
-              {multiCity && !multiCityOpen && serviceType === "transfer" && <button type="button" onClick={() => showMultiCity(true)} className="mt-4 inline-flex h-10 items-center gap-2 rounded-full px-1 text-[16px] font-medium text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Plus size={18} aria-hidden="true" />{t("multiCity.button")}</button>}
+              {multiCity && !multiCityOpen && serviceType === "transfer" && <button type="button" onClick={() => showMultiCity(true)} className="relative mt-4 inline-flex h-10 cursor-pointer items-center gap-2 rounded-full px-1.5 text-[16px] font-medium text-white [text-shadow:0_1px_8px_rgba(0,0,0,0.55)] before:absolute before:-inset-1 before:content-[''] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"><Plus size={18} aria-hidden="true" />{t("multiCity.button")}</button>}
               <DateTimePicker
                 open={dateOpen}
                 kind="departure"
@@ -1924,8 +1974,13 @@ export function BookingFlow({
                 </div>
               )}
               {!fareQuote && pricingMessage && (
-                <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-900">
-                  {pricingMessage}
+                <div
+                  role="alert"
+                  aria-live="polite"
+                  className="mt-3 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-semibold text-amber-950 shadow-sm animate-in fade-in slide-in-from-top-1 duration-200 motion-reduce:animate-none"
+                >
+                  <AlertCircle size={18} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
+                  <span>{pricingMessage}</span>
                 </div>
               )}
               {hourlyQuote && <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-slate-800"><span className="size-3 rounded-full bg-brand"/><strong>{t("hero.hourlyDriverSummary", { hours: hourlyQuote.bookedHours })}</strong><span>{hourlyQuote.area.name}</span><span className="text-slate-500">Unlimited kilometres within your itinerary · Tolls included · Price held for 30 minutes</span></div>}

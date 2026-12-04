@@ -128,6 +128,22 @@
   --warning-soft: #fffbeb;
   --danger: #b91c1c;
   --danger-soft: #fef2f2;
+
+  /* Unified Design System semantic surface, border, typography, and elevation tokens.
+     Shared by public pages, Partner Hub, and Admin dark/light themes. */
+  --surface-canvas: #f5f6f8;
+  --surface-card: #ffffff;
+  --surface-muted: #f2f4f8;
+  --surface-hover: #e7ebf2;
+  --border-hairline: rgba(21, 22, 28, 0.08);
+  --border-strong: rgba(21, 22, 28, 0.16);
+  --text-primary: #15161c;
+  --text-secondary: #4b5563;
+  --text-muted: #5b616e;
+  --shadow-card: 0 1px 2px rgba(21, 22, 28, 0.04), 0 4px 12px rgba(21, 22, 28, 0.04);
+  --shadow-floating: 0 0 0 1px rgba(21, 22, 28, 0.06), 0 12px 32px -8px rgba(21, 22, 28, 0.14);
+  --text-display-hero: clamp(1.75rem, 1.35rem + 1.6vw, 2.5rem);
+  --text-heading-section: clamp(1.5rem, 1.25rem + 0.9vw, 2rem);
 }
 
 @theme inline {
@@ -188,6 +204,17 @@
   --color-warning-soft: var(--warning-soft);
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
+  --color-surface-canvas: var(--surface-canvas);
+  --color-surface-card: var(--surface-card);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-hover: var(--surface-hover);
+  --color-border-hairline: var(--border-hairline);
+  --color-border-strong: var(--border-strong);
+  --color-text-primary: var(--text-primary);
+  --color-text-secondary: var(--text-secondary);
+  --color-text-muted: var(--text-muted);
+  --shadow-ds-card: var(--shadow-card);
+  --shadow-ds-floating: var(--shadow-floating);
   /* G7 sizes: min-h-tap / size-tap (smallest touch target), max-w-liff
      (LINE in-app screens), rounded-card (the 22px account/booking card). */
   --spacing-tap: 44px;
@@ -197,7 +224,9 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-sans: "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-display: "Figtree Variable", "Noto Sans Thai Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-ui: "Inter Variable", "Noto Sans Thai Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-sans: "Inter Variable", "Noto Sans Thai Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
 }
@@ -209,17 +238,16 @@ body {
   overflow-x: hidden;
 }
 
-/* The booking search form uses Inter, a close free match for Trip.com's search UI. */
+/* The booking search form uses Inter + Noto Sans Thai. */
 .font-search {
-  font-family: "Inter Variable", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: var(--font-ui);
   font-feature-settings: "cv11";
 }
 
-/* Homepage uses Figtree everywhere, including the search form. Thai and
-  Chinese text falls back to the system font. */
+/* Homepage uses Figtree + Noto Sans Thai everywhere, including the search form. */
 .font-home,
 .font-home .font-search {
-  font-family: "Figtree Variable", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: var(--font-display);
   font-feature-settings: normal;
 }
 
@@ -408,7 +436,20 @@ html {
 
 /* Admin dark mode (toggled by the moon button in the admin sidebar). Remaps the
    light utility colours the admin pages use, so each page doesn't need its own dark styles. */
-html.admin-dark { color-scheme: dark; }
+html.admin-dark {
+  color-scheme: dark;
+  --surface-canvas: #0f1014;
+  --surface-card: #17181d;
+  --surface-muted: #22242d;
+  --surface-hover: #2b2e3a;
+  --border-hairline: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text-primary: #f5f6f8;
+  --text-secondary: #c5cad4;
+  --text-muted: #9aa1b0;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 4px 16px rgba(0, 0, 0, 0.32);
+  --shadow-floating: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 16px 36px -8px rgba(0, 0, 0, 0.55);
+}
 html.admin-dark body { background: #0F1014; }
 html.admin-dark :is(.bg-white, .bg-white\/95, .bg-\[\#FBFBFC\]) { background-color: #17181D !important; }
 html.admin-dark :is(.bg-\[\#F4F5F7\], .bg-\[\#f3f5f8\], .bg-\[\#F6F7F9\], .bg-slate-50, .bg-slate-100, .bg-slate-100\/80, .bg-\[\#E8EAEE\], .bg-\[\#f3f3f3\], .bg-\[\#F4F4F4\], .bg-canvas, .bg-surface) { background-color: #0F1014 !important; }
@@ -472,8 +513,14 @@ html.admin-dark :is(aside, nav[aria-label="Mobile admin sections"]) :is(.text-\[
   .waydidi-route-fill { animation: none; transform: scaleY(1); }
 }
 
-/* Site translation: the English page stays hidden (max 2.5 s) until its translation is applied. */
-html.wd-tx body { visibility: hidden; }
+/* Site translation: keep hero imagery and layout paintable immediately for LCP
+   while text blocks cross-fade in once translations apply (max 800ms fail-safe). */
+html.wd-tx #main-content :is(h1, h2, h3, h4, p, li, label, summary) {
+  opacity: 0;
+}
+#main-content :is(h1, h2, h3, h4, p, li, label, summary) {
+  transition: opacity 160ms ease-out;
+}
 
 /* Airport boxes on /flights: no dropdown arrow on inputs with suggestions. */
 .wd-noarrow::-webkit-calendar-picker-indicator { display: none !important; opacity: 0; }
@@ -648,14 +695,16 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
 
 /* Transitions.dev — Skeleton loader and reveal
    Uses CSS Grid 1/1 stacking so skeleton and real content occupy the exact
-   same layout slot with zero CLS, then cross-fade + un-blur as one motion. */
+   same layout slot with zero CLS, then cross-fade on GPU compositor layers
+   (opacity + transform only, avoiding per-frame blur repaints). */
 :root {
   --pulse-dur: 1000ms;
   --pulse-count: infinite;
   --pulse-min: 0.5;
-  --reveal-dur: 400ms;
-  --reveal-blur: 2px;
-  --reveal-ease: ease-in-out;
+  --reveal-dur: 320ms;
+  --reveal-blur: 0px;
+  --reveal-shift: 4px;
+  --reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .t-skel {
@@ -668,27 +717,27 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   min-width: 0;
   transition:
     opacity var(--reveal-dur) var(--reveal-ease),
-    filter var(--reveal-dur) var(--reveal-ease);
+    transform var(--reveal-dur) var(--reveal-ease);
 }
 .t-skel-skeleton {
   z-index: 1;
   opacity: 1;
-  filter: blur(0);
+  transform: translate3d(0, 0, 0);
 }
 .t-skel-content {
   z-index: 2;
   opacity: 0;
-  filter: blur(var(--reveal-blur));
+  transform: translate3d(0, var(--reveal-shift), 0);
   pointer-events: none;
 }
 .t-skel.is-revealed .t-skel-skeleton {
   opacity: 0;
-  filter: blur(var(--reveal-blur));
+  transform: translate3d(0, calc(var(--reveal-shift) * -0.5), 0);
   pointer-events: none;
 }
 .t-skel.is-revealed .t-skel-content {
   opacity: 1;
-  filter: blur(0);
+  transform: translate3d(0, 0, 0);
   pointer-events: auto;
 }
 .t-skel.is-resetting .t-skel-skeleton,
@@ -706,39 +755,51 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
 @media (prefers-reduced-motion: reduce) {
   .t-tabs-pill, .t-tab, .t-badge, .t-badge-dot, .t-error-msg { animation: none !important; transition: none !important; }
   .t-input { animation: none !important; transform: none !important; }
-  .t-skel-skeleton, .t-skel-content { transition: none !important; filter: none !important; }
+  .t-skel-skeleton, .t-skel-content { transition: none !important; transform: none !important; }
   .t-skel-skeleton.is-pulsing > * { animation: none !important; }
   .waydidi-bird-loader, .waydidi-bird-loader-wrap, .waydidi-progress-bar { animation: none !important; }
   .partner-hub-theme, .partner-hub-theme * { transition: none !important; }
 }
 
 /* Partner Hub automatic fixed Light/Dark theme (Asia/Bangkok: 06:01–18:00 Light, 18:01–06:00 Dark).
-   Scoped to .partner-hub-theme so public pages stay untouched. */
+   Mapped onto the unified semantic surface tokens so Partner Hub & Admin share one palette. */
 .partner-hub-theme[data-partner-theme="light"] {
-  --ph-bg: #f5f6f8;
-  --ph-surface: #ffffff;
-  --ph-surface-subtle: #f3f4f6;
-  --ph-sidebar: #ffffff;
-  --ph-border: #e5e7eb;
-  --ph-text: #211726;
-  --ph-text-muted: #5b616e;
+  --surface-canvas: #f5f6f8;
+  --surface-card: #ffffff;
+  --surface-muted: #f3f4f6;
+  --border-hairline: #e5e7eb;
+  --text-primary: #211726;
+  --text-muted: #5b616e;
+  --ph-bg: var(--surface-canvas);
+  --ph-surface: var(--surface-card);
+  --ph-surface-subtle: var(--surface-muted);
+  --ph-sidebar: var(--surface-card);
+  --ph-border: var(--border-hairline);
+  --ph-text: var(--text-primary);
+  --ph-text-muted: var(--text-muted);
   --ph-input-bg: #f9fafb;
   --ph-nav-active-bg: #fff2e2;
   --ph-nav-active-text: #b85e00;
   --ph-badge-bg: #fff2e2;
   --ph-badge-text: #b85e00;
-  --ph-shadow: 0 2px 12px rgba(33, 23, 38, 0.06);
+  --ph-shadow: var(--shadow-card);
   color-scheme: light;
 }
 
 .partner-hub-theme[data-partner-theme="dark"] {
-  --ph-bg: #15161c;
-  --ph-surface: #1d1f27;
-  --ph-surface-subtle: #262934;
+  --surface-canvas: #15161c;
+  --surface-card: #1d1f27;
+  --surface-muted: #262934;
+  --border-hairline: #2e3240;
+  --text-primary: #f5f6f8;
+  --text-muted: #a4abb8;
+  --ph-bg: var(--surface-canvas);
+  --ph-surface: var(--surface-card);
+  --ph-surface-subtle: var(--surface-muted);
   --ph-sidebar: #191b22;
-  --ph-border: #2e3240;
-  --ph-text: #f5f6f8;
-  --ph-text-muted: #a4abb8;
+  --ph-border: var(--border-hairline);
+  --ph-text: var(--text-primary);
+  --ph-text-muted: var(--text-muted);
   --ph-input-bg: #232630;
   --ph-nav-active-bg: rgba(255, 138, 5, 0.16);
   --ph-nav-active-text: #ffb156;
@@ -746,12 +807,4 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   --ph-badge-text: #ffb156;
   --ph-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
   color-scheme: dark;
-}
-
-.no-scrollbar {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-.no-scrollbar::-webkit-scrollbar {
-  display: none;
 }

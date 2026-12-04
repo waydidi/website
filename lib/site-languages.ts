@@ -43,8 +43,9 @@ export const STYLE: Record<Exclude<SiteLang, "en">, string> = {
   hi: "Hindi in Devanagari, polite 'आप'; common English travel terms (e.g. booking, airport) may be transliterated as Indians use them.",
 };
 
-/** Inline <head> script: hides the English page briefly when a translation is coming (no flash). */
-export const PRE_HIDE = `try{var m=document.cookie.match(/(?:^|; )waydidi-lang=([a-z]+)/);var p=location.pathname;if(m&&m[1]!=="en"&&!/^\\/(admin|admin-setup|driver|drivers\\/portal|account|partner|trip|booking|checkout|pay|chat-pay|quote|marketing|liff|api|webhooks?|itinerary|f|s|agency|th|zh)(\\/|$)/.test(p)){document.documentElement.classList.add("wd-tx");setTimeout(function(){document.documentElement.classList.remove("wd-tx")},2500)}}catch(e){}`;
+/** Inline <head> script: softly fades only text blocks briefly when client translation is coming
+ *  (skipping server-translated URL routes and keeping hero imagery paintable for LCP, max 800ms). */
+export const PRE_HIDE = `try{var d=document.documentElement;var m=document.cookie.match(/(?:^|; )waydidi-lang=([a-z]+)/);var p=location.pathname;if(!d.dataset.urlLanguage&&m&&m[1]!=="en"&&!/^\\/(admin|admin-setup|driver|drivers\\/portal|account|partner|trip|booking|checkout|pay|chat-pay|quote|marketing|liff|api|webhooks?|itinerary|f|s|agency|th|zh|ko|fr|de|vi|ru|es|id|fil|hi)(\\/|$)/.test(p)){d.classList.add("wd-tx");setTimeout(function(){d.classList.remove("wd-tx")},800)}}catch(e){}`;
 
 // ---- Shared by the page translator and Admin → Translations (page scan + cost estimate) ----
 

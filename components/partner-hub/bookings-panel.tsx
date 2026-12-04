@@ -14,6 +14,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { PartnerListSkeleton, SkeletonReveal } from "@/components/ui/skeleton-reveal";
 import type { PartnerBookingDto } from "@/lib/partner-hub";
 import type { PartnerBookingFilter } from "@/lib/partner-hub-rules";
 import { VEHICLES } from "@/lib/vehicles";
@@ -238,35 +239,31 @@ export function PartnerBookingsPanel() {
         </div>
       )}
 
-      {/* Loading skeleton */}
-      {loading && !data && (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading bookings">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-24 animate-pulse rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)]"
-            />
-          ))}
-        </div>
-      )}
+      {/* Results / Empty wrapped in GPU-composited SkeletonReveal for zero layout jump */}
+      <SkeletonReveal
+        loading={loading && !data}
+        skeleton={<PartnerListSkeleton rows={3} />}
+        loadingLabel="Loading bookings…"
+        readyLabel="Bookings loaded"
+      >
+        <div>
+          {/* Empty state */}
+          {!loading && !error && data && data.items.length === 0 && (
+            <div className="rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] px-6 py-12 text-center shadow-[var(--ph-shadow)]">
+              <span className="mx-auto grid size-12 place-items-center rounded-full bg-[var(--ph-surface-subtle)] text-[var(--ph-text-muted)]">
+                <CalendarClock size={24} aria-hidden="true" />
+              </span>
+              <h2 className="mt-4 text-[18px] font-bold text-[var(--ph-text)]">No bookings found</h2>
+              <p className="mx-auto mt-1 max-w-md text-[14px] text-[var(--ph-text-muted)]">
+                {query || status !== "all"
+                  ? "Try clearing your search or switching the status filter."
+                  : "Share your partner referral code with guests to see their bookings appear here."}
+              </p>
+            </div>
+          )}
 
-      {/* Empty state */}
-      {!loading && !error && data && data.items.length === 0 && (
-        <div className="rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] px-6 py-12 text-center shadow-[var(--ph-shadow)]">
-          <span className="mx-auto grid size-12 place-items-center rounded-full bg-[var(--ph-surface-subtle)] text-[var(--ph-text-muted)]">
-            <CalendarClock size={24} aria-hidden="true" />
-          </span>
-          <h2 className="mt-4 text-[18px] font-bold text-[var(--ph-text)]">No bookings found</h2>
-          <p className="mx-auto mt-1 max-w-md text-[14px] text-[var(--ph-text-muted)]">
-            {query || status !== "all"
-              ? "Try clearing your search or switching the status filter."
-              : "Share your partner referral code with guests to see their bookings appear here."}
-          </p>
-        </div>
-      )}
-
-      {/* Results: Desktop table + Mobile stacked cards */}
-      {data && data.items.length > 0 && (
+          {/* Results: Desktop table + Mobile stacked cards */}
+          {data && data.items.length > 0 && (
         <>
           <div className="hidden overflow-hidden rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] shadow-[var(--ph-shadow)] md:block">
             <div className="overflow-x-auto">
@@ -351,6 +348,8 @@ export function PartnerBookingsPanel() {
           </ul>
         </>
       )}
+        </div>
+      </SkeletonReveal>
 
       {/* Booking detail modal */}
       {selected && (

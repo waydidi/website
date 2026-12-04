@@ -73,6 +73,23 @@ export function HeroServiceTabs({
   const isTransfer = activeTab === "transfer";
   const isHourly = activeTab === "hourly";
 
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, current: ServiceTab) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight" && event.key !== "Home" && event.key !== "End") {
+      return;
+    }
+    event.preventDefault();
+    const next: ServiceTab =
+      event.key === "Home"
+        ? "transfer"
+        : event.key === "End"
+          ? "hourly"
+          : current === "transfer"
+            ? "hourly"
+            : "transfer";
+    onSelect(next);
+    (next === "transfer" ? transferRef : hourlyRef).current?.focus();
+  };
+
   return (
     <div
       ref={containerRef}
@@ -83,7 +100,7 @@ export function HeroServiceTabs({
         ["--tabs-dur" as string]: "500ms",
         ["--tabs-ease" as string]: "cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      className="relative mb-4 inline-grid h-[46px] w-[min(276px,100%)] grid-cols-2 gap-1 rounded-[15px] bg-white p-1 text-[14px] font-medium text-slate-500 shadow-md shadow-orange-950/10 md:mb-7 md:inline-flex md:h-auto md:w-auto md:gap-1.5 md:rounded-[16px] md:p-1.5 md:text-[16px]/[22px] md:font-semibold lg:rounded-[15px] lg:p-1 lg:text-[15px]/[22px]"
+      className="relative mb-4 inline-grid h-[46px] w-[min(276px,100%)] grid-cols-2 gap-1 rounded-[15px] bg-white p-1 text-[14px] font-medium text-slate-600 shadow-md shadow-orange-950/10 md:mb-7 md:inline-flex md:h-auto md:w-auto md:gap-1.5 md:rounded-[16px] md:p-1.5 md:text-[16px]/[22px] md:font-semibold lg:rounded-[15px] lg:p-1 lg:text-[15px]/[22px]"
     >
       {/* transitions.dev Tabs sliding pill (0.5s smooth cubic-bezier slide) */}
       <span
@@ -95,10 +112,12 @@ export function HeroServiceTabs({
         ref={transferRef}
         role="tab"
         type="button"
+        tabIndex={isHourly ? -1 : 0}
         aria-selected={isTransfer}
         onClick={() => onSelect("transfer")}
-        className={`t-tab flex min-w-0 items-center justify-center gap-1.5 rounded-[12px] px-3 md:min-h-[42px] md:gap-2.5 md:rounded-[11px] md:px-5 lg:min-h-[38px] lg:gap-2 lg:px-4 ${
-          isTransfer ? "text-white" : "text-slate-600 hover:text-slate-900"
+        onKeyDown={(event) => handleKeyDown(event, "transfer")}
+        className={`t-tab flex min-w-0 items-center justify-center gap-1.5 rounded-[12px] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep md:min-h-[42px] md:gap-2.5 md:rounded-[11px] md:px-5 lg:min-h-[38px] lg:gap-2 lg:px-4 ${
+          isTransfer ? "font-semibold text-ink" : "text-slate-700 hover:text-ink"
         }`}
       >
         <CarFront className="size-[17px] shrink-0 md:size-[18px]" aria-hidden="true" />
@@ -108,10 +127,12 @@ export function HeroServiceTabs({
         ref={hourlyRef}
         role="tab"
         type="button"
+        tabIndex={isHourly ? 0 : -1}
         aria-selected={isHourly}
         onClick={() => onSelect("hourly")}
-        className={`t-tab flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[12px] px-3 md:min-h-[42px] md:gap-2.5 md:rounded-[11px] md:px-5 lg:min-h-[38px] lg:gap-2 lg:px-4 ${
-          isHourly ? "text-white" : "text-slate-600 hover:text-slate-900"
+        onKeyDown={(event) => handleKeyDown(event, "hourly")}
+        className={`t-tab flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[12px] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep md:min-h-[42px] md:gap-2.5 md:rounded-[11px] md:px-5 lg:min-h-[38px] lg:gap-2 lg:px-4 ${
+          isHourly ? "font-semibold text-ink" : "text-slate-700 hover:text-ink"
         }`}
       >
         <Clock3 className="size-[17px] shrink-0 md:size-[18px]" aria-hidden="true" />
