@@ -2,6 +2,7 @@
 
 import { AlertCircle, CheckCircle2, History, RefreshCw, Search, UserRound, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { PartnerListSkeleton, SkeletonReveal } from "@/components/ui/skeleton-reveal";
 import type { PartnerCustomerHistoryDto } from "@/lib/partner-hub";
 
 type HistoryResponse = {
@@ -128,35 +129,31 @@ export function PartnerHistoryPanel() {
         </div>
       )}
 
-      {/* Loading */}
-      {loading && !data && (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading customer history">
-          {[1, 2, 3].map((n) => (
-            <div
-              key={n}
-              className="h-32 animate-pulse rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)]"
-            />
-          ))}
-        </div>
-      )}
+      {/* Customer history wrapped in GPU-composited SkeletonReveal for zero layout jump */}
+      <SkeletonReveal
+        loading={loading && !data}
+        skeleton={<PartnerListSkeleton rows={3} tall />}
+        loadingLabel="Loading customer history…"
+        readyLabel="Customer history loaded"
+      >
+        <div>
+          {/* Empty */}
+          {!loading && !error && data && data.customers.length === 0 && (
+            <div className="rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] px-6 py-12 text-center shadow-[var(--ph-shadow)]">
+              <span className="mx-auto grid size-12 place-items-center rounded-full bg-[var(--ph-surface-subtle)] text-[var(--ph-text-muted)]">
+                <History size={24} aria-hidden="true" />
+              </span>
+              <h2 className="mt-4 text-[18px] font-bold text-[var(--ph-text)]">No customer history yet</h2>
+              <p className="mx-auto mt-1 max-w-md text-[14px] text-[var(--ph-text-muted)]">
+                {query
+                  ? "No customers match that search."
+                  : "Once your referred guests complete transfers, their history will appear here."}
+              </p>
+            </div>
+          )}
 
-      {/* Empty */}
-      {!loading && !error && data && data.customers.length === 0 && (
-        <div className="rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] px-6 py-12 text-center shadow-[var(--ph-shadow)]">
-          <span className="mx-auto grid size-12 place-items-center rounded-full bg-[var(--ph-surface-subtle)] text-[var(--ph-text-muted)]">
-            <History size={24} aria-hidden="true" />
-          </span>
-          <h2 className="mt-4 text-[18px] font-bold text-[var(--ph-text)]">No customer history yet</h2>
-          <p className="mx-auto mt-1 max-w-md text-[14px] text-[var(--ph-text-muted)]">
-            {query
-              ? "No customers match that search."
-              : "Once your referred guests complete transfers, their history will appear here."}
-          </p>
-        </div>
-      )}
-
-      {/* Customer history cards */}
-      {data && data.customers.length > 0 && (
+          {/* Customer history cards */}
+          {data && data.customers.length > 0 && (
         <ul className="grid gap-4">
           {data.customers.map((customer) => (
             <li
@@ -229,6 +226,8 @@ export function PartnerHistoryPanel() {
           ))}
         </ul>
       )}
+        </div>
+      </SkeletonReveal>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 import { parseMcpPrefill } from "@/lib/mcp/booking-link";
 import { bindFunnelCheckout, bookingFunnelId, useBookingFunnel } from "@/lib/booking-funnel-client";
-import { CheckoutSummary } from "./checkout-summary";
+import dynamic from "next/dynamic";
 
 import { addonsTotal, CHILD_SEAT_THB, EXCHANGE_STOP_THB, FERRY_HOTEL_THB } from "@/lib/addons";
 import { TIERS, tierDiscount, tierFreeAddons, type Tier } from "@/lib/member-tier-rules";
@@ -43,7 +43,6 @@ import {
 } from "@/components/ui/sheet";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { triggerPageLoading } from "@/components/page-transition-loader";
-import { BookingResultsMap, VehicleOption } from "@/components/booking-results-map";
 import { SkeletonReveal, VehicleResultsSkeleton } from "@/components/ui/skeleton-reveal";
 import {
   GoogleRoutePicker,
@@ -58,7 +57,6 @@ import {
 } from "@/lib/vehicle-catalog";
 import { cancellationConfig, cancellationFareMinor, displayCancellationOption, type CancellationConfig, type CancellationOption } from "@/lib/cancellation-options";
 import { recommendVehicles } from "@/lib/vehicle-recommendation";
-import { MultiCityForm } from "./multi-city-form";
 import { RouteStopChoice } from "./route-stop-choice";
 import { selectedRouteStopIds, toggleRouteStop, type RouteStopCard, type RouteStopSelection } from "@/lib/route-stop-selection";
 import { DateTimePicker } from "./date-time-picker";
@@ -66,14 +64,41 @@ import { DurationPicker } from "./duration-picker";
 import { transferVehicleListed } from "@/lib/vehicle-routes";
 import { isRideId, parseRideSearch, rideSearchKey, rideUrl, type RideSearch } from "@/lib/ride-search-rules";
 import { HeroServiceTabs } from "./hero-service-tabs";
-import { HourlyAreaMap } from "./hourly-area-map";
 const shortPlaceName = (v: string) => v.split(",")[0]?.trim() || v;
 import { HOURLY_AREAS, type HourlyArea } from "@/lib/hourly-areas-data";
 import { hourlyCityAt, HOURLY_VEHICLES } from "@/lib/hourly-policy";
 import { cityOfText } from "@/lib/hourly-area-match";
-import { BookingDetailsStep } from "./booking-details-step";
-import { FlightDetailsStep } from "./flight-details-step";
 import { BookingStepHeader } from "./booking-step-header";
+
+// Lazy-load post-search and secondary workflow bundles so the homepage hero hydrates faster.
+const BookingResultsMap = dynamic(
+  () => import("@/components/booking-results-map").then((mod) => mod.BookingResultsMap),
+  {
+    loading: () => (
+      <div className="mx-auto max-w-[1140px] px-4 py-6">
+        <VehicleResultsSkeleton count={4} />
+      </div>
+    ),
+  },
+);
+const VehicleOption = dynamic(
+  () => import("@/components/booking-results-map").then((mod) => mod.VehicleOption),
+);
+const CheckoutSummary = dynamic(
+  () => import("./checkout-summary").then((mod) => mod.CheckoutSummary),
+);
+const MultiCityForm = dynamic(
+  () => import("./multi-city-form").then((mod) => mod.MultiCityForm),
+);
+const HourlyAreaMap = dynamic(
+  () => import("./hourly-area-map").then((mod) => mod.HourlyAreaMap),
+);
+const BookingDetailsStep = dynamic(
+  () => import("./booking-details-step").then((mod) => mod.BookingDetailsStep),
+);
+const FlightDetailsStep = dynamic(
+  () => import("./flight-details-step").then((mod) => mod.FlightDetailsStep),
+);
 import { SiteHeader } from "@/components/site-header";
 import { useCurrency } from "@/components/use-currency";
 import { inclusionLines, type Inclusions } from "@/lib/route-inclusions";
@@ -1808,16 +1833,36 @@ export function BookingFlow({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0"
           >
-            <Image
-              src={hero?.image ?? "/hero-home.webp"}
-              alt=""
-              fill
-              priority
-              // The Worker has no Cloudflare Images binding, so the
-              // optimizer route would fail; serve the file as-is.
-              unoptimized
-              className={hero?.image ? "object-cover object-[65%_30%]" : "object-cover object-center lg:object-[50%_18%]"}
-            />
+            {hero?.image ? (
+              <Image
+                src={hero.image}
+                alt=""
+                fill
+                priority
+                // The Worker has no Cloudflare Images binding, so the
+                // optimizer route would fail; serve the file as-is.
+                unoptimized
+                className="object-cover object-[65%_30%]"
+              />
+            ) : (
+              <picture className="block h-full w-full">
+                <source
+                  media="(max-width: 767px)"
+                  srcSet="/hero-home-mobile.webp"
+                  type="image/webp"
+                />
+                {/* eslint-disable-next-line @next/next/no-img-element -- responsive static WebP pair (67KB mobile / 330KB desktop) */}
+                <img
+                  src="/hero-home.webp"
+                  alt=""
+                  width={2000}
+                  height={1334}
+                  fetchPriority="high"
+                  decoding="async"
+                  className="h-full w-full object-cover object-center lg:object-[50%_18%]"
+                />
+              </picture>
+            )}
             {/* City pages keep dark gradient scrims; homepage hero uses a top-and-bottom scrim for crisp contrast. */}
             {hero?.image ? (
               <>

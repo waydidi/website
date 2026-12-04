@@ -9,7 +9,7 @@ const useIsomorphicLayoutEffect = typeof window !== "undefined" ? useLayoutEffec
  * Pairs with `.t-skel` CSS tokens in `app/globals.css`.
  *
  * - While `loading` is true: displays the pulsing skeleton layer with `aria-busy="true"`.
- * - When `loading` flips to false: adds `.is-revealed` to cross-fade & un-blur into `children`.
+ * - When `loading` flips to false: adds `.is-revealed` to cross-fade on GPU compositor layers (`opacity` + `transform`) into `children`.
  * - On each new `cycleKey` or `loading` restart: applies `.is-resetting` for one frame to
  *   snap back cleanly to the pulsing skeleton without animating the reverse.
  */
@@ -112,6 +112,45 @@ export function VehicleResultsSkeleton({ count = 4 }: { count?: number }) {
               <div className="h-3 w-28 rounded-md bg-slate-100" />
             </div>
           </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Partner Hub skeleton cards styled with `--ph-*` theme tokens for light & dark mode. */
+export function PartnerListSkeleton({
+  rows = 3,
+  tall = false,
+}: {
+  rows?: number;
+  tall?: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      {Array.from({ length: rows }).map((_, index) => (
+        <div
+          key={index}
+          className={`rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] p-5 shadow-[var(--ph-shadow)] ${tall ? "space-y-4" : "space-y-3"}`}
+        >
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="h-4 w-36 rounded-md bg-[var(--ph-surface-subtle)]" />
+              <div className="h-3.5 w-60 max-w-full rounded-md bg-[var(--ph-surface-subtle)]" />
+            </div>
+            <div className="h-6 w-20 shrink-0 rounded-full bg-[var(--ph-surface-subtle)]" />
+          </div>
+          {tall ? (
+            <div className="space-y-2 rounded-xl border border-[var(--ph-border)] bg-[var(--ph-surface-subtle)]/60 p-3.5">
+              <div className="h-3.5 w-2/3 rounded-md bg-[var(--ph-surface-subtle)]" />
+              <div className="h-3 w-1/2 rounded-md bg-[var(--ph-surface-subtle)]" />
+            </div>
+          ) : (
+            <div className="flex items-center justify-between border-t border-[var(--ph-border)] pt-3">
+              <div className="h-3 w-32 rounded-md bg-[var(--ph-surface-subtle)]" />
+              <div className="h-4 w-16 rounded-md bg-[var(--ph-surface-subtle)]" />
+            </div>
+          )}
         </div>
       ))}
     </div>
