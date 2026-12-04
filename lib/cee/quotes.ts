@@ -77,7 +77,10 @@ export async function quoteTransfer(input: { pickup: string; dropoff: string; da
   const [from, to] = await Promise.all([findPlace(input.pickup), findPlace(input.dropoff)]);
   if (!from) return { ok: false, reason: `Could not find the pickup "${input.pickup}". Ask for the hotel name or full address.`, handover: false };
   if (!to) return { ok: false, reason: `Could not find the drop-off "${input.dropoff}". Ask for the hotel name or full address.`, handover: false };
-  const area = await matchPublishedArea({ lat: to.location!.latitude, lng: to.location!.longitude });
+  const area = await matchPublishedArea(
+    { lat: to.location!.latitude, lng: to.location!.longitude },
+    { lat: from.location!.latitude, lng: from.location!.longitude },
+  );
   if (!area || area.pricingType === "manual") return { ok: false, reason: "This destination needs a custom quote; hand over to staff.", handover: true };
   const route = await fetch("https://routes.googleapis.com/directions/v2:computeRoutes", {
     method: "POST", signal: AbortSignal.timeout(8000),
