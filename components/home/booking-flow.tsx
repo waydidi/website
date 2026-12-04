@@ -1506,7 +1506,7 @@ export function BookingFlow({
     return nextPrice > currentPrice ? { vehicle: next, delta: nextPrice - currentPrice } : null;
   }, [pricedVehicles, recommendations.upgrade, vehicle, chosenVehicle, quoteSummary]);
 
-  const mapView = stage === "vehicle" && ((serviceType === "transfer" && (!quoteRequest || demoRoute)) || Boolean(hourlyMap));
+  const mapView = stage === "vehicle" && (serviceType === "transfer" || Boolean(hourlyMap));
   const priceBar =
     mapView || stage === "flight" || stage === "details" || stage === "payment" ? null : stage === "vehicle"
       ? {
@@ -2115,10 +2115,10 @@ export function BookingFlow({
       {/* Keyed by stage so each step fades in rather than swapping abruptly. */}
       <div key={stage} className="animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none">
       {stage === "vehicle" && (
-        (serviceType === "transfer" && (!quoteRequest || demoRoute)) || hourlyMap ? <BookingResultsMap
+        serviceType === "transfer" || hourlyMap ? <BookingResultsMap
           area={hourlyMap}
           hourly={serviceType === "hourly" ? { hours: hourlyQuote?.bookedHours ?? booking.bookedHours, itinerary: hourlyQuote?.area.name ?? hourlyMap?.name ?? hourlyArea, serviceArea: hourlyQuote?.serviceArea ?? hourlyMap?.name ?? hourlyArea, overtimeRate: hourlyQuote?.prices[chosenVehicle.id]?.extraHourRate ?? 0, averageDurationMinutes: hourlyQuote?.averageDurationMinutes } : undefined}
-          quoteRequest={serviceType === "hourly" && quoteRequest}
+          quoteRequest={quoteRequest}
           quoteRequestNote={hourlyRequestNote}
           pickup={booking.pickup}
           dropoff={hourlyMap ? (booking.dropoff.trim() || booking.pickup) : booking.dropoff}
@@ -2132,7 +2132,7 @@ export function BookingFlow({
           returnTime={returnTime}
           returnTrip={hourlyMap ? false : returnTrip}
           priceBreakdown={quoteSummary?.prices}
-          checkoutReady={serviceType === "hourly" ? Boolean(hourlyQuote) || quoteRequest : !returnTrip || Boolean(returnFareQuote && quoteSummary)}
+          checkoutReady={serviceType === "hourly" ? Boolean(hourlyQuote) || quoteRequest : quoteRequest || !returnTrip || Boolean(returnFareQuote && quoteSummary)}
           loading={serviceType === "hourly" ? loading : routeLoading}
           searchCycle={searchCycle}
           error={pricingMessage}

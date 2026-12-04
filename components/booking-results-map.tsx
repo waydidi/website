@@ -280,7 +280,7 @@ export function BookingResultsMap(props: Props) {
   const luggage = props.luggage ?? Math.min(2, passengers);
   const { currency, money, thb } = useCurrency();
 
-  const ready = Boolean(props.quote || (props.area && props.checkoutReady !== false));
+  const ready = Boolean(props.quote || props.quoteRequest || (props.area && props.checkoutReady !== false));
   const priceReady = ready && !props.loading && props.checkoutReady !== false && (props.quoteRequest || selected?.price !== null);
   const showSkeleton = !props.error && !props.quoteRequest && (!ready || props.loading || props.checkoutReady === false);
   const disabled = !ready || props.loading || !selected || selected.fits === false || props.checkoutReady === false || (!props.quoteRequest && selected.price === null);
@@ -464,6 +464,15 @@ export function BookingResultsMap(props: Props) {
             <div className="mb-3 flex items-center gap-3 rounded-xl border border-[#E6E4DF] bg-white px-4 py-3 text-xs text-ink">
               <WaydidiBirdLoader size={28} label="Calculating route" />
               <span className="font-medium">Calculating your route and live prices…</span>
+            </div>
+          )}
+
+          {props.quoteRequest && !props.hourly && (
+            <div className="mb-3 rounded-xl border border-orange-200 bg-brand-wash p-3.5 text-xs text-ink">
+              <strong className="block text-[14px] font-bold">Live pricing isn&apos;t connected yet.</strong>
+              <p className="mt-1 text-slate-700">
+                Choose your vehicle and add your details. We&apos;ll confirm the exact price with you before anything is charged.
+              </p>
             </div>
           )}
 
