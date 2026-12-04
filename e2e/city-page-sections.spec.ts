@@ -18,9 +18,9 @@ test("every city page keeps its hero and footer and gets the sections, in Daytri
     await expect(page.locator("footer").last(), `${href} keeps the footer`).toBeVisible();
     const headings = await outsideHeadings(page);
     // Sections that every city has, in order; the two route sections and the route link lists appear only for cities with routes.
-    const order = [/^Popular routes from /, /^Popular routes to /, /^Why book with Waydidi$/, /^Go anywhere\. Ask us on WhatsApp\.$/, /^Explore more of Thailand$/, /^All routes to /, /^All routes from /, /^Frequently Asked Questions$/];
+    const order = [/^Popular routes from /, /^Popular routes to /, /^Top sightseeing day trips$/, /^Why book with Waydidi$/, /^Go anywhere\. Ask us on WhatsApp\.$/, /^Explore more of Thailand$/, /^All routes to /, /^All routes from /, /^Frequently Asked Questions$/];
     const positions = order.map((pattern) => headings.findIndex((text) => pattern.test(text)));
-    for (const [required, pattern] of [[true, order[2]], [true, order[3]], [true, order[4]], [true, order[7]]] as const) expect(headings.some((text) => (pattern as RegExp).test(text)), `${href}: ${pattern}`).toBe(required);
+    for (const [required, pattern] of [[true, order[2]], [true, order[3]], [true, order[4]], [true, order[5]], [true, order[8]]] as const) expect(headings.some((text) => (pattern as RegExp).test(text)), `${href}: ${pattern}`).toBe(required);
     const present = positions.filter((position) => position >= 0);
     expect(present, `${href} lists its sections in Daytrip's order`).toEqual([...present].sort((a, b) => a - b));
     expect(headings.length, `${href} has no unexpected sections`).toBe(present.length);

@@ -653,3 +653,11 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   .t-input { animation: none !important; transform: none !important; }
   .waydidi-bird-loader, .waydidi-bird-loader-wrap, .waydidi-progress-bar { animation: none !important; }
 }
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
