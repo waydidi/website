@@ -13,6 +13,7 @@ import { FleetSection } from "./fleet-section";
 import { HomeTagline } from "./tagline";
 import { TransferPartners } from "./transfer-partners";
 import { DealsSection } from "./deals-section";
+import { TripadvisorReviewsBar } from "./tripadvisor-reviews";
 
 // The booking flow is interactive and owns the page; the marketing sections
 // below it render on the server and are handed in as children, so they ship
@@ -24,7 +25,7 @@ export function HomeContent({ locale, children }: { locale: Locale; children?: R
   return (
     <BookingFlow locale={locale} messages={messages} multiCity={multiCityEnabled()}>
       {children}
-      <HomeTagline locale={locale} />
+      <TripadvisorReviewsBar />
       <HowItWorks />
       {/* Hidden for now: "Where Waydidi takes you" map. */}
       {SHOW_MAP && <ThailandDestinationMap />}
@@ -33,6 +34,7 @@ export function HomeContent({ locale, children }: { locale: Locale; children?: R
       <TransferPartners />
       <DealsSection />
       <HomeFaq />
+      <HomeTagline locale={locale} />
       <TransferLinks />
       <WaydidiFooter locale={locale} />
     </BookingFlow>
