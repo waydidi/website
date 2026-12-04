@@ -3,7 +3,6 @@
 import {
   Building2,
   CalendarClock,
-  ExternalLink,
   History,
   Menu,
   Moon,
@@ -15,6 +14,7 @@ import {
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState, type ReactNode } from "react";
+import { PartnerSignOutButton } from "@/components/partner-hub/partner-sign-out-button";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import type { PartnerMeDto } from "@/lib/partner-hub";
 import { usePartnerTheme } from "./partner-theme-provider";
@@ -116,13 +116,7 @@ export function PartnerHubShell({
         <p className="px-1 text-[11px] leading-4 text-[var(--ph-text-muted)]">
           Auto schedule (Bangkok): 06:01–18:00 Light · 18:01–06:00 Dark
         </p>
-        <Link
-          href="/account"
-          className="flex min-h-tap items-center justify-between rounded-xl px-3 text-[13px] font-semibold text-[var(--ph-text-muted)] transition hover:bg-[var(--ph-surface-subtle)] hover:text-[var(--ph-text)]"
-        >
-          <span>Account &amp; sign out</span>
-          <ExternalLink size={14} aria-hidden="true" />
-        </Link>
+        <PartnerSignOutButton />
       </div>
     </div>
   );

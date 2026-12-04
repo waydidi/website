@@ -1,9 +1,15 @@
 import { env } from "cloudflare:workers";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
+import { redirect } from "next/navigation";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { bookings, partnerBookings, partnerProfiles } from "@/db/schema";
-import { customerFromRequest, requireCustomer, type Customer } from "@/lib/customer-auth";
+import {
+  currentPartnerSession,
+  partnerSessionFromRequest,
+  type PartnerProfileRow,
+} from "@/lib/partner-hub-auth";
+import { hashPartnerPassword, partnerSignInUrl } from "@/lib/partner-hub-auth-rules";
 import { ensurePartnerHubTables } from "@/lib/partner-hub-db";
 import {
   NO_STORE_HEADERS,
@@ -26,13 +32,14 @@ import {
 } from "@/lib/partner-hub-rules";
 import { sha256 } from "@/lib/security";
 
-export type PartnerProfileRow = typeof partnerProfiles.$inferSelect;
+export type { PartnerProfileRow };
 
 export type PartnerMeDto = {
   id: string;
   businessName: string;
   contactName: string;
   email: string;
+  username: string | null;
   category: PartnerCategory;
   address: string;
   phone: string;
@@ -96,12 +103,13 @@ export type PartnerCustomerHistoryDto = {
 
 const bangkokToday = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
 
-export function toPartnerMeDto(partner: PartnerProfileRow): PartnerMeDto {
+export function toPartnerMeDto(partner: PartnerProfileRow, username: string | null = null): PartnerMeDto {
   return {
     id: partner.id,
     businessName: partner.businessName,
     contactName: partner.contactName,
     email: partner.email,
+    username,
     category: partner.category as PartnerCategory,
     address: partner.address,
     phone: partner.phone,
@@ -113,46 +121,8 @@ export function toPartnerMeDto(partner: PartnerProfileRow): PartnerMeDto {
   };
 }
 
-/**
- * Resolve the partner record strictly from the verified customer session.
- * Never accepts partnerId from client input.
- */
-export async function resolvePartnerForCustomer(customer: Customer | null): Promise<{
-  partner: PartnerProfileRow;
-  isApproved: boolean;
-} | null> {
-  if (!customer) return null;
-  await ensurePartnerHubTables();
-  const db = getDb();
-  const emailLower = customer.email.trim().toLowerCase();
-
-  const rows = await db
-    .select()
-    .from(partnerProfiles)
-    .where(sql`${partnerProfiles.customerId} = ${customer.id} OR lower(${partnerProfiles.email}) = ${emailLower}`)
-    .orderBy(
-      sql`CASE ${partnerProfiles.status} WHEN 'approved' THEN 0 WHEN 'pending' THEN 1 WHEN 'paused' THEN 2 ELSE 3 END`,
-      desc(partnerProfiles.createdAt),
-    )
-    .limit(1);
-
-  const partner = rows[0];
-  if (!partner) return null;
-
-  // Bind approved partner row to verified customer.id on first login.
-  if (partner.status === "approved" && !partner.customerId) {
-    await db
-      .update(partnerProfiles)
-      .set({ customerId: customer.id, updatedAt: new Date().toISOString() })
-      .where(and(eq(partnerProfiles.id, partner.id), sql`${partnerProfiles.customerId} IS NULL`))
-      .catch(() => undefined);
-  }
-
-  return { partner, isApproved: partner.status === "approved" };
-}
-
 export type PartnerSessionResult =
-  | { ok: true; customer: Customer; sessionId: string; partner: PartnerProfileRow }
+  | { ok: true; actorId: string; sessionId: string; partner: PartnerProfileRow; username: string | null }
   | { ok: false; response: NextResponse };
 
 /**
@@ -160,7 +130,7 @@ export type PartnerSessionResult =
  * Returns 401 when unauthenticated, 403 when not an approved partner.
  */
 export async function requirePartnerSession(request: Request): Promise<PartnerSessionResult> {
-  const session = await customerFromRequest(request);
+  const session = await partnerSessionFromRequest(request);
   if (!session) {
     return {
       ok: false,
@@ -170,14 +140,13 @@ export async function requirePartnerSession(request: Request): Promise<PartnerSe
       ),
     };
   }
-  const resolved = await resolvePartnerForCustomer(session.customer);
-  if (!resolved || !resolved.isApproved) {
+  if (session.partner.status !== "approved") {
     return {
       ok: false,
       response: NextResponse.json(
         {
           error: "Approved partner access required.",
-          partnerStatus: resolved?.partner.status ?? null,
+          partnerStatus: session.partner.status,
         },
         { status: 403, headers: NO_STORE_HEADERS },
       ),
@@ -185,23 +154,25 @@ export async function requirePartnerSession(request: Request): Promise<PartnerSe
   }
   return {
     ok: true,
-    customer: session.customer,
+    actorId: session.partner.id,
     sessionId: session.sessionId,
-    partner: resolved.partner,
+    partner: session.partner,
+    username: session.username,
   };
 }
 
 /**
- * Server Component helper for `app/partner/hub/layout.tsx`.
- * Redirects unauthenticated visitors to sign-in; returns partner + approval state.
+ * Server Component helper for `app/partner/hub/layout.tsx` and child pages.
+ * Redirects unauthenticated visitors to the dedicated Business Partner sign-in page.
  */
 export async function requirePartnerForPage(returnTo = "/partner/hub") {
-  const customer = await requireCustomer(returnTo);
-  const resolved = await resolvePartnerForCustomer(customer);
+  const session = await currentPartnerSession();
+  if (!session) {
+    redirect(partnerSignInUrl(returnTo));
+  }
   return {
-    customer,
-    partner: resolved ? toPartnerMeDto(resolved.partner) : null,
-    isApproved: resolved?.isApproved ?? false,
+    partner: toPartnerMeDto(session.partner, session.username),
+    isApproved: session.partner.status === "approved",
   };
 }
 
@@ -243,29 +214,78 @@ export async function createPartnerApplication(
     };
   }
 
+  if (input.username) {
+    const clash = await env.DB
+      .prepare("SELECT 1 FROM partner_credentials WHERE lower(username) = ? LIMIT 1")
+      .bind(input.username.toLowerCase())
+      .first();
+    if (clash) {
+      return {
+        ok: false,
+        status: 409,
+        reason: "That partner ID is already in use. Please choose another one.",
+      };
+    }
+  }
+
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const referralCode = await generateUniqueReferralCode(input.businessName);
+  const passwordHash = input.password ? await hashPartnerPassword(input.password) : null;
 
-  await getDb().insert(partnerProfiles).values({
-    id,
-    customerId: null,
-    email: emailLower,
-    businessName: input.businessName,
-    contactName: input.contactName,
-    category: input.category,
-    address: input.address,
-    phone: input.phone,
-    status: "pending", // Server-enforced; never auto-approved.
-    commissionPercent: PARTNER_DEFAULT_COMMISSION_PERCENT,
-    discountPercent: PARTNER_DEFAULT_DISCOUNT_PERCENT,
-    referralCode,
-    storefrontId: null,
-    decidedAt: null,
-    decidedBy: null,
-    createdAt: now,
-    updatedAt: now,
-  });
+  if (passwordHash) {
+    await env.DB.batch([
+      env.DB
+        .prepare(
+          `INSERT INTO partner_profiles (
+             id, customer_id, email, business_name, contact_name, category, address, phone,
+             status, commission_percent, discount_percent, referral_code, storefront_id,
+             decided_at, decided_by, created_at, updated_at
+           ) VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, NULL, NULL, NULL, ?, ?)`,
+        )
+        .bind(
+          id,
+          emailLower,
+          input.businessName,
+          input.contactName,
+          input.category,
+          input.address,
+          input.phone,
+          PARTNER_DEFAULT_COMMISSION_PERCENT,
+          PARTNER_DEFAULT_DISCOUNT_PERCENT,
+          referralCode,
+          now,
+          now,
+        ),
+      env.DB
+        .prepare(
+          `INSERT INTO partner_credentials (
+             partner_id, username, password_hash, password_updated_at, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?)`,
+        )
+        .bind(id, input.username ?? null, passwordHash, now, now, now),
+    ]);
+  } else {
+    await getDb().insert(partnerProfiles).values({
+      id,
+      customerId: null,
+      email: emailLower,
+      businessName: input.businessName,
+      contactName: input.contactName,
+      category: input.category,
+      address: input.address,
+      phone: input.phone,
+      status: "pending", // Server-enforced; never auto-approved.
+      commissionPercent: PARTNER_DEFAULT_COMMISSION_PERCENT,
+      discountPercent: PARTNER_DEFAULT_DISCOUNT_PERCENT,
+      referralCode,
+      storefrontId: null,
+      decidedAt: null,
+      decidedBy: null,
+      createdAt: now,
+      updatedAt: now,
+    });
+  }
 
   return { ok: true, applicationId: id };
 }

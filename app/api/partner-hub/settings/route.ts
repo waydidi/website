@@ -50,6 +50,6 @@ export async function PATCH(request: Request) {
     return NextResponse.json(formatZodError(parsed.error), { status: 400, headers: NO_STORE_HEADERS });
   }
 
-  const updated = await updatePartnerSettings(auth.partner, auth.customer.id, parsed.data);
+  const updated = await updatePartnerSettings(auth.partner, auth.actorId, parsed.data);
   return NextResponse.json(updated, { headers: NO_STORE_HEADERS });
 }

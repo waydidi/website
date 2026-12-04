@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, CheckCircle2, LoaderCircle, Store } from "lucide-react";
+import { Building2, CheckCircle2, Eye, EyeOff, LoaderCircle, Store } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { useTurnstile } from "@/components/use-turnstile";
@@ -11,7 +11,9 @@ const CATEGORY_OPTIONS: { value: PartnerCategory; label: string; hint: string; I
   { value: "store", label: "Store", hint: "Local shops, tour desks, and retail partners", Icon: Store },
 ];
 
-type FieldErrors = Partial<Record<"businessName" | "contactName" | "email" | "phone" | "address" | "category" | "agree", string>>;
+type FieldErrors = Partial<
+  Record<"businessName" | "contactName" | "email" | "phone" | "address" | "category" | "password" | "agree", string>
+>;
 
 /** Partner Hub application form on waydidi.com/partners -> POST /api/partner-hub/apply. */
 export function PartnerApplyForm({ initialCategory = "hotel" }: { initialCategory?: PartnerCategory }) {
@@ -21,10 +23,12 @@ export function PartnerApplyForm({ initialCategory = "hotel" }: { initialCategor
     email: "",
     phone: "",
     address: "",
+    password: "",
     category: initialCategory as PartnerCategory,
     agree: false,
     company: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -56,6 +60,7 @@ export function PartnerApplyForm({ initialCategory = "hotel" }: { initialCategor
           phone: f.phone,
           address: f.address,
           category: f.category,
+          ...(f.password ? { password: f.password } : {}),
           agree: f.agree,
           turnstileToken,
           company: f.company,
@@ -93,14 +98,14 @@ export function PartnerApplyForm({ initialCategory = "hotel" }: { initialCategor
         <h3 className="mt-4 text-[22px] font-black tracking-[-.02em] text-plum">Application received</h3>
         <p className="mx-auto mt-2 max-w-md text-[15px] leading-6 text-slate-600">
           Our partnerships team reviews every Hotel and Store application manually and replies within 1 business day.
-          Once approved, sign in with <strong className="text-plum">{f.email}</strong> to open your Partner Hub.
+          Once approved, sign in with <strong className="text-plum">{f.email}</strong> and your Partner Hub password.
         </p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
           <Link
-            href="/partner/hub"
+            href="/partner/sign-in"
             className="inline-flex min-h-tap items-center justify-center rounded-full bg-brand px-6 text-[15px] font-bold text-ink transition hover:bg-brand-hover"
           >
-            Go to Partner Hub
+            Partner sign in
           </Link>
         </div>
       </div>
@@ -249,6 +254,36 @@ export function PartnerApplyForm({ initialCategory = "hotel" }: { initialCategor
         {fieldErrors.address && (
           <span role="alert" className="text-[13px] font-semibold text-danger">
             {fieldErrors.address}
+          </span>
+        )}
+      </label>
+
+      <label className={`${labelCls} sm:col-span-2`}>
+        Partner Hub password
+        <span className="relative flex items-center">
+          <input
+            required
+            type={showPassword ? "text" : "password"}
+            autoComplete="new-password"
+            value={f.password}
+            onChange={set("password")}
+            minLength={8}
+            maxLength={200}
+            className={`${inputCls} pr-11`}
+            placeholder="At least 8 characters (used to sign in once approved)"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((prev) => !prev)}
+            aria-label={showPassword ? "Hide password" : "Show password"}
+            className="absolute right-2 grid size-8 place-items-center rounded-md text-slate-500 transition hover:text-plum"
+          >
+            {showPassword ? <EyeOff size={17} aria-hidden="true" /> : <Eye size={17} aria-hidden="true" />}
+          </button>
+        </span>
+        {fieldErrors.password && (
+          <span role="alert" className="text-[13px] font-semibold text-danger">
+            {fieldErrors.password}
           </span>
         )}
       </label>

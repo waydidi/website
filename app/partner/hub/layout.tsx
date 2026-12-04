@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { PartnerHubShell } from "@/components/partner-hub/partner-hub-shell";
+import { PartnerSignOutButton } from "@/components/partner-hub/partner-sign-out-button";
 import { PartnerThemeProvider } from "@/components/partner-hub/partner-theme-provider";
 import { requirePartnerForPage } from "@/lib/partner-hub";
 import { formatBangkokClock, getPartnerThemeForTime } from "@/lib/partner-theme";
@@ -15,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 export default async function PartnerHubLayout({ children }: { children: ReactNode }) {
-  const { customer, partner, isApproved } = await requirePartnerForPage("/partner/hub");
+  const { partner, isApproved } = await requirePartnerForPage("/partner/hub");
   const now = new Date();
   const initialTheme = getPartnerThemeForTime(now);
   const initialClock = formatBangkokClock(now);
@@ -39,7 +40,7 @@ export default async function PartnerHubLayout({ children }: { children: ReactNo
               Partner Hub access required
             </h1>
             <p className="mt-2 text-[14px] leading-6 text-[var(--ph-text-muted)]">
-              Signed in as <strong className="text-[var(--ph-text)]">{customer.email}</strong>. {statusText}
+              Signed in as <strong className="text-[var(--ph-text)]">{partner?.email ?? "partner"}</strong>. {statusText}
             </p>
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Link
@@ -48,12 +49,7 @@ export default async function PartnerHubLayout({ children }: { children: ReactNo
               >
                 Become our partner
               </Link>
-              <Link
-                href="/account"
-                className="inline-flex min-h-tap items-center justify-center rounded-full border border-[var(--ph-border)] px-5 text-[14px] font-bold text-[var(--ph-text)]"
-              >
-                Switch account
-              </Link>
+              <PartnerSignOutButton label="Switch account" variant="pill" />
             </div>
           </div>
         </main>
