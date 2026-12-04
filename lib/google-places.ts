@@ -142,3 +142,68 @@ export async function resolveGooglePlaceId(text: string): Promise<string | null>
     return result.suggestions[0]?.placePrediction?.placeId ?? null;
   } catch { return null; }
 }
+
+export type PlaceSuggestionItem = {
+  placeId: string;
+  mainText: string;
+  secondaryText: string;
+  fullText: string;
+  resolve: () => Promise<SelectedPlace | null>;
+};
+
+/** Fetch live Google Places suggestions for custom picker UIs (e.g. mobile bottom sheet). */
+export async function fetchPlaceSuggestions(
+  text: string,
+  bounds?: PlaceBounds | null,
+): Promise<PlaceSuggestionItem[]> {
+  if (text.trim().length < 2 || !(await loadMaps())) return [];
+  try {
+    const places = window.google.maps.places as Places;
+    const result = await bounded(
+      places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+        input: text.trim(),
+        includedRegionCodes: ["th"],
+        ...(bounds ? { locationBias: bounds } : {}),
+      }),
+      10000,
+    );
+    return result.suggestions.flatMap((s) => {
+      const pred = s.placePrediction;
+      if (!pred) return [];
+      const fullText = pred.text.toString();
+      const comma = fullText.indexOf(",");
+      const mainText = comma > 0 ? fullText.slice(0, comma).trim() : fullText;
+      const secondaryText = comma > 0 ? fullText.slice(comma + 1).trim() : "Thailand";
+      return [{
+        placeId: pred.placeId,
+        mainText,
+        secondaryText,
+        fullText,
+        resolve: async () => {
+          try {
+            const place = pred.toPlace();
+            await bounded(place.fetchFields({ fields: ["id", "displayName", "formattedAddress", "location"] }), 12000);
+            const name = place.displayName ?? "", formatted = place.formattedAddress ?? "";
+            const address = name && formatted && !formatted.startsWith(name) ? `${name}, ${formatted}` : formatted || name || fullText;
+            return {
+              placeId: place.id || pred.placeId,
+              address,
+              location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null,
+            };
+          } catch {
+            return { placeId: pred.placeId, address: fullText, location: null };
+          }
+        },
+      }];
+    });
+  } catch {
+    return [];
+  }
+}
+
+/** Resolve a preset destination name into a full SelectedPlace (placeId + lat/lng). */
+export async function resolveQueryPlace(query: string): Promise<SelectedPlace | null> {
+  const suggestions = await fetchPlaceSuggestions(query);
+  if (!suggestions.length) return null;
+  return suggestions[0].resolve();
+}
