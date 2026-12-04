@@ -22,6 +22,7 @@ test("account page sends signed-out visitors to sign in", async ({ page }) => {
 
 test("meet and greet page shows BKK and DMK meeting points and airport switcher", async ({ page }) => {
   await page.goto("/meet-and-greet");
+  await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Meet & Greet");
   await expect(page.getByRole("tab", { name: /BKK/ })).toHaveAttribute("aria-selected", "true");
   await expect(page.locator("#airport-panel-bkk")).toContainText("Gate 3");
