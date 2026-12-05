@@ -33,11 +33,20 @@ test("hourly operations review retains the map and selectable vehicles without f
   assert.match(html, /disabled=""[^>]*aria-pressed="false"/);
 });
 
-test("priced hourly results keep actual fares and expiry policy", () => {
+test("priced hourly results keep actual fares, expiry policy, and omit FREE Cancellation banner", () => {
   const html = render({});
   assert.match(html, /1,800/);
   assert.match(html, /Price held for 30 minutes/);
-  assert.doesNotMatch(html, /Quote on request|On request/);
+  assert.doesNotMatch(html, /Quote on request|On request|FREE Cancellation/);
+});
+
+test("unchecking a vehicle leaves no vehicle selected, shows dash total, keeps vehicle fares visible, and disables continue CTA", () => {
+  const html = render({ selectedVehicle: "" });
+  assert.match(html, /1,800/);
+  assert.doesNotMatch(html, /aria-pressed="true"/);
+  assert.match(html, />—</);
+  const cta = html.match(/<button[^>]*>Select a vehicle<\/button>/)?.[0] ?? "";
+  assert.match(cta, /disabled=""/);
 });
 
 test("an area alone cannot allow continuing without a quote or review authorization", () => {

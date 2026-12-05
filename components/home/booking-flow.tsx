@@ -68,6 +68,7 @@ const shortPlaceName = (v: string) => v.split(",")[0]?.trim() || v;
 import { HOURLY_AREAS, type HourlyArea } from "@/lib/hourly-areas-data";
 import { hourlyCityAt, HOURLY_VEHICLES } from "@/lib/hourly-policy";
 import { cityOfText } from "@/lib/hourly-area-match";
+import { decodePolyline } from "@/lib/polyline";
 import { BookingStepHeader } from "./booking-step-header";
 
 // Lazy-load post-search and secondary workflow bundles so the homepage hero hydrates faster.
@@ -870,13 +871,14 @@ export function BookingFlow({
     setHourlyRequestSubmitted(false);
     hourlyRequestId.current = "";
   }, [booking, vehicle, hourlyArea, hourlyRequestNote]);
+  const hasSelectedVehicle = Boolean(vehicle && pricedVehicles.some((item) => item.id === vehicle));
   const chosenVehicle = useMemo(
     () =>
       pricedVehicles.find((item) => item.id === vehicle) ?? pricedVehicles[0],
     [vehicle, pricedVehicles],
   );
   useEffect(() => {
-    if (!pricedVehicles.some((item) => item.id === vehicle)) {
+    if (vehicle && !pricedVehicles.some((item) => item.id === vehicle)) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- unavailable hourly cars cannot remain selected
       setVehicle((pricedVehicles.find((item) => item.fits) ?? pricedVehicles[0]).id);
     }
@@ -1018,9 +1020,11 @@ export function BookingFlow({
   // When the group outgrows the chosen vehicle, move to the smallest one that fits.
   const fitVehicleToGroup = (passengers: number, bags: number) =>
     setVehicle((current) =>
-      vehicleFits(current as VehicleId, passengers, bags)
-        ? current
-        : smallestFittingVehicle(passengers, bags) ?? current,
+      !current
+        ? ""
+        : vehicleFits(current as VehicleId, passengers, bags)
+          ? current
+          : smallestFittingVehicle(passengers, bags) ?? current,
     );
   const changeAdults = (value: number) => {
     const adults = Math.max(1, value);
@@ -1487,7 +1491,7 @@ export function BookingFlow({
   // otherwise sits below the whole form. Each step's own rules decide when its
   // button is enabled, so the bar can never skip one.
   const hasPrice = !quoteRequest && (serviceType === "transfer" ? Boolean(fareQuote) : Boolean(hourlyQuote));
-  const priceText = quoteRequest ? "Quote on request" : hasPrice ? money(payable) : "—";
+  const priceText = stage === "vehicle" && !hasSelectedVehicle ? "—" : quoteRequest ? "Quote on request" : hasPrice ? money(payable) : "—";
   useEffect(() => {
     if (!returnToTripEdit || peopleOpen || dateOpen) return;
     // A picker opened from the edit popup has closed: show the popup again.
@@ -1536,14 +1540,85 @@ export function BookingFlow({
     return nextPrice > currentPrice ? { vehicle: next, delta: nextPrice - currentPrice } : null;
   }, [pricedVehicles, recommendations.upgrade, vehicle, chosenVehicle, quoteSummary]);
 
+  const computedRouteKey =
+    stage !== "search" && serviceType === "transfer" && !routeLoading && !fareQuote?.encodedPolyline
+      ? JSON.stringify([
+          routeInfo?.pickupPlaceId ?? "",
+          routeInfo?.dropoffPlaceId ?? "",
+          booking.pickup.trim(),
+          booking.dropoff.trim(),
+        ])
+      : "";
+  const [computedRoute, setComputedRoute] = useState<{
+    key: string;
+    quote: Pick<FareQuote, "distanceMeters" | "durationSeconds" | "encodedPolyline" | "pickup" | "dropoff"> | null;
+  }>({ key: "", quote: null });
+  useEffect(() => {
+    if (!computedRouteKey) return;
+    const origin = routeInfo?.pickupPlaceId
+      ? { placeId: routeInfo.pickupPlaceId }
+      : booking.pickup.trim().length >= 3
+        ? { address: booking.pickup.trim() }
+        : null;
+    const destination = routeInfo?.dropoffPlaceId
+      ? { placeId: routeInfo.dropoffPlaceId }
+      : booking.dropoff.trim().length >= 3
+        ? { address: booking.dropoff.trim() }
+        : null;
+    if (!origin || !destination) return;
+    const controller = new AbortController();
+    fetch("/api/routes/compute", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ origin, destination }),
+      signal: controller.signal,
+      cache: "no-store",
+    })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { distanceMeters?: number; durationSeconds?: number; encodedPolyline?: string } | null) => {
+        if (controller.signal.aborted || !data?.encodedPolyline) return;
+        const points = decodePolyline(data.encodedPolyline);
+        if (points.length < 2) return;
+        const [startLat, startLng] = points[0];
+        const [endLat, endLng] = points[points.length - 1];
+        setComputedRoute({
+          key: computedRouteKey,
+          quote: {
+            distanceMeters: Number(data.distanceMeters ?? 0),
+            durationSeconds: Number(data.durationSeconds ?? 0),
+            encodedPolyline: data.encodedPolyline,
+            pickup: { latitude: startLat, longitude: startLng },
+            dropoff: { latitude: endLat, longitude: endLng },
+          },
+        });
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [computedRouteKey, routeInfo?.pickupPlaceId, routeInfo?.dropoffPlaceId, booking.pickup, booking.dropoff]);
+  const fallbackMapRoute = computedRoute.key === computedRouteKey ? computedRoute.quote : null;
+  const effectiveMapQuote = useMemo(() => {
+    if (fareQuote) {
+      return !fareQuote.encodedPolyline && fallbackMapRoute?.encodedPolyline
+        ? { ...fareQuote, encodedPolyline: fallbackMapRoute.encodedPolyline }
+        : fareQuote;
+    }
+    return fallbackMapRoute;
+  }, [fareQuote, fallbackMapRoute]);
+
   const mapView = stage === "vehicle" && (serviceType === "transfer" || Boolean(hourlyMap));
   const priceBar =
     mapView || stage === "flight" || stage === "details" || stage === "payment" ? null : stage === "vehicle"
       ? {
-          label: chosenVehicle.name,
-          action: quoteRequest ? "Request a quote" : isAirportOrigin ? "Next: Add flight details" : "Next: Passenger details",
-          onClick: () => goToStage(isAirportOrigin ? "flight" : "details"),
-          disabled: !chosenVehicle.fits
+          label: hasSelectedVehicle ? chosenVehicle.name : "Select a vehicle",
+          action: !hasSelectedVehicle
+            ? "Select a vehicle"
+            : quoteRequest
+              ? "Request a quote"
+              : isAirportOrigin
+                ? "Next: Add flight details"
+                : "Next: Passenger details",
+          onClick: () => { if (hasSelectedVehicle) goToStage(isAirportOrigin ? "flight" : "details"); },
+          disabled: !hasSelectedVehicle || !chosenVehicle.fits
             ? true
             : quoteRequest
             ? false
@@ -1822,10 +1897,10 @@ export function BookingFlow({
         {stage === "search" ? (
           <SiteHeader overlay />
         ) : (
-          <header className="relative z-40 h-[54px] w-full bg-brand text-ink sm:h-[60px]">
-            <div className="mx-auto flex h-full w-full max-w-[1140px] items-center justify-between px-3.5 sm:px-6">
-              <Link href="/" className="inline-flex text-white" aria-label={t("nav.home")}>
-                <WaydidiLogo className="h-[41px] w-auto sm:h-[43px] sm:w-[118px]" />
+          <header className="relative z-40 h-[70px] w-full bg-brand text-ink sm:h-[76px]">
+            <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between px-5">
+              <Link href="/" className="inline-flex shrink-0 text-white" aria-label={t("nav.home")}>
+                <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
               </Link>
             </div>
           </header>
@@ -2221,7 +2296,7 @@ export function BookingFlow({
           time={booking.time}
           vehicles={pricedVehicles.map(v=>({...v,bestForYou:v.id===recommendations.best}))}
           selectedVehicle={vehicle}
-          quote={hourlyMap ? null : fareQuote}
+          quote={hourlyMap ? null : effectiveMapQuote}
           returnQuote={hourlyMap ? null : returnFareQuote}
           returnDate={returnDate}
           returnTime={returnTime}
@@ -2251,7 +2326,7 @@ export function BookingFlow({
           onExtrasChange={(extras) => { setExchangeStop(extras.exchangeStop); setFerryHotel(extras.ferryHotelPeople); setBooking((current) => ({ ...current, childSeats: extras.childSeats })); }}
           totalSteps={totalSteps}
           nextStepLabel={isAirportOrigin ? "Add flight details" : "Passenger details"}
-          onContinue={() => goToStage(isAirportOrigin ? "flight" : "details")}
+          onContinue={() => { if (hasSelectedVehicle) goToStage(isAirportOrigin ? "flight" : "details"); }}
         /> : <section className="bg-white">
           <div className="mx-auto max-w-[760px] px-5 py-8 lg:py-12">
             <button
@@ -2311,7 +2386,7 @@ export function BookingFlow({
                       disabled={!hourlyQuote && !quoteRequest}
                       note={serviceType === "hourly" ? `${booking.bookedHours} hours` : undefined}
                       priceText={quoteRequest ? "On request" : undefined}
-                      onSelect={() => setVehicle(item.id)}
+                      onSelect={() => setVehicle(vehicle === item.id ? "" : item.id)}
                     />
                   ))}
                 </div>
@@ -2319,11 +2394,15 @@ export function BookingFlow({
             </div>
             <button
               type="button"
-              onClick={() => goToStage("payment")}
-              disabled={!hourlyQuote && !quoteRequest}
+              onClick={() => { if (hasSelectedVehicle) goToStage("payment"); }}
+              disabled={!hasSelectedVehicle || (!hourlyQuote && !quoteRequest)}
               className="mt-6 hidden min-h-14 w-full items-center justify-center gap-2 rounded-full bg-brand text-base font-black text-white shadow-lg shadow-orange-900/15 transition hover:bg-brand-hover disabled:opacity-50 lg:flex"
             >
-              Continue with {chosenVehicle.name} <ArrowRight size={18} aria-hidden="true" />
+              {hasSelectedVehicle ? (
+                <>Continue with {chosenVehicle.name} <ArrowRight size={18} aria-hidden="true" /></>
+              ) : (
+                "Select a vehicle"
+              )}
             </button>
             <p className="mt-3 text-center text-xs text-slate-500">
               {quoteRequest ? "Private driver · price confirmed before payment" : "Private driver · price held for 30 minutes"}
@@ -2348,7 +2427,7 @@ export function BookingFlow({
           returnTrip={returnTrip}
           returnDate={returnDate}
           returnTime={returnTime}
-          quote={fareQuote}
+          quote={effectiveMapQuote}
           area={hourlyMap}
           onBack={() => goToStage("vehicle")}
           onContinue={() => goToStage("details")}
@@ -2384,7 +2463,7 @@ export function BookingFlow({
           returnTrip={returnTrip}
           returnDate={returnDate}
           returnTime={returnTime}
-          quote={hourlyMap ? null : fareQuote}
+          quote={hourlyMap ? null : effectiveMapQuote}
           area={hourlyMap}
           onEditDate={() => setDateOpen(true)}
           onEditRoute={() => setRouteEditOpen(true)}
@@ -2426,7 +2505,7 @@ export function BookingFlow({
             returnTrip={returnTrip}
             returnDate={returnDate}
             returnTime={returnTime}
-            quote={hourlyMap ? null : fareQuote}
+            quote={hourlyMap ? null : effectiveMapQuote}
             area={hourlyMap}
             onEditDate={() => setDateOpen(true)}
             onEditRoute={() => setRouteEditOpen(true)}

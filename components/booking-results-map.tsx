@@ -19,13 +19,11 @@ import {
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useCurrency } from "@/components/use-currency";
 import { useI18n } from "@/components/i18n-provider";
-import { CancelCalendar3D } from "@/components/icons/cancel-calendar-3d";
 import { inclusionLines, parseInclusions, type Inclusions } from "@/lib/route-inclusions";
 import { waitingLine } from "@/lib/waiting-policy";
 import { addonsTotal, CHILD_SEAT_THB, EXCHANGE_STOP_THB, FERRY_HOTEL_THB } from "@/lib/addons";
 import { tierFreeAddons, type Tier } from "@/lib/member-tier-rules";
 import { freeAddonsWithGifts } from "@/lib/gift-rules";
-import { FULL_REFUND_HOURS, PARTIAL_REFUND_HOURS, PARTIAL_REFUND_PERCENT } from "@/lib/refund-policy";
 import { BookingStepHeader } from "@/components/home/booking-step-header";
 import { WaydidiBirdLoader } from "@/components/page-transition-loader";
 import { SkeletonReveal, VehicleResultsSkeleton } from "@/components/ui/skeleton-reveal";
@@ -157,17 +155,6 @@ const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, str
   },
 };
 
-function cancelDeadlineAt(date: string, time: string, hours = FULL_REFUND_HOURS) {
-  return new Date(`${date}T${time}:00+07:00`).getTime() - hours * 3600_000;
-}
-
-function cancelDeadline(date: string, time: string, hours = FULL_REFUND_HOURS) {
-  const value = new Date(cancelDeadlineAt(date, time, hours));
-  const day = value.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Bangkok" });
-  const clock = value.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" }).toLowerCase();
-  return `${day}, ${clock}`;
-}
-
 function clockLabel(date: string, time: string, addMinutes = 0) {
   const value = new Date(new Date(`${date}T${time}:00+07:00`).getTime() + addMinutes * 60_000);
   return value.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
@@ -199,12 +186,6 @@ export function BookingResultsMap(props: Props) {
     return () => ctrl.abort();
   }, [arrivedKey]);
   const arrived = arrivedFor.key === arrivedKey ? arrivedFor.text : null;
-
-  const [clock, setClock] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setClock(Date.now()), 60000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [infoId, setInfoId] = useState<string | null>(null);
@@ -242,7 +223,9 @@ export function BookingResultsMap(props: Props) {
   const ferryAvailable = Boolean(inclusions.hotelTransfer);
   const lines = inclusionLines(inclusions, locale);
 
-  const selected = props.vehicles.find((item) => item.id === props.selectedVehicle) ?? props.vehicles[0];
+  const selected = props.selectedVehicle
+    ? props.vehicles.find((item) => item.id === props.selectedVehicle)
+    : undefined;
   const cheapest = props.quoteRequest
     ? undefined
     : props.vehicles
@@ -281,19 +264,23 @@ export function BookingResultsMap(props: Props) {
   const { currency, money, thb } = useCurrency();
 
   const ready = Boolean(props.quote || props.quoteRequest || (props.area && props.checkoutReady !== false));
-  const priceReady = ready && !props.loading && props.checkoutReady !== false && (props.quoteRequest || selected?.price !== null);
+  const hasVehiclePrices = selected ? selected.price !== null : props.vehicles.some((v) => v.price !== null);
+  const priceReady = ready && !props.loading && props.checkoutReady !== false && (props.quoteRequest || hasVehiclePrices);
   const showSkeleton = !props.error && !props.quoteRequest && (!ready || props.loading || props.checkoutReady === false);
   const disabled = !ready || props.loading || !selected || selected.fits === false || props.checkoutReady === false || (!props.quoteRequest && selected.price === null);
   const fareText = (value: number | null) => (props.quoteRequest ? "Quote on request" : !priceReady || value === null ? "Calculating…" : money(value));
+  const summaryTotalText = !selected ? "—" : fareText(total);
   const [code, amount] = [money(0).split(" ")[0], (v: number) => money(v).split(" ")[1]];
 
   const totalSteps = props.totalSteps ?? 3;
   const nextStepSubtitle = props.nextStepLabel ?? "Passenger details";
-  const ctaLabel = props.quoteRequest
-    ? "Request a quote"
-    : props.nextStepLabel
-      ? `Next: ${props.nextStepLabel}`
-      : "Continue";
+  const ctaLabel = !selected
+    ? "Select a vehicle"
+    : props.quoteRequest
+      ? "Request a quote"
+      : props.nextStepLabel
+        ? `Next: ${props.nextStepLabel}`
+        : "Continue";
 
   const bookingSummary = (
     <>
@@ -394,10 +381,10 @@ export function BookingResultsMap(props: Props) {
         )}
         <p className="mt-4 flex items-center justify-between border-t border-[#ECEAE4] pt-4">
           <span className="text-[16px] font-semibold text-ink">Total</span>
-          <strong className="text-[22px] font-black text-ink">{fareText(total)}</strong>
+          <strong className="text-[22px] font-black text-ink">{summaryTotalText}</strong>
         </p>
         <p className="mt-1 text-right text-[13px] text-slate-500">
-          {!props.quoteRequest && priceReady && currency !== "THB" ? `~${thb(total)} · charged in THB` : selected?.name}
+          {!selected ? "Select a vehicle" : !props.quoteRequest && priceReady && currency !== "THB" ? `~${thb(total)} · charged in THB` : selected.name}
         </p>
       </div>
     </>
@@ -434,7 +421,7 @@ export function BookingResultsMap(props: Props) {
       <div className="mx-auto grid max-w-[1140px] items-start gap-5 bg-white px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_390px] lg:bg-transparent lg:px-6 lg:pt-3">
         {/* Main column: Mobile A → B map above vehicle cards + compact white vehicle cards */}
         <div className="min-w-0">
-          {(props.quote?.pickup || props.area) && (
+          {(props.quote?.pickup || props.quote?.encodedPolyline || props.area) && (
             <div className="mb-2.5 lg:hidden">
               <RouteMapPanel
                 pickup={props.pickup}
@@ -535,7 +522,7 @@ export function BookingResultsMap(props: Props) {
                     type="button"
                     disabled={off}
                     aria-pressed={active}
-                    onClick={() => props.onSelectVehicle(item.id)}
+                    onClick={() => props.onSelectVehicle(active ? "" : item.id)}
                     className={`w-full rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep disabled:cursor-not-allowed disabled:opacity-45 sm:px-4 sm:py-3 ${
                       active
                         ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
@@ -701,7 +688,8 @@ export function BookingResultsMap(props: Props) {
                     role="group"
                     aria-label={t("addons.ferryHotel")}
                     onClick={() => {
-                      if (ferry === 0 && maxFerry > 0) setExtras({ ferryHotelPeople: 1 });
+                      if (ferry > 0) setExtras({ ferryHotelPeople: 0 });
+                      else if (maxFerry > 0) setExtras({ ferryHotelPeople: 1 });
                     }}
                     className={`w-full cursor-pointer rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition sm:px-4 sm:py-3 ${
                       ferry > 0
@@ -769,7 +757,8 @@ export function BookingResultsMap(props: Props) {
                   role="group"
                   aria-label={t("addons.childSeat")}
                   onClick={() => {
-                    if (seats === 0 && maxSeats > 0) setExtras({ childSeats: 1 });
+                    if (seats > 0) setExtras({ childSeats: 0 });
+                    else if (maxSeats > 0) setExtras({ childSeats: 1 });
                   }}
                   className={`w-full cursor-pointer rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition sm:px-4 sm:py-3 ${
                     seats > 0
@@ -910,38 +899,6 @@ export function BookingResultsMap(props: Props) {
               </div>
             </div>
           )}
-
-          {/* Free cancellation banner */}
-          {ready &&
-            !props.quoteRequest &&
-            (cancelDeadlineAt(props.date, props.time) > clock ? (
-              <div className="mt-3.5 flex items-center gap-3 rounded-xl border border-[#BFE8CF] bg-gradient-to-br from-[#F1FBF5] to-[#E6F7EE] p-3">
-                <CancelCalendar3D size={42} className="shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-[13.5px] font-bold text-[#17563A]">FREE Cancellation {FULL_REFUND_HOURS}H</p>
-                  <p className="mt-0.5 text-[11.5px] leading-4 text-[#2B6A4D]">
-                    Book today, lock the price. Cancel free until{" "}
-                    <strong className="font-semibold text-[#17563A]">{cancelDeadline(props.date, props.time)}</strong>. After that,{" "}
-                    {PARTIAL_REFUND_PERCENT}% is refunded until {PARTIAL_REFUND_HOURS} hours before pickup.{" "}
-                    <a href="/refund-policy" target="_blank" className="underline underline-offset-2">
-                      Policy
-                    </a>
-                  </p>
-                </div>
-              </div>
-            ) : cancelDeadlineAt(props.date, props.time, PARTIAL_REFUND_HOURS) >= clock ? (
-              <div className="mt-3.5 rounded-xl border border-[#F5D9A8] bg-[#FFF8EC] p-3">
-                <p className="text-[13.5px] font-bold text-[#7A4A00]">{PARTIAL_REFUND_PERCENT}% refundable</p>
-                <p className="mt-0.5 text-[11.5px] leading-4 text-[#6B4A16]">
-                  Pickup is {PARTIAL_REFUND_HOURS}–{FULL_REFUND_HOURS} hours away. Cancel before{" "}
-                  <strong className="font-semibold">{cancelDeadline(props.date, props.time, PARTIAL_REFUND_HOURS)}</strong> for a{" "}
-                  {PARTIAL_REFUND_PERCENT}% refund.{" "}
-                  <a href="/refund-policy" target="_blank" className="underline underline-offset-2">
-                    Policy
-                  </a>
-                </p>
-              </div>
-            ) : null)}
         </div>
 
         {/* Desktop right column: clean A → B map (no traffic colors) + Your Booking */}
@@ -973,13 +930,15 @@ export function BookingResultsMap(props: Props) {
           >
             <span className="min-w-0">
               <span className="flex items-baseline gap-1">
-                <strong className="whitespace-nowrap text-[15px] font-black text-ink">{fareText(total)}</strong>
-                {!props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
+                <strong className="whitespace-nowrap text-[15px] font-black text-ink">{summaryTotalText}</strong>
+                {selected && !props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
               </span>
               <span className="block text-[11px] leading-tight text-slate-500">
-                {!props.quoteRequest && priceReady && currency !== "THB"
-                  ? `~${thb(total)} · Incl. VAT`
-                  : "Incl. VAT"}
+                {!selected
+                  ? "Select a vehicle"
+                  : !props.quoteRequest && priceReady && currency !== "THB"
+                    ? `~${thb(total)} · Incl. VAT`
+                    : "Incl. VAT"}
               </span>
             </span>
 

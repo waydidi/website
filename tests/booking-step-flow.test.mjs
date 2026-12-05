@@ -88,3 +88,42 @@ test("confirmation client implements 10-second account redirect and sign-in pre-
   assert.deepEqual(splitFullName("Somchai Jaidee"), { name: "Somchai", surname: "Jaidee" });
   assert.deepEqual(splitFullName("Somchai"), { name: "Somchai", surname: "" });
 });
+
+test("route map decodes encodedPolyline directly without maps.geometry.encoding, loads places+geometry, and computes fallback road polylines", async () => {
+  const mapSrc = await readFile(`${root}/components/home/route-map-panel.tsx`, "utf8");
+  const placesSrc = await readFile(`${root}/lib/google-places.ts`, "utf8");
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+
+  assert.doesNotMatch(mapSrc, /maps\.geometry\?\.encoding/);
+  assert.match(mapSrc, /decodePolyline\(encodedPolyline\)/);
+  assert.match(placesSrc, /libraries=places,geometry/);
+  assert.match(mapSrc, /libraries=places,geometry/);
+  assert.match(flowSrc, /\/api\/routes\/compute/);
+});
+
+test("/reservation is excluded from PublicPathHeader and BookingFlow renders a single larger-logo orange header without Menu", async () => {
+  const publicHeaderSrc = await readFile(`${root}/components/public-header.tsx`, "utf8");
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+
+  assert.match(publicHeaderSrc, /OWN_HEADER\s*=\s*\[[^\]]*"\/reservation"/);
+  assert.match(flowSrc, /h-\[70px\] w-full bg-brand text-ink sm:h-\[76px\]/);
+  assert.match(flowSrc, /min-\[360px\]:h-\[50px\] min-\[360px\]:w-\[132px\]/);
+});
+
+test("booking step removes FREE Cancellation 48H banner and supports toggling selected vehicles & additional services off", async () => {
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+
+  assert.doesNotMatch(resultsSrc, /FREE Cancellation|CancelCalendar3D|cancelDeadline/);
+  assert.match(resultsSrc, /props\.onSelectVehicle\(active \? "" : item\.id\)/);
+  assert.match(resultsSrc, /if \(ferry > 0\) setExtras\(\{ ferryHotelPeople: 0 \}\)/);
+  assert.match(resultsSrc, /if \(seats > 0\) setExtras\(\{ childSeats: 0 \}\)/);
+  assert.match(resultsSrc, /setExtras\(\{ exchangeStop: !exchange \}\)/);
+  assert.match(flowSrc, /if \(vehicle && !pricedVehicles\.some\(\(item\) => item\.id === vehicle\)\)/);
+});
+
+test("homepage removes TransferPartners section while keeping FleetSection and HomeFaq", async () => {
+  const homeSrc = await readFile(`${root}/components/home/home-content.tsx`, "utf8");
+  assert.doesNotMatch(homeSrc, /TransferPartners|transfer-partners/);
+  assert.match(homeSrc, /<FleetSection \/>\s*<HomeFaq \/>/);
+});

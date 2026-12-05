@@ -168,7 +168,7 @@ function ensureMapEngine(): Promise<MapEngine> {
           return;
         }
         const script = document.createElement("script");
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=geometry&v=weekly`;
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places,geometry&v=weekly`;
         script.async = true;
         script.dataset.waydidiGoogleMaps = "true";
         script.addEventListener("load", () => resolve(), { once: true });
@@ -305,18 +305,25 @@ export function RouteMapPanel({
       };
     }
 
-    if (pickupLat == null || pickupLng == null || dropoffLat == null || dropoffLng == null) return;
+    const decoded = encodedPolyline ? decodePolyline(encodedPolyline) : [];
+    const fallbackStart = decoded[0] ?? quote?.path?.[0] ?? null;
+    const fallbackEnd = decoded[decoded.length - 1] ?? quote?.path?.[quote.path.length - 1] ?? null;
+    const resolvedPickupLat = pickupLat ?? fallbackStart?.[0] ?? null;
+    const resolvedPickupLng = pickupLng ?? fallbackStart?.[1] ?? null;
+    const resolvedDropoffLat = dropoffLat ?? fallbackEnd?.[0] ?? null;
+    const resolvedDropoffLng = dropoffLng ?? fallbackEnd?.[1] ?? null;
+    if (resolvedPickupLat == null || resolvedPickupLng == null || resolvedDropoffLat == null || resolvedDropoffLng == null) return;
     const map = new maps.Map(mapRef.current, {
       disableDefaultUI: true,
       clickableIcons: false,
       gestureHandling: "cooperative",
       styles: GREY_MAP,
     });
-    const pickupCoord = { lat: pickupLat, lng: pickupLng };
-    const dropoffCoord = { lat: dropoffLat, lng: dropoffLng };
+    const pickupCoord = { lat: resolvedPickupLat, lng: resolvedPickupLng };
+    const dropoffCoord = { lat: resolvedDropoffLat, lng: resolvedDropoffLng };
     const route =
-      encodedPolyline && maps.geometry?.encoding
-        ? maps.geometry.encoding.decodePath(encodedPolyline)
+      decoded.length > 1
+        ? decoded.map(([lat, lng]) => new maps.LatLng(lat, lng))
         : quote?.path?.length
           ? quote.path.map(([lat, lng]) => new maps.LatLng(lat, lng))
           : [new maps.LatLng(pickupCoord), new maps.LatLng(dropoffCoord)];
@@ -412,14 +419,22 @@ export function RouteMapPanel({
       };
     }
 
-    if (pickupLat == null || pickupLng == null || dropoffLat == null || dropoffLng == null) return;
-    const pickupCoord: [number, number] = [pickupLat, pickupLng];
-    const dropoffCoord: [number, number] = [dropoffLat, dropoffLng];
-    const path: [number, number][] = encodedPolyline
-      ? decodePolyline(encodedPolyline)
-      : quote?.path?.length
-        ? quote.path
-        : [pickupCoord, dropoffCoord];
+    const decoded = encodedPolyline ? decodePolyline(encodedPolyline) : [];
+    const fallbackStart = decoded[0] ?? quote?.path?.[0] ?? null;
+    const fallbackEnd = decoded[decoded.length - 1] ?? quote?.path?.[quote.path.length - 1] ?? null;
+    const resolvedPickupLat = pickupLat ?? fallbackStart?.[0] ?? null;
+    const resolvedPickupLng = pickupLng ?? fallbackStart?.[1] ?? null;
+    const resolvedDropoffLat = dropoffLat ?? fallbackEnd?.[0] ?? null;
+    const resolvedDropoffLng = dropoffLng ?? fallbackEnd?.[1] ?? null;
+    if (resolvedPickupLat == null || resolvedPickupLng == null || resolvedDropoffLat == null || resolvedDropoffLng == null) return;
+    const pickupCoord: [number, number] = [resolvedPickupLat, resolvedPickupLng];
+    const dropoffCoord: [number, number] = [resolvedDropoffLat, resolvedDropoffLng];
+    const path: [number, number][] =
+      decoded.length > 1
+        ? decoded
+        : quote?.path?.length
+          ? quote.path
+          : [pickupCoord, dropoffCoord];
 
     const map = L.map(mapRef.current, { zoomControl: false, attributionControl: true });
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
