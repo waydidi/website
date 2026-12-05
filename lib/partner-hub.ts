@@ -687,11 +687,13 @@ export async function listPartnerCustomerHistory(partner: PartnerProfileRow, que
 
 export function toPartnerSettingsDto(partner: PartnerProfileRow) {
   return {
+    name: partner.businessName,
     address: partner.address,
     phone: partner.phone,
     category: partner.category as PartnerCategory,
     updatedAt: partner.updatedAt,
-    mutableFields: [...PARTNER_MUTABLE_SETTINGS_FIELDS],
+    managedByAdmin: true,
+    mutableFields: [] as string[],
   };
 }
 

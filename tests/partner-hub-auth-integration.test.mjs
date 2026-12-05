@@ -178,13 +178,23 @@ test("Business Partner auth end-to-end: apply -> approval -> email & username lo
   assert.equal(meBody.partner.businessName, "Siam River Hotel");
   assert.equal(meBody.partner.username, "siam.river");
 
-  // Authenticated PATCH /api/partner-hub/settings updates business phone & writes audit
-  const patchOk = await settingsRoute.PATCH(
+  // Authenticated GET /api/partner-hub/settings returns admin-fixed profile details
+  const settingsGetOk = await settingsRoute.GET(
+    jsonRequest("/api/partner-hub/settings", "GET", undefined, sessionCookie2),
+  );
+  assert.equal(settingsGetOk.status, 200);
+  const settingsBody = await settingsGetOk.json();
+  assert.equal(settingsBody.name, "Siam River Hotel");
+  assert.equal(settingsBody.address, "88 Charoen Krung Rd, Bang Rak, Bangkok 10500");
+  assert.equal(settingsBody.phone, "+66 2 123 4567");
+  assert.equal(settingsBody.category, "hotel");
+  assert.equal(settingsBody.managedByAdmin, true);
+
+  // Partner self-edits via PATCH /api/partner-hub/settings are rejected (fixed by Waydidi admin)
+  const patchBlocked = await settingsRoute.PATCH(
     jsonRequest("/api/partner-hub/settings", "PATCH", { phone: "+66 81 999 8888" }, sessionCookie2),
   );
-  assert.equal(patchOk.status, 200);
-  const patchBody = await patchOk.json();
-  assert.equal(patchBody.phone, "+66 81 999 8888");
+  assert.equal(patchBlocked.status, 403);
 
   // Change password from session 2 -> revokes session 1, keeps session 2 valid
   const newPassword = "UpdatedPartner#2027";
