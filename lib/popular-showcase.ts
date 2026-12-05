@@ -23,13 +23,23 @@ export type ShowcaseRegion = (typeof SHOWCASE_REGIONS)[number];
 export const DESTINATION_PHOTO_SLUGS = new Set([
   "ayutthaya",
   "bangkok",
+  "chiang-mai",
+  "chiang-rai",
+  "chonburi",
   "hua-hin",
   "kanchanaburi",
+  "khao-yai",
   "koh-chang",
   "koh-kood",
   "krabi",
+  "lamphun",
   "pattaya",
+  "phang-nga",
   "phuket",
+  "rayong",
+  "saraburi",
+  "surat-thani",
+  "trat",
 ]);
 
 export const DESTINATION_REGION_BY_SLUG: Record<string, DestinationRegion> = {
@@ -54,6 +64,16 @@ export const DESTINATION_NAME_BY_SLUG: Record<string, string> = {
   "hua-hin": "Hua Hin",
   phuket: "Phuket",
   krabi: "Krabi",
+  chonburi: "Chonburi",
+  saraburi: "Saraburi",
+  rayong: "Rayong",
+  trat: "Trat",
+  "khao-yai": "Khao Yai",
+  "phang-nga": "Phang-nga",
+  "surat-thani": "Surat Thani",
+  "chiang-mai": "Chiang Mai",
+  "chiang-rai": "Chiang Rai",
+  lamphun: "Lamphun",
 };
 
 export function destinationPhotoFor(slug: string): string | undefined {
