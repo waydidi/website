@@ -13,7 +13,6 @@ const SHOW_MAP: boolean = false;
 import { WaydidiFooter } from "./footer";
 import { FleetSection } from "./fleet-section";
 import { HomeTagline } from "./tagline";
-import { TransferPartners } from "./transfer-partners";
 import { fromPrice, listPackages, type PackageView } from "@/lib/packages";
 import {
   buildPopularTransferItems,
@@ -63,7 +62,6 @@ export async function HomeContent({ locale, children }: { locale: Locale; childr
       {SHOW_MAP && <ThailandDestinationMap />}
       <DestinationCards />
       <FleetSection />
-      <TransferPartners />
       <HomeFaq />
       <HomeTagline locale={locale} />
       <TransferLinks />

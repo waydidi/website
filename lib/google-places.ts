@@ -45,7 +45,7 @@ export function loadMaps(): Promise<boolean> {
         script.addEventListener("load", loaded, { once: true });
         script.addEventListener("error", failed, { once: true });
         if (!existing) {
-          script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places&v=weekly`;
+          script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&libraries=places,geometry&v=weekly`;
           script.async = true;
           script.dataset.waydidiGoogleMaps = "true";
           document.head.appendChild(script);
