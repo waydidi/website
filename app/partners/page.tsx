@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from "lucide-react";
 import { PartnerApplyForm } from "@/components/partner/apply-form";
+import { TripadvisorReviewsBar } from "@/components/home/tripadvisor-reviews";
 import { ThailandRoutesTabs } from "@/components/partner/thailand-routes-tabs";
 import { PublicFooter } from "@/components/public-footer";
 import { JsonLd, breadcrumbSchema, faqSchema } from "@/components/seo";
@@ -168,13 +169,15 @@ export default function PartnersPage() {
             alt=""
             fill
             priority
+            fetchPriority="high"
+            sizes="100vw"
             unoptimized
             className="object-cover object-[72%_center] md:object-center"
           />
-          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,17,21,0.58)_0%,rgba(15,17,21,0.34)_45%,rgba(15,17,21,0.68)_100%)]" />
+          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,17,21,0.52)_0%,rgba(15,17,21,0.22)_46%,rgba(15,17,21,0.62)_100%)]" />
         </div>
 
-        <div className="relative z-10 mx-auto max-w-[1160px] px-5 pb-12 pt-[108px] sm:px-6 sm:pb-20 sm:pt-[152px] lg:px-8 lg:pb-24 lg:pt-[168px]">
+        <div className="relative z-10 mx-auto max-w-[1160px] px-5 pb-16 pt-[108px] sm:px-6 sm:pb-24 sm:pt-[152px] lg:px-8 lg:pb-28 lg:pt-[168px]">
           <div className="max-w-[680px]">
             <h1 className="text-[31px] font-semibold leading-[1.16] tracking-[-.025em] text-white [text-shadow:0_2px_16px_rgba(0,0,0,0.4)] sm:text-[42px] lg:text-[48px]">
               Local drivers. Thailand-wide reach. Private city-to-city transfers for travel partners.
@@ -191,54 +194,11 @@ export default function PartnersPage() {
         </div>
       </section>
 
-      {/* 2. Trust Strip on #F4F6FA canvas */}
-      <section aria-label="Partner trust highlights" className="bg-[#F4F6FA]">
-        <div className="mx-auto max-w-[1160px] px-5 py-6 sm:px-6 sm:py-8 lg:px-8">
-          <div className="divide-y divide-[#E4E8F0] sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            {/* Row 1: Waydidi Trusted Partner Badge */}
-            <div className="flex items-center justify-center gap-3 py-4 sm:py-2">
-              <span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand-deep">
-                <ShieldCheck size={22} aria-hidden="true" />
-              </span>
-              <div className="text-left leading-tight">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-brand-deep">Waydidi Thailand</p>
-                <p className="text-[15px] font-bold text-[#15161C]">Vetted Local Drivers</p>
-              </div>
-            </div>
+      {/* 2. Tripadvisor Reviews Bar overlapping hero bottom edge */}
+      <TripadvisorReviewsBar />
 
-            {/* Row 2: Tripadvisor 5.0 */}
-            <div className="flex items-center justify-center gap-2.5 py-4 sm:py-2">
-              <Image
-                src="/tripadvisor-owl.webp"
-                alt="Tripadvisor"
-                width={30}
-                height={20}
-                unoptimized
-                className="h-[20px] w-auto object-contain"
-              />
-              <span className="text-[15px] font-bold text-[#15161C]">Tripadvisor</span>
-              <span className="text-[15px] font-semibold text-[#15161C]">5.0</span>
-              <span role="img" className="inline-flex items-center gap-[3px]" aria-label="5 out of 5 rating">
-                {[0, 1, 2, 3, 4].map((dot) => (
-                  <span key={dot} className="inline-block size-3 rounded-full bg-[#00AA6C]" />
-                ))}
-              </span>
-            </div>
-
-            {/* Row 3: Airport Meet & Greet + Fixed Price */}
-            <div className="flex items-center justify-center gap-2.5 py-4 sm:py-2">
-              <span className="text-[14px] font-semibold text-[#15161C]">Fixed upfront fares</span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[12px] font-bold text-emerald-700">
-                <CheckCircle2 size={14} aria-hidden="true" />
-                60 min airport wait
-              </span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Rounded-top White Surface: Why partner + 2x2 Stats + Types of partnerships */}
-      <section className="rounded-t-[28px] bg-white pb-14 pt-10 shadow-[0_-2px_16px_rgba(15,23,42,0.03)] sm:rounded-t-[36px] sm:pb-20 sm:pt-16">
+      {/* 3. White Surface: Why partner + 2x2 Stats + Types of partnerships */}
+      <section className="bg-white pb-14 pt-10 sm:pb-20 sm:pt-16">
         <div className="mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
           {/* Why partner with Waydidi? */}
           <div className="mx-auto max-w-[660px] text-center">
