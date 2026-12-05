@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 72" width="96" height="72" role="img" aria-label="JCB">
+  <defs>
+    <linearGradient id="jcb-blue" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#005BAC"/>
+      <stop offset="100%" stop-color="#0E4C96"/>
+    </linearGradient>
+    <linearGradient id="jcb-red" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#D7002A"/>
+      <stop offset="100%" stop-color="#B80024"/>
+    </linearGradient>
+    <linearGradient id="jcb-green" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#008C45"/>
+      <stop offset="100%" stop-color="#006B35"/>
+    </linearGradient>
+  </defs>
+  <!-- Left panel (J) -->
+  <path d="M13 4 H30 V57 C30 63.075 25.075 68 19 68 H2 V15 C2 8.925 6.925 4 13 4 Z" fill="url(#jcb-blue)"/>
+  <!-- Center panel (C) -->
+  <path d="M45 4 H62 V57 C62 63.075 57.075 68 51 68 H34 V15 C34 8.925 38.925 4 45 4 Z" fill="url(#jcb-red)"/>
+  <!-- Right panel (B) -->
+  <path d="M77 4 H94 V57 C94 63.075 89.075 68 83 68 H66 V15 C66 8.925 70.925 4 77 4 Z" fill="url(#jcb-green)"/>
+  <!-- J -->
+  <path d="M19.8 23.5 H25.2 V41.2 C25.2 46.6 21.8 49.4 15.8 49.4 C11.7 49.4 8.5 48.2 6.8 46.8 V41.8 C8.8 43.2 11.4 44.1 14.3 44.1 C18.1 44.1 19.8 42.5 19.8 39.2 V23.5 Z" fill="#FFFFFF"/>
+  <!-- C -->
+  <path d="M58.4 28.8 C56.6 27.6 54.1 26.8 51.3 26.8 C45.8 26.8 42.5 30.2 42.5 36 C42.5 41.8 45.8 45.2 51.3 45.2 C54.1 45.2 56.6 44.4 58.4 43.1 V48.3 C56.4 49.1 53.7 49.6 50.6 49.6 C42.1 49.6 36.8 44.2 36.8 36 C36.8 27.8 42.1 22.4 50.6 22.4 C53.7 22.4 56.4 22.9 58.4 23.7 V28.8 Z" fill="#FFFFFF"/>
+  <!-- B -->
+  <path d="M70.6 23.5 H82.2 C87.4 23.5 90.4 25.8 90.4 29.9 C90.4 32.8 88.6 34.8 85.8 35.5 C89.2 36.2 91.2 38.5 91.2 41.9 C91.2 46.4 87.9 48.9 82.1 48.9 H70.6 V23.5 Z M76 33.7 H81.1 C83.4 33.7 84.7 32.6 84.7 30.8 C84.7 29.1 83.4 28.1 81.1 28.1 H76 V33.7 Z M76 44.2 H81.6 C84.2 44.2 85.5 43.1 85.5 41.1 C85.5 39.1 84.1 38.1 81.6 38.1 H76 V44.2 Z" fill="#FFFFFF"/>
+</svg>
