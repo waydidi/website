@@ -169,7 +169,7 @@ export default function PartnersPage() {
             fill
             priority
             unoptimized
-            className="object-cover object-center"
+            className="object-cover object-[72%_center] md:object-center"
           />
           <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,17,21,0.58)_0%,rgba(15,17,21,0.34)_45%,rgba(15,17,21,0.68)_100%)]" />
         </div>
