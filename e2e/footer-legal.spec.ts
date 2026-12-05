@@ -10,7 +10,7 @@ test("footer shows Your Privacy Choices under Terms of Use and payment badges wi
 
   const terms = footer.getByRole("link", { name: "Terms of Use" });
   const privacyChoices = footer.getByRole("button", { name: "Your Privacy Choices" });
-  const copyright = footer.getByText(/© Copyright 2026 Waydidi Travel/);
+  const copyright = footer.getByText(/^© Copyright 2026 Waydidi Travel, all rights reserved$/);
   const paymentList = footer.getByRole("list", { name: "Accepted payment methods" });
 
   await expect(terms).toBeVisible();
@@ -28,10 +28,13 @@ test("footer shows Your Privacy Choices under Terms of Use and payment badges wi
   const logos = await paymentList.locator("li").evaluateAll((items) =>
     items.map((li) => {
       const img = li.querySelector("img");
+      const rect = li.getBoundingClientRect();
       return {
         alt: img?.getAttribute("alt") ?? "",
         bg: getComputedStyle(li).backgroundColor,
         complete: Boolean(img && img.complete && img.naturalWidth > 0),
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
       };
     }),
   );
@@ -49,4 +52,10 @@ test("footer shows Your Privacy Choices under Terms of Use and payment badges wi
     expect(logo.bg, `${logo.alt} has badge background`).not.toBe("rgba(0, 0, 0, 0)");
     expect(logo.complete, `${logo.alt} image loaded`).toBe(true);
   }
+  const stripe = logos.find((l) => l.alt === "Stripe")!;
+  const wise = logos.find((l) => l.alt === "Wise")!;
+  const revolut = logos.find((l) => l.alt === "Revolut")!;
+  expect(wise.y, "Wise sits on Row 2 below Stripe").toBeGreaterThan(stripe.y);
+  expect(Math.abs(wise.y - revolut.y), "Wise and Revolut share Row 2").toBeLessThanOrEqual(4);
+  expect(wise.x, "Wise sits on the left side of Revolut").toBeLessThan(revolut.x);
 });
