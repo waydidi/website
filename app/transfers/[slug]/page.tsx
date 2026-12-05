@@ -40,7 +40,7 @@ import {
   transferCity,
   transferRouteGallery,
 } from "@/lib/transfer-routes";
-import { resolveTransferRoutePage } from "@/lib/transfer-routes-server";
+import { resolveTransferRoutePage, transferPagesEnabled } from "@/lib/transfer-routes-server";
 import { ALL_VEHICLES, bmwAllowed } from "@/lib/vehicle-routes";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import {
@@ -99,7 +99,8 @@ export default async function TransferPage({
   const data = await resolveTransferRoutePage(slug);
   if (!data) notFound();
 
-  const { route, pricesMinor } = data;
+  const { route, pricesMinor, indexable } = data;
+  const routesIndexLive = transferPagesEnabled();
   const routeTitle = `${route.from.name} to ${route.to.name}`;
   const heroTitle = `Private car transfer from ${route.from.name} to ${route.to.name}`;
   const distanceKm = Math.round(route.distanceMeters / 1000);
@@ -150,7 +151,10 @@ export default async function TransferPage({
 
   const crumbs: Crumb[] = [
     { name: "Home", path: "/" },
-    { name: en["transfers.title"], path: "/transfers" },
+    {
+      name: en["transfers.title"],
+      path: routesIndexLive ? "/transfers" : "/#popular-transfer-routes-heading",
+    },
     { name: routeTitle, path: `/transfers/${route.slug}` },
   ];
 
@@ -182,9 +186,11 @@ export default async function TransferPage({
       : {}),
   };
 
-  const hubs = [...new Set([route.from.destination, route.to.destination])]
-    .map(transferCity)
-    .filter((c): c is { slug: string; name: string } => c !== undefined);
+  const hubs = indexable
+    ? [...new Set([route.from.destination, route.to.destination])]
+        .map(transferCity)
+        .filter((c): c is { slug: string; name: string } => c !== undefined)
+    : [];
 
   const destinationLinks = destinations.filter((d) =>
     [route.from.destination, route.to.destination].includes(d.slug),
@@ -699,13 +705,15 @@ export default async function TransferPage({
                 {en["transfers.cityTitle"].replace("{city}", c.name)}
               </Link>
             ))}
-            <Link
-              href="/transfers"
-              prefetch={false}
-              className="inline-flex min-h-tap items-center rounded-full border border-[#E3E5E8] bg-white px-4 text-[13.5px] font-semibold text-brand-deep transition hover:border-brand/60 hover:underline"
-            >
-              {en["transfers.all"]}
-            </Link>
+            {routesIndexLive && (
+              <Link
+                href="/transfers"
+                prefetch={false}
+                className="inline-flex min-h-tap items-center rounded-full border border-[#E3E5E8] bg-white px-4 text-[13.5px] font-semibold text-brand-deep transition hover:border-brand/60 hover:underline"
+              >
+                {en["transfers.all"]}
+              </Link>
+            )}
           </div>
         </section>
       </main>

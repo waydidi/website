@@ -247,6 +247,10 @@ test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricin
   assert.match(pageSrc, /pricesMinor\s*\?\s*\{\s*offers:/);
   assert.match(pageSrc, /relatedTransferRoutes\(route\)/);
   assert.match(pageSrc, /transferRouteGallery\(route\)/);
+  assert.match(pageSrc, /transferPagesEnabled\(\)/);
+  assert.match(pageSrc, /const hubs = indexable\s*\?/);
+  assert.match(pageSrc, /routesIndexLive \? "\/transfers" : "\/#popular-transfer-routes-heading"/);
+  assert.match(pageSrc, /\{routesIndexLive && \(\s*<Link\s+href="\/transfers"/);
 
   assert.match(bookingCardSrc, /bg-brand[^"]*text-white[^"]*hover:bg-brand-hover|bg-brand[^"]*text-white/);
   assert.match(bookingCardSrc, /\/api\/ride-search/);
