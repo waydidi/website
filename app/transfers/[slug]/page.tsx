@@ -86,7 +86,7 @@ export async function generateMetadata({
     description,
     alternates: { canonical: url },
     openGraph: { title, description, url, type: "website", images: [SHARE_IMAGE] },
-    ...(indexable ? {} : { robots: { index: false, follow: true } }),
+    robots: { index: indexable, follow: true },
   };
 }
 

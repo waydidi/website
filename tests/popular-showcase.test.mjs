@@ -243,7 +243,7 @@ test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricin
   assert.match(pageSrc, /resolveTransferRoutePage\(slug\)/);
   assert.doesNotMatch(pageSrc, /publishedTransferRoute\(/);
   assert.doesNotMatch(pageSrc, /<BookingFlow/);
-  assert.match(pageSrc, /robots:\s*\{\s*index:\s*false,\s*follow:\s*true\s*\}/);
+  assert.match(pageSrc, /robots:\s*\{\s*index:\s*indexable,\s*follow:\s*true\s*\}/);
   assert.match(pageSrc, /pricesMinor\s*\?\s*\{\s*offers:/);
   assert.match(pageSrc, /relatedTransferRoutes\(route\)/);
   assert.match(pageSrc, /transferRouteGallery\(route\)/);
