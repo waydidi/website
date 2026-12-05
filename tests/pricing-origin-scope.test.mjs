@@ -57,7 +57,7 @@ const { HOURLY_AREAS } = await vite.ssrLoadModule('/lib/hourly-areas-data.ts');
 const { matchesOriginScope, isAirportPoint, isOriginScope } = await vite.ssrLoadModule('/lib/pricing-origin.ts');
 const fareRoute = await vite.ssrLoadModule('/app/api/fare-quote/route.ts');
 const { validTransferPrice } = await vite.ssrLoadModule('/lib/booking-quote-check.ts');
-const { publishedTransferRoute } = await vite.ssrLoadModule('/lib/transfer-routes-server.ts');
+const { publishedTransferRoute, resolveTransferRoutePage } = await vite.ssrLoadModule('/lib/transfer-routes-server.ts');
 
 const bangkokArea = HOURLY_AREAS.find((a) => a.slug === 'bangkok');
 assert.ok(bangkokArea, 'Bangkok province polygon must exist in hourly-areas-data.ts');
@@ -277,6 +277,31 @@ test('curated transfer route pages respect origin scope (price BKK/DMK <-> Bangk
     assert.equal(bkkCityToBkk?.pricesMinor.economy_sedan, 70000);
     assert.equal(dmkToBkkCity?.pricesMinor.luxury_minivan, 250000);
     assert.equal(pattayaToBkk, null);
+  } finally {
+    delete globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES;
+  }
+});
+
+test('resolveTransferRoutePage blocks origin-scope leak for pattaya-to-bangkok when only BKK_DMK_BIDIR exists', async () => {
+  await seedArea({ id: 'bkk-dmk-bangkok', code: 'BKK_DMK_BANGKOK', priority: 80, originCode: 'BKK_DMK_BIDIR' });
+  try {
+    globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES = '1';
+    const leaked = await resolveTransferRoutePage('pattaya-to-bangkok');
+    assert.ok(leaked);
+    assert.equal(leaked.route.slug, 'pattaya-to-bangkok');
+    assert.equal(leaked.pricesMinor, null);
+    assert.equal(leaked.indexable, false);
+
+    const bkkIndexable = await resolveTransferRoutePage('bkk-airport-to-bangkok');
+    assert.equal(bkkIndexable?.pricesMinor?.economy_sedan, 70000);
+    assert.equal(bkkIndexable?.indexable, true);
+
+    globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES = '0';
+    const bkkNotIndexable = await resolveTransferRoutePage('bkk-airport-to-bangkok');
+    assert.equal(bkkNotIndexable?.pricesMinor?.economy_sedan, 70000);
+    assert.equal(bkkNotIndexable?.indexable, false);
+
+    assert.equal(await resolveTransferRoutePage('unknown-slug'), null);
   } finally {
     delete globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES;
   }
