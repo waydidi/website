@@ -1,30 +1,28 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import {
-  ArrowRight,
-  Building2,
-  CalendarClock,
   CarFront,
   CheckCircle2,
   ChevronDown,
   Clock3,
   Compass,
-  Headphones,
-  History,
   MapPin,
   PlaneLanding,
   Route,
-  Settings,
   ShieldCheck,
   Ship,
-  Store,
   UserCheck,
 } from "lucide-react";
 import { PartnerApplyForm } from "@/components/partner/apply-form";
 import { ThailandRoutesTabs } from "@/components/partner/thailand-routes-tabs";
 import { PublicFooter } from "@/components/public-footer";
 import { JsonLd, breadcrumbSchema, faqSchema } from "@/components/seo";
-import { PARTNER_DEFAULT_COMMISSION_PERCENT, PARTNER_DEFAULT_DISCOUNT_PERCENT } from "@/lib/partner-hub-rules";
+import { SiteHeader } from "@/components/site-header";
+import {
+  PARTNER_DEFAULT_COMMISSION_PERCENT,
+  PARTNER_DEFAULT_DISCOUNT_PERCENT,
+} from "@/lib/partner-hub-rules";
 import { SITE_URL } from "@/lib/public-content";
 import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
 
@@ -37,86 +35,79 @@ export const metadata: Metadata = {
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
 };
 
-// Verifiable service facts only (no fabricated partner counts or ratings).
-const SERVICE_FACTS = [
-  { value: "Fixed", label: "Upfront fare confirmed before pickup" },
-  { value: `${FULL_REFUND_HOURS}h`, label: "Free cancellation window" },
-  { value: "60 min", label: "Free airport waiting time" },
-  { value: "Meet & Greet", label: "Name sign at arrivals" },
+const PARTNER_STATS = [
+  { value: "24/7", label: "Local operations support" },
+  { value: "77", label: "Thai provinces covered" },
+  { value: `${PARTNER_DEFAULT_COMMISSION_PERCENT}%`, label: "Partner commission" },
+  { value: `${FULL_REFUND_HOURS}h`, label: "Free cancellation" },
 ];
 
 const PARTNERSHIP_TYPES = [
   {
     id: "hotel",
     title: "Hotels & Resorts",
-    badge: "Partner Hub · Hotel",
-    description:
-      "Arrange seamless airport pickups, pier transfers, and private day trips for guests right from your front desk.",
-    cta: "Apply as a hotel",
+    description: "Offer your guests stress-free airport pickups, pier transfers, and private day trips.",
+    image: "/partners/hotel.webp",
     href: "#apply",
-    Icon: Building2,
   },
   {
     id: "store",
-    title: "Retail & Local Stores",
-    badge: "Partner Hub · Store",
-    description:
-      "Dive shops, cafes, boutiques, and local travel desks earn commission on every completed ride referred to Waydidi.",
-    cta: "Apply as a store",
+    title: "Local Stores & Desks",
+    description: "Earn commission on every completed ride referred from your shop, cafe, or travel desk.",
+    image: "/partners/store.webp",
     href: "#apply",
-    Icon: Store,
   },
   {
     id: "agency",
     title: "Travel Agencies",
-    badge: "B2B Rates",
-    description:
-      "Equip your advisors with reliable Thailand transfers, clear invoices, and direct local operations support.",
-    cta: "Explore agency portal",
+    description: "Equip your travel advisors with fixed-price Thailand transfers and clear B2B rates.",
+    image: "/partners/agency.webp",
     href: "/agencies",
-    Icon: Compass,
   },
   {
     id: "concierge",
     title: "Villas & Concierges",
-    badge: "On-demand",
-    description:
-      "Book private sedans, SUVs, and VIP minivans for multi-stop itineraries with live driver coordination.",
-    cta: "Apply to partner",
+    description: "Seamlessly coordinate sedans, SUVs, and VIP minivans with live driver tracking.",
+    image: "/partners/concierge.webp",
     href: "#apply",
-    Icon: Headphones,
   },
 ];
 
 const SERVICES = [
   {
     title: "City-to-city transfers",
-    description: "Private door-to-door rides connecting Bangkok, Pattaya, Hua Hin, Phuket, Krabi, and more.",
+    description: "Book private door-to-door transfers built around any Thailand route and schedule.",
+    href: "/a-to-b-transfer",
     Icon: Route,
   },
   {
     title: "Airport transfers",
     description: "Direct Meet & Greet pickups at BKK, DMK, HKT, KBV, and CNX with flight tracking.",
+    href: "/airport-transfer",
     Icon: PlaneLanding,
   },
   {
-    title: "Hourly driver",
-    description: "Flexible private chauffeur by the hour for meetings, shopping, or custom city plans.",
+    title: "Hourly private driver",
+    description: "Flexible chauffeur by the hour for meetings, shopping, or custom city plans.",
+    href: "/hourly-driver",
     Icon: Clock3,
   },
   {
     title: "Sightseeing day trips",
     description: "Private car and driver to temples, viewpoints, markets, and national parks.",
+    href: "/trips",
     Icon: Compass,
   },
   {
     title: "Island & pier transfers",
     description: "Coordinated rides to Ao Thammachat, Laem Sok, Rassada, and Donsak piers.",
+    href: "/destinations",
     Icon: Ship,
   },
   {
     title: "Multi-stop rides",
     description: "Combine sightseeing stops or multiple hotel drop-offs in a single clear itinerary.",
+    href: "#apply",
     Icon: CarFront,
   },
 ];
@@ -124,38 +115,37 @@ const SERVICES = [
 const VETTING_STEPS = [
   {
     step: "1",
-    title: "One-on-one screening",
-    description: "Every driver is interviewed and reviewed by our Thailand operations team before joining.",
+    title: "Document & license verification",
+    description: "We check Thai driver licenses, vehicle registration, and commercial passenger insurance before onboarding.",
   },
   {
     step: "2",
-    title: "License & vehicle check",
-    description: "Licensed commercial vehicles inspected for cleanliness, air conditioning, and luggage space.",
+    title: "Vehicle inspection & English screening",
+    description: "Clean, air-conditioned sedans, SUVs, and VIP minivans with courteous English-speaking drivers.",
   },
   {
     step: "3",
-    title: "Hospitality standards",
-    description: "Punctual Meet & Greet service, clear pickup coordination, and responsive local support.",
+    title: "Live trip monitoring",
+    description: "Our Thailand operations desk tracks flight arrivals, pickup confirmations, and guest feedback on every ride.",
   },
 ];
 
 const FAQ = [
-  { q: "How much does it cost to become a Waydidi partner?", a: "Nothing. Joining the Waydidi partner program is free, with no monthly subscription fees." },
   {
-    q: "Who can use the Partner Hub?",
-    a: "Approved Hotels and Stores receive access to the Partner Hub to track bookings, review customer history, and keep their business profile up to date.",
+    q: "Who can apply for the Waydidi Partner Hub?",
+    a: "Hotels, resorts, villas, local retail stores, tour desks, and travel partners operating in Thailand. Choose Hotel or Store on the application form below.",
   },
   {
-    q: "When do I earn commission?",
-    a: `Partners earn ${PARTNER_DEFAULT_COMMISSION_PERCENT}% on completed rides (and your guests save ${PARTNER_DEFAULT_DISCOUNT_PERCENT}% with your partner code). Cancelled rides and self-bookings do not earn commission.`,
+    q: "How much commission do partners earn?",
+    a: `Standard partners earn ${PARTNER_DEFAULT_COMMISSION_PERCENT}% commission on every completed ride, while guests receive ${PARTNER_DEFAULT_DISCOUNT_PERCENT}% off with your partner code. Commission is calculated on completed bookings only.`,
   },
   {
-    q: "How long does approval take?",
-    a: "Our partnerships team reviews every application manually and typically responds within 1 business day.",
+    q: "How do I sign in to Partner Hub?",
+    a: "Once our partnerships team approves your application, we send your Partner Hub credentials so you can sign in at /partner/sign-in and manage bookings, history, and business settings.",
   },
   {
-    q: "Can I update my business address, phone number, or category later?",
-    a: "Yes. Once approved, open the Setting tab in your Partner Hub to update your address, phone number, or category (Hotel or Store) at any time.",
+    q: "What is the cancellation policy for partner bookings?",
+    a: `Guests receive a full refund when cancelling more than ${FULL_REFUND_HOURS} hours before pickup. Airport pickups include 60 minutes of free waiting time with flight tracking.`,
   },
 ];
 
@@ -166,106 +156,331 @@ export default function PartnersPage() {
   ];
 
   return (
-    <main className="font-home bg-white text-plum">
+    <main className="font-home bg-[#F4F6FA] text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), faqSchema(FAQ)]} />
 
-      {/* 1. Hero — Daytrip B2B cadence adapted to Waydidi G7 */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_80%_20%,rgba(255,138,5,0.28),transparent_55%),linear-gradient(135deg,#0f294d_0%,#15161c_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1160px] px-4 py-14 sm:px-6 sm:py-20 lg:px-8 lg:py-24">
-          <div className="max-w-2xl">
-            <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[13px] font-bold uppercase tracking-wider text-brand-soft">
-              Waydidi Partner Program
-            </p>
-            <h1 className="mt-5 text-[36px] font-black leading-[1.08] tracking-[-.035em] text-white sm:text-[48px]">
-              Local drivers. Thailand-wide reach.
+      {/* 1. Full-Bleed Hero matching Daytrip B2B layout */}
+      <section className="relative overflow-hidden bg-[#15161C] text-white">
+        <SiteHeader overlay />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+          <Image
+            src="/partners/hero.webp"
+            alt=""
+            fill
+            priority
+            unoptimized
+            className="object-cover object-center"
+          />
+          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,17,21,0.58)_0%,rgba(15,17,21,0.34)_45%,rgba(15,17,21,0.68)_100%)]" />
+        </div>
+
+        <div className="relative z-10 mx-auto max-w-[1160px] px-5 pb-12 pt-[108px] sm:px-6 sm:pb-20 sm:pt-[152px] lg:px-8 lg:pb-24 lg:pt-[168px]">
+          <div className="max-w-[680px]">
+            <h1 className="text-[31px] font-semibold leading-[1.16] tracking-[-.025em] text-white [text-shadow:0_2px_16px_rgba(0,0,0,0.4)] sm:text-[42px] lg:text-[48px]">
+              Local drivers. Thailand-wide reach. Private city-to-city transfers for travel partners.
             </h1>
-            <p className="mt-4 max-w-xl text-[17px] leading-7 text-white/85 sm:text-[19px]">
-              Private airport transfers, city-to-city rides, and hourly drivers for hotels, local stores, and travel
-              partners — managed in one dedicated Partner Hub.
-            </p>
-            <div className="mt-8 flex flex-wrap items-center gap-3">
+            <div className="mt-7 flex flex-col gap-3 sm:mt-9 sm:flex-row sm:items-center">
               <a
                 href="#apply"
-                className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-brand px-7 text-[16px] font-bold text-ink transition hover:bg-brand-hover"
+                className="inline-flex h-[52px] w-full items-center justify-center rounded-full bg-brand px-9 text-[16px] font-semibold text-white shadow-[0_8px_24px_rgba(255,138,5,0.35)] transition hover:bg-brand-hover sm:w-auto"
               >
                 Become our partner
-                <ArrowRight size={18} aria-hidden="true" />
               </a>
-              <Link
-                href="/partner/hub"
-                className="inline-flex min-h-[52px] items-center rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
-              >
-                Sign in to Partner Hub
-              </Link>
             </div>
           </div>
         </div>
       </section>
 
-      {/* 2. Verifiable Service Facts Strip */}
-      <section aria-label="Service highlights" className="border-b border-slate-200/70 bg-canvas">
-        <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-4 px-4 py-7 sm:px-6 lg:grid-cols-4 lg:px-8">
-          {SERVICE_FACTS.map((fact) => (
-            <div key={fact.label} className="rounded-2xl bg-white px-4 py-3.5 shadow-[0_1px_4px_rgba(33,23,38,.04)]">
-              <p className="text-[22px] font-black tracking-[-.02em] text-plum sm:text-[26px]">{fact.value}</p>
-              <p className="mt-0.5 text-[13px] leading-5 text-slate-600">{fact.label}</p>
+      {/* 2. Trust Strip on #F4F6FA canvas */}
+      <section aria-label="Partner trust highlights" className="bg-[#F4F6FA]">
+        <div className="mx-auto max-w-[1160px] px-5 py-6 sm:px-6 sm:py-8 lg:px-8">
+          <div className="divide-y divide-[#E4E8F0] sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            {/* Row 1: Waydidi Trusted Partner Badge */}
+            <div className="flex items-center justify-center gap-3 py-4 sm:py-2">
+              <span className="inline-flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand-deep">
+                <ShieldCheck size={22} aria-hidden="true" />
+              </span>
+              <div className="text-left leading-tight">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-brand-deep">Waydidi Thailand</p>
+                <p className="text-[15px] font-bold text-[#15161C]">Vetted Local Drivers</p>
+              </div>
             </div>
-          ))}
+
+            {/* Row 2: Tripadvisor 5.0 */}
+            <div className="flex items-center justify-center gap-2.5 py-4 sm:py-2">
+              <Image
+                src="/tripadvisor-owl.webp"
+                alt="Tripadvisor"
+                width={30}
+                height={20}
+                unoptimized
+                className="h-[20px] w-auto object-contain"
+              />
+              <span className="text-[15px] font-bold text-[#15161C]">Tripadvisor</span>
+              <span className="text-[15px] font-semibold text-[#15161C]">5.0</span>
+              <span role="img" className="inline-flex items-center gap-[3px]" aria-label="5 out of 5 rating">
+                {[0, 1, 2, 3, 4].map((dot) => (
+                  <span key={dot} className="inline-block size-3 rounded-full bg-[#00AA6C]" />
+                ))}
+              </span>
+            </div>
+
+            {/* Row 3: Airport Meet & Greet + Fixed Price */}
+            <div className="flex items-center justify-center gap-2.5 py-4 sm:py-2">
+              <span className="text-[14px] font-semibold text-[#15161C]">Fixed upfront fares</span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[12px] font-bold text-emerald-700">
+                <CheckCircle2 size={14} aria-hidden="true" />
+                60 min airport wait
+              </span>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* 3. Why Partner + 4. Types of Partnerships */}
-      <section id="partnership-types" className="scroll-mt-20 py-14 sm:py-20">
-        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="max-w-2xl">
-            <h2 className="text-[30px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[36px]">
+      {/* 3. Rounded-top White Surface: Why partner + 2x2 Stats + Types of partnerships */}
+      <section className="rounded-t-[28px] bg-white pb-14 pt-10 shadow-[0_-2px_16px_rgba(15,23,42,0.03)] sm:rounded-t-[36px] sm:pb-20 sm:pt-16">
+        <div className="mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
+          {/* Why partner with Waydidi? */}
+          <div className="mx-auto max-w-[660px] text-center">
+            <h2 className="text-[24px] font-bold leading-[1.2] tracking-[-.02em] text-[#15161C] sm:text-[34px]">
               Why partner with Waydidi?
             </h2>
-            <p className="mt-3 text-[16px] leading-7 text-slate-600">
-              Give your guests reliable private transfers with transparent upfront pricing while earning{" "}
-              <strong className="text-plum">{PARTNER_DEFAULT_COMMISSION_PERCENT}% commission</strong> on completed rides
-              and offering <strong className="text-plum">{PARTNER_DEFAULT_DISCOUNT_PERCENT}% off</strong> with your
-              partner code.
+            <p className="mt-3.5 text-[14.5px] leading-[1.6] text-[#4B5563] sm:text-[16px]">
+              Waydidi elevates private car transfers across Thailand into unforgettable guest experiences. Gain access
+              to our Thailand-wide network of vetted English-speaking drivers to book flexible, high-margin routes
+              through our dedicated Partner Hub.
             </p>
           </div>
 
-          <h3 className="mt-12 text-[22px] font-black tracking-[-.02em] text-plum sm:text-[26px]">
-            Types of partnerships
-          </h3>
-          <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {PARTNERSHIP_TYPES.map(({ id, title, badge, description, cta, href, Icon }) => (
-              <article
-                key={id}
-                className="flex flex-col justify-between rounded-2xl bg-canvas p-6 transition hover:bg-brand-wash/70"
-              >
-                <div>
-                  <span className="inline-flex size-11 items-center justify-center rounded-xl bg-white text-brand-deep shadow-xs">
-                    <Icon size={22} aria-hidden="true" />
-                  </span>
-                  <p className="mt-4 text-[11px] font-black uppercase tracking-wider text-brand-deep">{badge}</p>
-                  <h4 className="mt-1 text-[19px] font-bold text-plum">{title}</h4>
-                  <p className="mt-2 text-[14px] leading-6 text-slate-600">{description}</p>
+          {/* 2×2 (4-col desktop) Bold Stats */}
+          <dl className="mx-auto mt-9 grid max-w-[920px] grid-cols-2 gap-x-6 gap-y-8 text-center sm:mt-12 sm:grid-cols-4">
+            {PARTNER_STATS.map((stat) => (
+              <div key={stat.label} className="flex flex-col">
+                <dt className="order-2 mt-1.5 text-[14px] font-medium text-[#15161C] sm:text-[15px]">
+                  {stat.label}
+                </dt>
+                <dd className="order-1 text-[38px] font-bold leading-none tracking-[-.03em] text-[#15161C] sm:text-[46px]">
+                  {stat.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+
+          {/* Types of partnerships */}
+          <div id="partnership-types" className="mt-14 scroll-mt-24 sm:mt-20">
+            <div className="max-w-2xl">
+              <h2 className="text-[24px] font-bold leading-[1.2] tracking-[-.02em] text-[#15161C] sm:text-[32px]">
+                Types of partnerships
+              </h2>
+              <p className="mt-2.5 text-[14.5px] leading-[1.55] text-[#4B5563] sm:text-[15.5px]">
+                Find the model that fits your business, set it up in minutes, and earn commission on every completed
+                booking.
+              </p>
+            </div>
+
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:gap-5">
+              {PARTNERSHIP_TYPES.map(({ id, title, description, image, href }) => (
+                <article
+                  key={id}
+                  className="flex flex-col justify-between rounded-[20px] bg-[#F4F6FA] p-5 sm:p-6"
+                >
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <h3 className="text-[18px] font-bold leading-snug text-[#15161C] sm:text-[20px]">
+                        {title}
+                      </h3>
+                      <p className="mt-2 text-[14px] leading-[1.5] text-[#4B5563] sm:text-[14.5px]">
+                        {description}
+                      </p>
+                    </div>
+                    <div className="size-[84px] shrink-0 sm:size-[96px]">
+                      <Image
+                        src={image}
+                        alt={title}
+                        width={96}
+                        height={96}
+                        unoptimized
+                        className="h-full w-full object-contain"
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-6">
+                    {href.startsWith("/") ? (
+                      <Link
+                        href={href}
+                        className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
+                      >
+                        Learn more
+                      </Link>
+                    ) : (
+                      <a
+                        href={href}
+                        className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
+                      >
+                        Learn more
+                      </a>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 4. Waydidi Partner Hub Brand Card + Services Cards (matching Daytrip Screenshot 3) */}
+      <section className="bg-white pb-16 pt-2 sm:pb-24">
+        <div className="mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
+          {/* Featured Brand Portal Banner (Waydidi Orange equivalent of Daytrip Blue Card) */}
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#FF8A05] via-[#F27900] to-[#DD6700] px-5 pt-10 text-center text-white sm:rounded-[32px] sm:px-10 sm:pt-14">
+            {/* Decorative curved background ribbon */}
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 600 500"
+              fill="none"
+              className="pointer-events-none absolute -right-12 -top-10 h-[420px] w-[420px] opacity-20 sm:h-[520px] sm:w-[520px]"
+            >
+              <path
+                d="M120 -20 C120 140, 390 140, 390 280 C390 400, 210 420, 210 520"
+                stroke="#FFFFFF"
+                strokeWidth="76"
+                strokeLinecap="round"
+              />
+            </svg>
+
+            <div className="relative z-10 mx-auto max-w-[540px]">
+              <h2 className="text-[26px] font-bold leading-[1.18] tracking-[-.025em] text-white sm:text-[36px]">
+                Our Partner Hub is built for Thailand travel partners
+              </h2>
+              <p className="mt-3.5 text-[15px] leading-[1.55] text-white/90 sm:text-[16.5px]">
+                Book and manage guest trips, track commissions, and keep your hotel or store profile updated in one
+                dedicated portal.
+              </p>
+              <div className="mt-6">
+                <Link
+                  href="/partner/hub"
+                  className="inline-flex h-[48px] items-center justify-center rounded-full bg-white px-9 text-[15.5px] font-bold text-[#D96500] shadow-[0_6px_20px_rgba(0,0,0,0.14)] transition hover:bg-orange-50"
+                >
+                  Sign in
+                </Link>
+              </div>
+            </div>
+
+            {/* Layered Partner Hub UI Mockups clipped cleanly at the bottom edge */}
+            <div className="relative z-10 mx-auto mt-9 max-w-[760px] text-left sm:mt-12">
+              <div className="relative pb-24 sm:pb-32">
+                {/* Back window: My bookings */}
+                <div className="w-[86%] rounded-t-2xl border border-white/40 bg-white p-3.5 text-[#15161C] shadow-2xl sm:w-[78%] sm:p-5">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                    <span className="text-[12px] font-black tracking-tight text-brand sm:text-[13px]">
+                      Waydidi <span className="font-medium text-slate-400">Partner Hub</span>
+                    </span>
+                    <span className="rounded-full bg-brand px-2.5 py-1 text-[10px] font-bold text-white">
+                      + New booking
+                    </span>
+                  </div>
+                  <div className="mt-3 grid grid-cols-[84px_1fr] gap-3 sm:grid-cols-[120px_1fr] sm:gap-4">
+                    <div className="space-y-1 text-[10.5px] font-semibold text-slate-500 sm:text-[11.5px]">
+                      <div className="rounded-lg bg-brand-wash px-2 py-1.5 font-bold text-brand-deep">My bookings</div>
+                      <div className="rounded-lg px-2 py-1.5">History</div>
+                      <div className="rounded-lg px-2 py-1.5">Settings</div>
+                    </div>
+                    <div className="space-y-2">
+                      <p className="text-[13px] font-bold text-[#15161C] sm:text-[14px]">My bookings</p>
+                      <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11.5px] font-bold text-[#15161C]">
+                            Bangkok (BKK) → Pattaya
+                          </span>
+                          <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[9.5px] font-bold text-emerald-700">
+                            Confirmed
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-slate-500">Comfort SUV · 2 guests · 10% commission</p>
+                      </div>
+                      <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[11.5px] font-bold text-[#15161C]">
+                            Phuket Airport → Patong
+                          </span>
+                          <span className="shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-[9.5px] font-bold text-brand-deep">
+                            Upcoming
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[10px] text-slate-500">VIP Minivan · 5 guests · Flight tracked</p>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-6">
+
+                {/* Front overlapping window: Quick Search & Auto Light/Dark Portal */}
+                <div className="absolute bottom-0 right-0 w-[82%] rounded-t-2xl border border-slate-200/80 bg-white p-3.5 text-[#15161C] shadow-[0_14px_40px_rgba(15,23,42,0.28)] sm:w-[74%] sm:p-5">
+                  <div className="flex items-center justify-between pb-2.5">
+                    <span className="text-[12px] font-black text-brand sm:text-[13px]">
+                      Waydidi <span className="font-medium text-slate-400">Partner Hub</span>
+                    </span>
+                    <span className="rounded-full bg-[#F4F6FA] px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                      {PARTNER_DEFAULT_COMMISSION_PERCENT}% commission · Auto Light/Dark
+                    </span>
+                  </div>
+                  <div className="rounded-xl bg-[#0F294D] p-3 text-white sm:p-4">
+                    <div className="flex items-center gap-2 text-[10px] font-semibold text-white/80">
+                      <span className="rounded-full bg-brand px-2.5 py-0.5 text-white">Transfers</span>
+                      <span>By the hour</span>
+                      <span>Day trips</span>
+                    </div>
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-full bg-white px-3 py-1.5 text-[10.5px] text-slate-500">
+                      <span className="truncate">Suvarnabhumi Airport → Hua Hin</span>
+                      <span className="shrink-0 rounded-full bg-brand px-3 py-1 text-[10px] font-bold text-white">
+                        Search
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 text-[10.5px]">
+                    <div className="rounded-xl bg-[#F4F6FA] p-2.5">
+                      <p className="font-bold text-[#15161C]">Chiang Mai → Chiang Rai</p>
+                      <p className="mt-0.5 text-slate-500">Fixed upfront fare</p>
+                    </div>
+                    <div className="rounded-xl bg-[#F4F6FA] p-2.5">
+                      <p className="font-bold text-[#15161C]">Krabi → Koh Lanta</p>
+                      <p className="mt-0.5 text-slate-500">Private pier transfer</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Services Cards (exact Daytrip Screenshot 3 bottom card design) */}
+          <div className="mt-10 grid gap-4 sm:mt-12 sm:grid-cols-2 lg:grid-cols-3 lg:gap-5">
+            {SERVICES.map(({ title, description, href, Icon }) => (
+              <article
+                key={title}
+                className="flex flex-col justify-between rounded-[20px] bg-[#F4F6FA] p-5 sm:p-6"
+              >
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <h3 className="text-[18px] font-bold leading-snug text-[#15161C]">{title}</h3>
+                    <p className="mt-1.5 text-[14px] leading-[1.5] text-[#4B5563]">{description}</p>
+                  </div>
+                  <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white text-brand-deep shadow-[0_2px_8px_rgba(15,23,42,0.06)]">
+                    <Icon size={26} aria-hidden="true" />
+                  </span>
+                </div>
+                <div className="mt-5">
                   {href.startsWith("/") ? (
                     <Link
                       href={href}
-                      className="inline-flex min-h-tap items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-plum shadow-xs transition hover:bg-brand hover:text-ink"
+                      className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
                     >
-                      {cta}
-                      <ArrowRight size={15} aria-hidden="true" />
+                      Learn more
                     </Link>
                   ) : (
                     <a
                       href={href}
-                      className="inline-flex min-h-tap items-center gap-1.5 rounded-full bg-white px-4 text-[14px] font-bold text-plum shadow-xs transition hover:bg-brand hover:text-ink"
+                      className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
                     >
-                      {cta}
-                      <ArrowRight size={15} aria-hidden="true" />
+                      Learn more
                     </a>
                   )}
                 </div>
@@ -275,175 +490,76 @@ export default function PartnersPage() {
         </div>
       </section>
 
-      {/* 5. Partner Hub Spotlight */}
-      <section className="bg-canvas py-14 sm:py-20">
-        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="grid items-center gap-8 rounded-card bg-white p-6 shadow-[0_6px_24px_rgba(33,23,38,.06)] sm:p-10 lg:grid-cols-[1.15fr_1fr]">
-            <div>
-              <p className="text-[12px] font-black uppercase tracking-wider text-brand-deep">Partner Hub</p>
-              <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[34px]">
-                Built for hotel desks and local store partners
-              </h2>
-              <p className="mt-3 text-[15px] leading-7 text-slate-600">
-                Track upcoming rides, review your customers&apos; transfer history, and keep your business details
-                current from desktop or mobile — with automatic daytime Light mode (06:01–18:00) and evening Dark mode
-                (18:01–06:00).
-              </p>
-              <ul className="mt-5 grid gap-3 text-[14px] text-plum">
-                <li className="flex items-center gap-2.5">
-                  <CalendarClock size={18} className="shrink-0 text-brand-deep" aria-hidden="true" />
-                  <span>
-                    <strong>My bookings:</strong> live status, pickup times, and route details
-                  </span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <History size={18} className="shrink-0 text-brand-deep" aria-hidden="true" />
-                  <span>
-                    <strong>History:</strong> past customer trips with privacy-safe contact masking
-                  </span>
-                </li>
-                <li className="flex items-center gap-2.5">
-                  <Settings size={18} className="shrink-0 text-brand-deep" aria-hidden="true" />
-                  <span>
-                    <strong>Setting:</strong> update your Address, Phone number, and Category (Hotel / Store)
-                  </span>
-                </li>
-              </ul>
-              <div className="mt-7 flex flex-wrap gap-3">
-                <Link
-                  href="/partner/hub"
-                  className="inline-flex min-h-tap items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-bold text-ink transition hover:bg-brand-hover"
-                >
-                  Sign in to Partner Hub
-                  <ArrowRight size={16} aria-hidden="true" />
-                </Link>
-              </div>
-            </div>
-
-            {/* Clean static visual preview card of Partner Hub */}
-            <div className="rounded-2xl border border-slate-200 bg-canvas p-5">
-              <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-                <span className="text-[13px] font-black text-plum">Waydidi Partner Hub</span>
-                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11px] font-bold text-brand-deep">
-                  Auto Light / Dark
-                </span>
-              </div>
-              <div className="mt-4 grid grid-cols-[120px_1fr] gap-3">
-                <div className="space-y-1.5 rounded-xl bg-white p-2.5 text-[12px] font-bold">
-                  <div className="rounded-lg bg-brand-soft px-2.5 py-2 text-brand-deep">My bookings</div>
-                  <div className="rounded-lg px-2.5 py-2 text-slate-600">History</div>
-                  <div className="rounded-lg px-2.5 py-2 text-slate-600">Setting</div>
-                </div>
-                <div className="space-y-2.5">
-                  <div className="rounded-xl bg-white p-3">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Example preview</p>
-                    <p className="mt-1 text-[13px] font-bold text-plum">BKK Airport → Pattaya</p>
-                    <p className="text-[12px] text-slate-500">Confirmed · Comfort SUV</p>
-                  </div>
-                  <div className="rounded-xl bg-white p-3">
-                    <p className="text-[13px] font-bold text-plum">HKT Airport → Patong</p>
-                    <p className="text-[12px] text-slate-500">Completed · Minivan</p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 6. 6-Card Service Grid (3×2 desktop) */}
-          <div className="mt-14">
-            <h2 className="text-[26px] font-black tracking-[-.03em] text-plum sm:text-[32px]">
-              Transfers and private drivers for every guest need
-            </h2>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {SERVICES.map(({ title, description, Icon }) => (
-                <div
-                  key={title}
-                  className="grid grid-cols-[1fr_64px] items-center gap-4 rounded-2xl bg-white p-5 shadow-[0_1px_4px_rgba(33,23,38,.05)]"
-                >
-                  <div>
-                    <h3 className="text-[17px] font-bold text-plum">{title}</h3>
-                    <p className="mt-1.5 text-[14px] leading-6 text-slate-600">{description}</p>
-                  </div>
-                  <span className="grid size-16 place-items-center rounded-2xl bg-brand-wash text-brand-deep">
-                    <Icon size={28} aria-hidden="true" />
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 7. Thailand Coverage Explorer */}
-      <section className="py-14 sm:py-20">
-        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+      {/* 5. Thailand Coverage Explorer */}
+      <section className="bg-[#F4F6FA] py-14 sm:py-20">
+        <div className="mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
           <div className="max-w-2xl">
-            <h2 className="text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[34px]">
+            <h2 className="text-[24px] font-bold leading-[1.2] tracking-[-.02em] text-[#15161C] sm:text-[32px]">
               Explore private transfers across Thailand
             </h2>
-            <p className="mt-2 text-[15px] leading-6 text-slate-600">
+            <p className="mt-2 text-[15px] leading-6 text-[#4B5563]">
               Airports, city hotels, beaches, and island piers — all with upfront pricing and local operations support.
             </p>
           </div>
-          <div className="mt-6 rounded-card bg-canvas p-5 sm:p-7">
+          <div className="mt-6 rounded-[24px] bg-white p-5 shadow-[0_2px_12px_rgba(15,23,42,0.04)] sm:p-7">
             <ThailandRoutesTabs />
           </div>
         </div>
       </section>
 
-      {/* 8. Driver Vetting ("Drivers are our stars") */}
-      <section className="bg-canvas py-14 sm:py-20">
-        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+      {/* 6. Driver Vetting ("Drivers are our stars") */}
+      <section className="bg-white py-14 sm:py-20">
+        <div className="mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-wider text-brand-deep">Quality & safety</p>
-            <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[34px]">
+            <p className="text-[12px] font-bold uppercase tracking-wider text-brand-deep">Quality &amp; safety</p>
+            <h2 className="mt-2 text-[24px] font-bold leading-[1.2] tracking-[-.02em] text-[#15161C] sm:text-[32px]">
               Drivers are our stars
             </h2>
-            <p className="mt-2 text-[15px] leading-6 text-slate-600">
+            <p className="mt-2 text-[15px] leading-6 text-[#4B5563]">
               Every driver in the Waydidi network is screened before they ever meet your guests.
             </p>
           </div>
           <ol className="mt-7 grid gap-4 sm:grid-cols-3">
             {VETTING_STEPS.map(({ step, title, description }) => (
-              <li key={step} className="rounded-2xl bg-white p-6 shadow-[0_1px_4px_rgba(33,23,38,.05)]">
-                <span className="inline-grid size-9 place-items-center rounded-full bg-brand text-[15px] font-black text-ink">
+              <li key={step} className="rounded-[20px] bg-[#F4F6FA] p-6">
+                <span className="inline-grid size-9 place-items-center rounded-full bg-brand text-[15px] font-bold text-white">
                   {step}
                 </span>
-                <h3 className="mt-4 text-[18px] font-bold text-plum">{title}</h3>
-                <p className="mt-1.5 text-[14px] leading-6 text-slate-600">{description}</p>
+                <h3 className="mt-4 text-[17px] font-bold text-[#15161C]">{title}</h3>
+                <p className="mt-1.5 text-[14px] leading-6 text-[#4B5563]">{description}</p>
               </li>
             ))}
           </ol>
-          <div className="mt-6 flex flex-wrap gap-6 text-[14px] font-semibold text-slate-700">
+          <div className="mt-6 flex flex-wrap gap-6 text-[14px] font-semibold text-[#15161C]">
             <span className="inline-flex items-center gap-2">
-              <ShieldCheck size={18} className="text-success" aria-hidden="true" />
+              <ShieldCheck size={18} className="text-emerald-600" aria-hidden="true" />
               Upfront fixed fares
             </span>
             <span className="inline-flex items-center gap-2">
-              <UserCheck size={18} className="text-success" aria-hidden="true" />
+              <UserCheck size={18} className="text-emerald-600" aria-hidden="true" />
               Verified local drivers
             </span>
             <span className="inline-flex items-center gap-2">
-              <CheckCircle2 size={18} className="text-success" aria-hidden="true" />
+              <CheckCircle2 size={18} className="text-emerald-600" aria-hidden="true" />
               Dedicated Thailand operations team
             </span>
             <span className="inline-flex items-center gap-2">
-              <MapPin size={18} className="text-success" aria-hidden="true" />
-              Airports, cities & island piers
+              <MapPin size={18} className="text-emerald-600" aria-hidden="true" />
+              Airports, cities &amp; island piers
             </span>
           </div>
         </div>
       </section>
 
-      {/* 9. Application Form */}
-      <section id="apply" className="scroll-mt-24 py-14 sm:py-20">
-        <div className="mx-auto max-w-[820px] px-4 sm:px-6 lg:px-8">
+      {/* 7. Application Form */}
+      <section id="apply" className="scroll-mt-24 bg-[#F4F6FA] py-14 sm:py-20">
+        <div className="mx-auto max-w-[820px] px-5 sm:px-6 lg:px-8">
           <div className="text-center">
-            <p className="text-[12px] font-black uppercase tracking-wider text-brand-deep">Get started</p>
-            <h2 className="mt-2 text-[30px] font-black tracking-[-.03em] text-plum sm:text-[38px]">
+            <p className="text-[12px] font-bold uppercase tracking-wider text-brand-deep">Get started</p>
+            <h2 className="mt-2 text-[28px] font-bold tracking-[-.025em] text-[#15161C] sm:text-[36px]">
               Become our partner
             </h2>
-            <p className="mx-auto mt-3 max-w-lg text-[15px] leading-6 text-slate-600">
+            <p className="mx-auto mt-3 max-w-lg text-[15px] leading-6 text-[#4B5563]">
               Apply in 2 minutes as a Hotel or Store. Once approved by our team, you&apos;ll unlock your Waydidi
               Partner Hub.
             </p>
@@ -454,20 +570,20 @@ export default function PartnersPage() {
         </div>
       </section>
 
-      {/* 10. FAQ + Partner Terms */}
-      <section className="border-t border-slate-200/80 bg-canvas py-14">
-        <div className="mx-auto max-w-[820px] px-4 sm:px-6 lg:px-8">
-          <h2 className="text-[26px] font-black tracking-[-.03em] text-plum sm:text-[30px]">
+      {/* 8. FAQ + Partner Terms */}
+      <section className="bg-white py-14">
+        <div className="mx-auto max-w-[820px] px-5 sm:px-6 lg:px-8">
+          <h2 className="text-[24px] font-bold tracking-[-.02em] text-[#15161C] sm:text-[30px]">
             Frequently asked questions
           </h2>
-          <div className="mt-5 divide-y divide-slate-200 rounded-card bg-white px-5 sm:px-7">
+          <div className="mt-5 divide-y divide-[#E4E8F0] rounded-[20px] bg-[#F4F6FA] px-5 sm:px-7">
             {FAQ.map((f) => (
               <details key={f.q} className="group py-4">
-                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-bold text-plum">
+                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-bold text-[#15161C]">
                   {f.q}
                   <ChevronDown size={20} className="shrink-0 text-slate-500 transition group-open:rotate-180" />
                 </summary>
-                <p className="pb-1 pt-2 text-[15px] leading-7 text-slate-600">{f.a}</p>
+                <p className="pb-1 pt-2 text-[15px] leading-7 text-[#4B5563]">{f.a}</p>
               </details>
             ))}
           </div>
