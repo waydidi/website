@@ -66,14 +66,14 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-5 border-t border-white/30 pt-8 text-sm sm:mt-16 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex flex-wrap gap-x-6 gap-y-3 font-semibold">
+        <div className="flex flex-col gap-[0.5pt] border-t border-white/30 pt-8 text-sm leading-snug sm:mt-16 sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-wrap gap-x-6 gap-y-[0.5pt] font-semibold">
             <Link href="/help">{t("footer.helpCenter")}</Link>
             <Link href="/booking/manage">{t("footer.manageBooking")}</Link>
             <Link href="/contact">{t("footer.contactWaydidi")}</Link>
           </div>
-          <div className="flex flex-col gap-3 sm:items-end">
-            <div className="flex flex-wrap gap-5">
+          <div className="flex flex-col gap-[0.5pt] sm:items-end">
+            <div className="flex flex-wrap gap-x-5 gap-y-[0.5pt]">
               <Link href="/terms">{t("footer.terms")}</Link>
               <Link href="/privacy">{t("footer.privacy")}</Link>
             </div>

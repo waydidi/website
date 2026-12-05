@@ -5,12 +5,6 @@ import type { Locale } from "@/lib/i18n";
 // each non-empty entry is appended to the copyright line.
 const LEGAL_IDS: string[] = [];
 
-const LOCALE_LABELS: Record<Locale, string> = {
-  en: "English",
-  th: "ไทย",
-  zh: "中文",
-};
-
 const PAYMENT_LOGOS: {
   name: string;
   src: string;
@@ -77,23 +71,26 @@ const PAYMENT_LOGOS: {
   },
 ];
 
-export function FooterLegal({ locale = "en" }: { locale?: Locale }) {
-  const languageLabel = LOCALE_LABELS[locale] ?? "English";
+export function FooterLegal(props: { locale?: Locale }) {
+  void props.locale;
   const legalLine = [
     "© Copyright 2026 Waydidi Travel, all rights reserved",
     ...LEGAL_IDS,
-    languageLabel,
   ].join(" · ");
 
   return (
-    <div className="mt-10 border-t border-white/25 bg-brand pt-7 text-center text-white">
+    <div
+      data-end-footer="true"
+      className="mt-10 border-t border-white/25 bg-brand pt-7 text-center text-white"
+    >
       <p className="text-[14px] leading-6 text-white/95 sm:text-[15px]">
         {legalLine}
       </p>
 
+      {/* Max-width keeps Row 1 to 5 badges (Visa–Stripe) and places Wise on Row 2 directly left of Revolut across desktop & mobile. */}
       <ul
         aria-label="Accepted payment methods"
-        className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3"
+        className="mx-auto mt-5 flex max-w-[335px] flex-wrap items-center justify-center gap-2.5 sm:max-w-[355px] sm:gap-3"
       >
         {PAYMENT_LOGOS.map((logo) => (
           <li

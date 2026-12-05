@@ -81,6 +81,7 @@ export function WebsiteChat() {
   // The driver launcher steps aside while a popup or sheet (date, passengers, language…) or the site menu
   // is open, so it never covers their buttons.
   const [covered, setCovered] = useState(false);
+  const [atEndFooter, setAtEndFooter] = useState(false);
   useEffect(() => {
     const check = () => setCovered(Boolean(document.querySelector('[role="dialog"], [role="alertdialog"]')) || document.body.style.overflow === "hidden" || document.body.hasAttribute("data-scroll-locked") || document.documentElement.hasAttribute("data-site-menu-open"));
     check();
@@ -88,6 +89,35 @@ export function WebsiteChat() {
     watch.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "data-scroll-locked", "data-site-menu-open", "role"] });
     return () => watch.disconnect();
   }, []);
+  // Hide the closed floating launcher whenever the end-footer (copyright & payment badges) enters the viewport.
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    let observedEl: Element | null = null;
+    const io = new IntersectionObserver(
+      (entries) => {
+        setAtEndFooter(entries.some((entry) => entry.isIntersecting));
+      },
+      { threshold: 0.01 },
+    );
+    const attach = () => {
+      const target = document.querySelector('[data-end-footer="true"]') ?? document.querySelector("footer");
+      if (target === observedEl) return;
+      if (observedEl) io.unobserve(observedEl);
+      observedEl = target;
+      if (observedEl) {
+        io.observe(observedEl);
+      } else {
+        setAtEndFooter(false);
+      }
+    };
+    attach();
+    const mo = new MutationObserver(attach);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      mo.disconnect();
+      io.disconnect();
+    };
+  }, [path]);
   useEffect(() => { if (typing) fastUntil.current = Math.max(fastUntil.current, Date.now() + 5000); }, [typing]);
   // Open: check every 4 s (every 1 s while a reply is expected). Closed but chatting: every 20 s for the unread badge. Never polls for visitors who never chatted.
   useEffect(() => {
@@ -131,12 +161,13 @@ export function WebsiteChat() {
   if (HIDDEN.test(path ?? "") || booking) return null;
   // The driver launcher shows only on the homepage, city pages and account; elsewhere the chat opens from "Ask Waydidi" links.
   const launcher = open || !covered && /^\/((th|zh)\/?)?$|^\/(th\/|zh\/)?(destinations\/[^/]+|account)(\/|$)/.test(path ?? "/");
+  const hideAtFooter = !open && atEndFooter;
   return <>
     {mounted && open && <ChatPanel info={info} messages={messages} loadError={loadError} onRetryLoad={() => void sync().catch(() => setLoadError(true))}
       onSend={send} onClose={() => { setOpen(false); window.setTimeout(() => document.querySelector<HTMLElement>("[data-chat-launcher]")?.focus(), 0); }} onReviewed={() => void sync().catch(() => undefined)}
       onNewConversation={() => { fresh.current = true; setMessages([]); setInfo((i) => (i ? { ...i, status: "new", agent: null, review: null } : i)); }} />}
-    {launcher && <button type="button" data-chat-launcher onClick={() => { setMounted(true); setOpen((v) => !v); }} aria-label={open ? "Close chat" : unread ? `Ask Waydidi, ${unread} new ${unread === 1 ? "message" : "messages"}` : "Ask Waydidi"} aria-expanded={open}
-      className={`fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-4 z-[85] grid place-items-center rounded-full text-white transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:right-6 ${open ? "size-14 bg-brand shadow-[0_8px_24px_rgba(254,139,5,.35)] hover:bg-brand-strong max-sm:hidden" : "h-[77px] w-[114px] rounded-2xl hover:scale-105"}`}>
+    {launcher && <button type="button" data-chat-launcher data-chat-hidden-footer={hideAtFooter ? "true" : "false"} aria-hidden={hideAtFooter || undefined} tabIndex={hideAtFooter ? -1 : undefined} onClick={() => { setMounted(true); setOpen((v) => !v); }} aria-label={open ? "Close chat" : unread ? `Ask Waydidi, ${unread} new ${unread === 1 ? "message" : "messages"}` : "Ask Waydidi"} aria-expanded={open}
+      className={`fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-4 z-[85] grid place-items-center rounded-full text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:right-6 ${open ? "size-14 bg-brand shadow-[0_8px_24px_rgba(254,139,5,.35)] hover:bg-brand-strong max-sm:hidden" : "h-[77px] w-[114px] rounded-2xl hover:scale-105"} ${hideAtFooter ? "pointer-events-none opacity-0" : "opacity-100"}`}>
       {open ? <X size={24} aria-hidden="true" /> : /* eslint-disable-next-line @next/next/no-img-element */
         <img src="/chat-driver.webp" alt="" width={114} height={77} className="relative h-[77px] w-[114px] drop-shadow-[0_6px_14px_rgba(0,0,0,.22)]" />}
       {!open && unread > 0 && <span className="absolute -right-1 -top-1 grid min-w-6 place-items-center rounded-full border-2 border-white bg-[#D32F2F] px-1 text-[12px] font-bold">{unread > 9 ? "9+" : unread}</span>}
