@@ -14,7 +14,6 @@ import { WaydidiFooter } from "./footer";
 import { FleetSection } from "./fleet-section";
 import { HomeTagline } from "./tagline";
 import { TransferPartners } from "./transfer-partners";
-import { DealsSection } from "./deals-section";
 import { fromPrice, listPackages, type PackageView } from "@/lib/packages";
 import {
   buildPopularTransferItems,
@@ -65,7 +64,6 @@ export async function HomeContent({ locale, children }: { locale: Locale; childr
       <DestinationCards />
       <FleetSection />
       <TransferPartners />
-      <DealsSection />
       <HomeFaq />
       <HomeTagline locale={locale} />
       <TransferLinks />

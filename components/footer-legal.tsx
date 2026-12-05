@@ -1,5 +1,4 @@
 import Image from "next/image";
-import { PrivacyChoices } from "@/components/privacy-choices";
 import type { Locale } from "@/lib/i18n";
 
 // Add the Thai company registration / TAT licence numbers here once issued;
@@ -18,63 +17,62 @@ const PAYMENT_LOGOS: {
   width: number;
   height: number;
   imgClass: string;
-  badgeClass: string;
 }[] = [
   {
     name: "Visa",
     src: "/payments/visa.webp",
     width: 56,
     height: 18,
-    imgClass: "h-[14px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[16px] w-auto",
   },
   {
     name: "Mastercard",
     src: "/payments/mastercard.webp",
     width: 30,
     height: 24,
-    imgClass: "h-[22px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[24px] w-auto",
+  },
+  {
+    name: "JCB",
+    src: "/payments/jcb.svg",
+    width: 36,
+    height: 27,
+    imgClass: "h-[24px] w-auto",
   },
   {
     name: "American Express",
     src: "/payments/amex.webp",
     width: 32,
     height: 32,
-    imgClass: "h-full w-auto",
-    badgeClass: "overflow-hidden bg-[#016FD0] px-0",
+    imgClass: "h-[24px] w-auto rounded-[4px]",
   },
   {
     name: "Google Pay",
     src: "/payments/google-pay.webp",
     width: 84,
     height: 15,
-    imgClass: "h-[15px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[17px] w-auto",
   },
   {
     name: "Stripe",
     src: "/payments/stripe.webp",
     width: 48,
     height: 20,
-    imgClass: "h-[17px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[19px] w-auto",
   },
   {
     name: "Wise",
     src: "/payments/wise.webp",
     width: 66,
     height: 15,
-    imgClass: "h-[14px] w-auto",
-    badgeClass: "bg-[#163300] px-2.5",
+    imgClass: "h-[15px] w-auto",
   },
   {
     name: "Revolut",
     src: "/payments/revolut.webp",
     width: 66,
     height: 15,
-    imgClass: "h-[13px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[14px] w-auto",
   },
 ];
 
@@ -94,12 +92,12 @@ export function FooterLegal({ locale = "en" }: { locale?: Locale }) {
 
       <ul
         aria-label="Accepted payment methods"
-        className="mt-5 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3"
+        className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-3 sm:gap-x-5"
       >
         {PAYMENT_LOGOS.map((logo) => (
           <li
             key={logo.name}
-            className={`flex h-[32px] items-center justify-center rounded-[7px] shadow-[0_1px_3px_rgba(33,20,10,0.14)] ${logo.badgeClass}`}
+            className="flex h-[32px] items-center justify-center bg-transparent"
           >
             <Image
               src={logo.src}
@@ -112,10 +110,6 @@ export function FooterLegal({ locale = "en" }: { locale?: Locale }) {
           </li>
         ))}
       </ul>
-
-      <div className="mt-5 flex justify-center text-sm text-white/90">
-        <PrivacyChoices />
-      </div>
     </div>
   );
 }

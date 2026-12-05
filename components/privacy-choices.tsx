@@ -52,7 +52,7 @@ export function PrivacyChoices() {
 
   return <DialogPrimitive.Root open={open} onOpenChange={(next) => { if (next) setChoices(readConsent()); setOpen(next); }}>
     <DialogPrimitive.Trigger asChild>
-      <button type="button" className="inline-flex items-center gap-2 text-left text-base underline decoration-1 underline-offset-4 hover:decoration-2">
+      <button type="button" className="inline-flex items-center gap-2 text-left text-sm underline decoration-1 underline-offset-4 hover:decoration-2">
         <ChoicesIcon />Your Privacy Choices
       </button>
     </DialogPrimitive.Trigger>

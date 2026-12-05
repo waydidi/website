@@ -138,6 +138,8 @@ export function GoogleRoutePicker({
   const [sheetResults, setSheetResults] = useState<PlaceSuggestionItem[]>([]);
   const [sheetLoading, setSheetLoading] = useState(false);
   const sheetInputRef = useRef<HTMLInputElement>(null);
+  const sheetContentRef = useRef<HTMLDivElement>(null);
+  const focusTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -456,15 +458,32 @@ export function GoogleRoutePicker({
     }
   };
 
+  const clearFocusTimer = () => {
+    if (focusTimerRef.current !== null) {
+      window.clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => () => clearFocusTimer(), []);
+
   const isCompactViewport = () =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
 
   const openMobileSheet = (field: "pickup" | "dropoff") => {
+    clearFocusTimer();
     setSheetQuery("");
     setSheetResults([]);
     setSheetLoading(false);
     setActiveSheet(field);
-    window.setTimeout(() => sheetInputRef.current?.focus(), 60);
+    // Only auto-focus on fine-pointer viewports after the 0.3s slide-up settles so mobile/tablet
+    // browsers never scroll the page downward when opening the sheet.
+    if (typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches) {
+      focusTimerRef.current = window.setTimeout(() => {
+        sheetInputRef.current?.focus({ preventScroll: true });
+        focusTimerRef.current = null;
+      }, 320);
+    }
   };
 
   const applyPlaceSelection = (field: "pickup" | "dropoff", place: SelectedPlace) => {
@@ -526,10 +545,17 @@ export function GoogleRoutePicker({
     : POPULAR_DESTINATIONS;
 
   const fieldClass =
-    "w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
+    "block h-[22px] w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
   return (
     <>
-      <label className={`block min-w-0 ${connectedMobile ? "order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : ""}`}>
+      <label
+        onMouseDown={(event) => {
+          if (connectedMobile && isCompactViewport()) {
+            event.preventDefault();
+          }
+        }}
+        className={`block min-w-0 ${connectedMobile ? "order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : ""}`}
+      >
         <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
         {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
         <span className="block min-w-0 flex-1">
@@ -553,7 +579,14 @@ export function GoogleRoutePicker({
           />
         </span></span>
       </label>
-      {(!pickupOnly || optionalDropoff) && <label className={`block min-w-0 ${connectedMobile ? "order-2 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : "mt-3 lg:mt-0"}`}>
+      {(!pickupOnly || optionalDropoff) && <label
+        onMouseDown={(event) => {
+          if (connectedMobile && isCompactViewport()) {
+            event.preventDefault();
+          }
+        }}
+        className={`block min-w-0 ${connectedMobile ? "order-2 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : "mt-3 lg:mt-0"}`}
+      >
         <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
         {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
         <span className="block min-w-0 flex-1">
@@ -581,12 +614,26 @@ export function GoogleRoutePicker({
         <DialogPrimitive.Root
           open={activeSheet !== null}
           onOpenChange={(open) => {
-            if (!open) setActiveSheet(null);
+            if (!open) {
+              clearFocusTimer();
+              setActiveSheet(null);
+            }
           }}
         >
           <DialogPrimitive.Portal>
-            <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/45 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-            <DialogPrimitive.Content className="font-home fixed inset-x-0 bottom-0 z-[81] flex h-[70dvh] max-h-[70dvh] flex-col rounded-t-[24px] bg-white pt-3 text-[#15161C] shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-[640px] sm:-translate-x-1/2">
+            <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/45 duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 motion-reduce:duration-0" />
+            <DialogPrimitive.Content
+              ref={sheetContentRef}
+              tabIndex={-1}
+              onOpenAutoFocus={(event) => {
+                event.preventDefault();
+                sheetContentRef.current?.focus({ preventScroll: true });
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+              }}
+              className="font-home fixed inset-x-0 bottom-0 z-[81] flex h-[80dvh] max-h-[80dvh] flex-col rounded-t-[24px] bg-white pt-3 text-[#15161C] shadow-2xl outline-none will-change-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom data-[state=closed]:animate-out data-[state=closed]:slide-out-to-bottom motion-reduce:duration-0 sm:inset-x-auto sm:left-1/2 sm:w-full sm:max-w-[640px] sm:-translate-x-1/2"
+            >
               <div className="mx-auto h-1 w-11 shrink-0 rounded-full bg-slate-300" aria-hidden="true" />
               <div className="flex items-center justify-between px-5 pb-3 pt-4">
                 <DialogPrimitive.Title className="text-[22px] font-bold tracking-[-.02em] leading-tight text-[#15161C]">
@@ -619,7 +666,7 @@ export function GoogleRoutePicker({
                       type="button"
                       onClick={() => {
                         updateSheetQuery("");
-                        sheetInputRef.current?.focus();
+                        sheetInputRef.current?.focus({ preventScroll: true });
                       }}
                       className="ml-2 grid size-6 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-500 hover:bg-slate-200"
                       aria-label="Clear search"

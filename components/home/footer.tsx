@@ -2,6 +2,7 @@ import Link from "next/link";
 import { env } from "cloudflare:workers";
 import { WaydidiWordmark } from "@/components/waydidi-logo";
 import { FooterLegal } from "@/components/footer-legal";
+import { PrivacyChoices } from "@/components/privacy-choices";
 import { FooterLinkGroup as FooterLinks } from "@/components/footer-link-group";
 import { getMessages, translate, type Locale, type MessageKey } from "@/lib/i18n";
 
@@ -65,15 +66,20 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
           </div>
         </div>
 
-        <div className="flex flex-col gap-5 border-t border-white/30 pt-8 text-sm sm:mt-16 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-5 border-t border-white/30 pt-8 text-sm sm:mt-16 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex flex-wrap gap-x-6 gap-y-3 font-semibold">
             <Link href="/help">{t("footer.helpCenter")}</Link>
             <Link href="/booking/manage">{t("footer.manageBooking")}</Link>
             <Link href="/contact">{t("footer.contactWaydidi")}</Link>
           </div>
-          <div className="flex flex-wrap gap-5">
-            <Link href="/terms">{t("footer.terms")}</Link>
-            <Link href="/privacy">{t("footer.privacy")}</Link>
+          <div className="flex flex-col gap-3 sm:items-end">
+            <div className="flex flex-wrap gap-5">
+              <Link href="/terms">{t("footer.terms")}</Link>
+              <Link href="/privacy">{t("footer.privacy")}</Link>
+            </div>
+            <div className="text-white/95">
+              <PrivacyChoices />
+            </div>
           </div>
         </div>
         <div className="pb-10"><FooterLegal locale={locale} /></div>

@@ -56,7 +56,7 @@ export function DurationPicker({
         {!minimal && <Clock3 size={18} className="shrink-0" />}
         <span className="block min-w-0 text-left">
           <span className={minimal ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[18px] font-normal text-slate-500"}>{label}</span>
-          <span className={minimal ? `mt-0.5 block truncate text-[15px] leading-[22px] font-normal ${selected ? "text-[#15161C]" : "text-[#8E95A2]"}` : "block text-base/[22px] font-normal text-ink"}>
+          <span className={minimal ? `mt-0.5 block truncate text-[15px] leading-[22px] font-normal ${selected ? "text-[#15161C]" : "text-[#5B616E]"}` : "block text-base/[22px] font-normal text-ink"}>
             {selected ? format(value) : placeholder}
           </span>
         </span>
