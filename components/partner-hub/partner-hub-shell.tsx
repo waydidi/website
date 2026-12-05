@@ -9,6 +9,7 @@ import {
   Settings,
   Store,
   Sun,
+  Wallet,
   X,
 } from "lucide-react";
 import Link from "next/link";
@@ -21,6 +22,7 @@ import { usePartnerTheme } from "./partner-theme-provider";
 
 const NAV_ITEMS = [
   { href: "/partner/hub/bookings", label: "My bookings", Icon: CalendarClock },
+  { href: "/partner/hub/commission", label: "Commission", Icon: Wallet },
   { href: "/partner/hub/history", label: "History", Icon: History },
   { href: "/partner/hub/settings", label: "Setting", Icon: Settings },
 ] as const;
@@ -187,7 +189,7 @@ export function PartnerHubShell({
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="Partner Hub mobile tabs"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-3 border-t border-[var(--ph-border)] bg-[var(--ph-sidebar)] pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[var(--ph-border)] bg-[var(--ph-sidebar)] pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
         {NAV_ITEMS.map(({ href, label, Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
