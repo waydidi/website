@@ -19,7 +19,10 @@ const {
   partnerSettingsPatchSchema,
   partnerBookingsQuerySchema,
   partnerHistoryQuerySchema,
+  partnerCommissionQuerySchema,
   partnerCommissionState,
+  partnerCommissionPayoutStatus,
+  summarizePartnerCommissions,
   computePartnerCommissionMinor,
   effectivePartnerCommissionMinor,
   maskEmail,
@@ -198,9 +201,44 @@ test("query schemas and Zod error formatting enforce bounds", () => {
   assert.equal(partnerBookingsQuerySchema.safeParse({ limit: 500 }).success, false);
   assert.equal(partnerHistoryQuerySchema.safeParse({ offset: -1 }).success, false);
 
+  const cq = partnerCommissionQuerySchema.parse({});
+  assert.equal(cq.status, "all");
+  assert.equal(cq.limit, 50);
+  assert.equal(cq.offset, 0);
+  assert.equal(partnerCommissionQuerySchema.safeParse({ status: "awaiting_payout" }).success, true);
+  assert.equal(partnerCommissionQuerySchema.safeParse({ status: "invalid_status" }).success, false);
+
   const bad = partnerSettingsPatchSchema.safeParse({ category: "invalid" });
   assert.equal(bad.success, false);
   const formatted = formatZodError(bad.error);
   assert.equal(typeof formatted.error, "string");
   assert.ok(formatted.fieldErrors.category);
+});
+
+test("commission payout status and ledger summary totals aggregate satang accurately", () => {
+  assert.equal(partnerCommissionPayoutStatus("completed", "2026-12-01T04:00:00.000Z"), "paid");
+  assert.equal(partnerCommissionPayoutStatus("completed", null), "awaiting_payout");
+  assert.equal(partnerCommissionPayoutStatus("confirmed", null), "pending");
+  assert.equal(partnerCommissionPayoutStatus("pending_payment", null), "pending");
+  assert.equal(partnerCommissionPayoutStatus("cancelled", null), "cancelled");
+  assert.equal(partnerCommissionPayoutStatus("cancelled", "2026-12-01T04:00:00.000Z"), "cancelled");
+
+  const summary = summarizePartnerCommissions([
+    { commissionMinor: 22_800, payoutStatus: "paid" },
+    { commissionMinor: 36_000, payoutStatus: "paid" },
+    { commissionMinor: 17_600, payoutStatus: "awaiting_payout" },
+    { commissionMinor: 30_400, payoutStatus: "awaiting_payout" },
+    { commissionMinor: 12_800, payoutStatus: "pending" },
+    { commissionMinor: 0, payoutStatus: "cancelled" },
+  ]);
+
+  assert.equal(summary.totalEarnedMinor, 106_800);
+  assert.equal(summary.paidOutMinor, 58_800);
+  assert.equal(summary.awaitingPayoutMinor, 48_000);
+  assert.equal(summary.pendingMinor, 12_800);
+  assert.equal(summary.earnedCount, 4);
+  assert.equal(summary.paidCount, 2);
+  assert.equal(summary.awaitingPayoutCount, 2);
+  assert.equal(summary.pendingCount, 1);
+  assert.equal(summary.cancelledCount, 1);
 });

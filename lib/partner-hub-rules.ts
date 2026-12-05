@@ -20,6 +20,15 @@ export const PARTNER_BOOKING_FILTERS = [
 ] as const;
 export type PartnerBookingFilter = (typeof PARTNER_BOOKING_FILTERS)[number];
 
+export const PARTNER_COMMISSION_FILTERS = [
+  "all",
+  "awaiting_payout",
+  "paid",
+  "pending",
+  "cancelled",
+] as const;
+export type PartnerCommissionFilter = (typeof PARTNER_COMMISSION_FILTERS)[number];
+
 export const PARTNER_DEFAULT_COMMISSION_PERCENT = 8;
 export const PARTNER_DEFAULT_DISCOUNT_PERCENT = 5;
 
@@ -103,7 +112,17 @@ export const partnerHistoryQuerySchema = z.object({
 
 export type PartnerHistoryQuery = z.infer<typeof partnerHistoryQuerySchema>;
 
+export const partnerCommissionQuerySchema = z.object({
+  status: z.enum(PARTNER_COMMISSION_FILTERS).default("all"),
+  q: z.string().trim().max(80).default(""),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+});
+
+export type PartnerCommissionQuery = z.infer<typeof partnerCommissionQuerySchema>;
+
 export type PartnerCommissionState = "pending" | "earned" | "cancelled";
+export type PartnerCommissionPayoutStatus = "paid" | "awaiting_payout" | "pending" | "cancelled";
 
 export function partnerCommissionState(bookingStatus: string): PartnerCommissionState {
   if (bookingStatus === "completed") return "earned";
@@ -111,6 +130,62 @@ export function partnerCommissionState(bookingStatus: string): PartnerCommission
     return "cancelled";
   }
   return "pending";
+}
+
+export function partnerCommissionPayoutStatus(
+  bookingStatus: string,
+  settledAt: string | null | undefined,
+): PartnerCommissionPayoutStatus {
+  const state = partnerCommissionState(bookingStatus);
+  if (state === "cancelled") return "cancelled";
+  if (state === "earned") return settledAt ? "paid" : "awaiting_payout";
+  return "pending";
+}
+
+export function summarizePartnerCommissions(
+  entries: ReadonlyArray<{ commissionMinor: number; payoutStatus: PartnerCommissionPayoutStatus }>,
+) {
+  let totalEarnedMinor = 0;
+  let paidOutMinor = 0;
+  let awaitingPayoutMinor = 0;
+  let pendingMinor = 0;
+  let earnedCount = 0;
+  let paidCount = 0;
+  let awaitingPayoutCount = 0;
+  let pendingCount = 0;
+  let cancelledCount = 0;
+
+  for (const entry of entries) {
+    const minor = Number.isSafeInteger(entry.commissionMinor) && entry.commissionMinor > 0 ? entry.commissionMinor : 0;
+    if (entry.payoutStatus === "paid") {
+      totalEarnedMinor += minor;
+      paidOutMinor += minor;
+      earnedCount += 1;
+      paidCount += 1;
+    } else if (entry.payoutStatus === "awaiting_payout") {
+      totalEarnedMinor += minor;
+      awaitingPayoutMinor += minor;
+      earnedCount += 1;
+      awaitingPayoutCount += 1;
+    } else if (entry.payoutStatus === "pending") {
+      pendingMinor += minor;
+      pendingCount += 1;
+    } else {
+      cancelledCount += 1;
+    }
+  }
+
+  return {
+    totalEarnedMinor,
+    paidOutMinor,
+    awaitingPayoutMinor,
+    pendingMinor,
+    earnedCount,
+    paidCount,
+    awaitingPayoutCount,
+    pendingCount,
+    cancelledCount,
+  };
 }
 
 export function isSelfDealing(partnerEmail: string | null | undefined, customerEmail: string | null | undefined): boolean {

@@ -18,6 +18,9 @@ test("partner hub redirects unauthenticated visitors to business partner sign-in
   await expect(page.getByRole("checkbox", { name: "Stay signed in for 30 days" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Google/i })).toHaveCount(0);
+
+  await page.goto("/partner/hub/commission");
+  await expect(page).toHaveURL(/\/partner\/sign-in/);
 });
 
 test("admin sign-in form", async ({ page }) => {

@@ -20,11 +20,15 @@ import {
   maskEmail,
   maskPhone,
   normalizeReferralPrefix,
+  partnerCommissionPayoutStatus,
   partnerCommissionState,
+  summarizePartnerCommissions,
   thbToMinor,
   type PartnerApplyInput,
   type PartnerBookingsQuery,
   type PartnerCategory,
+  type PartnerCommissionPayoutStatus,
+  type PartnerCommissionQuery,
   type PartnerCommissionState,
   type PartnerHistoryQuery,
   type PartnerSettingsPatchInput,
@@ -99,6 +103,28 @@ export type PartnerCustomerHistoryDto = {
   totalSpendThb: number;
   totalSpendMinor: number;
   recentBookings: PartnerHistoryBookingDto[];
+};
+
+export type PartnerCommissionEntryDto = {
+  reference: string;
+  bookingStatus: string;
+  payoutStatus: PartnerCommissionPayoutStatus;
+  commissionState: PartnerCommissionState;
+  pickupDate: string;
+  pickupTime: string;
+  pickupLocation: string;
+  dropoffLocation: string;
+  vehicleType: string;
+  customerName: string;
+  customerContactMasked: string | null;
+  attributionVia: string;
+  totalThb: number;
+  totalMinor: number;
+  currency: string;
+  commissionMinor: number;
+  settledAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
 };
 
 const bangkokToday = () => new Date(Date.now() + 7 * 3_600_000).toISOString().slice(0, 10);
@@ -308,6 +334,7 @@ type RawPartnerBookingRow = {
   paymentCurrency: string;
   cancelledAt: string | null;
   createdAt: string;
+  attributionVia: string;
   commissionMinor: number;
   settledAt: string | null;
 };
@@ -367,6 +394,7 @@ async function fetchPartnerBookingRows(partnerId: string): Promise<RawPartnerBoo
       paymentCurrency: bookings.paymentCurrency,
       cancelledAt: bookings.cancelledAt,
       createdAt: bookings.createdAt,
+      attributionVia: partnerBookings.attributionVia,
       commissionMinor: partnerBookings.commissionMinor,
       settledAt: partnerBookings.settledAt,
     })
@@ -457,6 +485,7 @@ export async function getPartnerBookingByReference(
       paymentCurrency: bookings.paymentCurrency,
       cancelledAt: bookings.cancelledAt,
       createdAt: bookings.createdAt,
+      attributionVia: partnerBookings.attributionVia,
       commissionMinor: partnerBookings.commissionMinor,
       settledAt: partnerBookings.settledAt,
     })
@@ -466,6 +495,74 @@ export async function getPartnerBookingByReference(
     .limit(1);
 
   return row ? toPartnerBookingDto(row, partner.email) : null;
+}
+
+export async function listPartnerCommissions(partner: PartnerProfileRow, query: PartnerCommissionQuery) {
+  const rows = await fetchPartnerBookingRows(partner.id);
+  const qLower = query.q.toLowerCase();
+
+  const allEntries: PartnerCommissionEntryDto[] = rows.map((row) => {
+    const commissionState = partnerCommissionState(row.status);
+    const payoutStatus = partnerCommissionPayoutStatus(row.status, row.settledAt);
+    const commissionMinor = effectivePartnerCommissionMinor({
+      storedCommissionMinor: row.commissionMinor,
+      bookingStatus: row.status,
+      partnerEmail: partner.email,
+      customerEmail: row.customerEmail,
+    });
+    const maskedPhone = maskPhone(row.customerPhone);
+    const maskedEmail = maskEmail(row.customerEmail);
+
+    return {
+      reference: row.reference,
+      bookingStatus: row.status,
+      payoutStatus,
+      commissionState,
+      pickupDate: row.pickupDate,
+      pickupTime: row.pickupTime,
+      pickupLocation: row.pickup,
+      dropoffLocation: row.dropoff,
+      vehicleType: row.vehicle,
+      customerName: row.customerName,
+      customerContactMasked: maskedPhone ?? maskedEmail,
+      attributionVia: row.attributionVia,
+      totalThb: row.total,
+      totalMinor: thbToMinor(row.total),
+      currency: (row.paymentCurrency || "thb").toUpperCase(),
+      commissionMinor,
+      settledAt: row.settledAt,
+      cancelledAt: row.cancelledAt,
+      createdAt: row.createdAt,
+    };
+  });
+
+  const totals = summarizePartnerCommissions(allEntries);
+
+  const filtered = allEntries.filter((entry) => {
+    if (query.status !== "all" && entry.payoutStatus !== query.status) {
+      return false;
+    }
+    if (qLower) {
+      const hay = `${entry.reference} ${entry.customerName} ${entry.pickupLocation} ${entry.dropoffLocation}`.toLowerCase();
+      if (!hay.includes(qLower)) return false;
+    }
+    return true;
+  });
+
+  const page = filtered.slice(query.offset, query.offset + query.limit);
+
+  return {
+    items: page,
+    total: filtered.length,
+    limit: query.limit,
+    offset: query.offset,
+    summary: {
+      ...totals,
+      commissionPercent: partner.commissionPercent,
+      discountPercent: partner.discountPercent,
+      referralCode: partner.referralCode,
+    },
+  };
 }
 
 export async function listPartnerCustomerHistory(partner: PartnerProfileRow, query: PartnerHistoryQuery) {
