@@ -27,11 +27,11 @@ test("SiteHeader enforces WCAG AA contrast and uses Radix DialogPrimitive for th
   assert.match(source, /bg-brand[^"]*text-ink/);
 });
 
-test("BookingFlow & HeroServiceTabs use AA contrast on brand buttons, 44px clear targets, alert semantics, and hero scrim", () => {
+test("BookingFlow & HeroServiceTabs use white active hero CTAs, 44px clear targets, alert semantics, and hero scrim", () => {
   const booking = read("components/home/booking-flow.tsx");
   assert.match(booking, /disabled=\{loading\}/);
   assert.match(booking, /aria-busy=\{loading\}/);
-  assert.match(booking, /bg-brand[^"]*text-ink/);
+  assert.match(booking, /bg-brand[^"]*text-white/);
   assert.match(booking, /before:-inset-3/);
   assert.match(booking, /role="alert"/);
   assert.doesNotMatch(booking, /text-\[#9AA0AC\]/);
@@ -40,8 +40,9 @@ test("BookingFlow & HeroServiceTabs use AA contrast on brand buttons, 44px clear
   const tabs = read("components/home/hero-service-tabs.tsx");
   assert.match(tabs, /ArrowRight/);
   assert.match(tabs, /tabIndex=/);
-  assert.match(tabs, /text-ink/);
-  assert.doesNotMatch(tabs, /isTransfer \? "text-white"/);
+  assert.match(tabs, /isTransfer \? "font-semibold text-white"/);
+  assert.match(tabs, /isHourly \? "font-semibold text-white"/);
+  assert.match(tabs, /text-slate-700 hover:text-ink/);
 });
 
 test("PopularTransferRoutes and TopDayTripsSection support roving tabindex, tabpanel semantics, 44px tap targets, edge fade, and tabular-nums", () => {

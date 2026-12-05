@@ -1774,7 +1774,7 @@ export function BookingFlow({
           <button
             disabled={loading}
             aria-busy={loading}
-            className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand px-8 text-[16px] font-bold text-ink shadow-[0_1px_2px_rgba(33,20,10,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] transition duration-150 hover:bg-brand-hover active:scale-[0.985] disabled:cursor-wait disabled:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 lg:h-[52px] lg:w-auto lg:px-9"
+            className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand px-8 text-[16px] font-bold text-white shadow-[0_1px_2px_rgba(33,20,10,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] transition duration-150 hover:bg-brand-hover active:scale-[0.985] disabled:cursor-wait disabled:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 lg:h-[52px] lg:w-auto lg:px-9"
             type="submit"
           >
             {loading && <Loader2 size={17} className="animate-spin" aria-hidden="true" />}
@@ -1848,23 +1848,54 @@ export function BookingFlow({
                 className="object-cover object-[65%_30%]"
               />
             ) : (
-              <picture className="block h-full w-full">
-                <source
-                  media="(max-width: 767px)"
-                  srcSet="/hero-home-mobile.webp"
-                  type="image/webp"
-                />
-                {/* eslint-disable-next-line @next/next/no-img-element -- responsive static WebP pair (67KB mobile / 330KB desktop) */}
-                <img
-                  src="/hero-home.webp"
-                  alt=""
-                  width={2000}
-                  height={1334}
-                  fetchPriority="high"
-                  decoding="async"
-                  className="h-full w-full object-cover object-center lg:object-[50%_18%]"
-                />
-              </picture>
+              <>
+                <picture
+                  data-hero-layer="transfer"
+                  data-active={serviceType !== "hourly" || multiCityOpen ? "true" : "false"}
+                  className={`absolute inset-0 block h-full w-full transition-opacity duration-300 motion-reduce:transition-none ${
+                    serviceType !== "hourly" || multiCityOpen ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  <source
+                    media="(max-width: 767px)"
+                    srcSet="/hero-home-mobile.webp"
+                    type="image/webp"
+                  />
+                  {/* Responsive static WebP pair (67KB mobile / 330KB desktop) */}
+                  <img
+                    src="/hero-home.webp"
+                    alt=""
+                    width={2000}
+                    height={1334}
+                    fetchPriority="high"
+                    decoding="async"
+                    className="h-full w-full object-cover object-center lg:object-[50%_18%]"
+                  />
+                </picture>
+                <picture
+                  data-hero-layer="hourly"
+                  data-active={serviceType === "hourly" && !multiCityOpen ? "true" : "false"}
+                  className={`absolute inset-0 block h-full w-full transition-opacity duration-300 motion-reduce:transition-none ${
+                    serviceType === "hourly" && !multiCityOpen ? "opacity-100" : "opacity-0"
+                  }`}
+                >
+                  <source
+                    media="(max-width: 767px)"
+                    srcSet="/hero-hourly-mobile.webp"
+                    type="image/webp"
+                  />
+                  {/* Responsive static WebP pair (68KB mobile / 188KB desktop), preloaded at low priority for flicker-free tab swap */}
+                  <img
+                    src="/hero-hourly.webp"
+                    alt=""
+                    width={1600}
+                    height={1067}
+                    fetchPriority="low"
+                    decoding="async"
+                    className="h-full w-full object-cover object-[48%_40%] md:object-[50%_42%] lg:object-[50%_44%]"
+                  />
+                </picture>
+              </>
             )}
             {/* City pages keep dark gradient scrims; homepage hero uses a top-and-bottom scrim for crisp contrast. */}
             {hero?.image ? (
