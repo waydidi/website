@@ -83,3 +83,115 @@ export async function quoteTransferRoute(route:TransferRoute, deps:PricingDeps):
 export function transferBookingUrl(route:TransferRoute) {
  return '/?'+new URLSearchParams({rebook:'again',pickup:route.from.name,dropoff:route.to.name}).toString()+'#booking-search';
 }
+
+const RELATED_ROUTES_LIMIT = 12;
+
+/**
+ * Pure static related-route filtering over `TRANSFER_ROUTES` (zero D1 calls).
+ * Exact place matches come first, followed by same-city matches, excluding `route.slug`.
+ */
+export function relatedTransferRoutes(
+  route: TransferRoute,
+  limit = RELATED_ROUTES_LIMIT,
+): { fromOrigin: TransferRoute[]; toDestination: TransferRoute[] } {
+  const max = Math.max(0, limit);
+  const fromExact = TRANSFER_ROUTES.filter(
+    (r) => r.slug !== route.slug && r.from.slug === route.from.slug,
+  );
+  const fromCity = TRANSFER_ROUTES.filter(
+    (r) =>
+      r.slug !== route.slug &&
+      r.from.slug !== route.from.slug &&
+      r.from.destination === route.from.destination,
+  );
+  const toExact = TRANSFER_ROUTES.filter(
+    (r) => r.slug !== route.slug && r.to.slug === route.to.slug,
+  );
+  const toCity = TRANSFER_ROUTES.filter(
+    (r) =>
+      r.slug !== route.slug &&
+      r.to.slug !== route.to.slug &&
+      r.to.destination === route.to.destination,
+  );
+  return {
+    fromOrigin: [...fromExact, ...fromCity].slice(0, max),
+    toDestination: [...toExact, ...toCity].slice(0, max),
+  };
+}
+
+export type TransferRouteGalleryPhoto = { src: string; alt: string };
+
+const VERIFIED_DESTINATION_PHOTO_SLUGS = new Set([
+  'ayutthaya',
+  'bangkok',
+  'chiang-mai',
+  'chiang-rai',
+  'chonburi',
+  'hua-hin',
+  'kanchanaburi',
+  'khao-yai',
+  'koh-chang',
+  'koh-kood',
+  'krabi',
+  'lamphun',
+  'pattaya',
+  'phang-nga',
+  'phuket',
+  'rayong',
+  'saraburi',
+  'surat-thani',
+  'trat',
+]);
+
+function verifiedDestinationPhoto(destinationSlug: string): string | null {
+  return VERIFIED_DESTINATION_PHOTO_SLUGS.has(destinationSlug)
+    ? `/destinations/${destinationSlug}.webp`
+    : null;
+}
+
+/**
+ * Deterministic 4-photo gallery built strictly from verified local `.webp` files in `public/`.
+ * Prioritizes destination photo, then origin photo (when distinct), then Waydidi service assets.
+ */
+export function transferRouteGallery(route: TransferRoute): TransferRouteGalleryPhoto[] {
+  const photos: TransferRouteGalleryPhoto[] = [];
+  const seen = new Set<string>();
+  const add = (src: string | null, alt: string) => {
+    if (!src || seen.has(src) || photos.length >= 4) return;
+    seen.add(src);
+    photos.push({ src, alt });
+  };
+
+  add(
+    verifiedDestinationPhoto(route.to.destination),
+    `${route.to.name} — private transfer destination`,
+  );
+  add(
+    verifiedDestinationPhoto(route.from.destination),
+    `${route.from.name} — private transfer pickup`,
+  );
+
+  const fallbackPool: TransferRouteGalleryPhoto[] = [
+    {
+      src: '/hero-driver-customer.webp',
+      alt: `Waydidi private driver greeting passengers for ${route.from.name} to ${route.to.name}`,
+    },
+    {
+      src: '/hero-home.webp',
+      alt: `Private door-to-door car transfer from ${route.from.name} to ${route.to.name}`,
+    },
+    {
+      src: '/hero-hourly.webp',
+      alt: `Private chauffeur vehicle for ${route.from.name} to ${route.to.name} transfer`,
+    },
+    {
+      src: '/how-it-works-meet.webp',
+      alt: `Waydidi driver meet and greet at ${route.from.name}`,
+    },
+  ];
+  for (const item of fallbackPool) {
+    add(item.src, item.alt);
+  }
+
+  return photos;
+}

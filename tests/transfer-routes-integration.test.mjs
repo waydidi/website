@@ -14,7 +14,7 @@ for(const table of ['pricing_areas','pricing_rules']) {
 globalThis.__seoPricingEnv={DB:db,TRANSFER_ROUTE_PAGES:'0'};
 const vite=await createServer({configFile:false,appType:'custom',resolve:{alias:{'@':process.cwd()}},plugins:[{name:'seo-env',resolveId(id){if(id==='cloudflare:workers')return '\0seo-env';},load(id){if(id==='\0seo-env')return 'export const env=globalThis.__seoPricingEnv';}}],server:{middlewareMode:true}});
 after(async()=>{await vite.close();await mf.dispose();delete globalThis.__seoPricingEnv;});
-const {publishedTransferRoute,publishedTransferRoutes}=await vite.ssrLoadModule('/lib/transfer-routes-server.ts');
+const {publishedTransferRoute,publishedTransferRoutes,resolveTransferRoutePage}=await vite.ssrLoadModule('/lib/transfer-routes-server.ts');
 const {sitemapEntries}=await vite.ssrLoadModule('/lib/sitemap-entries.ts');
 const geometry=JSON.stringify([[{lat:12.6,lng:100.8},{lat:12.6,lng:101.0},{lat:13.1,lng:101.0},{lat:13.1,lng:100.8}]]);
 await db.prepare("INSERT INTO pricing_areas(id,name,code,status,pricing_type,published_geometry_json,created_at,updated_at) VALUES('seo-pattaya','Test Pattaya','SEO','published','hybrid',?,'test','test')").bind(geometry).run();
@@ -51,4 +51,42 @@ test('real D1 rules calculate rounded route fares and unpublished routes disappe
   const entries=sitemapEntries({siteUrl:'https://waydidi.com',transferSlugs:(await publishedTransferRoutes()).map(r=>r.slug),pageSlugs:[],destinationSlugs:[],posts:[],packages:[],categorySlug:s=>s});
   assert.ok(!entries.some(e=>e.url.includes('/transfers')));
  }finally{globalThis.__seoPricingEnv.TRANSFER_ROUTE_PAGES='0';}
+});
+
+test('resolveTransferRoutePage enforces allowlist, fail-closed D1 pricing, and TRANSFER_ROUTE_PAGES indexability',async()=>{
+ assert.equal(await resolveTransferRoutePage('unknown-slug'),null);
+
+ // All areas are draft after the previous test and TRANSFER_ROUTE_PAGES='0'.
+ const unpriced=await resolveTransferRoutePage('bangkok-to-pattaya');
+ assert.ok(unpriced);
+ assert.equal(unpriced.route.slug,'bangkok-to-pattaya');
+ assert.equal(unpriced.pricesMinor,null);
+ assert.equal(unpriced.indexable,false);
+
+ // Restore complete published D1 pricing for seo-city (4 required Bangkok airport vehicles).
+ await db.prepare("UPDATE pricing_rules SET vehicle_id='comfort_bmw' WHERE id='city-comfort_bmw'").run();
+ await db.prepare("UPDATE pricing_areas SET status='published' WHERE id='seo-city'").run();
+
+ try {
+  // TRANSFER_ROUTE_PAGES='0' + full published D1 pricing -> real pricesMinor, indexable=false.
+  globalThis.__seoPricingEnv.TRANSFER_ROUTE_PAGES='0';
+  const pricedNotIndexable=await resolveTransferRoutePage('bkk-airport-to-bangkok');
+  assert.ok(pricedNotIndexable);
+  assert.equal(pricedNotIndexable.route.slug,'bkk-airport-to-bangkok');
+  assert.equal(pricedNotIndexable.pricesMinor?.economy_sedan,160000);
+  assert.equal(Object.keys(pricedNotIndexable.pricesMinor ?? {}).length,4);
+  assert.equal(pricedNotIndexable.indexable,false);
+  assert.equal(await publishedTransferRoute('bkk-airport-to-bangkok'),null);
+
+  // TRANSFER_ROUTE_PAGES='1' + full published D1 pricing -> real pricesMinor, indexable=true.
+  globalThis.__seoPricingEnv.TRANSFER_ROUTE_PAGES='1';
+  const pricedIndexable=await resolveTransferRoutePage('bkk-airport-to-bangkok');
+  assert.ok(pricedIndexable);
+  assert.equal(pricedIndexable.route.slug,'bkk-airport-to-bangkok');
+  assert.equal(pricedIndexable.pricesMinor?.economy_sedan,160000);
+  assert.equal(Object.keys(pricedIndexable.pricesMinor ?? {}).length,4);
+  assert.equal(pricedIndexable.indexable,true);
+ }finally{
+  globalThis.__seoPricingEnv.TRANSFER_ROUTE_PAGES='0';
+ }
 });

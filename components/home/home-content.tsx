@@ -18,10 +18,7 @@ import {
   buildPopularTransferItems,
   buildSightseeingDayTrips,
 } from "@/lib/popular-showcase";
-import {
-  publishedTransferRoutes,
-  transferPagesEnabled,
-} from "@/lib/transfer-routes-server";
+import { publishedTransferRoutes } from "@/lib/transfer-routes-server";
 import { TripadvisorReviewsBar } from "./tripadvisor-reviews";
 
 // The booking flow is interactive and owns the page; the marketing sections
@@ -40,7 +37,7 @@ export async function HomeContent({ locale, children }: { locale: Locale; childr
   );
   const transferItems = buildPopularTransferItems({
     pricesMinorBySlug,
-    routePagesEnabled: transferPagesEnabled(),
+    routePagesEnabled: true,
   });
   const dayTripItems = buildSightseeingDayTrips({
     publishedPackages: publishedPackages.map((pkg) => ({
