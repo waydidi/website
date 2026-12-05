@@ -545,7 +545,7 @@ export function GoogleRoutePicker({
     : POPULAR_DESTINATIONS;
 
   const fieldClass =
-    "w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
+    "block h-[22px] w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
   return (
     <>
       <label

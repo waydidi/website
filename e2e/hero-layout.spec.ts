@@ -111,3 +111,36 @@ test("the service tabs are a white pill with a sliding Waydidi-orange indicator 
   await expect(tab("Transfer")).toHaveAttribute("aria-selected", "false");
   await expect(page.locator('section img[src="/hero-home.webp"]').first()).toBeVisible();
 });
+
+for (const [label, width, height] of [
+  ["phone", 390, 844],
+  ["desktop", 1440, 900],
+] as const) {
+  test(`Transfer and By the hour keep identical hero height and background picture on ${label}`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/");
+    await page.waitForLoadState("networkidle");
+    await closeDevNotice(page);
+
+    const measure = () =>
+      page.evaluate(() => {
+        const hero = document.querySelector("h1")!.closest("section")!;
+        const img = hero.querySelector("picture img, img")!;
+        const bar = document.querySelector("#booking-search")!.children[1] as HTMLElement;
+        return {
+          heroHeight: Math.round(hero.getBoundingClientRect().height),
+          imgHeight: Math.round(img.getBoundingClientRect().height),
+          barHeight: Math.round(bar.getBoundingClientRect().height),
+        };
+      });
+
+    const transfer = await measure();
+    await page.locator("#booking-search").getByRole("tab", { name: "By the hour" }).click();
+    await expect(page.locator("#booking-search").getByRole("tab", { name: "By the hour" })).toHaveAttribute("aria-selected", "true");
+    const hourly = await measure();
+
+    expect(hourly.barHeight, "same search card height").toBe(transfer.barHeight);
+    expect(hourly.heroHeight, "same hero section height").toBe(transfer.heroHeight);
+    expect(hourly.imgHeight, "same background image height").toBe(transfer.imgHeight);
+  });
+}
