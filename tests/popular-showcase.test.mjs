@@ -206,3 +206,61 @@ test("homepage wires popular transfer cards to /transfers/[slug] with D1-only pr
   assert.match(homeSrc, /routePagesEnabled:\s*true/);
   assert.match(homeSrc, /publishedTransferRoutes\(\)\.catch\(\(\) => \[\]\)/);
 });
+
+test("RouteDestinationPhoto renders full destination default with zero city pills, 300ms 50/50 split on hover/focus/220ms touch-hold, and whole photo inside Link", async () => {
+  const cardMod = await vite.ssrLoadModule("/components/home/route-destination-photo-card.tsx");
+  assert.equal(cardMod.HOLD_DELAY_MS, 220);
+  assert.equal(cardMod.SCROLL_SLOP_PX, 10);
+  assert.equal(cardMod.exceededHoldScrollSlop({ x: 100, y: 100 }, { x: 104, y: 106 }), false);
+  assert.equal(cardMod.exceededHoldScrollSlop({ x: 100, y: 100 }, { x: 100, y: 112 }), true);
+
+  const cardSrc = readFileSync(path.join(root, "components/home/route-destination-photo-card.tsx"), "utf8");
+  assert.match(cardSrc, /data-split-state=\{isSplit \? "split" : "destination"\}/);
+  assert.match(cardSrc, /duration-300/);
+  assert.match(cardSrc, /transition-\[width\]/);
+  assert.match(cardSrc, /w-\[100cqw\]/);
+  assert.match(cardSrc, /HOLD_DELAY_MS = 220/);
+  assert.match(cardSrc, /onContextMenu/);
+  assert.match(cardSrc, /:focus-visible/);
+  assert.match(cardSrc, /<Link[\s\S]*href=\{href\}[\s\S]*<RouteDestinationPhoto/);
+  assert.doesNotMatch(cardSrc, /bg-black\/55/);
+
+  const popularSrc = readFileSync(path.join(root, "components/home/popular-transfer-routes.tsx"), "utf8");
+  assert.match(popularSrc, /RouteDestinationPhotoCard/);
+  assert.doesNotMatch(popularSrc, /SplitRoutePhoto/);
+  assert.match(popularSrc, /href=\{route\.href\}/);
+});
+
+test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricing, white orange CTAs, real road map card, and zero Daytrip copy", () => {
+  const pageSrc = readFileSync(path.join(root, "app/transfers/[slug]/page.tsx"), "utf8");
+  const bookingCardSrc = readFileSync(path.join(root, "components/transfers/transfer-booking-card.tsx"), "utf8");
+  const mapCardSrc = readFileSync(path.join(root, "components/transfers/transfer-route-map-card.tsx"), "utf8");
+  const vehiclesSrc = readFileSync(path.join(root, "components/transfers/transfer-vehicles-section.tsx"), "utf8");
+  const stickySrc = readFileSync(path.join(root, "components/transfers/transfer-sticky-bar.tsx"), "utf8");
+  const gallerySrc = readFileSync(path.join(root, "components/transfers/transfer-photo-gallery.tsx"), "utf8");
+  const moreRoutesSrc = readFileSync(path.join(root, "components/transfers/transfer-more-routes.tsx"), "utf8");
+
+  assert.match(pageSrc, /resolveTransferRoutePage\(slug\)/);
+  assert.doesNotMatch(pageSrc, /publishedTransferRoute\(/);
+  assert.doesNotMatch(pageSrc, /<BookingFlow/);
+  assert.match(pageSrc, /robots:\s*\{\s*index:\s*false,\s*follow:\s*true\s*\}/);
+  assert.match(pageSrc, /pricesMinor\s*\?\s*\{\s*offers:/);
+  assert.match(pageSrc, /relatedTransferRoutes\(route\)/);
+  assert.match(pageSrc, /transferRouteGallery\(route\)/);
+
+  assert.match(bookingCardSrc, /bg-brand[^"]*text-white[^"]*hover:bg-brand-hover|bg-brand[^"]*text-white/);
+  assert.match(bookingCardSrc, /\/api\/ride-search/);
+  assert.match(stickySrc, /bg-brand[^"]*text-white/);
+  assert.match(mapCardSrc, /\/api\/routes\/compute/);
+  assert.match(mapCardSrc, /IntersectionObserver/);
+  assert.match(mapCardSrc, /RouteMapPanel/);
+  assert.match(mapCardSrc, /Total distance/);
+  assert.match(mapCardSrc, /Estimated time/);
+  assert.match(vehiclesSrc, /Check live price/);
+
+  const combined = [pageSrc, bookingCardSrc, mapCardSrc, vehiclesSrc, stickySrc, gallerySrc, moreRoutesSrc].join("\n");
+  assert.doesNotMatch(
+    combined,
+    /Daytrip|2\+ million|130 countries|5,314|4,645|US\$8 per person|15 min before pickup|Child seats included free|Pet-friendly/i,
+  );
+});
