@@ -1,4 +1,5 @@
 "use client";
+import { resolveGooglePlaceId } from "@/lib/google-places";
 import { parseMcpPrefill } from "@/lib/mcp/booking-link";
 import { bindFunnelCheckout, bookingFunnelId, useBookingFunnel } from "@/lib/booking-funnel-client";
 import dynamic from "next/dynamic";
@@ -393,8 +394,10 @@ export function BookingFlow({
   const [hourlyArea, setHourlyArea] = useState("");
   const [durationSelected, setDurationSelected] = useState(false);
   const [hourlyDropoffId, setHourlyDropoffId] = useState("");
-  // The Transfer "To" address, kept while the By the hour tab uses the field.
+  // The Transfer "To" address & Google Place ID, kept while the By the hour tab uses the field.
   const transferDropoff = useRef("");
+  const transferDropoffPlaceId = useRef("");
+  const lastQuotedRouteKeyRef = useRef("");
   const [hourlyAreaSlugs, setHourlyAreaSlugs] = useState<string[] | null>(null);
   useEffect(() => {
     fetch("/api/hourly-areas").then((r) => r.ok ? r.json() : null).then((o: { areas?: string[] } | null) => setHourlyAreaSlugs(o?.areas ?? [])).catch(() => setHourlyAreaSlugs([]));
@@ -542,6 +545,10 @@ export function BookingFlow({
         setBooking({ ...draft.booking, surname: draft.booking.surname ?? "" });
         setVehicle(draft.vehicle);
         setRouteInfo(draft.routeInfo);
+        if (draft.serviceType === "transfer") {
+          transferDropoff.current = draft.booking.dropoff ?? "";
+          transferDropoffPlaceId.current = draft.routeInfo?.dropoffPlaceId ?? "";
+        }
         setFareQuote(draft.fareQuote);
         setReturnFareQuote(draft.returnFareQuote);
         setQuoteSummary(draft.quoteSummary);
@@ -699,6 +706,9 @@ export function BookingFlow({
         if (ride.returnDate && ride.returnTime) { setReturnDate(ride.returnDate); setReturnTime(ride.returnTime); }
         setDepartureSelected(true);
         setBooking((current) => ({ ...current, pickup: ride.pickup, dropoff: ride.dropoff, date: ride.date, time: ride.time, passengers: ride.adults + ride.children, luggage: ride.luggage }));
+        setPickupPlaceId(ride.pickupPlaceId);
+        transferDropoff.current = ride.dropoff;
+        transferDropoffPlaceId.current = ride.dropoffPlaceId;
         setFareQuote(null); setReturnFareQuote(null); setQuoteSummary(null); setHourlyQuote(null);
         setRoutePrefill({ pickupPlaceId: ride.pickupPlaceId, dropoffPlaceId: ride.dropoffPlaceId, nonce: Date.now() });
       })
@@ -746,6 +756,12 @@ export function BookingFlow({
     setQuoteSummary(null);
     setHourlyQuote(null);
     change(as, place.address);
+    if (as === "pickup") {
+      setPickupPlaceId(place.placeId);
+    } else if (serviceType === "transfer") {
+      transferDropoff.current = place.address;
+      transferDropoffPlaceId.current = place.placeId;
+    }
     setRoutePrefill(as === "pickup" ? { pickupPlaceId: place.placeId, nonce: Date.now() } : { dropoffPlaceId: place.placeId, nonce: Date.now() });
   }
 
@@ -972,6 +988,19 @@ export function BookingFlow({
     { replace = false, scroll = true }: { replace?: boolean; scroll?: boolean } = {},
   ) {
     if (!replace && next !== stage) triggerPageLoading(360);
+    if (next === "search") {
+      const savedPickupId = routeInfo?.pickupPlaceId || pickupPlaceId || "";
+      const savedDropoffId = serviceType === "transfer"
+        ? (routeInfo?.dropoffPlaceId || transferDropoffPlaceId.current || "")
+        : "";
+      if (savedPickupId || savedDropoffId) {
+        setRoutePrefill({
+          ...(savedPickupId ? { pickupPlaceId: savedPickupId } : {}),
+          ...(savedDropoffId ? { dropoffPlaceId: savedDropoffId } : {}),
+          nonce: Date.now(),
+        });
+      }
+    }
     setStage(next);
     try {
       const entry = { waydidiStage: next };
@@ -1128,6 +1157,7 @@ export function BookingFlow({
 
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
     setHourlyRequestSubmitted(false); hourlyRequestId.current = "";
     if (!navigator.onLine) {
       setPricingMessage(t("search.offline"));
@@ -1172,7 +1202,49 @@ export function BookingFlow({
       return;
     }
     setQuoteRequest(false);
-    if (serviceType === "transfer" && (!routeInfo?.pickupPlaceId || !routeInfo.dropoffPlaceId)) {
+    let effectiveRouteInfo = routeInfo;
+    if (serviceType === "transfer" && (!effectiveRouteInfo?.pickupPlaceId || !effectiveRouteInfo.dropoffPlaceId)) {
+      const knownPickupId = effectiveRouteInfo?.pickupPlaceId || pickupPlaceId || "";
+      const knownDropoffId = effectiveRouteInfo?.dropoffPlaceId || transferDropoffPlaceId.current || "";
+      const pickupText = booking.pickup.trim();
+      const dropoffText = booking.dropoff.trim();
+      if (knownPickupId && knownDropoffId) {
+        effectiveRouteInfo = {
+          distance: effectiveRouteInfo?.distance ?? "",
+          duration: effectiveRouteInfo?.duration ?? "",
+          distanceMeters: effectiveRouteInfo?.distanceMeters ?? 0,
+          durationSeconds: effectiveRouteInfo?.durationSeconds ?? 0,
+          pickupPlaceId: knownPickupId,
+          dropoffPlaceId: knownDropoffId,
+        };
+        setRouteInfo(effectiveRouteInfo);
+      } else if (pickupText.length >= 3 && dropoffText.length >= 3) {
+        setLoading(true);
+        setPricingMessage("");
+        try {
+          const [resolvedPickupId, resolvedDropoffId] = await Promise.all([
+            knownPickupId ? Promise.resolve(knownPickupId) : resolveGooglePlaceId(pickupText),
+            knownDropoffId ? Promise.resolve(knownDropoffId) : resolveGooglePlaceId(dropoffText),
+          ]);
+          if (resolvedPickupId) setPickupPlaceId(resolvedPickupId);
+          if (resolvedDropoffId) transferDropoffPlaceId.current = resolvedDropoffId;
+          if (resolvedPickupId && resolvedDropoffId) {
+            effectiveRouteInfo = {
+              distance: "",
+              duration: "",
+              distanceMeters: 0,
+              durationSeconds: 0,
+              pickupPlaceId: resolvedPickupId,
+              dropoffPlaceId: resolvedDropoffId,
+            };
+            setRouteInfo(effectiveRouteInfo);
+          }
+        } finally {
+          setLoading(false);
+        }
+      }
+    }
+    if (serviceType === "transfer" && (!effectiveRouteInfo?.pickupPlaceId || !effectiveRouteInfo.dropoffPlaceId)) {
       setPricingMessage(t("search.selectBoth"));
       return;
     }
@@ -1198,15 +1270,15 @@ export function BookingFlow({
       goToStage("vehicle");
       return;
     }
-    if (serviceType === "transfer" && routeInfo?.pickupPlaceId && routeInfo.dropoffPlaceId) {
+    if (serviceType === "transfer" && effectiveRouteInfo?.pickupPlaceId && effectiveRouteInfo.dropoffPlaceId) {
       setFareQuote(null);
       setReturnFareQuote(null);
       setQuoteSummary(null);
       setPricingMessage("");
       setSearchCycle((c) => c + 1);
       goToStage("vehicle");
-      const ready = await calculateTransferQuotes(routeInfo);
-      if (ready) void rememberRide(routeInfo);
+      const ready = await calculateTransferQuotes(effectiveRouteInfo);
+      if (ready) void rememberRide(effectiveRouteInfo);
       return;
     }
     goToStage("vehicle");
@@ -1239,11 +1311,25 @@ export function BookingFlow({
 
   async function handleRouteChange(info: RouteInfo | null) {
     setRouteInfo(info);
+    if (!info?.pickupPlaceId || !info.dropoffPlaceId) {
+      lastQuotedRouteKeyRef.current = "";
+      setFareQuote(null);
+      setReturnFareQuote(null);
+      setQuoteSummary(null);
+      setPricingMessage("");
+      return;
+    }
+    setPickupPlaceId(info.pickupPlaceId);
+    if (serviceType === "transfer") {
+      transferDropoffPlaceId.current = info.dropoffPlaceId;
+    }
+    const routeKey = `${info.pickupPlaceId}|${info.dropoffPlaceId}|${booking.date}|${booking.time}`;
+    if (lastQuotedRouteKeyRef.current === routeKey) return;
+    lastQuotedRouteKeyRef.current = routeKey;
     setFareQuote(null);
     setReturnFareQuote(null);
     setQuoteSummary(null);
     setPricingMessage("");
-    if (!info?.pickupPlaceId || !info.dropoffPlaceId) return;
     try {
       setRouteLoading(true);
       const response = await fetch("/api/fare-quote", {
@@ -1259,11 +1345,13 @@ export function BookingFlow({
       });
       const result = (await response.json()) as FareQuote & { error?: string };
       if (!response.ok) {
+        lastQuotedRouteKeyRef.current = "";
         setPricingMessage(result.error ?? t("search.customQuote"));
         return;
       }
       setFareQuote(result);
     } catch {
+      lastQuotedRouteKeyRef.current = "";
       setPricingMessage(t("search.routeUnavailable"));
     } finally {
       setRouteLoading(false);
@@ -1299,6 +1387,7 @@ export function BookingFlow({
   }
 
   async function calculateTransferQuotes(info: RouteInfo) {
+    lastQuotedRouteKeyRef.current = `${info.pickupPlaceId}|${info.dropoffPlaceId}|${booking.date}|${booking.time}`;
     setRouteLoading(true);
     setPricingMessage("");
     setQuoteSummary(null);
@@ -1689,6 +1778,7 @@ export function BookingFlow({
             onDropoffChange={(value) => {
               change("dropoff", value);
               if (isHourly) { setHourlyDropoffId(""); setHourlyQuote(null); }
+              else { transferDropoff.current = value; }
               setFareQuote(null);
               setReturnFareQuote(null);
               setQuoteSummary(null);
@@ -1696,7 +1786,15 @@ export function BookingFlow({
             onRouteChange={handleRouteChange}
             pickupOnly={isHourly}
             optionalDropoff={false}
-            onDropoffPlaceChange={(id, loc) => { setHourlyDropoffId(id); setDropoffLoc(loc ?? null); setHourlyQuote(null); }}
+            onDropoffPlaceChange={(id, loc) => {
+              if (isHourly) {
+                setHourlyDropoffId(id);
+              } else {
+                transferDropoffPlaceId.current = id;
+              }
+              setDropoffLoc(loc ?? null);
+              setHourlyQuote(null);
+            }}
             bounds={isHourly ? areaBounds : null}
             onPickupPlaceChange={(id, loc) => { setPickupPlaceId(id); if (loc !== undefined) setPickupLoc(loc); setHourlyQuote(null); }}
             prefill={routePrefill}
@@ -2005,14 +2103,38 @@ export function BookingFlow({
                   showMultiCity(false);
                   if (tab === "transfer") {
                     if (serviceType === "hourly") {
-                      change("dropoff", transferDropoff.current);
+                      const restoredDropoff = transferDropoff.current;
+                      const restoredDropoffId = transferDropoffPlaceId.current;
+                      const restoredPickupId = pickupPlaceId || routeInfo?.pickupPlaceId || "";
+                      change("dropoff", restoredDropoff);
                       setHourlyDropoffId("");
+                      if (restoredPickupId && restoredDropoffId) {
+                        const samePair =
+                          routeInfo?.pickupPlaceId === restoredPickupId &&
+                          routeInfo?.dropoffPlaceId === restoredDropoffId;
+                        setRouteInfo({
+                          distance: samePair ? routeInfo.distance : "",
+                          duration: samePair ? routeInfo.duration : "",
+                          distanceMeters: samePair ? routeInfo.distanceMeters : 0,
+                          durationSeconds: samePair ? routeInfo.durationSeconds : 0,
+                          pickupPlaceId: restoredPickupId,
+                          dropoffPlaceId: restoredDropoffId,
+                        });
+                        setRoutePrefill({
+                          pickupPlaceId: restoredPickupId,
+                          dropoffPlaceId: restoredDropoffId,
+                          nonce: Date.now(),
+                        });
+                      } else if (restoredPickupId) {
+                        setRoutePrefill({ pickupPlaceId: restoredPickupId, nonce: Date.now() });
+                      }
                     }
                     setServiceType("transfer");
                     setHourlyQuote(null);
                   } else {
                     if (serviceType !== "hourly") {
                       transferDropoff.current = booking.dropoff;
+                      transferDropoffPlaceId.current = routeInfo?.dropoffPlaceId || transferDropoffPlaceId.current;
                       change("dropoff", "");
                       setHourlyDropoffId("");
                     }

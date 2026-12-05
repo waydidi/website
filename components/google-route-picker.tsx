@@ -131,6 +131,32 @@ export function GoogleRoutePicker({
   const dropoffLocationRef = useRef<{ lat: number; lng: number } | null>(null);
   const calculateRef = useRef<(() => void) | null>(null);
   const autocompletesRef = useRef<any[]>([]);
+  const onRouteChangeRef = useRef(onRouteChange);
+  const onPickupPlaceChangeRef = useRef(onPickupPlaceChange);
+  const onDropoffPlaceChangeRef = useRef(onDropoffPlaceChange);
+  const pickupOnlyRef = useRef(pickupOnly);
+  useEffect(() => {
+    onRouteChangeRef.current = onRouteChange;
+    onPickupPlaceChangeRef.current = onPickupPlaceChange;
+    onDropoffPlaceChangeRef.current = onDropoffPlaceChange;
+    pickupOnlyRef.current = pickupOnly;
+  });
+  const emitImmediateRoute = () => {
+    if (pickupOnlyRef.current) return;
+    const originPlaceId = pickupPlaceIdRef.current.trim();
+    const destinationPlaceId = dropoffPlaceIdRef.current.trim();
+    if (!originPlaceId || !destinationPlaceId) return;
+    const immediate: RouteInfo = {
+      distance: "",
+      duration: "",
+      distanceMeters: 0,
+      durationSeconds: 0,
+      pickupPlaceId: originPlaceId,
+      dropoffPlaceId: destinationPlaceId,
+    };
+    setRouteInfo(immediate);
+    onRouteChangeRef.current(immediate);
+  };
   const [mapReady, setMapReady] = useState(false);
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
   const [activeSheet, setActiveSheet] = useState<"pickup" | "dropoff" | null>(null);
@@ -250,11 +276,11 @@ export function GoogleRoutePicker({
           dropoffPlaceId: destinationPlaceId,
         };
         setRouteInfo(fallbackInfo);
-        onRouteChange(fallbackInfo);
+        onRouteChangeRef.current(fallbackInfo);
         return;
       }
       setRouteInfo(null);
-      onRouteChange(null);
+      onRouteChangeRef.current(null);
     };
     const calculate = () => {
       const originAddress = pickupRef.current?.value.trim() ?? "";
@@ -301,6 +327,10 @@ export function GoogleRoutePicker({
                 onDropoffPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
               }
             }
+          }
+
+          if (originPlaceId && destinationPlaceId) {
+            emitImmediateRoute();
           }
 
           let info: RouteInfo | null = null;
@@ -362,7 +392,7 @@ export function GoogleRoutePicker({
 
           if (info) {
             setRouteInfo(info);
-            onRouteChange(info);
+            onRouteChangeRef.current(info);
           } else {
             emitFallbackOrClear(originPlaceId, destinationPlaceId);
           }
@@ -376,11 +406,14 @@ export function GoogleRoutePicker({
     const selectPickup = (place: SelectedPlace) => {
       pickupPlaceIdRef.current = place.placeId ?? "";
       pickupLocationRef.current = place.location ?? null;
-      onPickupPlaceChange?.(pickupPlaceIdRef.current, place.location);
+      onPickupPlaceChangeRef.current?.(pickupPlaceIdRef.current, place.location);
       onPickupChange(
         place.address || pickupRef.current?.value || "",
       );
-      if (!pickupOnly) window.setTimeout(calculate, 0);
+      if (!pickupOnly) {
+        emitImmediateRoute();
+        window.setTimeout(calculate, 0);
+      }
     };
     const selectDropoff = (place: SelectedPlace) => {
       dropoffPlaceIdRef.current = place.placeId ?? "";
@@ -390,8 +423,11 @@ export function GoogleRoutePicker({
           dropoffRef.current?.value ||
           "",
       );
-      onDropoffPlaceChange?.(dropoffPlaceIdRef.current, place.location);
-      if (!pickupOnly) window.setTimeout(calculate, 0);
+      onDropoffPlaceChangeRef.current?.(dropoffPlaceIdRef.current, place.location);
+      if (!pickupOnly) {
+        emitImmediateRoute();
+        window.setTimeout(calculate, 0);
+      }
     };
     const pickupAutocomplete = attachPlaceAutocomplete(pickupRef.current, selectPickup);
     const dropoffAutocomplete = dropoffRef.current ? attachPlaceAutocomplete(dropoffRef.current, selectDropoff) : null;
@@ -414,20 +450,26 @@ export function GoogleRoutePicker({
     for (const a of autocompletesRef.current) a.setBounds(bounds ?? undefined);
   }, [mapReady, bounds, optionalDropoff, pickupOnly]);
 
-  // Apply prefilled place IDs once Maps is ready and the new text has rendered.
+  // Keep Place IDs synced from prefill even before Maps finishes initializing,
+  // emit immediately when both IDs are known, and enrich via calculate() once mapReady flips.
   useEffect(() => {
     if (!prefill) return;
     if (prefill.pickupPlaceId !== undefined) {
       pickupPlaceIdRef.current = prefill.pickupPlaceId;
-      onPickupPlaceChange?.(prefill.pickupPlaceId);
+      onPickupPlaceChangeRef.current?.(prefill.pickupPlaceId);
     }
-    if (prefill.dropoffPlaceId !== undefined) dropoffPlaceIdRef.current = prefill.dropoffPlaceId;
-    if (!mapReady || pickupOnly) return;
+    if (prefill.dropoffPlaceId !== undefined) {
+      dropoffPlaceIdRef.current = prefill.dropoffPlaceId;
+      onDropoffPlaceChangeRef.current?.(prefill.dropoffPlaceId);
+    }
+    if (pickupOnly) return;
+    emitImmediateRoute();
+    if (!mapReady) return;
     const timer = window.setTimeout(() => calculateRef.current?.(), 0);
     return () => window.clearTimeout(timer);
-    // Runs per prefill (nonce) and once Maps finishes loading.
+    // Runs per prefill (nonce), when Maps becomes ready, or when switching back from pickupOnly.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [prefill?.nonce, mapReady]);
+  }, [prefill?.nonce, mapReady, pickupOnly]);
 
   // Mobile/tablet bottom sheet: live Google Places search while typing.
   useEffect(() => {
@@ -486,19 +528,22 @@ export function GoogleRoutePicker({
     }
   };
 
-  const applyPlaceSelection = (field: "pickup" | "dropoff", place: SelectedPlace) => {
+  const applyPlaceSelection = (field: "pickup" | "dropoff", place: SelectedPlace, recalculate = true) => {
     if (field === "pickup") {
       pickupPlaceIdRef.current = place.placeId;
       pickupLocationRef.current = place.location ?? null;
-      onPickupPlaceChange?.(place.placeId, place.location);
+      onPickupPlaceChangeRef.current?.(place.placeId, place.location);
       onPickupChange(place.address);
     } else {
       dropoffPlaceIdRef.current = place.placeId;
       dropoffLocationRef.current = place.location ?? null;
-      onDropoffPlaceChange?.(place.placeId, place.location);
+      onDropoffPlaceChangeRef.current?.(place.placeId, place.location);
       onDropoffChange(place.address);
     }
-    if (!pickupOnly) window.setTimeout(() => calculateRef.current?.(), 0);
+    if (!pickupOnlyRef.current && recalculate) {
+      emitImmediateRoute();
+      window.setTimeout(() => calculateRef.current?.(), 0);
+    }
   };
 
   const pickPopularDestination = (preset: (typeof POPULAR_DESTINATIONS)[number]) => {
@@ -515,12 +560,15 @@ export function GoogleRoutePicker({
       if (!resolved) return;
       if (field === "pickup") {
         pickupPlaceIdRef.current = resolved.placeId;
-        onPickupPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+        onPickupPlaceChangeRef.current?.(resolved.placeId, resolved.location ?? preset.location);
       } else {
         dropoffPlaceIdRef.current = resolved.placeId;
-        onDropoffPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+        onDropoffPlaceChangeRef.current?.(resolved.placeId, resolved.location ?? preset.location);
       }
-      if (!pickupOnly) window.setTimeout(() => calculateRef.current?.(), 0);
+      if (!pickupOnlyRef.current) {
+        emitImmediateRoute();
+        window.setTimeout(() => calculateRef.current?.(), 0);
+      }
     });
   };
 
@@ -528,12 +576,13 @@ export function GoogleRoutePicker({
     if (!activeSheet) return;
     const field = activeSheet;
     setActiveSheet(null);
+    // Apply the suggestion's Place ID immediately so tapping Search right away never races fetchFields.
+    applyPlaceSelection(field, { placeId: item.placeId, address: item.fullText, location: null });
     const resolved = await item.resolve();
-    if (resolved) {
-      applyPlaceSelection(field, resolved);
-    } else {
-      applyPlaceSelection(field, { placeId: item.placeId, address: item.fullText, location: null });
-    }
+    if (!resolved) return;
+    const currentId = field === "pickup" ? pickupPlaceIdRef.current : dropoffPlaceIdRef.current;
+    if (currentId !== item.placeId && currentId !== resolved.placeId) return;
+    applyPlaceSelection(field, resolved, resolved.placeId !== item.placeId);
   };
 
   const matchingPopular = sheetQuery.trim().length >= 2

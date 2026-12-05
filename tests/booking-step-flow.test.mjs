@@ -127,3 +127,30 @@ test("homepage removes TransferPartners section while keeping FleetSection and H
   assert.doesNotMatch(homeSrc, /TransferPartners|transfer-partners/);
   assert.match(homeSrc, /<FleetSection \/>\s*<HomeFaq \/>/);
 });
+
+test("GoogleRoutePicker emits Place IDs immediately before async route compute, and BookingFlow deduplicates quotes, preserves Place IDs across tabs/Back, and resolves missing Place IDs on Search", async () => {
+  const pickerSrc = await readFile(`${root}/components/google-route-picker.tsx`, "utf8");
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+
+  // Immediate Place ID emission before /api/routes/compute & fetchFields in GoogleRoutePicker
+  assert.match(pickerSrc, /const emitImmediateRoute = \(\) =>/);
+  assert.match(pickerSrc, /emitImmediateRoute\(\);\s*window\.setTimeout\(calculate, 0\);/);
+  assert.match(pickerSrc, /emitImmediateRoute\(\);\s*window\.setTimeout\(\(\) => calculateRef\.current\?\.\(\), 0\);/);
+  assert.match(pickerSrc, /applyPlaceSelection\(field,\s*\{\s*placeId:\s*item\.placeId,\s*address:\s*item\.fullText,\s*location:\s*null\s*\}\);\s*const resolved = await item\.resolve\(\);/);
+  assert.match(pickerSrc, /\[prefill\?\.nonce,\s*mapReady,\s*pickupOnly\]/);
+
+  // Deduplicate /api/fare-quote in BookingFlow.handleRouteChange
+  assert.match(flowSrc, /const lastQuotedRouteKeyRef = useRef\(""\);/);
+  assert.match(flowSrc, /if \(lastQuotedRouteKeyRef\.current === routeKey\) return;/);
+
+  // Preserve transferDropoffPlaceId across Transfer <-> By the hour tab switches and Back navigation
+  assert.match(flowSrc, /const transferDropoffPlaceId = useRef\(""\);/);
+  assert.match(flowSrc, /transferDropoffPlaceId\.current = routeInfo\?\.dropoffPlaceId \|\| transferDropoffPlaceId\.current;/);
+  assert.match(flowSrc, /const restoredDropoffId = transferDropoffPlaceId\.current;/);
+  assert.match(flowSrc, /if \(next === "search"\) \{[\s\S]*setRoutePrefill\(/);
+
+  // Auto-resolve safety net in BookingFlow.search()
+  assert.match(flowSrc, /import \{ resolveGooglePlaceId \} from "@\/lib\/google-places";/);
+  assert.match(flowSrc, /resolveGooglePlaceId\(pickupText\)/);
+  assert.match(flowSrc, /resolveGooglePlaceId\(dropoffText\)/);
+});
