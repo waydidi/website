@@ -95,28 +95,47 @@ for (const width of [1440, 1280, 1100, 1024]) {
   });
 }
 
-test("the service tabs are a white pill with a sliding Waydidi-orange indicator over the hero photo", async ({ page }) => {
+test("the service tabs are a white pill with a sliding Waydidi-orange indicator, white active text, and swap the hero photo", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await closeDevNotice(page);
   const tab = (name: string) => page.locator("#booking-search").getByRole("tab", { name });
   const tablist = page.locator("#booking-search").getByRole("tablist");
+  const submit = page.locator('#booking-search button[type="submit"]');
+  const transferLayer = page.locator('section picture[data-hero-layer="transfer"]');
+  const hourlyLayer = page.locator('section picture[data-hero-layer="hourly"]');
+
   expect(await tablist.evaluate(el => getComputedStyle(el).backgroundColor), "the white pill behind both tabs").toBe("rgb(255, 255, 255)");
   expect(await tablist.locator(".t-tabs-pill").evaluate(el => getComputedStyle(el).backgroundColor), "orange sliding pill").toBe("rgb(255, 138, 5)");
   await expect(tab("Transfer")).toHaveAttribute("aria-selected", "true");
   await expect(tab("By the hour")).toHaveAttribute("aria-selected", "false");
+  await expect(tab("Transfer")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(submit).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(transferLayer).toHaveAttribute("data-active", "true");
+  await expect(transferLayer.locator('img[src="/hero-home.webp"]')).toBeVisible();
+  await expect(hourlyLayer).toHaveAttribute("data-active", "false");
+
   await tab("By the hour").click();
   await expect(tab("By the hour")).toHaveAttribute("aria-selected", "true");
   await expect(tab("Transfer")).toHaveAttribute("aria-selected", "false");
-  await expect(page.locator('section img[src="/hero-home.webp"]').first()).toBeVisible();
+  await expect(tab("By the hour")).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(submit).toHaveCSS("color", "rgb(255, 255, 255)");
+  await expect(hourlyLayer).toHaveAttribute("data-active", "true");
+  await expect(hourlyLayer.locator('img[src="/hero-hourly.webp"]')).toBeVisible();
+  await expect(transferLayer).toHaveAttribute("data-active", "false");
+
+  await tab("Transfer").click();
+  await expect(tab("Transfer")).toHaveAttribute("aria-selected", "true");
+  await expect(transferLayer).toHaveAttribute("data-active", "true");
+  await expect(hourlyLayer).toHaveAttribute("data-active", "false");
 });
 
 for (const [label, width, height] of [
   ["phone", 390, 844],
   ["desktop", 1440, 900],
 ] as const) {
-  test(`Transfer and By the hour keep identical hero height and background picture on ${label}`, async ({ page }) => {
+  test(`Transfer and By the hour keep identical hero height and swap background picture on ${label}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
@@ -125,22 +144,37 @@ for (const [label, width, height] of [
     const measure = () =>
       page.evaluate(() => {
         const hero = document.querySelector("h1")!.closest("section")!;
-        const img = hero.querySelector("picture img, img")!;
+        const activeLayer = hero.querySelector('picture[data-hero-layer][data-active="true"]')!;
+        const img = activeLayer.querySelector("img")!;
         const bar = document.querySelector("#booking-search")!.children[1] as HTMLElement;
         return {
           heroHeight: Math.round(hero.getBoundingClientRect().height),
           imgHeight: Math.round(img.getBoundingClientRect().height),
           barHeight: Math.round(bar.getBoundingClientRect().height),
+          layer: activeLayer.getAttribute("data-hero-layer"),
+          src: img.getAttribute("src"),
         };
       });
 
     const transfer = await measure();
+    expect(transfer.layer).toBe("transfer");
+    expect(transfer.src).toBe("/hero-home.webp");
+
     await page.locator("#booking-search").getByRole("tab", { name: "By the hour" }).click();
     await expect(page.locator("#booking-search").getByRole("tab", { name: "By the hour" })).toHaveAttribute("aria-selected", "true");
     const hourly = await measure();
 
+    expect(hourly.layer).toBe("hourly");
+    expect(hourly.src).toBe("/hero-hourly.webp");
     expect(hourly.barHeight, "same search card height").toBe(transfer.barHeight);
     expect(hourly.heroHeight, "same hero section height").toBe(transfer.heroHeight);
     expect(hourly.imgHeight, "same background image height").toBe(transfer.imgHeight);
+
+    await page.locator("#booking-search").getByRole("tab", { name: "Transfer" }).click();
+    await expect(page.locator("#booking-search").getByRole("tab", { name: "Transfer" })).toHaveAttribute("aria-selected", "true");
+    const back = await measure();
+    expect(back.layer).toBe("transfer");
+    expect(back.src).toBe("/hero-home.webp");
+    expect(back.heroHeight, "same hero section height after returning").toBe(transfer.heroHeight);
   });
 }

@@ -117,7 +117,7 @@ export function HeroServiceTabs({
         onClick={() => onSelect("transfer")}
         onKeyDown={(event) => handleKeyDown(event, "transfer")}
         className={`t-tab flex min-w-0 items-center justify-center gap-1.5 rounded-[12px] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep md:min-h-[42px] md:gap-2.5 md:rounded-[11px] md:px-5 lg:min-h-[38px] lg:gap-2 lg:px-4 ${
-          isTransfer ? "font-semibold text-ink" : "text-slate-700 hover:text-ink"
+          isTransfer ? "font-semibold text-white" : "text-slate-700 hover:text-ink"
         }`}
       >
         <CarFront className="size-[17px] shrink-0 md:size-[18px]" aria-hidden="true" />
@@ -132,7 +132,7 @@ export function HeroServiceTabs({
         onClick={() => onSelect("hourly")}
         onKeyDown={(event) => handleKeyDown(event, "hourly")}
         className={`t-tab flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[12px] px-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep md:min-h-[42px] md:gap-2.5 md:rounded-[11px] md:px-5 lg:min-h-[38px] lg:gap-2 lg:px-4 ${
-          isHourly ? "font-semibold text-ink" : "text-slate-700 hover:text-ink"
+          isHourly ? "font-semibold text-white" : "text-slate-700 hover:text-ink"
         }`}
       >
         <Clock3 className="size-[17px] shrink-0 md:size-[18px]" aria-hidden="true" />

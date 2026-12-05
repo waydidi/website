@@ -47,6 +47,8 @@ test("BookingFlow code-splits post-search views with next/dynamic and uses respo
   assert.match(source, /const FlightDetailsStep = dynamic\(/);
   assert.match(source, /<picture/);
   assert.match(source, /hero-home-mobile\.webp/);
+  assert.match(source, /hero-hourly-mobile\.webp/);
+  assert.match(source, /hero-hourly\.webp/);
   assert.match(source, /fetchPriority="high"/);
 
   const mobileHero = path.join(root, "public/hero-home-mobile.webp");
@@ -55,6 +57,15 @@ test("BookingFlow code-splits post-search views with next/dynamic and uses respo
   assert.ok(
     statSync(mobileHero).size < statSync(desktopHero).size / 2,
     "Mobile hero WebP should be less than half the desktop hero size",
+  );
+
+  const mobileHourlyHero = path.join(root, "public/hero-hourly-mobile.webp");
+  const desktopHourlyHero = path.join(root, "public/hero-hourly.webp");
+  assert.equal(existsSync(mobileHourlyHero), true, "Missing public/hero-hourly-mobile.webp");
+  assert.equal(existsSync(desktopHourlyHero), true, "Missing public/hero-hourly.webp");
+  assert.ok(
+    statSync(mobileHourlyHero).size < statSync(desktopHourlyHero).size / 2,
+    "Mobile hourly hero WebP should be less than half the desktop hourly hero size",
   );
 });
 
