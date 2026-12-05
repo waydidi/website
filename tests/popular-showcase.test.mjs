@@ -65,7 +65,7 @@ test("sightseeing day trips cover every city page with valid split photos and li
       `Missing destination photo ${trip.destinationPhoto}`,
     );
   }
-  for (const citySlug of showcase.DESTINATION_PHOTO_SLUGS) {
+  for (const citySlug of Object.keys(showcase.DESTINATION_REGION_BY_SLUG)) {
     const cityTrips = showcase.dayTripsForCity(trips, citySlug);
     assert.ok(cityTrips.length >= 4, `Expected day trips for ${citySlug}`);
     assert.ok(
@@ -75,6 +75,24 @@ test("sightseeing day trips cover every city page with valid split photos and li
   }
   for (const region of showcase.SHOWCASE_REGIONS) {
     assert.ok(showcase.filterDayTripsByRegion(trips, region).length > 0, `Empty day-trip region ${region}`);
+  }
+});
+
+test("every registered destination photo slug resolves to a local webp asset and display name", () => {
+  assert.equal(showcase.DESTINATION_PHOTO_SLUGS.size, 19);
+  for (const slug of showcase.DESTINATION_PHOTO_SLUGS) {
+    const photo = showcase.destinationPhotoFor(slug);
+    assert.equal(photo, `/destinations/${slug}.webp`);
+    assert.equal(
+      existsSync(path.join(root, "public", photo.replace(/^\//, ""))),
+      true,
+      `Missing destination photo ${photo}`,
+    );
+    assert.ok(
+      typeof showcase.DESTINATION_NAME_BY_SLUG[slug] === "string" &&
+        showcase.DESTINATION_NAME_BY_SLUG[slug].length > 0,
+      `Missing display name for ${slug}`,
+    );
   }
 });
 
