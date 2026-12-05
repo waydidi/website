@@ -1,4 +1,8 @@
 import { pointInPolygon, validPolygon, type Point } from "./geo";
+import {
+  BANGKOK_RATTANAKOSIN_POLYGONS,
+  BANGKOK_THONBURI_POLYGONS,
+} from "./bangkok-zones-data";
 
 export const ORIGIN_SCOPES = [
   "ANY",
@@ -8,6 +12,10 @@ export const ORIGIN_SCOPES = [
   "BKK",
   "DMK_BIDIR",
   "DMK",
+  "BKK_RATTANAKOSIN_BIDIR",
+  "BKK_THONBURI_BIDIR",
+  "HKT_BIDIR",
+  "HKT",
 ] as const;
 
 export type OriginScope = (typeof ORIGIN_SCOPES)[number];
@@ -20,6 +28,10 @@ export const ORIGIN_SCOPE_LABELS: Record<OriginScope, string> = {
   BKK: "From Suvarnabhumi (BKK) → Area (one-way)",
   DMK_BIDIR: "Don Mueang (DMK) ↔ Area (both ways)",
   DMK: "From Don Mueang (DMK) → Area (one-way)",
+  BKK_RATTANAKOSIN_BIDIR: "Bangkok (Rattanakosin & BKK/DMK) ↔ Area (both ways)",
+  BKK_THONBURI_BIDIR: "Bangkok (Thonburi side) ↔ Area (both ways)",
+  HKT_BIDIR: "Phuket Airport (HKT) ↔ Area (both ways)",
+  HKT: "From Phuket Airport (HKT) → Area (one-way)",
 };
 
 export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
@@ -30,6 +42,10 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
   BKK: "BKK → Area",
   DMK_BIDIR: "DMK ↔ Area",
   DMK: "DMK → Area",
+  BKK_RATTANAKOSIN_BIDIR: "BKK East & Airports ↔ Area",
+  BKK_THONBURI_BIDIR: "Thonburi ↔ Area",
+  HKT_BIDIR: "HKT ↔ Area",
+  HKT: "HKT → Area",
 };
 
 // Radii stay strictly within lib/vehicle-routes.ts (4 km) so Comfort BMW eligibility
@@ -37,7 +53,10 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
 const AIRPORT_ZONES = {
   BKK: { lat: 13.69, lng: 100.7501, radiusKm: 3.0 },
   DMK: { lat: 13.9126, lng: 100.6067, radiusKm: 2.2 },
+  HKT: { lat: 8.1132, lng: 98.3169, radiusKm: 2.2 },
 } as const;
+
+export type AirportCode = keyof typeof AIRPORT_ZONES;
 
 function haversineKm(a: Point, b: Point): number {
   const toRad = (deg: number) => (deg * Math.PI) / 180;
@@ -56,17 +75,18 @@ export function isOriginScope(value: unknown): value is OriginScope {
   );
 }
 
-export function isAirportPoint(point: Point, airport: "BKK" | "DMK"): boolean {
+export function isAirportPoint(point: Point, airport: AirportCode): boolean {
   const zone = AIRPORT_ZONES[airport];
   return haversineKm(point, zone) <= zone.radiusKm;
 }
 
 function matchesAirportGroup(
   point: Point,
-  group: "BKK" | "DMK" | "BKK_DMK",
+  group: "BKK" | "DMK" | "BKK_DMK" | "HKT",
 ): boolean {
   if (group === "BKK") return isAirportPoint(point, "BKK");
   if (group === "DMK") return isAirportPoint(point, "DMK");
+  if (group === "HKT") return isAirportPoint(point, "HKT");
   return isAirportPoint(point, "BKK") || isAirportPoint(point, "DMK");
 }
 
@@ -74,6 +94,18 @@ function pointInAnyPolygon(point: Point, polygons: Point[][]): boolean {
   return polygons.some(
     (polygon) => validPolygon(polygon) && pointInPolygon(point, polygon),
   );
+}
+
+export function isBangkokRattanakosinOrAirport(point: Point): boolean {
+  return (
+    isAirportPoint(point, "BKK") ||
+    isAirportPoint(point, "DMK") ||
+    pointInAnyPolygon(point, BANGKOK_RATTANAKOSIN_POLYGONS)
+  );
+}
+
+export function isBangkokThonburi(point: Point): boolean {
+  return pointInAnyPolygon(point, BANGKOK_THONBURI_POLYGONS);
 }
 
 /**
@@ -93,10 +125,24 @@ export function matchesOriginScope(
   if (!origin || !isOriginScope(scope)) {
     return false;
   }
+  if (scope === "BKK_RATTANAKOSIN_BIDIR") {
+    return (
+      (isBangkokRattanakosinOrAirport(origin) &&
+        pointInAnyPolygon(destination, polygons)) ||
+      (pointInAnyPolygon(origin, polygons) &&
+        isBangkokRattanakosinOrAirport(destination))
+    );
+  }
+  if (scope === "BKK_THONBURI_BIDIR") {
+    return (
+      (isBangkokThonburi(origin) && pointInAnyPolygon(destination, polygons)) ||
+      (pointInAnyPolygon(origin, polygons) && isBangkokThonburi(destination))
+    );
+  }
   const bidirectional = scope.endsWith("_BIDIR");
   const airportGroup = (
     bidirectional ? scope.slice(0, -"_BIDIR".length) : scope
-  ) as "BKK" | "DMK" | "BKK_DMK";
+  ) as "BKK" | "DMK" | "BKK_DMK" | "HKT";
 
   if (
     matchesAirportGroup(origin, airportGroup) &&
