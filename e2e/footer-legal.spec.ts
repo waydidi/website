@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("footer shows Your Privacy Choices under Terms of Use and transparent payment logos with JCB between Mastercard and AMEX", async ({ page }) => {
+test("footer shows Your Privacy Choices under Terms of Use and payment badges with JCB and without Google Pay", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -41,13 +41,12 @@ test("footer shows Your Privacy Choices under Terms of Use and transparent payme
     "Mastercard",
     "JCB",
     "American Express",
-    "Google Pay",
     "Stripe",
     "Wise",
     "Revolut",
   ]);
   for (const logo of logos) {
-    expect(logo.bg, `${logo.alt} has transparent background`).toBe("rgba(0, 0, 0, 0)");
+    expect(logo.bg, `${logo.alt} has badge background`).not.toBe("rgba(0, 0, 0, 0)");
     expect(logo.complete, `${logo.alt} image loaded`).toBe(true);
   }
 });
