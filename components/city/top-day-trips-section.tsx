@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 import { useRef, useState } from "react";
-import { SplitRoutePhoto } from "@/components/split-route-photo";
+import { RouteDestinationPhotoCard } from "@/components/home/route-destination-photo-card";
 import {
   SHOWCASE_REGIONS,
   dayTripsForCity,
@@ -130,15 +130,11 @@ export function TopDayTripsSection({
         <ul className="mt-6 grid grid-cols-2 gap-x-3.5 gap-y-7 sm:gap-x-5 lg:grid-cols-4">
           {visible.map((trip) => (
             <li key={trip.slug} className="flex flex-col">
-              <SplitRoutePhoto
+              <RouteDestinationPhotoCard
+                href={trip.href}
                 originPhoto={trip.originPhoto}
                 destinationPhoto={trip.destinationPhoto}
-                originName={trip.originName}
                 destinationName={trip.destinationName}
-              />
-              <Link
-                href={trip.href}
-                className="group mt-3 block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
               >
                 <h3 className="text-[16px] font-semibold leading-snug text-ink group-hover:text-brand-deep sm:text-[17px]">
                   {trip.title}
@@ -151,7 +147,7 @@ export function TopDayTripsSection({
                     ? `From ฿${trip.priceThb.toLocaleString("en-US")}`
                     : "Get a price"}
                 </p>
-              </Link>
+              </RouteDestinationPhotoCard>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-slate-600">
                 <Link
                   href={`/destinations/${trip.originSlug}`}

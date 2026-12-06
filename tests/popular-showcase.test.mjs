@@ -268,3 +268,14 @@ test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricin
     /Daytrip|2\+ million|130 countries|5,314|4,645|US\$8 per person|15 min before pickup|Child seats included free|Pet-friendly/i,
   );
 });
+
+test("TopDayTripsSection reuses RouteDestinationPhotoCard without SplitRoutePhoto, keeps guide links outside main card Link, and unused cancel-calendar-3d icon is removed", () => {
+  const dayTripsSrc = readFileSync(path.join(root, "components/city/top-day-trips-section.tsx"), "utf8");
+  assert.match(dayTripsSrc, /import \{ RouteDestinationPhotoCard \} from "@\/components\/home\/route-destination-photo-card";/);
+  assert.doesNotMatch(dayTripsSrc, /SplitRoutePhoto/);
+  assert.match(
+    dayTripsSrc,
+    /<RouteDestinationPhotoCard[\s\S]*href=\{trip\.href\}[\s\S]*originPhoto=\{trip\.originPhoto\}[\s\S]*destinationPhoto=\{trip\.destinationPhoto\}[\s\S]*destinationName=\{trip\.destinationName\}[\s\S]*<\/RouteDestinationPhotoCard>\s*<div[^>]*>[\s\S]*href=\{`\/destinations\/\$\{trip\.originSlug\}`\}[\s\S]*href=\{`\/destinations\/\$\{trip\.destinationSlug\}`\}/,
+  );
+  assert.equal(existsSync(path.join(root, "components/icons/cancel-calendar-3d.tsx")), false);
+});
