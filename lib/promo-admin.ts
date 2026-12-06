@@ -1,8 +1,14 @@
+import { env } from "cloudflare:workers";
 import { desc, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { promoCodes, promoRedemptions } from "@/db/schema";
+import type { SecurityDatabase } from "@/lib/worker-db";
 import { isCodeShape, normalizeCode } from "./promo";
+import { promotionPageSchema } from "./promotion-content";
+import { ensurePromotionPages, type PromotionPage } from "./promotion-pages";
+
+const promotionDb = (): SecurityDatabase => env.DB as unknown as SecurityDatabase;
 
 export async function listPromotions() {
   const rows = await getDb().select().from(promoCodes).orderBy(desc(promoCodes.updatedAt));
@@ -38,9 +44,15 @@ export const promoInputSchema = z.object({
   offerTerms: z.array(z.string().trim().max(240)).max(8),
   showOnHomepage: z.boolean(),
   status: z.enum(["draft", "active", "paused"]),
+  page: promotionPageSchema.optional(),
 }).strict().superRefine((value, ctx) => {
   if (!isCodeShape(normalizeCode(value.code))) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["code"], message: "Use 3–32 letters, numbers, - or _." });
   if (value.discountType === "percent" && value.discountValue > 100) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["discountValue"], message: "A percentage can't be over 100." });
+  for (const key of ["startsAt", "endsAt"] as const) {
+    if (value[key] && !Number.isFinite(Date.parse(value[key]))) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [key], message: "Choose a valid date." });
+    }
+  }
   if (value.startsAt && value.endsAt && new Date(value.endsAt) <= new Date(value.startsAt)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["endsAt"], message: "End must be after start." });
 });
 export type PromoInput = z.infer<typeof promoInputSchema>;
@@ -54,8 +66,8 @@ export async function savePromotion(input: PromoInput) {
     discountValue: input.discountValue,
     maxDiscount: input.discountType === "percent" ? input.maxDiscount ?? null : null,
     minFare: input.minFare,
-    startsAt: input.startsAt || null,
-    endsAt: input.endsAt || null,
+    startsAt: input.startsAt ? new Date(input.startsAt).toISOString() : null,
+    endsAt: input.endsAt ? new Date(input.endsAt).toISOString() : null,
     maxUses: input.maxUses ?? null,
     perCustomerLimit: input.perCustomerLimit,
     firstBookingOnly: input.firstBookingOnly,
@@ -68,6 +80,53 @@ export async function savePromotion(input: PromoInput) {
   };
   const [clash] = await getDb().select({ id: promoCodes.id }).from(promoCodes).where(eq(promoCodes.code, values.code)).limit(1);
   if (clash && clash.id !== input.id) return { ok: false as const, error: "Another promotion already uses this code." };
+  if (input.page) {
+    await ensurePromotionPages();
+    const db = promotionDb();
+    const oldPage = input.id
+      ? await db.prepare("SELECT * FROM promotion_pages WHERE promo_id=?").bind(input.id).first<PromotionPage>()
+      : null;
+    if (oldPage?.published && oldPage.slug !== input.page.slug) {
+      return { ok: false as const, error: "Published page addresses are permanent. Keep this address so shared links continue to work." };
+    }
+    const slugClash = await db.prepare("SELECT promo_id FROM promotion_pages WHERE slug=?").bind(input.page.slug).first<{ promo_id: string }>();
+    if (slugClash && slugClash.promo_id !== input.id) {
+      return { ok: false as const, error: "Another promotion already uses this page address." };
+    }
+    if (input.id && !(await db.prepare("SELECT id FROM promo_codes WHERE id=?").bind(input.id).first())) {
+      return { ok: false as const, error: "Promotion not found." };
+    }
+    const id = input.id || crypto.randomUUID();
+    const p = input.page;
+    const keys = "code,title,discount_type,discount_value,max_discount,min_fare,starts_at,ends_at,max_uses,per_customer_limit,first_booking_only,service,vehicles_json,offer_terms_json,show_on_homepage,status,updated_at";
+    const args = [values.code, values.title, values.discountType, values.discountValue, values.maxDiscount, values.minFare, values.startsAt, values.endsAt, values.maxUses, values.perCustomerLimit, Number(values.firstBookingOnly), values.service, values.vehiclesJson, values.offerTermsJson, Number(values.showOnHomepage), values.status, now];
+    const rule = input.id
+      ? db.prepare(`UPDATE promo_codes SET ${keys.split(",").map((key) => `${key}=?`).join(",")} WHERE id=?`).bind(...args, id)
+      : db.prepare(`INSERT INTO promo_codes(id,${keys},created_at) VALUES(${Array(19).fill("?").join(",")})`).bind(id, ...args, now);
+    try {
+      await db.batch([
+        rule,
+        db
+          .prepare(
+            `INSERT INTO promotion_pages(promo_id,slug,excerpt,body,image,image_alt,seo_title,seo_description,published,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(promo_id) DO UPDATE SET
+               slug=excluded.slug,excerpt=excluded.excerpt,body=excluded.body,image=excluded.image,
+               image_alt=excluded.image_alt,seo_title=excluded.seo_title,seo_description=excluded.seo_description,
+               published=excluded.published,updated_at=excluded.updated_at`,
+          )
+          .bind(id, p.slug, p.excerpt, p.body, p.image, p.imageAlt, p.seoTitle, p.seoDescription, Number(p.published), oldPage?.created_at ?? now, now),
+      ]);
+      return { ok: true as const, id, slug: p.slug };
+    } catch (error) {
+      if (error instanceof Error && /promotion_permalink_locked/i.test(error.message)) {
+        return { ok: false as const, error: "This page was published while you were editing. Reload to keep its permanent address." };
+      }
+      if (error instanceof Error && /unique/i.test(error.message)) {
+        return { ok: false as const, error: "This code or page address was just used by another promotion. Choose another." };
+      }
+      throw error;
+    }
+  }
   if (input.id) {
     const updated = await getDb().update(promoCodes).set(values).where(eq(promoCodes.id, input.id)).returning({ id: promoCodes.id });
     if (!updated.length) return { ok: false as const, error: "Promotion not found." };
