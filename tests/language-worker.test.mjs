@@ -88,3 +88,26 @@ test('admin landing restores a missing Strict cookie before rendering sign-in, w
  });
  assert.equal(api.status, 401);
 });
+
+test('CSP permits Cloudflare Web Analytics while preserving strict frame and default directives', async () => {
+ for (const path of ['/about', '/liff']) {
+  const res = await mf.dispatchFetch('https://waydidi.com' + path, { redirect: 'manual' });
+  assert.equal(res.status, 200, path);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  const csp = res.headers.get('content-security-policy') ?? '';
+  const directives = Object.fromEntries(
+   csp.split(';').map((part) => part.trim()).filter(Boolean).map((part) => {
+    const [name, ...rest] = part.split(/\s+/);
+    return [name, rest];
+   }),
+  );
+  assert.deepEqual(directives['default-src'], ["'self'"]);
+  assert.deepEqual(directives['frame-ancestors'], ["'none'"]);
+  assert.deepEqual(directives['base-uri'], ["'self'"]);
+  assert.ok(directives['script-src']?.includes('https://static.cloudflareinsights.com'), `${path} script-src missing Cloudflare Insights`);
+  assert.ok(directives['connect-src']?.includes('https://cloudflareinsights.com'), `${path} connect-src missing Cloudflare Insights`);
+  assert.equal(directives['script-src']?.includes('https://cloudflareinsights.com'), false);
+  assert.equal(directives['connect-src']?.includes('https://static.cloudflareinsights.com'), false);
+  await res.text();
+ }
+});
