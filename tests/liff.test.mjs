@@ -57,5 +57,5 @@ test('the LIFF session route verifies with LINE and links only proven accounts',
   assert.match(route, /customerFor\("line", profile\)/);
   assert.match(route, /customerFromRequest\(request\)/);
   const worker = await readFile(new URL('../worker/index.ts', import.meta.url), 'utf8');
-  assert.match(worker, /const liff = \/\^\\\/liff\(\\\/\|\$\)\/\.test\(url\.pathname\)/);
+  assert.match(worker, /const liff = \/\^\\\/\(liff\|driver\\\/bind-line\)\(\\\/\|\$\)\/\.test\(url\.pathname\)/);
 });
