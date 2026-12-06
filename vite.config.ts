@@ -55,6 +55,11 @@ function bindingConfig(command: "build" | "serve") {
     migrations: [{ tag: "non-chat-v1", new_sqlite_classes: ["NonChat"] }],
     r2_buckets:
       r2 && r2BucketName ? [{ binding: r2, bucket_name: r2BucketName }] : [],
+    // Vectorize is bound only when VECTORIZE_INDEX_NAME is configured so Git deploys
+    // never fail before `wrangler vectorize create` provisions the index.
+    vectorize: process.env.VECTORIZE_INDEX_NAME
+      ? [{ binding: "VECTORIZE", index_name: process.env.VECTORIZE_INDEX_NAME }]
+      : [],
   };
 }
 

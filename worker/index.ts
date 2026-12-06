@@ -67,6 +67,37 @@ const worker = {
     }
     let accessPath:string;
     try { accessPath=decodeURIComponent(url.pathname).replace(/\/+/g,"/"); } catch { return new Response("Invalid path",{status:400}); }
+    // Edge-gate staff AI endpoints before Next.js while keeping /api/v1/ai/customer/* public.
+    const aiOpsApi = accessPath === "/api/v1/ai/ops" || accessPath.startsWith("/api/v1/ai/ops/");
+    const aiKnowledgeSyncApi = accessPath === "/api/v1/ai/knowledge/sync";
+    const aiSessionResumeApi = /^\/api\/v1\/admin\/ai\/sessions\/[^/]+\/resume$/.test(accessPath);
+    if (aiOpsApi || aiKnowledgeSyncApi || aiSessionResumeApi) {
+      const staff = await staffForToken(env.DB, readCookie(request, STAFF_COOKIE));
+      if (!staff) {
+        return withSecurityHeaders(
+          Response.json(
+            { ok: false, error: { code: "UNAUTHENTICATED", message: "Staff sign-in required." } },
+            { status: 401, headers: { "Cache-Control": "no-store" } },
+          ),
+          url,
+        );
+      }
+      const allowed = aiKnowledgeSyncApi
+        ? staff.role === "owner"
+        : aiOpsApi
+          ? ["owner", "operations", "finance"].includes(staff.role)
+          : ["owner", "operations", "support"].includes(staff.role);
+      if (!allowed) {
+        return withSecurityHeaders(
+          Response.json(
+            { ok: false, error: { code: "FORBIDDEN", message: "Your staff role does not permit this action." } },
+            { status: 403, headers: { "Cache-Control": "no-store" } },
+          ),
+          url,
+        );
+      }
+      return withSecurityHeaders(await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx), url);
+    }
     const adminLanding = accessPath === "/admin";
     const ownerV1Api = accessPath.startsWith("/api/v1/admin/") || accessPath.startsWith("/api/v1/auth/owner/");
     if (adminLanding || ownerV1Api || (accessPath.startsWith("/api/admin/") && accessPath !== "/api/admin/session") || accessPath.startsWith("/admin/")) {
