@@ -1313,6 +1313,7 @@ export function BookingFlow({
     setRouteInfo(info);
     if (!info?.pickupPlaceId || !info.dropoffPlaceId) {
       lastQuotedRouteKeyRef.current = "";
+      setQuoteRequest(false);
       setFareQuote(null);
       setReturnFareQuote(null);
       setQuoteSummary(null);
@@ -1326,6 +1327,7 @@ export function BookingFlow({
     const routeKey = `${info.pickupPlaceId}|${info.dropoffPlaceId}|${booking.date}|${booking.time}`;
     if (lastQuotedRouteKeyRef.current === routeKey) return;
     lastQuotedRouteKeyRef.current = routeKey;
+    setQuoteRequest(false);
     setFareQuote(null);
     setReturnFareQuote(null);
     setQuoteSummary(null);
@@ -1343,20 +1345,33 @@ export function BookingFlow({
           timezone: "Asia/Bangkok",
         }),
       });
-      const result = (await response.json()) as FareQuote & { error?: string };
+      const result = (await response.json()) as FareQuote & { error?: string; manualReview?: boolean };
       if (!response.ok) {
+        if (response.status === 422 && result.manualReview === true) {
+          setQuoteRequest(true);
+          setFareQuote(null);
+          setReturnFareQuote(null);
+          setQuoteSummary(null);
+          setPricingMessage("");
+          return;
+        }
         lastQuotedRouteKeyRef.current = "";
+        setQuoteRequest(false);
         setPricingMessage(result.error ?? t("search.customQuote"));
         return;
       }
+      setQuoteRequest(false);
       setFareQuote(result);
     } catch {
       lastQuotedRouteKeyRef.current = "";
+      setQuoteRequest(false);
       setPricingMessage(t("search.routeUnavailable"));
     } finally {
       setRouteLoading(false);
     }
   }
+
+  type FareQuoteFailure = Error & { status?: number; manualReview?: boolean };
 
   async function requestFareQuote(input: {
     pickupPlaceId: string;
@@ -1369,8 +1384,13 @@ export function BookingFlow({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...input, timezone: "Asia/Bangkok" }),
     });
-    const result = (await response.json()) as FareQuote & { error?: string };
-    if (!response.ok) throw new Error(result.error ?? "This route needs a custom quote.");
+    const result = (await response.json()) as FareQuote & { error?: string; manualReview?: boolean };
+    if (!response.ok) {
+      const failure: FareQuoteFailure = new Error(result.error ?? "This route needs a custom quote.");
+      failure.status = response.status;
+      failure.manualReview = result.manualReview === true;
+      throw failure;
+    }
     return result;
   }
 
@@ -1387,8 +1407,14 @@ export function BookingFlow({
   }
 
   async function calculateTransferQuotes(info: RouteInfo) {
+    const isManualReviewFailure = (reason: unknown) =>
+      reason instanceof Error &&
+      (reason as FareQuoteFailure).status === 422 &&
+      (reason as FareQuoteFailure).manualReview === true;
+
     lastQuotedRouteKeyRef.current = `${info.pickupPlaceId}|${info.dropoffPlaceId}|${booking.date}|${booking.time}`;
     setRouteLoading(true);
+    setQuoteRequest(false);
     setPricingMessage("");
     setQuoteSummary(null);
     try {
@@ -1410,23 +1436,42 @@ export function BookingFlow({
         outboundPromise,
         returnPromise ?? Promise.resolve(null),
       ]);
-      if (outboundResult.status === "rejected") {
+      if (
+        (outboundResult.status === "rejected" && isManualReviewFailure(outboundResult.reason)) ||
+        (returnResult.status === "rejected" && isManualReviewFailure(returnResult.reason))
+      ) {
+        setQuoteRequest(true);
         setFareQuote(null);
+        setReturnFareQuote(null);
+        setQuoteSummary(null);
+        setPricingMessage("");
+        return false;
+      }
+      if (outboundResult.status === "rejected") {
+        setQuoteRequest(false);
+        setFareQuote(null);
+        setReturnFareQuote(null);
+        setQuoteSummary(null);
         setPricingMessage(outboundResult.reason instanceof Error ? outboundResult.reason.message : "The outbound journey is unavailable.");
         return false;
       }
-      setFareQuote(outboundResult.value);
       if (returnResult.status === "rejected") {
+        setQuoteRequest(false);
+        setFareQuote(outboundResult.value);
         setReturnFareQuote(null);
+        setQuoteSummary(null);
         setPricingMessage(returnResult.reason instanceof Error ? `Outbound ready. Return: ${returnResult.reason.message}` : "Outbound ready, but the return journey is unavailable.");
         return false;
       }
+      setQuoteRequest(false);
+      setFareQuote(outboundResult.value);
       const returnQuote = returnResult.value;
       setReturnFareQuote(returnQuote);
       const summary = await requestQuoteSummary(outboundResult.value.quoteId, returnQuote?.quoteId);
       setQuoteSummary(summary);
       return true;
     } catch (reason) {
+      setQuoteRequest(false);
       setPricingMessage(reason instanceof Error ? reason.message : "Journey pricing is temporarily unavailable.");
       return false;
     } finally {
@@ -2131,6 +2176,7 @@ export function BookingFlow({
                     }
                     setServiceType("transfer");
                     setHourlyQuote(null);
+                    setQuoteRequest(false);
                   } else {
                     if (serviceType !== "hourly") {
                       transferDropoff.current = booking.dropoff;
@@ -2140,6 +2186,7 @@ export function BookingFlow({
                     }
                     setServiceType("hourly");
                     setFareQuote(null);
+                    setQuoteRequest(false);
                     setPricingMessage("");
                   }
                 }}
@@ -2463,9 +2510,9 @@ export function BookingFlow({
             </h1>
             {quoteRequest && (
               <div className="mt-5 rounded-2xl border border-orange-200 bg-cream p-4 text-sm leading-6 text-ink">
-                <p className="font-bold">Live pricing isn&apos;t connected yet.</p>
+                <p className="font-bold">Custom quote route</p>
                 <p className="mt-1 text-ink/80">
-                  Choose your vehicle and add your details. We&apos;ll confirm the exact price with you before anything is charged.
+                  This route is priced by our operations team. Choose your vehicle and add your trip details — we&apos;ll confirm your exact fixed price before any payment.
                 </p>
                 <p className="mt-2 truncate text-ink/70">
                   {booking.pickup}
