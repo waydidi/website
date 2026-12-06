@@ -8,7 +8,7 @@ const stubs={
  'vinext/server/image-optimization':`export const DEFAULT_DEVICE_SIZES=[];export const DEFAULT_IMAGE_SIZES=[];export async function handleImageOptimization(){return new Response('image')}`,
  'vinext/server/app-router-entry':`export default {async fetch(request){const path=new URL(request.url).pathname;const body=request.method==='POST'?await request.text():'';return new Response('<html lang="en"><head><title>Private transfer</title></head><body><h1>Private transfer</h1><p>'+path+'</p><pre>'+body+'</pre></body></html>',{headers:{'content-type':'text/html'}})}}`,
  '../lib/site-translate':`export async function cachedTranslations(lang){return new Map([['Private transfer',lang==='th'?'รถรับส่ง':'接送']])}`,
- '../lib/staff-security':`export const STAFF_COOKIE='staff';export function readCookie(request){return request.headers.get('cookie')?.includes('staff=valid')?'valid':''}export async function staffForToken(db,token){return token==='valid'?{role:'owner'}:null}export function allowedStaffRoute(role){return role==='owner'}`,
+ '../lib/staff-security':`export const STAFF_COOKIE='staff';export function readCookie(request){const c=request.headers.get('cookie')||'';const m=c.match(/staff=([a-z]+)/);return m?m[1]:''}export async function staffForToken(db,token){return token==='valid'?{role:'owner'}:token==='finance'?{role:'finance'}:token==='ops'?{role:'operations'}:null}export function allowedStaffRoute(role){return role==='owner'}`,
  '../lib/operations-automation':`export async function runOperationsAutomation(){}`,
  '../lib/cee/bot':`export async function runCee(){}`,
  '../lib/cee/schedule':`export const WAIT_MS=5000;`,
@@ -109,5 +109,22 @@ test('CSP permits Cloudflare Web Analytics while preserving strict frame and def
   assert.equal(directives['script-src']?.includes('https://cloudflareinsights.com'), false);
   assert.equal(directives['connect-src']?.includes('https://static.cloudflareinsights.com'), false);
   await res.text();
+ }
+});
+
+test('Worker edge auth permits finance GET on v1 ledger/payout read routes while keeping mutations owner-only', async () => {
+ for (const path of ['/api/v1/admin/ledger/driver-payables', '/api/v1/admin/ledger/profit-summary', '/api/v1/admin/payouts/export?batch_id=B1&bank=KBANK']) {
+  const unauth = await mf.dispatchFetch('https://waydidi.com' + path, { redirect: 'manual' });
+  assert.equal(unauth.status, 401, path);
+  const finOk = await mf.dispatchFetch('https://waydidi.com' + path, { redirect: 'manual', headers: { cookie: 'staff=finance' } });
+  assert.equal(finOk.status, 200, path);
+  const opsBlocked = await mf.dispatchFetch('https://waydidi.com' + path, { redirect: 'manual', headers: { cookie: 'staff=ops' } });
+  assert.equal(opsBlocked.status, 403, path);
+ }
+ for (const path of ['/api/v1/admin/ledger/transactions', '/api/v1/admin/payouts/batches', '/api/v1/admin/payouts/p1/mark-paid']) {
+  const finPostBlocked = await mf.dispatchFetch('https://waydidi.com' + path, { method: 'POST', redirect: 'manual', headers: { cookie: 'staff=finance' }, body: '{}' });
+  assert.equal(finPostBlocked.status, 403, path);
+  const ownerOk = await mf.dispatchFetch('https://waydidi.com' + path, { method: 'POST', redirect: 'manual', headers: { cookie: 'staff=valid' }, body: '{}' });
+  assert.equal(ownerOk.status, 200, path);
  }
 });

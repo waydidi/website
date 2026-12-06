@@ -80,6 +80,21 @@ export async function clientIpHash(request: Request) {
   return (await sha256(`ip:${salt}:${ip}`)).slice(0, 32);
 }
 
+export type StaffRoleV1 = "owner" | "finance" | "operations" | "editor" | "support";
+
+/** Role-based staff guard for /api/v1/admin/* endpoints (matches standard { ok, error, meta } envelope). */
+export async function requireStaffRoleV1(
+  request: Request,
+  allowedRoles: readonly StaffRoleV1[],
+): Promise<{ ok: true; staff: AdminUser; ipHash: string } | { ok: false; response: NextResponse }> {
+  const admin = await getWaydidiAdmin();
+  if (!admin) return { ok: false, response: apiError("UNAUTHENTICATED", "Staff sign-in required.", 401, { request }) };
+  if (!allowedRoles.includes(admin.role as StaffRoleV1)) {
+    return { ok: false, response: apiError("FORBIDDEN", "Insufficient role for this resource.", 403, { request }) };
+  }
+  return { ok: true, staff: admin, ipHash: await clientIpHash(request) };
+}
+
 /** Strict Single-Owner guard for all /api/v1/admin/* and /api/v1/auth/owner/* endpoints. */
 export async function requireOwnerV1(request: Request): Promise<{ ok: true; owner: AdminUser; ipHash: string } | { ok: false; response: NextResponse }> {
   const admin = await getWaydidiAdmin();

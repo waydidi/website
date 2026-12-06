@@ -83,8 +83,13 @@ const worker = {
         // The landing page renders its own sign-in form once cookie recovery is exhausted.
         if (gate === "json401") return withSecurityHeaders(Response.json({error:"Staff sign-in required."},{status:401}),url);
       }
-      if (staff && ownerV1Api && staff.role !== "owner") {
-        return withSecurityHeaders(Response.json({ ok: false, error: { code: "FORBIDDEN", message: "Single-owner access required." } }, { status: 403, headers: { "Cache-Control": "no-store" } }), url);
+      const financeV1ReadApi =
+        (request.method === "GET" || request.method === "HEAD") &&
+        (accessPath === "/api/v1/admin/ledger/driver-payables" ||
+          accessPath === "/api/v1/admin/ledger/profit-summary" ||
+          accessPath === "/api/v1/admin/payouts/export");
+      if (staff && ownerV1Api && staff.role !== "owner" && !(financeV1ReadApi && staff.role === "finance")) {
+        return withSecurityHeaders(Response.json({ ok: false, error: { code: "FORBIDDEN", message: financeV1ReadApi ? "Owner or finance access required." : "Single-owner access required." } }, { status: 403, headers: { "Cache-Control": "no-store" } }), url);
       }
       // /admin redirects signed-in non-operations roles to their own workspace.
       if (staff && !adminLanding && !ownerV1Api && !allowedStaffRoute(staff.role,accessPath,request.method)) return withSecurityHeaders(Response.json({error:"Your staff role does not permit this action."},{status:403}),url);
