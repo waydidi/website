@@ -196,7 +196,6 @@ export function BookingResultsMap(props: Props) {
   const maxSeats = Math.min(4, Math.max(1, props.passengers ?? 4));
   const ferry = props.ferryHotelPeople ?? 0;
   const maxFerry = Math.max(1, props.passengers ?? 1);
-  const extrasCount = seats + (exchange ? 1 : 0) + ferry;
   const setExtras = (next: { childSeats?: number; exchangeStop?: boolean; ferryHotelPeople?: number }) =>
     props.onExtrasChange?.({ childSeats: seats, exchangeStop: exchange, ferryHotelPeople: ferry, ...next });
 
@@ -221,6 +220,7 @@ export function BookingResultsMap(props: Props) {
     ? { tolls: true, ferry: true, route: null }
     : props.quote?.inclusions ?? lookedUp ?? { tolls: false, ferry: false, route: null };
   const ferryAvailable = Boolean(inclusions.hotelTransfer);
+  const extrasCount = seats + (exchange ? 1 : 0) + (ferryAvailable ? ferry : 0);
   const lines = inclusionLines(inclusions, locale);
 
   const selected = props.selectedVehicle
@@ -254,11 +254,13 @@ export function BookingResultsMap(props: Props) {
       )
     : 0;
   const total = transportTotal + extrasTotal;
-  const selectedAddonLabels = [
-    ferryAvailable && ferry > 0 ? `${ferry} × ${t("addons.ferryHotel")}` : "",
-    seats > 0 ? `${seats} × ${t("addons.childSeat")}` : "",
-    exchange ? t("addons.exchange") : "",
-  ].filter(Boolean);
+  const selectedAddonLabels = selected
+    ? [
+        ferryAvailable && ferry > 0 ? `${ferry} × ${t("addons.ferryHotel")}` : "",
+        seats > 0 ? `${seats} × ${t("addons.childSeat")}` : "",
+        exchange ? t("addons.exchange") : "",
+      ].filter(Boolean)
+    : [];
   const passengers = props.passengers ?? 2;
   const luggage = props.luggage ?? Math.min(2, passengers);
   const { currency, money, thb } = useCurrency();
@@ -361,19 +363,19 @@ export function BookingResultsMap(props: Props) {
             {line}
           </p>
         ))}
-        {seats > 0 && (
+        {selected && seats > 0 && (
           <p className="mt-3 flex justify-between text-[15px] text-slate-600">
             <span>Child seat × {seats}</span>
             <span>{addonPrice(Math.max(0, seats - freeNow.childSeats) * CHILD_SEAT_THB)}</span>
           </p>
         )}
-        {ferryAvailable && ferry > 0 && (
+        {selected && ferryAvailable && ferry > 0 && (
           <p className="mt-2 flex justify-between text-[15px] text-slate-600">
             <span>Ferry &amp; hotel transfer × {ferry}</span>
             <span>{addonPrice(FERRY_HOTEL_THB * ferry)}</span>
           </p>
         )}
-        {exchange && (
+        {selected && exchange && (
           <p className="mt-2 flex justify-between text-[15px] text-slate-600">
             <span>Currency exchange stop</span>
             <span>{addonPrice(freeNow.exchangeStop ? 0 : EXCHANGE_STOP_THB)}</span>
@@ -522,7 +524,12 @@ export function BookingResultsMap(props: Props) {
                     type="button"
                     disabled={off}
                     aria-pressed={active}
-                    onClick={() => props.onSelectVehicle(active ? "" : item.id)}
+                    onClick={() => {
+                      props.onSelectVehicle(active ? "" : item.id);
+                      if (active) {
+                        props.onExtrasChange?.({ childSeats: 0, exchangeStop: false, ferryHotelPeople: 0 });
+                      }
+                    }}
                     className={`w-full rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep disabled:cursor-not-allowed disabled:opacity-45 sm:px-4 sm:py-3 ${
                       active
                         ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
@@ -676,7 +683,7 @@ export function BookingResultsMap(props: Props) {
           </SkeletonReveal>
 
           {/* Inline Additional service section directly below the vehicle cards */}
-          {props.onExtrasChange && (
+          {props.onExtrasChange && selected && selected.fits !== false && !showSkeleton && (
             <div className="mt-4">
               <h2 className="text-[15px] font-bold tracking-[-.01em] text-ink sm:text-[16px]">
                 Additional service
@@ -943,7 +950,7 @@ export function BookingResultsMap(props: Props) {
             </span>
 
             <span className="flex shrink-0 items-center gap-2">
-              {extrasCount > 0 && (
+              {selected && extrasCount > 0 && (
                 <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-bold text-brand-deep">
                   +{extrasCount} add-on{extrasCount === 1 ? "" : "s"}
                 </span>
@@ -1109,15 +1116,17 @@ export function BookingResultsMap(props: Props) {
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-[15.5px] font-bold leading-snug text-ink">Transport</p>
-                  {selected && (
+                  {selected ? (
                     <p className="mt-0.5 text-[13.5px] text-slate-600">
                       {selected.name}
                       {props.returnTrip ? " (Round trip)" : ""}
                     </p>
+                  ) : (
+                    <p className="mt-0.5 text-[13.5px] text-slate-500">Select a vehicle</p>
                   )}
                 </div>
                 <strong className="shrink-0 whitespace-nowrap text-[15.5px] font-bold tabular-nums text-ink">
-                  {fareText(transportTotal)}
+                  {!selected ? "—" : fareText(transportTotal)}
                 </strong>
               </div>
 
@@ -1129,7 +1138,7 @@ export function BookingResultsMap(props: Props) {
                   )}
                 </div>
                 <strong className="shrink-0 whitespace-nowrap text-[15.5px] font-bold tabular-nums text-ink">
-                  {props.quoteRequest ? "—" : money(extrasTotal)}
+                  {!selected || props.quoteRequest ? "—" : money(extrasTotal)}
                 </strong>
               </div>
 
@@ -1137,10 +1146,10 @@ export function BookingResultsMap(props: Props) {
                 <div className="flex items-baseline justify-between gap-4">
                   <span className="text-[15px] font-medium text-ink">Total</span>
                   <strong className="whitespace-nowrap text-[22px] font-black tabular-nums text-ink">
-                    {fareText(total)}
+                    {summaryTotalText}
                   </strong>
                 </div>
-                {!props.quoteRequest && priceReady && currency !== "THB" && (
+                {selected && !props.quoteRequest && priceReady && currency !== "THB" && (
                   <p className="mt-1 text-right text-[12px] text-slate-500">
                     Approx. {thb(total)} · Incl. VAT
                   </p>

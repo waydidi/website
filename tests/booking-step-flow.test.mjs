@@ -187,3 +187,31 @@ test("Step 1 unpriced transfer route (HTTP 422 manualReview) enters quoteRequest
   assert.match(resultsSrc, /Custom quote route/);
   assert.match(flowSrc, /Custom quote route/);
 });
+
+test("Step 1 hides Additional service and add-on lines when no vehicle is selected, resets extras on explicit unselect, and gates ferry count on ferryAvailable", async () => {
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+
+  // Additional service section gated on selected, fitting vehicle, and non-skeleton state
+  assert.match(
+    resultsSrc,
+    /\{props\.onExtrasChange && selected && selected\.fits !== false && !showSkeleton && \(/,
+  );
+
+  // Unselecting active vehicle clears stale extras while switching vehicles preserves them
+  assert.match(
+    resultsSrc,
+    /props\.onSelectVehicle\(active \? "" : item\.id\);\s*if \(active\) \{\s*props\.onExtrasChange\?\.\(\{ childSeats: 0, exchangeStop: false, ferryHotelPeople: 0 \}\);\s*\}/,
+  );
+
+  // Summary add-on rows, sticky bar badge, and price-details sheet gated on selected
+  assert.match(resultsSrc, /\{selected && seats > 0 && \(/);
+  assert.match(resultsSrc, /\{selected && ferryAvailable && ferry > 0 && \(/);
+  assert.match(resultsSrc, /\{selected && exchange && \(/);
+  assert.match(resultsSrc, /\{selected && extrasCount > 0 && \(/);
+  assert.match(resultsSrc, /const selectedAddonLabels = selected\s*\?/);
+  assert.match(resultsSrc, /\{!selected \? "—" : fareText\(transportTotal\)\}/);
+  assert.match(resultsSrc, /\{!selected \|\| props\.quoteRequest \? "—" : money\(extrasTotal\)\}/);
+
+  // extrasCount gates ferry on ferryAvailable
+  assert.match(resultsSrc, /const extrasCount = seats \+ \(exchange \? 1 : 0\) \+ \(ferryAvailable \? ferry : 0\);/);
+});
