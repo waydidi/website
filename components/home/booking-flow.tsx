@@ -2035,7 +2035,14 @@ export function BookingFlow({
         </div>
       )}
       <section
-        className={`relative ${stage === "search" ? `overflow-hidden bg-brand text-white ${hero?.image ? "md:bg-[#0E0F12]" : ""}` : "bg-white text-ink"}`}
+        data-hero-fullpage={stage === "search" && !hero ? "true" : undefined}
+        className={`relative ${
+          stage === "search"
+            ? !hero
+              ? "flex min-h-[100svh] min-h-dvh flex-col overflow-hidden bg-[#0E0F12] text-white"
+              : `overflow-hidden bg-brand text-white ${hero.image ? "md:bg-[#0E0F12]" : ""}`
+            : "bg-white text-ink"
+        }`}
       >
         {stage === "search" ? (
           <SiteHeader overlay />
@@ -2079,15 +2086,15 @@ export function BookingFlow({
                     srcSet="/hero-home-mobile.webp"
                     type="image/webp"
                   />
-                  {/* Responsive static WebP pair (67KB mobile / 330KB desktop) */}
+                  {/* High-definition WebP pair (1320x1078 retina mobile / 2560x1429 HD desktop) */}
                   <img
                     src="/hero-home.webp"
                     alt=""
-                    width={2000}
-                    height={1334}
+                    width={2560}
+                    height={1429}
                     fetchPriority="high"
                     decoding="async"
-                    className="h-full w-full object-cover object-center lg:object-[50%_18%]"
+                    className="h-full w-full object-cover object-[54%_42%] md:object-[58%_38%] lg:object-[50%_38%]"
                   />
                 </picture>
                 <picture
@@ -2102,32 +2109,40 @@ export function BookingFlow({
                     srcSet="/hero-hourly-mobile.webp"
                     type="image/webp"
                   />
-                  {/* Responsive static WebP pair (68KB mobile / 188KB desktop), preloaded at low priority for flicker-free tab swap */}
+                  {/* High-definition WebP pair (1320x1056 retina mobile / 2560x1429 HD desktop), preloaded at low priority for flicker-free tab swap */}
                   <img
                     src="/hero-hourly.webp"
                     alt=""
-                    width={1600}
-                    height={1067}
+                    width={2560}
+                    height={1429}
                     fetchPriority="low"
                     decoding="async"
-                    className="h-full w-full object-cover object-[48%_40%] md:object-[50%_42%] lg:object-[50%_44%]"
+                    className="h-full w-full object-cover object-[56%_45%] md:object-[52%_48%] lg:object-[50%_50%]"
                   />
                 </picture>
               </>
             )}
-            {/* City pages keep dark gradient scrims; homepage hero uses a top-and-bottom scrim for crisp contrast. */}
+            {/* City pages keep dark gradient scrims; homepage full-page hero uses a balanced editorial scrim so nav & headline stay crisp while the HD photo shines clearly. */}
             {hero?.image ? (
               <>
                 <div className="absolute inset-0 bg-[linear-gradient(90deg,rgba(10,10,12,.88)_0%,rgba(10,10,12,.62)_45%,rgba(10,10,12,.25)_100%)]" />
                 <div className="absolute inset-x-0 bottom-0 h-1/3 bg-gradient-to-t from-[#0E0F12] to-transparent" />
               </>
             ) : (
-              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(15,17,21,0.52)_0%,rgba(15,17,21,0.22)_45%,rgba(15,17,21,0.58)_100%)]" />
+              <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(12,14,18,0.46)_0%,rgba(12,14,18,0.16)_38%,rgba(12,14,18,0.14)_64%,rgba(12,14,18,0.42)_100%)]" />
             )}
           </div>
         )}
         {stage === "search" && (
-          <div className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${hero && !hero.homeSpacing ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]" : "pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"}`}>
+          <div
+            className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${
+              !hero
+                ? "flex flex-1 flex-col justify-center pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"
+                : !hero.homeSpacing
+                  ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]"
+                  : "pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"
+            }`}
+          >
             <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]"}>
               {hero?.top}
               <h1 className={`${locale === "en" ? "" : "text-balance "}${hero ? "font-semibold tracking-[-.03em] md:tracking-[-.02em]" : "font-semibold tracking-[-.02em] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]"} ${hero ? "mt-3 text-[32px] leading-[1.1] sm:text-[44px]" : "text-[calc(26px-0.5pt)] leading-[1.2] sm:text-[calc(32px-0.5pt)] md:text-[calc(38px-0.5pt)]"}`}>

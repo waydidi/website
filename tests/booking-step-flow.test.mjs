@@ -215,3 +215,39 @@ test("Step 1 hides Additional service and add-on lines when no vehicle is select
   // extrasCount gates ferry on ferryAvailable
   assert.match(resultsSrc, /const extrasCount = seats \+ \(exchange \? 1 : 0\) \+ \(ferryAvailable \? ferry : 0\);/);
 });
+
+test("homepage hero uses full-viewport min-h-[100svh] layout and top-HD WebP assets (>=2400px desktop, >=1200px mobile)", async () => {
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+  assert.match(flowSrc, /data-hero-fullpage=\{stage === "search" && !hero \? "true" : undefined\}/);
+  assert.match(flowSrc, /flex min-h-\[100svh\] min-h-dvh flex-col overflow-hidden/);
+  assert.match(flowSrc, /flex flex-1 flex-col justify-center/);
+  assert.match(flowSrc, /src="\/hero-home\.webp"[\s\S]*width=\{2560\}[\s\S]*height=\{1429\}[\s\S]*fetchPriority="high"/);
+  assert.match(flowSrc, /src="\/hero-hourly\.webp"[\s\S]*width=\{2560\}[\s\S]*height=\{1429\}/);
+
+  const readWebpDimensions = async (relPath) => {
+    const buf = await readFile(`${root}/${relPath}`);
+    const tag = buf.toString("ascii", 12, 16);
+    if (tag === "VP8X") {
+      return {
+        width: 1 + buf[24] + (buf[25] << 8) + (buf[26] << 16),
+        height: 1 + buf[27] + (buf[28] << 8) + (buf[29] << 16),
+      };
+    }
+    if (tag === "VP8 ") {
+      return {
+        width: buf.readUInt16LE(26) & 0x3fff,
+        height: buf.readUInt16LE(28) & 0x3fff,
+      };
+    }
+    throw new Error(`Unexpected WebP chunk ${tag} in ${relPath}`);
+  };
+
+  for (const desktopAsset of ["public/hero-home.webp", "public/hero-hourly.webp"]) {
+    const { width } = await readWebpDimensions(desktopAsset);
+    assert.ok(width >= 2400, `Expected ${desktopAsset} width >= 2400px, got ${width}`);
+  }
+  for (const mobileAsset of ["public/hero-home-mobile.webp", "public/hero-hourly-mobile.webp"]) {
+    const { width } = await readWebpDimensions(mobileAsset);
+    assert.ok(width >= 1200, `Expected ${mobileAsset} width >= 1200px, got ${width}`);
+  }
+});

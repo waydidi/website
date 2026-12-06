@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { closeDevNotice } from "./dev-notice";
 
-// The homepage hero aligns with the 1160px header column: a full-bleed hero photo with dark overlay,
-// the heading at 120px on desktop (94px on phones), the white service-tab pill with a sliding Waydidi-orange
-// indicator, a one-row search bar from 1024px, and a stacked search card below that.
+// The homepage hero is a full-viewport (100svh) editorial stage aligned with the 1160px header column:
+// a full-bleed HD hero photo with scrim, vertically centered heading & search form cleanly below the
+// overlay header, the white service-tab pill with a sliding Waydidi-orange indicator, a one-row search
+// bar from 1024px, and a stacked search card below that.
 test.skip(({ isMobile }) => isMobile, "Sizes are set below; the phone project only repeats the desktop browser");
 
 const layout = (page: import("@playwright/test").Page) => page.evaluate(() => {
@@ -12,45 +13,50 @@ const layout = (page: import("@playwright/test").Page) => page.evaluate(() => {
   const form = document.querySelector("#booking-search")!;
   const bar = form.children[1] as HTMLElement;
   const sub = h1.nextElementSibling as HTMLElement | null;
+  const header = document.querySelector("header")!;
   return {
     h1: rect(h1), fontSize: parseFloat(getComputedStyle(h1).fontSize),
     sub: { shown: Boolean(sub && sub.getBoundingClientRect().height > 0) },
     tabs: rect(form.children[0]),
     bar: { ...rect(bar), radius: parseFloat(getComputedStyle(bar).borderRadius) },
     hero: rect(h1.closest("section")!),
+    header: rect(header),
     logo: rect(document.querySelector("header [role=img]")!),
     column: document.documentElement.clientWidth,
   };
 });
 
 for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
-  test(`hero at ${width}px: heading, one-row search bar, ${width >= 1280 ? "aligned with the header logo" : "20px side spacing"}`, async ({ page }) => {
+  test(`hero at ${width}px: full-viewport stage, heading, one-row search bar, ${width >= 1280 ? "aligned with the header logo" : "20px side spacing"}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto("/");
     await page.waitForLoadState("networkidle");
     const g = await layout(page);
     expect(g.fontSize).toBeCloseTo(37.33, 0);
-    expect(Math.round(g.h1.y)).toBe(120);
+    expect(g.hero.h, "fills full viewport height").toBeGreaterThanOrEqual(height - 2);
+    expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
+    expect(g.h1.y, "heading sits within upper-middle viewport").toBeLessThan(height * 0.65);
     expect(g.sub.shown).toBe(false);
     expect(g.tabs.y).toBeGreaterThan(g.h1.y + g.h1.h);
     expect(g.bar.y).toBeGreaterThan(g.tabs.y + g.tabs.h);
+    expect(g.bar.y + g.bar.h, "search bar stays above the fold").toBeLessThanOrEqual(height);
     expect(g.bar.h, "one row, not stacked").toBeLessThan(90);
     expect(g.bar.radius, "rounded search bar").toBeGreaterThanOrEqual(16);
-    expect(g.hero.h).toBeGreaterThan(400);
-    expect(g.hero.h).toBeLessThan(650);
     // The heading starts exactly where the header logo does: the same 1160px column.
     expect(Math.round(g.h1.x)).toBe(Math.round(g.logo.x));
     expect(Math.round(g.h1.x)).toBe(Math.max(20, Math.round((g.column - 1160) / 2)));
   });
 }
 
-test("hero at 768px: stacked rounded card under the tabs", async ({ page }) => {
+test("hero at 768px: full-viewport stage with stacked rounded card under the tabs", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(37.33, 0);
-  expect(Math.round(g.h1.y)).toBe(120);
+  expect(g.hero.h, "fills full viewport height").toBeGreaterThanOrEqual(1024 - 2);
+  expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
+  expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(1024);
   expect(g.sub.shown).toBe(false);
   expect(g.bar.radius).toBeGreaterThanOrEqual(16);
   expect(g.bar.h, "stacked fields").toBeGreaterThan(220);
@@ -58,13 +64,15 @@ test("hero at 768px: stacked rounded card under the tabs", async ({ page }) => {
   expect(Math.round(g.h1.x)).toBe(20);
 });
 
-test("hero at 390px: compact heading, no subtitle, stacked card under the tabs", async ({ page }) => {
+test("hero at 390px: full-viewport stage, compact heading, no subtitle, stacked card under the tabs", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(25.33, 0);
-  expect(Math.round(g.h1.y)).toBe(94);
+  expect(g.hero.h, "fills full viewport height").toBeGreaterThanOrEqual(844 - 2);
+  expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
+  expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(844);
   expect(g.sub.shown).toBe(false);
   expect(g.bar.radius).toBeGreaterThanOrEqual(16);
   expect(g.bar.h).toBeGreaterThan(220);
