@@ -54,7 +54,8 @@ after(async () => {
 });
 
 const { HOURLY_AREAS } = await vite.ssrLoadModule('/lib/hourly-areas-data.ts');
-const { matchesOriginScope, isAirportPoint, isOriginScope } = await vite.ssrLoadModule('/lib/pricing-origin.ts');
+const { BANGKOK_RATTANAKOSIN_POLYGONS, BANGKOK_THONBURI_POLYGONS } = await vite.ssrLoadModule('/lib/bangkok-zones-data.ts');
+const { matchesOriginScope, isAirportPoint, isOriginScope, isBangkokRattanakosinOrAirport, isBangkokThonburi } = await vite.ssrLoadModule('/lib/pricing-origin.ts');
 const fareRoute = await vite.ssrLoadModule('/app/api/fare-quote/route.ts');
 const { validTransferPrice } = await vite.ssrLoadModule('/lib/booking-quote-check.ts');
 const { publishedTransferRoute, resolveTransferRoutePage } = await vite.ssrLoadModule('/lib/transfer-routes-server.ts');
@@ -62,13 +63,28 @@ const { publishedTransferRoute, resolveTransferRoutePage } = await vite.ssrLoadM
 const bangkokArea = HOURLY_AREAS.find((a) => a.slug === 'bangkok');
 assert.ok(bangkokArea, 'Bangkok province polygon must exist in hourly-areas-data.ts');
 const bangkokPolygons = bangkokArea.polygons.map((ring) => ring.map(([lat, lng]) => ({ lat, lng })));
+const pattayaMainlandPolygons = [HOURLY_AREAS.find((a) => a.slug === 'pattaya').polygons[0].map(([lat, lng]) => ({ lat, lng }))];
+const ayutthayaPolygons = [HOURLY_AREAS.find((a) => a.slug === 'ayutthaya').polygons[0].map(([lat, lng]) => ({ lat, lng }))];
+const phuketRaw = HOURLY_AREAS.find((a) => a.slug === 'phuket');
+const phuketDrivablePolygons = [phuketRaw.polygons[2], phuketRaw.polygons[1]].map((ring) => ring.map(([lat, lng]) => ({ lat, lng })));
 
 const places = {
   bkk: { latitude: 13.69, longitude: 100.7501 },
   dmk: { latitude: 13.9126, longitude: 100.6067 },
   sukhumvit: { latitude: 13.7262, longitude: 100.5698 },
   siam: { latitude: 13.7466, longitude: 100.5347 },
+  iconsiam: { latitude: 13.7267, longitude: 100.5105 },
+  bangbon: { latitude: 13.6592, longitude: 100.3991 },
   pattaya: { latitude: 12.9346, longitude: 100.8836 },
+  voyagePattaya: { latitude: 12.9508, longitude: 100.8891 },
+  kohLarn: { latitude: 12.918, longitude: 100.778 },
+  ayutthaya: { latitude: 14.3532, longitude: 100.5689 },
+  hkt: { latitude: 8.1132, longitude: 98.3169 },
+  patong: { latitude: 7.8961, longitude: 98.2966 },
+  kata: { latitude: 7.8204, longitude: 98.2995 },
+  kohSirey: { latitude: 7.882, longitude: 98.431 },
+  khaoLak: { latitude: 8.6441, longitude: 98.252 },
+  kohRacha: { latitude: 7.603, longitude: 98.366 },
   impactNonthaburi: { latitude: 13.9118, longitude: 100.548 },
 };
 
@@ -302,6 +318,122 @@ test('resolveTransferRoutePage blocks origin-scope leak for pattaya-to-bangkok w
     assert.equal(bkkNotIndexable?.indexable, false);
 
     assert.equal(await resolveTransferRoutePage('unknown-slug'), null);
+  } finally {
+    delete globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES;
+  }
+});
+
+test('Bangkok Rattanakosin vs Thonburi (+100 THB), Pattaya, Ayutthaya, and Phuket (HKT) all quote bidirectionally without leaks', async () => {
+  assert.equal(isOriginScope('BKK_RATTANAKOSIN_BIDIR'), true);
+  assert.equal(isOriginScope('BKK_THONBURI_BIDIR'), true);
+  assert.equal(isOriginScope('HKT_BIDIR'), true);
+  assert.equal(isOriginScope('HKT'), true);
+  assert.equal(isAirportPoint({ lat: 8.1132, lng: 98.3169 }, 'HKT'), true);
+  assert.equal(isAirportPoint({ lat: 7.8961, lng: 98.2966 }, 'HKT'), false);
+  assert.equal(isBangkokRattanakosinOrAirport({ lat: 13.7262, lng: 100.5698 }), true);
+  assert.equal(isBangkokThonburi({ lat: 13.7267, lng: 100.5105 }), true);
+  assert.equal(isBangkokThonburi({ lat: 13.7262, lng: 100.5698 }), false);
+
+  const BKK_EAST = { economy_sedan: 700, comfort_sedan: 800, comfort_bmw: 1300, comfort_suv: 900, premium_minivan: 1300, luxury_minivan: 2600 };
+  const BKK_WEST = { economy_sedan: 800, comfort_sedan: 900, comfort_bmw: 1400, comfort_suv: 1000, premium_minivan: 1400, luxury_minivan: 2700 };
+  const INTERCITY_EAST = { economy_sedan: 1400, comfort_sedan: 1600, comfort_bmw: 0, comfort_suv: 1700, premium_minivan: 2400, luxury_minivan: 4500 };
+  const INTERCITY_WEST = { economy_sedan: 1500, comfort_sedan: 1700, comfort_bmw: 0, comfort_suv: 1800, premium_minivan: 2500, luxury_minivan: 4600 };
+  const PHUKET_HKT = { economy_sedan: 800, comfort_sedan: 0, comfort_bmw: 0, comfort_suv: 900, premium_minivan: 1300, luxury_minivan: 0 };
+
+  await seedArea({ id: 'bkk-dmk-bangkok-rattanakosin', code: 'BKK_DMK_BKK_EAST', priority: 80, originCode: 'BKK_DMK_BIDIR', polygons: BANGKOK_RATTANAKOSIN_POLYGONS, prices: BKK_EAST });
+  await seedArea({ id: 'bkk-dmk-bangkok-thonburi', code: 'BKK_DMK_BKK_WEST', priority: 85, originCode: 'BKK_DMK_BIDIR', polygons: BANGKOK_THONBURI_POLYGONS, prices: BKK_WEST });
+  await seedArea({ id: 'bangkok-east-pattaya', code: 'BKK_EAST_PATTAYA', priority: 75, originCode: 'BKK_RATTANAKOSIN_BIDIR', polygons: pattayaMainlandPolygons, prices: INTERCITY_EAST });
+  await seedArea({ id: 'bangkok-west-pattaya', code: 'BKK_WEST_PATTAYA', priority: 76, originCode: 'BKK_THONBURI_BIDIR', polygons: pattayaMainlandPolygons, prices: INTERCITY_WEST });
+  await seedArea({ id: 'bangkok-east-ayutthaya', code: 'BKK_EAST_AYUTTHAYA', priority: 75, originCode: 'BKK_RATTANAKOSIN_BIDIR', polygons: ayutthayaPolygons, prices: INTERCITY_EAST });
+  await seedArea({ id: 'bangkok-west-ayutthaya', code: 'BKK_WEST_AYUTTHAYA', priority: 76, originCode: 'BKK_THONBURI_BIDIR', polygons: ayutthayaPolygons, prices: INTERCITY_WEST });
+  await seedArea({ id: 'hkt-airport-phuket', code: 'HKT_PHUKET', priority: 80, originCode: 'HKT_BIDIR', polygons: phuketDrivablePolygons, prices: PHUKET_HKT });
+
+  const totalsOf = (body) => Object.fromEntries(Object.entries(body.prices).map(([k, v]) => [k, v.total]));
+
+  // Set 2: BKK & DMK <-> Rattanakosin vs Thonburi (+100 THB, BMW kept)
+  for (const [a, b] of [['bkk', 'sukhumvit'], ['sukhumvit', 'bkk'], ['dmk', 'sukhumvit'], ['sukhumvit', 'dmk']]) {
+    const res = await quote(a, b);
+    assert.equal(res.status, 200, `${a} -> ${b}`);
+    assert.deepEqual(totalsOf(res.body), BKK_EAST, `${a} -> ${b}`);
+  }
+  for (const [a, b] of [['bkk', 'iconsiam'], ['iconsiam', 'bkk'], ['dmk', 'iconsiam'], ['iconsiam', 'dmk'], ['bkk', 'bangbon']]) {
+    const res = await quote(a, b);
+    assert.equal(res.status, 200, `${a} -> ${b}`);
+    assert.deepEqual(totalsOf(res.body), BKK_WEST, `${a} -> ${b}`);
+  }
+
+  // Set 1 & Set 3: Bangkok <-> Pattaya (incl. Grande Centre Point Voyage Pattaya) & Ayutthaya
+  const expectedEastIntercity = { economy_sedan: 1400, comfort_sedan: 1600, comfort_suv: 1700, premium_minivan: 2400, luxury_minivan: 4500 };
+  const expectedWestIntercity = { economy_sedan: 1500, comfort_sedan: 1700, comfort_suv: 1800, premium_minivan: 2500, luxury_minivan: 4600 };
+  for (const dest of ['pattaya', 'voyagePattaya', 'ayutthaya']) {
+    for (const east of ['bkk', 'dmk', 'sukhumvit']) {
+      for (const [a, b] of [[east, dest], [dest, east]]) {
+        const res = await quote(a, b);
+        assert.equal(res.status, 200, `${a} -> ${b}`);
+        assert.deepEqual(totalsOf(res.body), expectedEastIntercity, `${a} -> ${b}`);
+        assert.equal('comfort_bmw' in res.body.prices, false, `${a} -> ${b} must omit BMW`);
+      }
+    }
+    for (const [a, b] of [['iconsiam', dest], [dest, 'iconsiam']]) {
+      const res = await quote(a, b);
+      assert.equal(res.status, 200, `${a} -> ${b}`);
+      assert.deepEqual(totalsOf(res.body), expectedWestIntercity, `${a} -> ${b}`);
+      assert.equal('comfort_bmw' in res.body.prices, false, `${a} -> ${b} must omit BMW`);
+    }
+  }
+
+  // Set 4: HKT Airport <-> Phuket drivable areas (only 3 vehicles, optional classes hidden)
+  const expectedPhuket = { economy_sedan: 800, comfort_suv: 900, premium_minivan: 1300 };
+  for (const [a, b] of [['hkt', 'patong'], ['patong', 'hkt'], ['hkt', 'kata'], ['hkt', 'kohSirey']]) {
+    const res = await quote(a, b);
+    assert.equal(res.status, 200, `${a} -> ${b}`);
+    assert.deepEqual(totalsOf(res.body), expectedPhuket, `${a} -> ${b}`);
+  }
+
+  // Negative leak checks: every out-of-scope pair must fail closed to 422 manual review
+  for (const [a, b] of [
+    ['sukhumvit', 'iconsiam'],
+    ['sukhumvit', 'patong'],
+    ['patong', 'kata'],
+    ['hkt', 'khaoLak'],
+    ['hkt', 'kohRacha'],
+    ['pattaya', 'ayutthaya'],
+    ['impactNonthaburi', 'pattaya'],
+    ['bkk', 'kohLarn'],
+  ]) {
+    const res = await quote(a, b);
+    assert.equal(res.status, 422, `${a} -> ${b} must fail closed, got ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.manualReview, true);
+  }
+
+  // Curated SEO transfer pages pick up live D1 pricing across all 4 sets and fail closed on unpriced routes
+  globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES = '1';
+  try {
+    for (const slug of ['bangkok-to-pattaya', 'bkk-airport-to-pattaya', 'dmk-airport-to-pattaya', 'bangkok-to-ayutthaya', 'ayutthaya-to-bangkok', 'dmk-airport-to-ayutthaya']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.equal(page?.pricesMinor?.economy_sedan, 140000, slug);
+      assert.equal(page?.pricesMinor?.luxury_minivan, 450000, slug);
+      assert.equal('comfort_bmw' in (page?.pricesMinor ?? {}), false, `${slug} must omit BMW`);
+      assert.equal(page?.indexable, true, slug);
+    }
+    for (const slug of ['phuket-airport-to-patong', 'phuket-airport-to-kata']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.deepEqual(page?.pricesMinor, { economy_sedan: 80000, comfort_suv: 90000, premium_minivan: 130000 }, slug);
+      assert.equal(page?.indexable, true, slug);
+    }
+    for (const slug of ['bkk-airport-to-bangkok', 'dmk-airport-to-bangkok']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.equal(page?.pricesMinor?.economy_sedan, 70000, slug);
+      assert.equal(page?.pricesMinor?.comfort_sedan, 80000, slug);
+      assert.equal(page?.pricesMinor?.comfort_bmw, 130000, slug);
+      assert.equal(page?.pricesMinor?.luxury_minivan, 260000, slug);
+      assert.equal(page?.indexable, true, slug);
+    }
+    for (const slug of ['bangkok-to-chiang-mai', 'phuket-airport-to-khao-lak']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.equal(page?.pricesMinor, null, slug);
+      assert.equal(page?.indexable, false, slug);
+    }
   } finally {
     delete globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES;
   }
