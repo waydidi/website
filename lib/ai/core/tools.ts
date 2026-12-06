@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import type { Point } from "@/lib/geo";
 import { assertAiActionPermitted } from "@/lib/modules/ai-ops/guardrails";
-import { OPTIONAL_PRICING_VEHICLES, VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
+import { VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
 import { matchesOriginScope } from "@/lib/pricing-origin";
 import { redact } from "@/lib/sales-ai/redact";
 import { TRANSFER_ROUTES, type TransferPlace } from "@/lib/transfer-routes";
@@ -300,7 +300,7 @@ async function runQuoteFare(
       const excessKm = Math.max(0, Math.ceil(distanceMeters / 1000 - rule.included_distance_km));
       const raw = rule.fixed_price ?? rule.base_price + excessKm * rule.extra_price_per_km;
       const total = Math.ceil(raw / 50) * 50;
-      if (total <= 0 && OPTIONAL_PRICING_VEHICLES.has(rule.vehicle_id as PricingVehicleId)) {
+      if (total <= 0) {
         continue;
       }
       rawPrices[rule.vehicle_id] = {

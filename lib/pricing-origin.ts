@@ -14,6 +14,7 @@ export const ORIGIN_SCOPES = [
   "DMK",
   "BKK_RATTANAKOSIN_BIDIR",
   "BKK_THONBURI_BIDIR",
+  "BKK_ALL_BIDIR",
   "HKT_BIDIR",
   "HKT",
 ] as const;
@@ -30,6 +31,7 @@ export const ORIGIN_SCOPE_LABELS: Record<OriginScope, string> = {
   DMK: "From Don Mueang (DMK) → Area (one-way)",
   BKK_RATTANAKOSIN_BIDIR: "Bangkok (Rattanakosin & BKK/DMK) ↔ Area (both ways)",
   BKK_THONBURI_BIDIR: "Bangkok (Thonburi side) ↔ Area (both ways)",
+  BKK_ALL_BIDIR: "Bangkok (all Bangkok & BKK/DMK Airports) ↔ Area (both ways)",
   HKT_BIDIR: "Phuket Airport (HKT) ↔ Area (both ways)",
   HKT: "From Phuket Airport (HKT) → Area (one-way)",
 };
@@ -44,6 +46,7 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
   DMK: "DMK → Area",
   BKK_RATTANAKOSIN_BIDIR: "BKK East & Airports ↔ Area",
   BKK_THONBURI_BIDIR: "Thonburi ↔ Area",
+  BKK_ALL_BIDIR: "All Bangkok & Airports ↔ Area",
   HKT_BIDIR: "HKT ↔ Area",
   HKT: "HKT → Area",
 };
@@ -108,6 +111,10 @@ export function isBangkokThonburi(point: Point): boolean {
   return pointInAnyPolygon(point, BANGKOK_THONBURI_POLYGONS);
 }
 
+export function isBangkokAllOrAirport(point: Point): boolean {
+  return isBangkokRattanakosinOrAirport(point) || isBangkokThonburi(point);
+}
+
 /**
  * Checks whether a route (origin -> destination) matches an area's polygon and origin scope.
  * Non-ANY scopes fail closed when origin is missing or scope is unrecognized.
@@ -137,6 +144,14 @@ export function matchesOriginScope(
     return (
       (isBangkokThonburi(origin) && pointInAnyPolygon(destination, polygons)) ||
       (pointInAnyPolygon(origin, polygons) && isBangkokThonburi(destination))
+    );
+  }
+  if (scope === "BKK_ALL_BIDIR") {
+    return (
+      (isBangkokAllOrAirport(origin) &&
+        pointInAnyPolygon(destination, polygons)) ||
+      (pointInAnyPolygon(origin, polygons) &&
+        isBangkokAllOrAirport(destination))
     );
   }
   const bidirectional = scope.endsWith("_BIDIR");
