@@ -1,150 +1,254 @@
 "use client";
 
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { useState } from "react";
-import { Eye, X } from "lucide-react";
+import { Plus, Search, X } from "lucide-react";
+import { AnimatedSearchInput } from "@/components/admin/animated-search-input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { listPromotions } from "@/lib/promo-admin";
+import { promotionDate } from "@/lib/promotion-content";
 
 type Row = Awaited<ReturnType<typeof listPromotions>>[number];
-const VEHICLES = [
-  ["economy_sedan", "Economy sedan"],
-  ["comfort_sedan", "Comfort (Camry)"],
-  ["comfort_bmw", "Comfort BMW"],
-  ["comfort_suv", "SUV"],
-  ["premium_minivan", "Minivan (Commuter)"],
-  ["luxury_minivan", "Premium Minivan (Alphard)"],
-] as const;
-const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
-const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 16) : "");
-const fromLocal = (value: string) => (value ? new Date(`${value}:00+07:00`).toISOString() : null);
-
-type Form = {
-  id?: string; code: string; title: string; discountType: "percent" | "fixed"; discountValue: string; maxDiscount: string; minFare: string;
-  startsAt: string; endsAt: string; maxUses: string; perCustomerLimit: string; firstBookingOnly: boolean; service: "any" | "transfer" | "hourly" | "return";
-  vehicles: string[]; offerTerms: string; showOnHomepage: boolean; status: "draft" | "active" | "paused";
+type Redemption = {
+  id: string;
+  booking_reference: string;
+  discount: number;
+  created_at: string;
+  status: string;
+  counts_as_used: number;
 };
-const EMPTY: Form = { code: "", title: "", discountType: "percent", discountValue: "10", maxDiscount: "", minFare: "0", startsAt: "", endsAt: "", maxUses: "", perCustomerLimit: "1", firstBookingOnly: false, service: "any", vehicles: [], offerTerms: "", showOnHomepage: true, status: "draft" };
-
-function toForm(p: Row): Form {
-  let vehicles: string[] = [], terms: string[] = [];
-  try { vehicles = JSON.parse(p.vehiclesJson ?? "[]"); } catch { /* none */ }
-  try { terms = JSON.parse(p.offerTermsJson ?? "[]"); } catch { /* none */ }
-  return { id: p.id, code: p.code, title: p.title, discountType: p.discountType === "fixed" ? "fixed" : "percent", discountValue: String(p.discountValue), maxDiscount: p.maxDiscount == null ? "" : String(p.maxDiscount), minFare: String(p.minFare), startsAt: toLocal(p.startsAt), endsAt: toLocal(p.endsAt), maxUses: p.maxUses == null ? "" : String(p.maxUses), perCustomerLimit: String(p.perCustomerLimit), firstBookingOnly: p.firstBookingOnly, service: (p.service as Form["service"]) ?? "any", vehicles, offerTerms: terms.join("\n"), showOnHomepage: p.showOnHomepage, status: (p.status as Form["status"]) ?? "draft" };
-}
-
 
 export function PromotionsAdmin({ promotions }: { promotions: Row[] }) {
-  const router = useRouter();
-  const [form, setForm] = useState<Form | null>(null);
-  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
   const [viewing, setViewing] = useState<Row | null>(null);
-  const [saving, setSaving] = useState(false);
-  const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((f) => (f ? { ...f, [key]: value } : f));
+  const [rows, setRows] = useState<Redemption[]>([]);
+  const [next, setNext] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  async function save(override?: Partial<Form>, base?: Form) {
-    const f = { ...(base ?? form)!, ...override };
-    const num = (v: string) => (v.trim() === "" ? null : Number(v));
-    setSaving(true); setError("");
+  const term = search.trim().toLowerCase();
+  const filtered = promotions.filter((p) =>
+    `${p.title} ${p.code} ${promotionDate(p.startsAt)} ${promotionDate(p.endsAt)} ${p.uses}`
+      .toLowerCase()
+      .includes(term),
+  );
+
+  async function usages(promotion: Row, before?: string) {
+    setViewing(promotion);
+    setBusy(true);
+    setError("");
+    if (!before) {
+      setRows([]);
+      setNext(null);
+    }
     try {
-      const response = await fetch("/api/admin/promotions", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: f.id, code: f.code, title: f.title, discountType: f.discountType, discountValue: Number(f.discountValue), maxDiscount: num(f.maxDiscount),
-          minFare: Number(f.minFare || 0), startsAt: fromLocal(f.startsAt), endsAt: fromLocal(f.endsAt), maxUses: num(f.maxUses), perCustomerLimit: Number(f.perCustomerLimit || 1),
-          firstBookingOnly: f.firstBookingOnly, service: f.service, vehicles: f.vehicles, offerTerms: f.offerTerms.split("\n").map((l) => l.trim()).filter(Boolean),
-          showOnHomepage: f.showOnHomepage, status: f.status,
-        }),
-      });
-      const body = (await response.json()) as { error?: string };
-      if (!response.ok) { setError(body.error ?? "Couldn't save."); return false; }
-      setForm(null); router.refresh(); return true;
-    } catch { setError("Couldn't save. Check your connection."); return false; }
-    finally { setSaving(false); }
+      const response = await fetch(
+        `/api/admin/promotions/${encodeURIComponent(promotion.id)}/redemptions${
+          before ? `?before=${encodeURIComponent(before)}` : ""
+        }`,
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw new Error("Couldn't load the usage log.");
+      const result: { rows: Redemption[]; next: string | null } = await response.json();
+      setRows((old) => (before ? [...old, ...result.rows] : result.rows));
+      setNext(result.next);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Couldn't load the usage log.");
+    } finally {
+      setBusy(false);
+    }
   }
 
-  const input = "mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 outline-none focus:border-brand";
-  return <>
-    <div className="mt-4 flex flex-wrap items-center justify-between gap-4">
-      <span />
-      <button type="button" onClick={() => { setError(""); setForm({ ...EMPTY }); }} className="rounded-full bg-brand px-5 py-2.5 text-sm font-bold text-white">New promotion</button>
-    </div>
-    <div className="mt-5 overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-      <table className="w-full min-w-[860px] text-left text-sm">
-        <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500"><tr>{["Code", "Offer", "Rules", "Discount given", "Status", ""].map((h) => <th key={h} className="px-4 py-3 font-semibold">{h}</th>)}</tr></thead>
-        <tbody>
-          {promotions.length === 0 && <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No promotions yet.</td></tr>}
-          {promotions.map((p) => <tr key={p.id} className="border-t border-slate-100 align-top">
-            <td className="px-4 py-3 font-bold tracking-wide">{p.code}</td>
-            <td className="px-4 py-3">{p.title}<span className="mt-1 block text-slate-500">{p.discountType === "percent" ? `${p.discountValue}%${p.maxDiscount ? ` up to ${thb(p.maxDiscount)}` : ""}` : thb(p.discountValue)}</span></td>
-            <td className="px-4 py-3 text-slate-600">{[p.minFare ? `Min ${thb(p.minFare)}` : null, p.service !== "any" ? (p.service === "hourly" ? "Hourly only" : p.service === "return" ? "Round trips only" : "Transfers only") : null, p.firstBookingOnly ? "First booking" : null, `${p.perCustomerLimit}× per customer`].filter(Boolean).join(" · ")}</td>
-            <td className="px-4 py-3">{thb(p.discountGiven)}</td>
-            <td className="px-4 py-3">
-              <label className="inline-flex cursor-pointer items-center gap-2">
-                <button type="button" role="switch" aria-checked={p.status === "active"} aria-label={`${p.code} ${p.status === "active" ? "on" : "off"}`} disabled={saving} onClick={() => save({ status: p.status === "active" ? "paused" : "active" }, toForm(p))} className={`relative h-6 w-11 shrink-0 rounded-full transition-colors disabled:opacity-60 ${p.status === "active" ? "bg-emerald-500" : "bg-slate-300"}`}>
-                  <span className={`absolute left-0.5 top-0.5 size-5 rounded-full bg-white shadow transition-transform ${p.status === "active" ? "translate-x-5" : ""}`} />
-                </button>
-                {p.status === "draft" && <span className="text-xs font-bold text-slate-500">Draft</span>}
-              </label>
-            </td>
-            <td className="px-4 py-3 text-right">
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setViewing(p)} aria-label={`Period and uses for ${p.code}`} title="Period and uses" className="grid size-8 place-items-center rounded-full border border-slate-300 text-slate-600 hover:border-brand hover:text-brand-darker"><Eye size={15} /></button>
-                <button type="button" onClick={() => { setError(""); setForm(toForm(p)); }} className="rounded-full border border-slate-300 px-3 py-1.5 text-xs font-bold">Edit</button>
-              </div>
-            </td>
-          </tr>)}
-        </tbody>
-      </table>
-    </div>
+  return (
+    <>
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
+        <label className="flex min-h-12 w-full max-w-xl items-center gap-2 rounded-[10px] border border-orange-400 bg-white px-3">
+          <Search size={18} className="shrink-0 text-slate-500" aria-hidden="true" />
+          <AnimatedSearchInput
+            text="Search promotions by Campaign name, Valid date, and Quantity used...."
+            aria-label="Search promotions"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="min-w-0 flex-1 bg-transparent text-sm outline-none"
+          />
+        </label>
+        <Link
+          href="/admin/promotions/new"
+          className="inline-flex min-h-12 items-center gap-2 rounded-[10px] bg-brand px-5 text-sm font-semibold text-white transition hover:bg-brand-hover"
+        >
+          <Plus size={18} aria-hidden="true" />
+          Add Promotion
+        </Link>
+      </div>
 
-    <Dialog open={viewing != null} onOpenChange={(open) => { if (!open) setViewing(null); }}>
-      <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto rounded-[28px] border-0 bg-white p-6 text-night sm:max-w-xl">
-        <DialogHeader className="flex-row items-center justify-between gap-3 text-left">
-          <div className="min-w-0">
-            <DialogTitle className="truncate text-[26px] font-semibold tracking-[-.03em]">{viewing?.code}</DialogTitle>
-            <DialogDescription className="truncate text-slate-500">{viewing?.title}</DialogDescription>
+      <p className="my-4 text-sm tabular-nums text-slate-500">
+        {promotions.length} promotions · {filtered.length} shown
+      </p>
+
+      <div className="overflow-x-auto rounded-[15px] border border-slate-200 bg-white">
+        <table className="w-full min-w-[700px] text-left text-sm">
+          <thead className="h-14 border-b border-slate-200 bg-slate-50 text-slate-600">
+            <tr>
+              {["Campaign name", "Valid date", "Quantity used", "Status", "Actions"].map(
+                (name) => (
+                  <th key={name} className="px-4 font-medium">
+                    {name}
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.map((p) => (
+              <tr key={p.id} className="hover:bg-orange-50/30">
+                <td className="px-4 py-5">
+                  <Link
+                    href={`/admin/promotions/${p.id}`}
+                    className="font-semibold hover:text-brand-deep"
+                  >
+                    {p.title}
+                  </Link>
+                  <span className="mt-1 block font-mono text-xs text-slate-500">{p.code}</span>
+                </td>
+                <td className="whitespace-nowrap px-4 py-5 tabular-nums">
+                  {promotionDate(p.startsAt)} to {promotionDate(p.endsAt)}
+                </td>
+                <td className="px-4 py-5">
+                  <button
+                    type="button"
+                    onClick={() => void usages(p)}
+                    className="cursor-pointer font-semibold tabular-nums text-brand-deep underline underline-offset-4"
+                    aria-label={`Usage log for ${p.title}`}
+                  >
+                    {p.uses}
+                    {p.maxUses !== null ? ` / ${p.maxUses}` : ""}
+                  </button>
+                </td>
+                <td className="px-4 py-5 capitalize">{p.status}</td>
+                <td className="px-4 py-5">
+                  <Link
+                    href={`/admin/promotions/${p.id}`}
+                    className="inline-flex min-h-10 items-center rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium hover:bg-slate-50"
+                  >
+                    Edit
+                  </Link>
+                </td>
+              </tr>
+            ))}
+            {!filtered.length && (
+              <tr>
+                <td colSpan={5} className="py-16 text-center text-slate-500">
+                  {promotions.length
+                    ? "No promotions match this search."
+                    : "No promotions yet. Add your first campaign."}
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+
+      <Dialog
+        open={viewing !== null}
+        onOpenChange={(open) => {
+          if (!open) setViewing(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          aria-label="Promotion usage log"
+          className="max-h-[85dvh] overflow-auto rounded-2xl bg-white p-6 text-slate-900 sm:max-w-2xl"
+        >
+          <header className="flex items-start justify-between gap-3">
+            <div>
+              <DialogTitle className="text-xl font-semibold">{viewing?.title}</DialogTitle>
+              <DialogDescription className="mt-1 text-sm text-slate-500">
+                Promotion usage log · cancelled and expired attempts do not count as used.
+              </DialogDescription>
+            </div>
+            <button
+              type="button"
+              aria-label="Close usage log"
+              onClick={() => setViewing(null)}
+              className="rounded-full p-2 hover:bg-slate-100"
+            >
+              <X size={20} aria-hidden="true" />
+            </button>
+          </header>
+
+          <div className="mt-5 overflow-x-auto">
+            <table className="w-full min-w-[450px] text-left text-sm">
+              <thead>
+                <tr>
+                  {["Booking reference", "Date", "Discount", "Status"].map((title) => (
+                    <th key={title} className="border-b py-3 font-medium">
+                      {title}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => (
+                  <tr key={row.id}>
+                    <td className="border-b py-3 font-mono text-xs">
+                      <Link
+                        href={`/admin/bookings?open=${encodeURIComponent(row.booking_reference)}`}
+                        className="text-brand-deep underline"
+                      >
+                        {row.booking_reference}
+                      </Link>
+                    </td>
+                    <td className="border-b py-3 tabular-nums">
+                      {promotionDate(row.created_at)}
+                    </td>
+                    <td className="border-b py-3 tabular-nums">
+                      THB {row.discount.toLocaleString("en-US")}
+                    </td>
+                    <td className="border-b py-3">
+                      <span
+                        className={row.counts_as_used ? "text-emerald-700" : "text-slate-500"}
+                      >
+                        {row.status}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <button type="button" onClick={() => setViewing(null)} className="grid size-12 shrink-0 place-items-center rounded-full bg-slate-100 transition hover:bg-orange-50" aria-label="Close"><X size={25} /></button>
-        </DialogHeader>
-        {viewing && <dl className="grid gap-3 py-4">
-          <div className="rounded-2xl bg-slate-50 p-4"><dt className="text-[13px] font-semibold text-slate-500">Period</dt><dd className="mt-1 text-[18px] font-bold">{viewing.startsAt ? new Date(viewing.startsAt).toLocaleDateString("en-GB") : "Now"} – {viewing.endsAt ? new Date(viewing.endsAt).toLocaleDateString("en-GB") : "open"}</dd></div>
-          <div className="rounded-2xl bg-slate-50 p-4"><dt className="text-[13px] font-semibold text-slate-500">Uses</dt><dd className="mt-1 text-[18px] font-bold">{viewing.uses}{viewing.maxUses != null ? ` / ${viewing.maxUses}` : " (no limit)"}</dd></div>
-        </dl>}
-      </DialogContent>
-    </Dialog>
-    {error && !form && <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{error}</p>}
 
-    {form && <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label={form.id ? "Edit promotion" : "New promotion"}>
-      <form onSubmit={(e) => { e.preventDefault(); void save(); }} className="max-h-[92dvh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
-        <h2 className="text-xl font-black">{form.id ? "Edit promotion" : "New promotion"}</h2>
-        <div className="mt-4 grid gap-4 sm:grid-cols-2">
-          <label className="text-sm font-semibold">Code<input required value={form.code} onChange={(e) => set("code", e.target.value.toUpperCase())} className={`${input} uppercase tracking-wide`} placeholder="NEWUSER20" /></label>
-          <label className="text-sm font-semibold">Status<select value={form.status} onChange={(e) => set("status", e.target.value as Form["status"])} className={input}><option value="draft">Draft</option><option value="active">Active</option><option value="paused">Paused</option></select></label>
-          <label className="text-sm font-semibold sm:col-span-2">Title shown to customers<input required value={form.title} onChange={(e) => set("title", e.target.value)} className={input} placeholder="[New Users] 10% off your first private transfer" /></label>
-          <label className="text-sm font-semibold">Discount type<select value={form.discountType} onChange={(e) => set("discountType", e.target.value as Form["discountType"])} className={input}><option value="percent">Percentage (%)</option><option value="fixed">Fixed amount (THB)</option></select></label>
-          <label className="text-sm font-semibold">{form.discountType === "percent" ? "Percent off" : "THB off"}<input required type="number" min={1} value={form.discountValue} onChange={(e) => set("discountValue", e.target.value)} className={input} /></label>
-          {form.discountType === "percent" && <label className="text-sm font-semibold">Maximum discount (THB, optional)<input type="number" min={0} value={form.maxDiscount} onChange={(e) => set("maxDiscount", e.target.value)} className={input} /></label>}
-          <label className="text-sm font-semibold">Minimum fare (THB)<input type="number" min={0} value={form.minFare} onChange={(e) => set("minFare", e.target.value)} className={input} /></label>
-          <label className="text-sm font-semibold">Starts (Bangkok time, optional)<input type="datetime-local" value={form.startsAt} onChange={(e) => set("startsAt", e.target.value)} className={input} /></label>
-          <label className="text-sm font-semibold">Ends (Bangkok time, optional)<input type="datetime-local" value={form.endsAt} onChange={(e) => set("endsAt", e.target.value)} className={input} /></label>
-          <label className="text-sm font-semibold">Total uses allowed (optional)<input type="number" min={0} value={form.maxUses} onChange={(e) => set("maxUses", e.target.value)} className={input} placeholder="Unlimited" /></label>
-          <label className="text-sm font-semibold">Uses per customer<input type="number" min={1} value={form.perCustomerLimit} onChange={(e) => set("perCustomerLimit", e.target.value)} className={input} /></label>
-          <label className="text-sm font-semibold">Service<select value={form.service} onChange={(e) => set("service", e.target.value as Form["service"])} className={input}><option value="any">Transfers and hourly</option><option value="transfer">Transfers only</option><option value="hourly">Hourly driver only</option><option value="return">Round trip transfers only</option></select></label>
-          <fieldset className="text-sm font-semibold sm:col-span-2"><legend>Cars (none ticked = all cars)</legend>
-            <div className="mt-2 flex flex-wrap gap-3 font-normal">{VEHICLES.map(([id, name]) => <label key={id} className="flex items-center gap-2"><input type="checkbox" checked={form.vehicles.includes(id)} onChange={(e) => set("vehicles", e.target.checked ? [...form.vehicles, id] : form.vehicles.filter((v) => v !== id))} className="size-4 accent-brand" />{name}</label>)}</div>
-          </fieldset>
-          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.firstBookingOnly} onChange={(e) => set("firstBookingOnly", e.target.checked)} className="size-4 accent-brand" />First booking only</label>
-          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.showOnHomepage} onChange={(e) => set("showOnHomepage", e.target.checked)} className="size-4 accent-brand" />Show on homepage</label>
-          <label className="text-sm font-semibold sm:col-span-2">Extra terms (one per line, shown in T&amp;C)<textarea value={form.offerTerms} onChange={(e) => set("offerTerms", e.target.value)} rows={3} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 outline-none focus:border-brand" /></label>
-        </div>
-        {error && <p role="alert" className="mt-4 text-sm font-semibold text-red-700">{error}</p>}
-        <div className="mt-6 flex justify-end gap-3">
-          <button type="button" onClick={() => setForm(null)} className="rounded-full border border-slate-300 px-5 py-2.5 text-sm font-bold">Cancel</button>
-          <button type="submit" disabled={saving} className="rounded-full bg-brand px-6 py-2.5 text-sm font-bold text-white disabled:opacity-60">{saving ? "Saving…" : "Save"}</button>
-        </div>
-      </form>
-    </div>}
-  </>;
+          {!rows.length && !busy && !error && (
+            <p className="py-8 text-center text-sm text-slate-500">
+              This promotion has not been used.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="mt-4 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          {busy && (
+            <p role="status" className="mt-4 text-sm text-slate-600">
+              Loading usage…
+            </p>
+          )}
+          {next && viewing && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void usages(viewing, next)}
+              className="mt-4 rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium hover:bg-slate-50 disabled:opacity-50"
+            >
+              Load more
+            </button>
+          )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
 }
