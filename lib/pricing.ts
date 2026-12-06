@@ -102,10 +102,8 @@ export async function pricesForArea(areaId: string, distanceMeters: number) {
         const raw =
           rule.fixedPrice ?? rule.basePrice + excessKm * rule.extraPricePerKm;
         const total = Math.ceil(raw / 50) * 50;
-        if (
-          total <= 0 &&
-          OPTIONAL_PRICING_VEHICLES.has(rule.vehicleId as PricingVehicleId)
-        ) {
+        // Omit disabled / 0-priced vehicle classes so they never leak into quotes or booking lists.
+        if (total <= 0) {
           return [];
         }
         return [[
