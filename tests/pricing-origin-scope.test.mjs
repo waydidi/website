@@ -76,6 +76,7 @@ const places = {
   iconsiam: { latitude: 13.7267, longitude: 100.5105 },
   bangbon: { latitude: 13.6592, longitude: 100.3991 },
   pattaya: { latitude: 12.9346, longitude: 100.8836 },
+  voyagePattaya: { latitude: 12.9508, longitude: 100.8891 },
   kohLarn: { latitude: 12.918, longitude: 100.778 },
   ayutthaya: { latitude: 14.3532, longitude: 100.5689 },
   hkt: { latitude: 8.1132, longitude: 98.3169 },
@@ -361,21 +362,23 @@ test('Bangkok Rattanakosin vs Thonburi (+100 THB), Pattaya, Ayutthaya, and Phuke
     assert.deepEqual(totalsOf(res.body), BKK_WEST, `${a} -> ${b}`);
   }
 
-  // Set 1 & Set 3: Bangkok <-> Pattaya & Ayutthaya (Rattanakosin/Airports vs Thonburi +100, BMW omitted)
+  // Set 1 & Set 3: Bangkok <-> Pattaya (incl. Grande Centre Point Voyage Pattaya) & Ayutthaya
   const expectedEastIntercity = { economy_sedan: 1400, comfort_sedan: 1600, comfort_suv: 1700, premium_minivan: 2400, luxury_minivan: 4500 };
   const expectedWestIntercity = { economy_sedan: 1500, comfort_sedan: 1700, comfort_suv: 1800, premium_minivan: 2500, luxury_minivan: 4600 };
-  for (const dest of ['pattaya', 'ayutthaya']) {
+  for (const dest of ['pattaya', 'voyagePattaya', 'ayutthaya']) {
     for (const east of ['bkk', 'dmk', 'sukhumvit']) {
       for (const [a, b] of [[east, dest], [dest, east]]) {
         const res = await quote(a, b);
         assert.equal(res.status, 200, `${a} -> ${b}`);
         assert.deepEqual(totalsOf(res.body), expectedEastIntercity, `${a} -> ${b}`);
+        assert.equal('comfort_bmw' in res.body.prices, false, `${a} -> ${b} must omit BMW`);
       }
     }
     for (const [a, b] of [['iconsiam', dest], [dest, 'iconsiam']]) {
       const res = await quote(a, b);
       assert.equal(res.status, 200, `${a} -> ${b}`);
       assert.deepEqual(totalsOf(res.body), expectedWestIntercity, `${a} -> ${b}`);
+      assert.equal('comfort_bmw' in res.body.prices, false, `${a} -> ${b} must omit BMW`);
     }
   }
 
@@ -403,21 +406,34 @@ test('Bangkok Rattanakosin vs Thonburi (+100 THB), Pattaya, Ayutthaya, and Phuke
     assert.equal(res.body.manualReview, true);
   }
 
-  // Curated SEO transfer pages pick up live D1 pricing across all 4 sets
+  // Curated SEO transfer pages pick up live D1 pricing across all 4 sets and fail closed on unpriced routes
   globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES = '1';
   try {
-    const ptt = await resolveTransferRoutePage('bangkok-to-pattaya');
-    assert.equal(ptt?.pricesMinor?.economy_sedan, 140000);
-    assert.equal(ptt?.indexable, true);
-    const ayu = await resolveTransferRoutePage('ayutthaya-to-bangkok');
-    assert.equal(ayu?.pricesMinor?.luxury_minivan, 450000);
-    assert.equal(ayu?.indexable, true);
-    const hktPatong = await resolveTransferRoutePage('phuket-airport-to-patong');
-    assert.deepEqual(hktPatong?.pricesMinor, { economy_sedan: 80000, comfort_suv: 90000, premium_minivan: 130000 });
-    assert.equal(hktPatong?.indexable, true);
-    const hktKhaoLak = await resolveTransferRoutePage('phuket-airport-to-khao-lak');
-    assert.equal(hktKhaoLak?.pricesMinor, null);
-    assert.equal(hktKhaoLak?.indexable, false);
+    for (const slug of ['bangkok-to-pattaya', 'bkk-airport-to-pattaya', 'dmk-airport-to-pattaya', 'bangkok-to-ayutthaya', 'ayutthaya-to-bangkok', 'dmk-airport-to-ayutthaya']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.equal(page?.pricesMinor?.economy_sedan, 140000, slug);
+      assert.equal(page?.pricesMinor?.luxury_minivan, 450000, slug);
+      assert.equal('comfort_bmw' in (page?.pricesMinor ?? {}), false, `${slug} must omit BMW`);
+      assert.equal(page?.indexable, true, slug);
+    }
+    for (const slug of ['phuket-airport-to-patong', 'phuket-airport-to-kata']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.deepEqual(page?.pricesMinor, { economy_sedan: 80000, comfort_suv: 90000, premium_minivan: 130000 }, slug);
+      assert.equal(page?.indexable, true, slug);
+    }
+    for (const slug of ['bkk-airport-to-bangkok', 'dmk-airport-to-bangkok']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.equal(page?.pricesMinor?.economy_sedan, 70000, slug);
+      assert.equal(page?.pricesMinor?.comfort_sedan, 80000, slug);
+      assert.equal(page?.pricesMinor?.comfort_bmw, 130000, slug);
+      assert.equal(page?.pricesMinor?.luxury_minivan, 260000, slug);
+      assert.equal(page?.indexable, true, slug);
+    }
+    for (const slug of ['bangkok-to-chiang-mai', 'phuket-airport-to-khao-lak']) {
+      const page = await resolveTransferRoutePage(slug);
+      assert.equal(page?.pricesMinor, null, slug);
+      assert.equal(page?.indexable, false, slug);
+    }
   } finally {
     delete globalThis.__originPricingEnv.TRANSFER_ROUTE_PAGES;
   }
