@@ -456,9 +456,9 @@ export function BookingResultsMap(props: Props) {
 
           {props.quoteRequest && !props.hourly && (
             <div className="mb-3 rounded-xl border border-orange-200 bg-brand-wash p-3.5 text-xs text-ink">
-              <strong className="block text-[14px] font-bold">Live pricing isn&apos;t connected yet.</strong>
+              <strong className="block text-[14px] font-bold">Custom quote route</strong>
               <p className="mt-1 text-slate-700">
-                Choose your vehicle and add your details. We&apos;ll confirm the exact price with you before anything is charged.
+                This route is priced by our operations team. Choose your vehicle and add your trip details — we&apos;ll confirm your exact fixed price before any payment.
               </p>
             </div>
           )}

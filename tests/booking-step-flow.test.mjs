@@ -154,3 +154,36 @@ test("GoogleRoutePicker emits Place IDs immediately before async route compute, 
   assert.match(flowSrc, /resolveGooglePlaceId\(pickupText\)/);
   assert.match(flowSrc, /resolveGooglePlaceId\(dropoffText\)/);
 });
+
+test("Step 1 unpriced transfer route (HTTP 422 manualReview) enters quoteRequest mode cleanly, resets on live 200 quotes, preserves real error banner, and uses production Custom quote route copy", async () => {
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+
+  // handleRouteChange preserves manualReview: true on HTTP 422 and clears pricingMessage
+  assert.match(
+    flowSrc,
+    /if \(response\.status === 422 && result\.manualReview === true\) \{\s*setQuoteRequest\(true\);\s*setFareQuote\(null\);\s*setReturnFareQuote\(null\);\s*setQuoteSummary\(null\);\s*setPricingMessage\(""\);\s*return;\s*\}/,
+  );
+
+  // requestFareQuote attaches HTTP status & manualReview onto non-ok errors
+  assert.match(flowSrc, /failure\.status = response\.status;\s*failure\.manualReview = result\.manualReview === true;/);
+
+  // calculateTransferQuotes handles HTTP 422 manualReview on either outbound or return leg
+  assert.match(
+    flowSrc,
+    /\(outboundResult\.status === "rejected" && isManualReviewFailure\(outboundResult\.reason\)\) \|\|\s*\(returnResult\.status === "rejected" && isManualReviewFailure\(returnResult\.reason\)\)/,
+  );
+
+  // Resets quoteRequest on live 200 quotes and on non-manualReview failures (keeping error banner intact)
+  assert.match(flowSrc, /setQuoteRequest\(false\);\s*setFareQuote\(result\);/);
+  assert.match(flowSrc, /setQuoteRequest\(false\);\s*setFareQuote\(outboundResult\.value\);/);
+  assert.match(resultsSrc, /We couldn&apos;t calculate this route\./);
+  assert.match(resultsSrc, /"On request"/);
+  assert.match(resultsSrc, /"Request a quote"/);
+
+  // Production-ready Custom quote route copy replaces "Live pricing isn't connected yet."
+  assert.doesNotMatch(flowSrc, /Live pricing isn&apos;t connected yet|Live pricing isn't connected yet/);
+  assert.doesNotMatch(resultsSrc, /Live pricing isn&apos;t connected yet|Live pricing isn't connected yet/);
+  assert.match(resultsSrc, /Custom quote route/);
+  assert.match(flowSrc, /Custom quote route/);
+});
