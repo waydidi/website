@@ -2137,7 +2137,7 @@ export function BookingFlow({
           <div
             className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${
               !hero
-                ? "flex flex-1 flex-col justify-center pb-16 pt-[92px] md:pb-24 md:pt-[116px] lg:pb-28 lg:pt-[124px]"
+                ? "flex flex-1 flex-col justify-center pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"
                 : !hero.homeSpacing
                   ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]"
                   : "pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"
