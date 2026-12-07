@@ -21,6 +21,7 @@ import {
 import { env } from "cloudflare:workers";
 import { WaydidiFooter } from "@/components/home/footer";
 import { WAYDIDI_TRIPADVISOR_URL } from "@/components/home/tripadvisor-reviews";
+import { RouteReviewsStrip } from "@/components/reviews/route-reviews-strip";
 import { JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema, type Crumb } from "@/components/seo";
 import { TransferBookingCard } from "@/components/transfers/transfer-booking-card";
 import { TransferMoreRoutes } from "@/components/transfers/transfer-more-routes";
@@ -30,6 +31,7 @@ import { TransferSectionNav } from "@/components/transfers/transfer-section-nav"
 import { TransferStickyBar } from "@/components/transfers/transfer-sticky-bar";
 import { TransferVehiclesSection, type TransferVehicleCardItem } from "@/components/transfers/transfer-vehicles-section";
 import { CHILD_SEAT_THB } from "@/lib/addons";
+import { getRouteReviews } from "@/lib/modules/reviews";
 import { SITE_URL, destinations } from "@/lib/public-content";
 import { FULL_REFUND_HOURS, PARTIAL_REFUND_HOURS, PARTIAL_REFUND_PERCENT } from "@/lib/refund-policy";
 import { ROUTE_RULES, inclusionLines, resolveInclusions } from "@/lib/route-inclusions";
@@ -148,6 +150,13 @@ export default async function TransferPage({
           route.to,
         )
       : [];
+
+  // Route-filtered verified reviews: gracefully empty on 0 rows or DB error.
+  const routeReviews = await getRouteReviews(route.slug, 3).catch(() => ({
+    reviews: [],
+    totalCount: 0,
+    averageRating: null,
+  }));
 
   const crumbs: Crumb[] = [
     { name: "Home", path: "/" },
@@ -555,6 +564,13 @@ export default async function TransferPage({
 
               {/* Section 3: Reviews / Why travel with Waydidi (warm Waydidi surface, zero fake reviews) */}
               <section id="reviews" className="mt-12 scroll-mt-[150px] border-t border-[#EAECEF] pt-10">
+                <RouteReviewsStrip
+                  routeSlug={route.slug}
+                  routeTitle={routeTitle}
+                  reviews={routeReviews.reviews}
+                  totalCount={routeReviews.totalCount}
+                  averageRating={routeReviews.averageRating}
+                />
                 <div className="rounded-[24px] border border-brand/15 bg-cream p-6 sm:p-8">
                   <div className="text-center">
                     <h2 className="font-home text-[22px] font-semibold tracking-[-.02em] text-ink sm:text-[26px]">
