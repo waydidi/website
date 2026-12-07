@@ -81,6 +81,117 @@ test('price replies, customer language, callback data and card text are strict',
   assert.equal(rules.approvalChannels('').size, 0);
 });
 
+test('shortPlaceName and draftCard show concise origin/destination names without full Thai postal addresses or duplicate counts', () => {
+  // shortPlaceName handles full postal addresses, labeled pins, raw lat,lng pins, and empty input
+  assert.equal(
+    rules.shortPlaceName('Suvarnabhumi Airport, 999, Tambon Nong Prue, Amphoe Bang Phli, Chang Wat Samut Prakan 10540'),
+    'Suvarnabhumi Airport',
+  );
+  assert.equal(
+    rules.shortPlaceName('Hilton Pattaya, 333/101 Moo 9 Nongprue Muang Pattaya, Amphoe Bang Lamung, Chang Wat Chon Buri 20260'),
+    'Hilton Pattaya',
+  );
+  assert.equal(
+    rules.shortPlaceName('📍 My location: 12.93470,100.88340 (Hilton Pattaya, 333/101 Moo 9 Nongprue)'),
+    'Hilton Pattaya',
+  );
+  assert.equal(
+    rules.shortPlaceName('📍 My location: 13.68999,100.75011 (Suvarnabhumi Airport (BKK), 999 Nong Prue)'),
+    'Suvarnabhumi Airport (BKK)',
+  );
+  assert.equal(rules.shortPlaceName('📍 My location: 12.93470,100.88340'), '12.93470, 100.88340');
+  assert.equal(rules.shortPlaceName('12.93470,100.88340'), '12.93470, 100.88340');
+  assert.equal(rules.shortPlaceName('Pinned location (12.93470, 100.88340)'), '12.93470, 100.88340');
+  assert.equal(rules.shortPlaceName(null), '');
+
+  const baseDraft = {
+    id: 'a'.repeat(16),
+    conversation_id: 'conv-1',
+    channel: 'whatsapp',
+    status: 'pending',
+    revision: 1,
+    pickup: 'Suvarnabhumi Airport, 999, Tambon Nong Prue, Amphoe Bang Phli, Chang Wat Samut Prakan 10540',
+    dropoff: 'Hilton Pattaya, 333/101 Moo 9 Nongprue Muang Pattaya, Amphoe Bang Lamung, Chang Wat Chon Buri 20260',
+    trip_date: '2026-12-20',
+    trip_time: '14:00',
+    passengers: 4,
+    bags: 4,
+    summary:
+      'Suvarnabhumi Airport, 999, Tambon Nong Prue, Amphoe Bang Phli, Chang Wat Samut Prakan 10540 → Hilton Pattaya, 333/101 Moo 9 Nongprue Muang Pattaya, Amphoe Bang Lamung, Chang Wat Chon Buri 20260, 2026-12-20 at 14:00, 4 passengers, 4 bags',
+    price_source: 'price_table',
+    options_json: JSON.stringify([{ vehicle: 'comfort_suv', name: 'Comfort SUV', price: 2300 }]),
+    selected: 0,
+    price_thb: 2300,
+    table_price_thb: 2300,
+    edited_by: null,
+    visitor_seq: 1,
+    telegram_message_id: null,
+    crm_quote_id: null,
+    note: null,
+    quote_expires_at: null,
+    decided_by: null,
+    decided_at: null,
+    expires_at: new Date(Date.now() + 3600_000).toISOString(),
+    created_at: now,
+  };
+
+  // Transfer card: concise origin → destination, single date/time/group line, no postal clutter
+  const transferCard = rules.draftCard(baseDraft, 'WD_chat_281120261445', 1);
+  assert.ok(transferCard.includes('Suvarnabhumi Airport → Hilton Pattaya'), transferCard);
+  assert.ok(transferCard.includes('2026-12-20 at 14:00 · 4 passenger(s), 4 bag(s)'), transferCard);
+  assert.doesNotMatch(transferCard, /Tambon|Amphoe|10540|20260/);
+  assert.equal(transferCard.match(/passenger/gi)?.length, 1, 'passenger count appears once');
+  assert.equal(transferCard.match(/bag/gi)?.length, 1, 'bag count appears once');
+
+  // Hourly card: city + short pickup name + hours, single date/time/group line
+  const hourlyCard = rules.draftCard(
+    {
+      ...baseDraft,
+      service_type: 'hourly',
+      city: 'bangkok',
+      hours: 6,
+      pickup: 'Marriott Marquis Queen’s Park, 199 Sukhumvit Soi 22, Khlong Toei, Bangkok 10110',
+      summary: 'Bangkok, car and driver for 6 hours from Marriott Marquis Queen’s Park, 199 Sukhumvit Soi 22, 2026-12-20 at 14:00, 4 passengers',
+    },
+    'WD_chat_281120261445',
+    1,
+  );
+  assert.ok(hourlyCard.includes('bangkok · Marriott Marquis Queen’s Park (6 hrs)'), hourlyCard);
+  assert.ok(hourlyCard.includes('2026-12-20 at 14:00 · 4 passenger(s), 4 bag(s)'), hourlyCard);
+  assert.doesNotMatch(hourlyCard, /199 Sukhumvit|10110/);
+  assert.equal(hourlyCard.match(/passenger/gi)?.length, 1);
+
+  // Multi-leg card: short names on every leg, no duplicate summary line or postal clutter
+  const multiCard = rules.draftCard(
+    {
+      ...baseDraft,
+      service_type: 'multi_leg',
+      legs_json: JSON.stringify([
+        {
+          pickup: 'Suvarnabhumi Airport, 999, Tambon Nong Prue, Samut Prakan 10540',
+          dropoff: '📍 My location: 12.93470,100.88340 (Hilton Pattaya, 333/101 Moo 9)',
+          date: '2026-12-20',
+          time: '14:00',
+        },
+        {
+          pickup: 'Hilton Pattaya, 333/101 Moo 9, Chon Buri 20260',
+          dropoff: '13.68999,100.75011',
+          date: '2026-12-23',
+          time: '10:00',
+        },
+      ]),
+      summary: '2-leg trip: ... 4 passengers, 4 bags',
+    },
+    'WD_chat_281120261445',
+    1,
+  );
+  assert.ok(multiCard.includes('Leg 1: Suvarnabhumi Airport → Hilton Pattaya (2026-12-20 14:00)'), multiCard);
+  assert.ok(multiCard.includes('Leg 2: Hilton Pattaya → 13.68999, 100.75011 (2026-12-23 10:00)'), multiCard);
+  assert.ok(multiCard.includes('4 passenger(s), 4 bag(s)'), multiCard);
+  assert.doesNotMatch(multiCard, /Tambon|10540|20260|2-leg trip:/);
+  assert.equal(multiCard.match(/passenger/gi)?.length, 1);
+});
+
 test('on an approval channel the assistant never sees or sends a price and cannot send payment links', async () => {
   const id = await chat();
   const seen = [];

@@ -95,6 +95,32 @@ const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const baht = (n: number) => `฿${n.toLocaleString("en-US")}`;
 const bangkok = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Bangkok", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
 
+const PIN_PREFIX_RE = /^(?:📍\s*My location:\s*)?(-?\d{1,2}\.\d{2,8})\s*,\s*(-?\d{1,3}\.\d{2,8})(?:\s*\((.+)\))?$/i;
+const PINNED_LABEL_RE = /^Pinned location\s*\((-?\d{1,2}\.\d{2,8})\s*,\s*(-?\d{1,3}\.\d{2,8})\)$/i;
+const COORD_ONLY_RE = /^(-?\d{1,2}\.\d{2,8})\s*,\s*(-?\d{1,3}\.\d{2,8})$/;
+
+/** Extracts a short human-readable place name (stripping full postal addresses) while preserving raw lat,lng pins. */
+export function shortPlaceName(place: string | null | undefined): string {
+  let text = (place ?? "").trim();
+  if (!text) return "";
+
+  const pinnedOnly = PINNED_LABEL_RE.exec(text);
+  if (pinnedOnly) return `${pinnedOnly[1]}, ${pinnedOnly[2]}`;
+
+  const pin = PIN_PREFIX_RE.exec(text);
+  if (pin) {
+    const label = pin[3]?.trim();
+    if (!label) return `${pin[1]}, ${pin[2]}`;
+    text = label;
+  }
+
+  const coordOnly = COORD_ONLY_RE.exec(text);
+  if (coordOnly) return `${coordOnly[1]}, ${coordOnly[2]}`;
+
+  const comma = text.indexOf(",");
+  return comma === -1 ? text : text.slice(0, comma).trim();
+}
+
 /** The owner's Telegram card (English, owner decision D15). Customer contact details are not shown. */
 export function draftCard(d: Draft, publicId: string | null, latestVisitorSeq: number) {
   const opts = options(d);
@@ -105,15 +131,24 @@ export function draftCard(d: Draft, publicId: string | null, latestVisitorSeq: n
       : d.service_type === "multi_leg"
         ? `Multi-leg (${legs.length || 2} legs)`
         : "Transfer";
-  const legLines =
-    d.service_type === "multi_leg" && legs.length
-      ? legs.map((l, idx) => `Leg ${idx + 1}: ${esc(l.pickup)} → ${esc(l.dropoff)} (${esc(l.date)} ${esc(l.time)})`)
-      : [];
+  const bodyLines =
+    d.service_type === "hourly"
+      ? [
+          `${esc(d.city ? `${d.city} · ` : "")}${esc(shortPlaceName(d.pickup))} (${d.hours ?? 0} hrs)`,
+          `${esc(d.trip_date)} at ${esc(d.trip_time)} · ${d.passengers} passenger(s), ${d.bags} bag(s)`,
+        ]
+      : d.service_type === "multi_leg" && legs.length
+        ? [
+            ...legs.map((l, idx) => `Leg ${idx + 1}: ${esc(shortPlaceName(l.pickup))} → ${esc(shortPlaceName(l.dropoff))} (${esc(l.date)} ${esc(l.time)})`),
+            `${d.passengers} passenger(s), ${d.bags} bag(s)`,
+          ]
+        : [
+            `${esc(shortPlaceName(d.pickup))} → ${esc(shortPlaceName(d.dropoff))}`,
+            `${esc(d.trip_date)} at ${esc(d.trip_time)} · ${d.passengers} passenger(s), ${d.bags} bag(s)`,
+          ];
   const lines = [
     `<b>Quote draft${d.price_source === "manual" ? " · needs your price" : ""}</b> · ${serviceBadge} · ${esc(publicId ?? d.conversation_id.slice(0, 8))} · ${esc(d.channel)}`,
-    esc(d.summary),
-    ...legLines,
-    `${d.passengers} passenger(s), ${d.bags} bag(s)`,
+    ...bodyLines,
     "",
     d.price_source === "manual" ? "Price source: none (no published price for this route)" : "Price source: website price tables",
     ...opts.map((o, i) => `${i === d.selected ? "▶" : "•"} ${esc(o.name)}: ${o.price === null ? "no price" : baht(o.price)}`),
