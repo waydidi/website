@@ -4,12 +4,15 @@ import { getMessages, translate } from "@/lib/i18n";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import { recommendVehicles } from "@/lib/vehicle-recommendation";
 import { addBotMessage, assign } from "@/lib/website-chat";
+import { ASSISTANT_NAME } from "@/lib/cee/name";
 import { editCard, sendCard, telegramChatId, telegramConfigured, tg, type TelegramMessage, type TelegramUser } from "@/lib/telegram/client";
 import { activityRetentionDays, logActivity } from "./activity-log";
 import {
   QUOTE_VALID_MS, DRAFT_REVIEW_MS, approvalBlocker, approvalChannels, customerLocale, draftCard, draftKeyboard, options,
-  parsePriceReply, parseQuoteCallback, type Draft, type DraftOption,
+  parsePriceReply, parseQuoteCallback, type Draft, type DraftLeg, type DraftOption, type DraftServiceType,
 } from "./quote-rules";
+import { ensureWave2Tables } from "./whatsapp-health";
+import { sendConversationTemplate, whatsappTemplatesEnabled } from "./whatsapp-templates";
 
 // AI quote drafts (Sales Intelligence PR 2). On channels listed in SALES_AI_QUOTE_APPROVAL, the assistant's
 // transfer prices are not shown to the customer: they become a draft that the owner approves in Telegram.
@@ -28,8 +31,15 @@ export const QUOTE_TABLES = [
   `CREATE TABLE IF NOT EXISTS ai_quote_prompts(telegram_message_id INTEGER PRIMARY KEY,draft_id TEXT NOT NULL,revision INTEGER NOT NULL,telegram_user_id TEXT NOT NULL,created_at TEXT NOT NULL)`,
 ];
 let ready: Promise<unknown> | null = null;
+let readyDb: Db | null = null;
 export function ensureQuoteTables() {
-  ready ??= db().batch(QUOTE_TABLES.map((sql) => db().prepare(sql))).catch((error) => { ready = null; throw error; });
+  const current = db();
+  if (readyDb === current && ready) return ready;
+  readyDb = current;
+  ready = (async () => {
+    await current.batch(QUOTE_TABLES.map((sql) => current.prepare(sql)));
+    await ensureWave2Tables();
+  })().catch((error) => { ready = null; readyDb = null; throw error; });
   return ready;
 }
 
@@ -38,7 +48,18 @@ export const quoteApprovalRequired = (channel: string | null | undefined) => app
 const PENDING_REPLY = JSON.stringify({ ok: true, pending_approval: true,
   instruction: "A Waydidi team member is confirming the price. In one short line in the customer's language, say the confirmed price will be sent in this chat shortly. Do not mention, estimate or compare any price, and do not call handover." });
 
-type QuoteInput = { pickup: string; dropoff: string; date: string; time: string; passengers: number; bags: number };
+type QuoteInput = {
+  serviceType?: DraftServiceType;
+  pickup: string;
+  dropoff: string;
+  city?: string | null;
+  hours?: number | null;
+  legs?: DraftLeg[] | null;
+  date: string;
+  time: string;
+  passengers: number;
+  bags: number;
+};
 type QuoteResult = { ok: true; kind: string; summary: string; cars: { vehicle: string; name: string; price: number }[]; notes: string[] } | { ok: false; reason: string; handover: boolean };
 
 const latestVisitorSeq = async (conversationId: string) =>
@@ -75,10 +96,14 @@ export async function draftFromQuote(conversationId: string, channel: string, in
   const id = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
   const now = new Date(), stamp = now.toISOString(), seq = await latestVisitorSeq(conversationId);
   const older = (await db().prepare("SELECT id FROM ai_quote_drafts WHERE conversation_id=? AND status='pending'").bind(conversationId).all<{ id: string }>()).results;
+  const serviceType: DraftServiceType = input.serviceType ?? (result.ok && (result.kind === "hourly" || result.kind === "multi_leg") ? result.kind : "transfer");
+  const city = input.city?.trim() ? input.city.trim().slice(0, 80) : null;
+  const hours = typeof input.hours === "number" && Number.isFinite(input.hours) && input.hours > 0 ? Math.round(input.hours) : null;
+  const legsJson = Array.isArray(input.legs) && input.legs.length >= 2 ? JSON.stringify(input.legs) : null;
   await db().batch([
     db().prepare("UPDATE ai_quote_drafts SET status='superseded',revision=revision+1,updated_at=? WHERE conversation_id=? AND status='pending'").bind(stamp, conversationId),
-    db().prepare(`INSERT INTO ai_quote_drafts(id,conversation_id,channel,status,pickup,dropoff,trip_date,trip_time,passengers,bags,summary,price_source,options_json,selected,price_thb,table_price_thb,visitor_seq,expires_at,created_at,updated_at)
-      VALUES(?,?,?,'pending',?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)`).bind(id, conversationId, channel, input.pickup.slice(0, 300), input.dropoff.slice(0, 300), input.date, input.time, input.passengers, input.bags,
+    db().prepare(`INSERT INTO ai_quote_drafts(id,conversation_id,channel,status,service_type,city,hours,legs_json,pickup,dropoff,trip_date,trip_time,passengers,bags,summary,price_source,options_json,selected,price_thb,table_price_thb,visitor_seq,expires_at,created_at,updated_at)
+      VALUES(?,?,?,'pending',?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)`).bind(id, conversationId, channel, serviceType, city, hours, legsJson, input.pickup.slice(0, 300), input.dropoff.slice(0, 300), input.date, input.time, input.passengers, input.bags,
       summary.slice(0, 500), source, JSON.stringify(opts), opts[0].price, opts[0].price, seq, new Date(now.getTime() + DRAFT_REVIEW_MS).toISOString(), stamp, stamp),
   ]);
   for (const o of older) await refreshDraftCard(o.id);
@@ -180,8 +205,22 @@ async function finishApproval(id: string, owner: { name: string; staff_id: strin
       const pickupAt = Date.parse(`${d.trip_date}T${d.trip_time}:00+07:00`);
       const expires = new Date(Math.min(Date.now() + QUOTE_VALID_MS, pickupAt)).toISOString();
       const o = options(d)[d.selected];
-      const made = await crmAction("quote", { contactId, leadId: lead?.id ?? null, title: `Transfer quote (assistant draft ${d.id})`, pickup: d.pickup, dropoff: d.dropoff, tripDate: d.trip_date, tripTime: d.trip_time,
-        vehicle: o.vehicle, amountMinor: d.price_thb! * 100, expiresAt: expires }, owner.staff_id, "owner") as { id: string };
+      const serviceLabel = d.service_type === "hourly" ? "Hourly quote" : d.service_type === "multi_leg" ? "Multi-leg quote" : "Transfer quote";
+      const made = await crmAction("quote", {
+        contactId,
+        leadId: lead?.id ?? null,
+        title: `${serviceLabel} (assistant draft ${d.id})`,
+        pickup: d.pickup,
+        dropoff: d.dropoff,
+        tripDate: d.trip_date,
+        tripTime: d.trip_time,
+        vehicle: o.vehicle,
+        amountMinor: d.price_thb! * 100,
+        expiresAt: expires,
+        serviceType: d.service_type ?? "transfer",
+        hours: d.hours ?? null,
+        legsJson: d.legs_json ?? null,
+      }, owner.staff_id, "owner") as { id: string };
       await db().prepare("UPDATE ai_quote_drafts SET crm_quote_id=?,quote_expires_at=?,updated_at=? WHERE id=? AND crm_quote_id IS NULL").bind(made.id, expires, stamp, id).run();
       d = (await draftById(id))!;
     }
@@ -206,13 +245,42 @@ async function finishApproval(id: string, owner: { name: string; staff_id: strin
   });
   const messageId = await addBotMessage(d.conversation_id, text);
   const delivery = messageId ? await db().prepare("SELECT channel_message_id FROM website_chat_messages WHERE id=?").bind(messageId).first<{ channel_message_id: string | null }>() : null;
-  const failed = !messageId ? "The message could not be saved." : delivery?.channel_message_id === "outside_window" ? "More than 24 hours since the customer's last WhatsApp message." : delivery?.channel_message_id === "failed" ? "The channel rejected the message." : null;
+  let failed = !messageId
+    ? "The message could not be saved."
+    : delivery?.channel_message_id === "outside_window"
+      ? "More than 24 hours since the customer's last WhatsApp message."
+      : delivery?.channel_message_id === "failed" || delivery?.channel_message_id?.startsWith("failed:")
+        ? "The channel rejected the message."
+        : null;
+  let sentViaTemplate = false;
+  if (delivery?.channel_message_id === "outside_window" && d.channel === "whatsapp" && whatsappTemplatesEnabled()) {
+    const tpl = await sendConversationTemplate({
+      conversationId: d.conversation_id,
+      templateName: "waydidi_quote_ready",
+      language: locale === "th" ? "th" : "en",
+      params: {
+        route: `${d.pickup} to ${d.dropoff}`,
+        price_thb: d.price_thb!.toLocaleString("en-US"),
+        quote_url: url,
+      },
+      actor: `owner:${owner.staff_id}`,
+      senderName: ASSISTANT_NAME,
+      isBot: true,
+      dedupeKey: `wa-tpl:quote-ready:${d.id}`,
+    });
+    if (tpl.ok) {
+      failed = null;
+      sentViaTemplate = true;
+    } else {
+      failed = `Outside 24h window and template fallback failed: ${tpl.error}`;
+    }
+  }
   await db().prepare("UPDATE ai_quote_drafts SET status=?,note=?,revision=revision+1,updated_at=? WHERE id=? AND status='sending'").bind(failed ? "undelivered" : "sent", failed, nowIso(), id).run();
   await logActivity({ event: failed ? "send_failed" : "quote_sent", status: failed ? "error" : "ok", actor: `owner:${owner.staff_id}`, channel: d.channel, conversationId: d.conversation_id, correlationId: id,
-    summary: failed ? `Quote ${id} approved but not delivered: ${failed}` : `Quote ${id} approved and sent: ${o.name} ฿${d.price_thb!.toLocaleString("en-US")}${d.edited_by ? " (price edited by owner)" : ""}, valid 3 hours`,
-    detail: { draft: id, crmQuote: d.crm_quote_id, vehicle: o.vehicle, priceThb: d.price_thb, tablePriceThb: d.table_price_thb, source: d.price_source, edited: Boolean(d.edited_by) } });
+    summary: failed ? `Quote ${id} approved but not delivered: ${failed}` : `Quote ${id} approved and sent${sentViaTemplate ? " via waydidi_quote_ready template" : ""}: ${o.name} ฿${d.price_thb!.toLocaleString("en-US")}${d.edited_by ? " (price edited by owner)" : ""}, valid 3 hours`,
+    detail: { draft: id, crmQuote: d.crm_quote_id, vehicle: o.vehicle, priceThb: d.price_thb, tablePriceThb: d.table_price_thb, source: d.price_source, edited: Boolean(d.edited_by), sentViaTemplate } });
   await refreshDraftCard(id);
-  return failed ? { text: `Approved, but not delivered: ${failed}`, alert: true } : { text: "Sent to the customer." };
+  return failed ? { text: `Approved, but not delivered: ${failed}`, alert: true } : { text: sentViaTemplate ? "Sent via WhatsApp quote template." : "Sent to the customer." };
 }
 
 /** The chat's CRM contact (created by the chat trigger), following merges. */

@@ -41,7 +41,15 @@ export async function fulfillBooking(booking:Booking,paymentIntentId?:string|nul
  [booking]=await getDb().select().from(bookings).where(eq(bookings.reference,booking.reference)).limit(1);
  await observeFunnelConfirmation(booking.reference);
  await import("@/lib/trip-booking").then((m)=>m.markTripPaid(booking.reference,publicSiteUrl(env.WAYDIDI_PUBLIC_URL))).catch(()=>console.error("smart trip close failed"));
- if(booking.paymentStatus==="paid") await import("@/lib/storefront").then((m)=>m.syncStorefrontTransactionPayment(booking.reference,"paid",now)).catch(()=>undefined);
+ if(booking.paymentStatus==="paid") {
+  await import("@/lib/storefront").then((m)=>m.syncStorefrontTransactionPayment(booking.reference,"paid",now)).catch(()=>undefined);
+  await env.DB.prepare("UPDATE chat_payment_links SET status='paid',provider=COALESCE(provider,'stripe'),paid_at=COALESCE(paid_at,?) WHERE booking_reference=? AND status IN ('pending','paying')").bind(now,booking.reference).run().catch(()=>undefined);
+  if(booking.fareQuoteId) {
+   await env.DB.prepare("UPDATE crm_quotes SET status='converted',booking_reference=COALESCE(booking_reference,?),token_hash=NULL,updated_at=? WHERE id=? AND status IN ('sent','accepted')").bind(booking.reference,now,booking.fareQuoteId).run().catch(()=>undefined);
+  }
+  await env.DB.prepare("UPDATE crm_quotes SET status='converted',token_hash=NULL,updated_at=? WHERE booking_reference=? AND status IN ('sent','accepted')").bind(now,booking.reference).run().catch(()=>undefined);
+ }
+ await import("@/lib/sales-ai/whatsapp-templates").then((m)=>m.notifyBookingConfirmedWhatsApp(booking)).catch(()=>undefined);
  await import("@/lib/telegram/bookings").then((m)=>m.notifyBookingTelegram(booking.reference)).catch(()=>console.error("telegram booking card failed"));
  if(env.BOOKING_BACKGROUND_DELIVERY!=="1")await deliverBooking(booking);
  const [fresh]=await getDb().select().from(bookings).where(eq(bookings.reference,booking.reference)).limit(1);

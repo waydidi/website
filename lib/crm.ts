@@ -2,11 +2,16 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { contactInput, taskInput, quoteInput, STAGES, normalizePhone, csvCell } from "./crm-rules";
 import { secureToken, sha256 } from "./security";
-import { VEHICLES } from "./vehicles";
+import { VEHICLES, type VehicleId } from "./vehicles";
 import { formToken } from "./booking-form";
 import { SITE_URL } from "./site";
 import type { SecurityDatabase } from "./worker-db";
 import { COMMITTED_SQL, isCommittedStatus } from "@/lib/booking-status";
+import { uniqueBookingReference } from "@/lib/booking-reference-server";
+import { fulfillBooking } from "@/lib/booking-fulfillment";
+import { stripePaymentProvider } from "@/lib/payments/stripe-provider";
+import { createCheckoutSession } from "@/lib/stripe";
+import { ensureWave2Tables } from "@/lib/sales-ai/whatsapp-health";
 export const crmDb = () => env.DB as unknown as SecurityDatabase;
 export type Contact = {
     id: string;
@@ -51,6 +56,9 @@ export type Quote = {
     form_token: string | null;
     booking_reference: string | null;
     accepted_at: string | null;
+    service_type?: string | null;
+    hours?: number | null;
+    legs_json?: string | null;
 };
 export class CrmError extends Error {
     constructor(message: string, public status = 400) { super(message); }
@@ -244,6 +252,7 @@ export async function crmAction(action: string, input: Record<string, unknown>, 
         return { id };
     }
     if (action === 'quote') {
+        await ensureWave2Tables();
         const p = quoteInput.parse(input);
         await contact(p.contactId);
         if (p.amountMinor % 100 !== 0)
@@ -262,7 +271,10 @@ export async function crmAction(action: string, input: Record<string, unknown>, 
         if (old && !['draft', 'sent'].includes(old.status))
             throw new CrmError('Accepted quotes cannot be edited; create another quote.');
         const qid = id || crypto.randomUUID(), version = (old?.version ?? 0) + 1;
-        await db.batch([old ? db.prepare("UPDATE crm_quotes SET lead_id=?,title=?,pickup=?,dropoff=?,trip_date=?,trip_time=?,vehicle=?,amount_minor=?,expires_at=?,version=?,status='draft',token_hash=NULL,form_token=NULL,updated_at=? WHERE id=? AND version=? AND status IN ('draft','sent')").bind(p.leadId ?? null, p.title, p.pickup, p.dropoff, p.tripDate, p.tripTime, p.vehicle, p.amountMinor, new Date(p.expiresAt).toISOString(), version, stamp, qid, old.version) : db.prepare('INSERT INTO crm_quotes(id,contact_id,lead_id,title,pickup,dropoff,trip_date,trip_time,vehicle,amount_minor,expires_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(qid, p.contactId, p.leadId ?? null, p.title, p.pickup, p.dropoff, p.tripDate, p.tripTime, p.vehicle, p.amountMinor, new Date(p.expiresAt).toISOString(), stamp, stamp), db.prepare('INSERT INTO crm_quote_versions(quote_id,version,snapshot_json,staff_id,created_at) VALUES(?,?,?,?,?)').bind(qid, version, JSON.stringify(p), staffId, stamp), eventStatement(p.contactId, qid, 'quote', `Quote revision ${version} saved`, staffId)]);
+        const serviceType = p.serviceType ?? 'transfer';
+        const hours = p.hours ?? null;
+        const legsJson = p.legsJson ?? null;
+        await db.batch([old ? db.prepare("UPDATE crm_quotes SET lead_id=?,title=?,pickup=?,dropoff=?,trip_date=?,trip_time=?,vehicle=?,amount_minor=?,expires_at=?,service_type=?,hours=?,legs_json=?,version=?,status='draft',token_hash=NULL,form_token=NULL,updated_at=? WHERE id=? AND version=? AND status IN ('draft','sent')").bind(p.leadId ?? null, p.title, p.pickup, p.dropoff, p.tripDate, p.tripTime, p.vehicle, p.amountMinor, new Date(p.expiresAt).toISOString(), serviceType, hours, legsJson, version, stamp, qid, old.version) : db.prepare('INSERT INTO crm_quotes(id,contact_id,lead_id,title,pickup,dropoff,trip_date,trip_time,vehicle,amount_minor,expires_at,service_type,hours,legs_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)').bind(qid, p.contactId, p.leadId ?? null, p.title, p.pickup, p.dropoff, p.tripDate, p.tripTime, p.vehicle, p.amountMinor, new Date(p.expiresAt).toISOString(), serviceType, hours, legsJson, stamp, stamp), db.prepare('INSERT INTO crm_quote_versions(quote_id,version,snapshot_json,staff_id,created_at) VALUES(?,?,?,?,?)').bind(qid, version, JSON.stringify(p), staffId, stamp), eventStatement(p.contactId, qid, 'quote', `Quote revision ${version} saved`, staffId)]);
         return { id: qid };
     }
     if (action === 'quote_share') {
@@ -336,19 +348,229 @@ export async function exportContacts(search: string) { const q = `%${search}%`; 
 export async function publicQuote(token: string) {
     if (!/^[a-f0-9]{48,128}$/.test(token))
         return null;
-    return first<Quote>("SELECT id,contact_id,lead_id,version,status,title,pickup,dropoff,trip_date,trip_time,vehicle,amount_minor,expires_at,form_token,booking_reference,accepted_at FROM crm_quotes WHERE token_hash=? AND expires_at>? AND julianday(trip_date || 'T' || trip_time || ':00+07:00')>julianday('now') AND status IN ('sent','accepted')", await sha256(token), nowIso());
+    await ensureWave2Tables();
+    const q = await first<Quote>("SELECT id,contact_id,lead_id,version,status,title,pickup,dropoff,trip_date,trip_time,vehicle,amount_minor,expires_at,form_token,booking_reference,accepted_at,service_type,hours,legs_json FROM crm_quotes WHERE token_hash=? AND expires_at>? AND julianday(trip_date || 'T' || trip_time || ':00+07:00')>julianday('now') AND status IN ('sent','accepted')", await sha256(token), nowIso());
+    return q ? { ...q, service_type: q.service_type ?? 'transfer', hours: q.hours ?? null, legs_json: q.legs_json ?? null } : null;
 }
 export async function acceptQuote(token: string) {
     const q = await publicQuote(token);
     if (!q)
         throw new CrmError('This quote has expired or been replaced.', 404);
-    if (q.status === 'accepted')
+    if (q.status === 'accepted' && q.form_token)
         return { path: `/f/${q.form_token}` };
     const tokenHash = await sha256(token), ft = formToken(), stamp = nowIso();
-    const prefill = JSON.stringify({ pickup: q.pickup, dropoff: q.dropoff, date: q.trip_date, time: q.trip_time, vehicle: q.vehicle, price: q.amount_minor / 100 });
-    await crmDb().batch([crmDb().prepare("UPDATE crm_quotes SET status='accepted',accepted_at=?,form_token=?,updated_at=? WHERE id=? AND version=? AND token_hash=? AND status='sent' AND expires_at>?").bind(stamp, ft, stamp, q.id, q.version, tokenHash, stamp), crmDb().prepare("INSERT INTO booking_forms(token,service_type,note,status,prefill,created_at,expires_at) SELECT ?, 'transfer', ?, 'waiting', ?, ?, ? FROM crm_quotes WHERE id=? AND form_token=? AND status='accepted'").bind(ft, q.title, prefill, stamp, q.expires_at, q.id, ft), crmDb().prepare("INSERT INTO crm_events(id,contact_id,entity_id,kind,body,created_at) SELECT ?,contact_id,id,'quote','Customer accepted quote',? FROM crm_quotes WHERE id=? AND form_token=?").bind(crypto.randomUUID(), stamp, q.id, ft)]);
+    const formServiceType = q.service_type === 'hourly' ? 'hourly' : 'transfer';
+    const prefill = JSON.stringify({
+        pickup: q.pickup,
+        dropoff: q.dropoff,
+        date: q.trip_date,
+        time: q.trip_time,
+        vehicle: q.vehicle,
+        price: q.amount_minor / 100,
+        serviceType: formServiceType,
+        ...(q.hours ? { hours: q.hours } : {}),
+    });
+    await crmDb().batch([crmDb().prepare("UPDATE crm_quotes SET status='accepted',accepted_at=?,form_token=?,updated_at=? WHERE id=? AND version=? AND token_hash=? AND status='sent' AND expires_at>?").bind(stamp, ft, stamp, q.id, q.version, tokenHash, stamp), crmDb().prepare("INSERT INTO booking_forms(token,service_type,note,status,prefill,created_at,expires_at) SELECT ?, ?, ?, 'waiting', ?, ?, ? FROM crm_quotes WHERE id=? AND form_token=? AND status='accepted'").bind(ft, formServiceType, q.title, prefill, stamp, q.expires_at, q.id, ft), crmDb().prepare("INSERT INTO crm_events(id,contact_id,entity_id,kind,body,created_at) SELECT ?,contact_id,id,'quote','Customer accepted quote',? FROM crm_quotes WHERE id=? AND form_token=?").bind(crypto.randomUUID(), stamp, q.id, ft)]);
     const current = await publicQuote(token);
     if (!current?.form_token)
         throw new CrmError('Quote changed. Refresh and try again.', 409);
     return { path: `/f/${current.form_token}` };
+}
+
+const quoteCheckoutSchema = z.object({
+    paymentMethod: z.enum(["card", "cash"]),
+    leadName: z.string().trim().min(2, "Enter your full name.").max(120),
+    leadEmail: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254),
+    leadPhone: z.string().trim().min(6, "Enter a valid phone number.").max(40),
+    flightNumber: z.string().trim().max(24).optional().default(""),
+    passengers: z.coerce.number().int().min(1).max(20).optional().default(2),
+    luggage: z.coerce.number().int().min(0).max(20).optional().default(2),
+    notes: z.string().trim().max(500).optional().default(""),
+});
+
+export type QuoteCheckoutResult =
+    | { ok: true; mode: "stripe"; url: string; reference: string }
+    | { ok: true; mode: "confirmed"; url: string; reference: string };
+
+/**
+ * 1-tap direct checkout from a public /quote/[token] link.
+ * Re-reads authoritative server amount_minor from crm_quotes (never trusts client prices),
+ * creates the booking atomically with crm_quotes.booking_reference, and launches Stripe or confirms cash.
+ */
+export async function checkoutQuote(token: string, rawInput: Record<string, unknown>, origin: string): Promise<QuoteCheckoutResult> {
+    const parsed = quoteCheckoutSchema.safeParse(rawInput);
+    if (!parsed.success) {
+        throw new CrmError(parsed.error.issues[0]?.message ?? "Check your booking details and try again.", 400);
+    }
+    const p = parsed.data;
+    const q = await publicQuote(token);
+    if (!q) throw new CrmError("This quote has expired or been replaced.", 404);
+    if (!(q.vehicle in VEHICLES)) throw new CrmError("This quote's vehicle is unavailable.", 400);
+    if (p.paymentMethod === "card" && !stripePaymentProvider.enabled) {
+        throw new CrmError("Online card payment is unavailable right now. Choose cash to driver or contact support.", 503);
+    }
+
+    const totalThb = Math.round(q.amount_minor / 100);
+    if (!Number.isSafeInteger(totalThb) || totalThb < 1) {
+        throw new CrmError("Invalid quote amount.", 400);
+    }
+
+    const db = crmDb();
+    const stamp = nowIso();
+    const tokenHash = await sha256(token);
+
+    // Idempotent retry if a booking was already created for this quote (confirmed via booking_reference or pending via fare_quote_id).
+    const existing = q.booking_reference
+        ? await first<{ reference: string; status: string; payment_method: string; total: number }>(
+            "SELECT reference,status,payment_method,total FROM bookings WHERE reference=?",
+            q.booking_reference,
+        )
+        : await first<{ reference: string; status: string; payment_method: string; total: number }>(
+            "SELECT reference,status,payment_method,total FROM bookings WHERE fare_quote_id=? ORDER BY created_at DESC LIMIT 1",
+            q.id,
+        );
+    if (existing) {
+        if (existing.status === "pending_payment" && p.paymentMethod === "card") {
+            const freshAccessToken = secureToken();
+            const freshAccessHash = await sha256(freshAccessToken);
+            await db.prepare("UPDATE bookings SET access_token_hash=?,customer_email=?,updated_at=? WHERE reference=? AND status='pending_payment'")
+                .bind(freshAccessHash, p.leadEmail, stamp, existing.reference)
+                .run();
+            const session = await createCheckoutSession({
+                reference: existing.reference,
+                accessToken: freshAccessToken,
+                customerEmail: p.leadEmail,
+                vehicle: q.vehicle as VehicleId,
+                total: existing.total,
+                origin,
+                idempotencyKey: `quote-${q.id}-v${q.version}-${freshAccessToken.slice(0, 8)}`,
+            });
+            await db.prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?")
+                .bind(session.id, stamp, existing.reference)
+                .run();
+            return { ok: true, mode: "stripe", url: session.url, reference: existing.reference };
+        }
+        if (isCommittedStatus(existing.status)) {
+            throw new CrmError("This quote has already been booked. Check your confirmation email or view your trip at /account/trips.", 409);
+        }
+    }
+
+    const reference = await uniqueBookingReference();
+    const accessToken = secureToken();
+    const accessTokenHash = await sha256(accessToken);
+
+    // Parse optional multi-leg details for round-trip columns & special requests
+    let returnPickup: string | null = null;
+    let returnDropoff: string | null = null;
+    let returnDate: string | null = null;
+    let returnTime: string | null = null;
+    const requestNotes: string[] = [];
+    if (p.notes) requestNotes.push(p.notes);
+    if (q.legs_json) {
+        try {
+            const parsedLegs = JSON.parse(q.legs_json) as Array<{ pickup?: string; dropoff?: string; date?: string; time?: string }>;
+            if (Array.isArray(parsedLegs) && parsedLegs.length >= 2) {
+                if (parsedLegs.length === 2) {
+                    returnPickup = parsedLegs[1].pickup ?? null;
+                    returnDropoff = parsedLegs[1].dropoff ?? null;
+                    returnDate = parsedLegs[1].date ?? null;
+                    returnTime = parsedLegs[1].time ?? null;
+                } else {
+                    requestNotes.push(
+                        `Multi-leg itinerary: ${parsedLegs.map((l, i) => `Leg ${i + 1}: ${l.pickup ?? ""} -> ${l.dropoff ?? ""} (${l.date ?? ""} ${l.time ?? ""})`).join(" | ")}`,
+                    );
+                }
+            }
+        } catch {
+            /* ignore malformed legs_json */
+        }
+    }
+
+    const bookingServiceType = q.service_type === "hourly" ? "hourly" : "transfer";
+    const bookedHours = bookingServiceType === "hourly" ? (q.hours ?? null) : null;
+    const isCash = p.paymentMethod === "cash";
+    const bookingStatus = isCash ? "confirmed" : "pending_payment";
+    const paymentStatus = isCash ? "cash_due" : "pending";
+
+    // Insert the booking BEFORE updating crm_quotes.booking_reference (DB trigger crm_quote_conversion_guard
+    // enforces that only confirmed bookings can set crm_quotes.booking_reference).
+    // Pending Stripe bookings link via bookings.fare_quote_id and convert crm_quotes inside fulfillBooking() on payment.
+    const [insertedBooking] = await db.batch([
+        db.prepare(
+            `INSERT INTO bookings(reference,customer_name,customer_email,customer_phone,pickup,dropoff,pickup_date,pickup_time,passengers,luggage,flight_number,special_requests,vehicle,payment_method,total,status,payment_status,amount_paid,access_token_hash,fare_quote_id,service_type,booked_hours,return_pickup,return_dropoff,return_date,return_time,created_at,updated_at)
+             SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?,?,?,?
+             WHERE EXISTS(SELECT 1 FROM crm_quotes WHERE id=? AND version=? AND token_hash=? AND status IN ('sent','accepted') AND booking_reference IS NULL AND expires_at>?)`,
+        ).bind(
+            reference,
+            p.leadName,
+            p.leadEmail,
+            p.leadPhone,
+            q.pickup,
+            q.dropoff,
+            q.trip_date,
+            q.trip_time,
+            p.passengers,
+            p.luggage,
+            p.flightNumber || null,
+            requestNotes.join("\n").slice(0, 1000) || null,
+            q.vehicle,
+            p.paymentMethod,
+            totalThb,
+            bookingStatus,
+            paymentStatus,
+            accessTokenHash,
+            q.id,
+            bookingServiceType,
+            bookedHours,
+            returnPickup,
+            returnDropoff,
+            returnDate,
+            returnTime,
+            stamp,
+            stamp,
+            q.id,
+            q.version,
+            tokenHash,
+            stamp,
+        ),
+        isCash
+            ? db.prepare(
+                "UPDATE crm_quotes SET status='converted',accepted_at=COALESCE(accepted_at,?),booking_reference=?,updated_at=? WHERE id=? AND version=? AND token_hash=? AND status IN ('sent','accepted') AND booking_reference IS NULL AND EXISTS(SELECT 1 FROM bookings WHERE reference=? AND status='confirmed')",
+            ).bind(stamp, reference, stamp, q.id, q.version, tokenHash, reference)
+            : db.prepare(
+                "UPDATE crm_quotes SET status='accepted',accepted_at=COALESCE(accepted_at,?),updated_at=? WHERE id=? AND version=? AND token_hash=? AND status IN ('sent','accepted') AND EXISTS(SELECT 1 FROM bookings WHERE reference=?)",
+            ).bind(stamp, stamp, q.id, q.version, tokenHash, reference),
+        db.prepare(
+            "INSERT OR IGNORE INTO booking_sources(booking_reference,source,created_at) SELECT ?,'quote',? WHERE EXISTS(SELECT 1 FROM bookings WHERE reference=?)",
+        ).bind(reference, stamp, reference),
+        db.prepare(
+            "INSERT INTO crm_events(id,contact_id,entity_id,kind,body,created_at) SELECT ?,contact_id,id,'quote',?,? FROM crm_quotes WHERE id=? AND EXISTS(SELECT 1 FROM bookings WHERE reference=?)",
+        ).bind(crypto.randomUUID(), `Customer started ${p.paymentMethod} checkout (${reference})`, stamp, q.id, reference),
+    ]);
+
+    if (!insertedBooking.meta.changes) {
+        throw new CrmError("Quote changed or already checked out. Refresh and try again.", 409);
+    }
+
+    if (isCash) {
+        const created = await first<Record<string, unknown>>("SELECT * FROM bookings WHERE reference=?", reference);
+        if (created) {
+            await fulfillBooking(created as never).catch(() => undefined);
+        }
+        return { ok: true, mode: "confirmed", url: `/booking/confirmation/${reference}?token=${accessToken}`, reference };
+    }
+
+    const session = await createCheckoutSession({
+        reference,
+        accessToken,
+        customerEmail: p.leadEmail,
+        vehicle: q.vehicle as VehicleId,
+        total: totalThb,
+        origin,
+        idempotencyKey: `quote-${q.id}-v${q.version}-${accessToken.slice(0, 8)}`,
+    });
+    await db.prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?")
+        .bind(session.id, stamp, reference)
+        .run();
+    return { ok: true, mode: "stripe", url: session.url, reference };
 }

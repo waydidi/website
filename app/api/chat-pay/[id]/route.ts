@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { chatPaymentLink, chatPaymentTestMode, markChatPaymentPaid, paysoCheckoutUrl } from "@/lib/chat-pay";
+import { chatPaymentLink, chatPaymentTestMode, markChatPaymentPaid, paysoCheckoutUrl, stripeCheckoutForChatLink, stripeConfigured } from "@/lib/chat-pay";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 
-// Pay a chat payment link: "pay" sends the customer to Pay Solutions; "test_pay" (test mode only)
+// Pay a chat payment link: "pay" launches Stripe Checkout (or Pay Solutions); "test_pay" (test mode only)
 // confirms without charging, to try the whole flow.
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!sameOrigin(request) || !isJsonRequest(request)) return NextResponse.json({ error: "Request blocked." }, { status: 403 });
@@ -17,6 +17,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     return r.ok ? NextResponse.json({ ok: true, reference: r.reference }) : NextResponse.json({ error: r.reason }, { status: 409 });
   }
   try {
+    if (stripeConfigured()) {
+      const stripe = await stripeCheckoutForChatLink(link, new URL(request.url).origin);
+      if (stripe) return NextResponse.json({ url: stripe.url, reference: stripe.reference });
+    }
     const url = await paysoCheckoutUrl(link);
     if (!url) return NextResponse.json({ error: "Online payment isn't available yet. Please reply in the chat and our team will help." }, { status: 503 });
     return NextResponse.json({ url });

@@ -8,6 +8,7 @@ import { ceeEnabled, setCeeEnabled } from "@/lib/cee/bot";
 import { ensureFoundationTables } from "@/lib/sales-ai/activity-log";
 import { ensureWhatsAppShieldTables } from "@/lib/sales-ai/whatsapp-health";
 import { whatsappWindowExpiresAt, whatsappWindowOpen } from "@/lib/sales-ai/whatsapp-rules";
+import { sendConversationTemplate, WHATSAPP_TEMPLATES } from "@/lib/sales-ai/whatsapp-templates";
 import { addStaffMessage, assign, pauseBot, conversationById, deliverVisitorMessage, messagesWithDeliveryFor, setStatus, STATUSES } from "@/lib/website-chat";
 import type { ChatStatus } from "@/lib/telegram/cards";
 
@@ -109,6 +110,7 @@ export async function GET(request: Request) {
   }
   const team = (await env.DB.prepare("SELECT id,display_name name FROM staff_accounts WHERE active=1 AND role IN ('owner','support','operations') ORDER BY display_name").all().catch(() => ({ results: [] }))).results;
   return NextResponse.json({ conversations, conversation, messages, selectionError, team, me: { id: staff.id, name: staff.displayName },
+    whatsapp_templates: WHATSAPP_TEMPLATES,
     cee: { enabled: await ceeEnabled(), keySet: Boolean((env as unknown as Record<string, unknown>).ANTHROPIC_API_KEY), askFirst: await askFirstOn(), askMinutes: await askFirstMinutes() } }, { headers });
 }
 
@@ -116,7 +118,7 @@ export async function POST(request: Request) {
   if (!sameOrigin(request) || !isJsonRequest(request)) return reply("Request blocked.", 403);
   const staff = await getWaydidiAdmin();
   if (!staff || !allowed(staff.role)) return reply("Support staff access required.", 403);
-  const input = await request.json().catch(() => null) as { action?: unknown; id?: unknown; message?: unknown; status?: unknown; staffId?: unknown; messageId?: unknown; on?: unknown; dueAt?: unknown; ownerId?: unknown } | null;
+  const input = await request.json().catch(() => null) as { action?: unknown; id?: unknown; message?: unknown; status?: unknown; staffId?: unknown; messageId?: unknown; on?: unknown; dueAt?: unknown; ownerId?: unknown; templateName?: unknown; language?: unknown; params?: unknown; activePaidBookingOverride?: unknown } | null;
   // Global Waydidi Assistant switch: owner only.
   if (input?.action === "cee_enabled") {
     if (staff.role !== "owner") return reply("Only the owner can switch Waydidi Assistant on or off.", 403);
@@ -185,6 +187,40 @@ export async function POST(request: Request) {
     }
     case "cee_pause": await pauseBot(c.id, true, undefined, "manual"); break;
     case "cee_resume": await pauseBot(c.id, false); break;
+    case "send_template": {
+      if ((c.channel ?? "web") !== "whatsapp") return reply("WhatsApp templates can only be sent to WhatsApp conversations.", 400);
+      if (c.assigned_name && c.assigned_staff_id !== staff.id) {
+        return reply(`${c.assigned_name} is handling this chat. Use “Assign to me” to take it over.`, 409);
+      }
+      if (!c.assigned_name) await assign(c.id, me, false);
+      const sent = await sendConversationTemplate({
+        conversationId: c.id,
+        templateName: input.templateName,
+        language: input.language,
+        params: input.params,
+        actor: `staff:${staff.id}`,
+        senderName: staff.displayName,
+        staffId: staff.id,
+        isBot: false,
+        activePaidBookingOverride: input.activePaidBookingOverride === true,
+      });
+      if (!sent.ok) {
+        return NextResponse.json(
+          { error: sent.error, ...(sent.code ? { code: sent.code } : {}), ...(sent.deliveryStatus ? { deliveryStatus: sent.deliveryStatus } : {}) },
+          { status: sent.status, headers },
+        );
+      }
+      await env.DB.prepare(
+        "UPDATE website_conversations SET bot_paused=1,bot_pause_reason=CASE WHEN bot_pause_reason='opted_out' THEN 'opted_out' ELSE 'staff_reply' END,updated_at=? WHERE id=?",
+      )
+        .bind(new Date().toISOString(), c.id)
+        .run()
+        .catch(() => undefined);
+      return NextResponse.json(
+        { ok: true, messageId: sent.messageId, channelMessageId: sent.channelMessageId, deliveryStatus: sent.deliveryStatus },
+        { headers },
+      );
+    }
     default: return reply("Unknown chat action.", 400);
   }
   return NextResponse.json({ ok: true }, { headers });

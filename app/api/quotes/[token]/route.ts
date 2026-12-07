@@ -1,4 +1,4 @@
-import { acceptQuote, CrmError } from "@/lib/crm";
+import { acceptQuote, checkoutQuote, CrmError } from "@/lib/crm";
 import { sameOrigin, isJsonRequest } from "@/lib/security";
 export async function POST(request: Request, { params }: {
     params: Promise<{
@@ -8,7 +8,12 @@ export async function POST(request: Request, { params }: {
     if (!sameOrigin(request) || !isJsonRequest(request))
         return Response.json({ error: 'Request blocked' }, { status: 403 });
     try {
-        return Response.json(await acceptQuote((await params).token), { headers: { 'Cache-Control': 'no-store' } });
+        const { token } = await params;
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown> | null;
+        if (body && body.action === "checkout") {
+            return Response.json(await checkoutQuote(token, body, new URL(request.url).origin), { headers: { 'Cache-Control': 'no-store' } });
+        }
+        return Response.json(await acceptQuote(token), { headers: { 'Cache-Control': 'no-store' } });
     }
     catch (e) {
         return Response.json({ error: e instanceof CrmError ? e.message : 'Quote changed. Please refresh.' }, { status: e instanceof CrmError ? e.status : 409, headers: { 'Cache-Control': 'no-store' } });

@@ -77,6 +77,57 @@ export async function showTyping(channel: string, userId: string, messageId: str
   if (channel === "line" && lineConfigured()) await line("chat/loading/start", { chatId: userId, loadingSeconds: 20 });
 }
 
+/** Sends a pre-approved Meta WhatsApp template message (Utility or Marketing). */
+export async function sendWhatsappTemplate(input: {
+  to: string;
+  templateName: string;
+  language: string;
+  bodyParams: string[];
+}) {
+  if (!whatsappConfigured()) throw new WhatsAppApiError("WhatsApp is not configured.", { httpStatus: 503 });
+  const components = input.bodyParams.length
+    ? [{ type: "body", parameters: input.bodyParams.map((text) => ({ type: "text", text })) }]
+    : [];
+  return whatsapp({
+    to: input.to,
+    type: "template",
+    template: {
+      name: input.templateName,
+      language: { code: input.language },
+      ...(components.length ? { components } : {}),
+    },
+  });
+}
+
+export type WhatsAppMediaMeta = {
+  url: string;
+  mime_type?: string;
+  sha256?: string;
+  file_size?: number;
+};
+
+/** Looks up Meta's temporary authenticated download URL and metadata for an inbound WhatsApp media id. */
+export async function fetchWhatsappMediaMeta(mediaId: string): Promise<WhatsAppMediaMeta> {
+  if (!whatsappConfigured()) throw new WhatsAppApiError("WhatsApp is not configured.", { httpStatus: 503 });
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(mediaId)) throw new WhatsAppApiError("Invalid WhatsApp media id.", { httpStatus: 400 });
+  const res = await fetch(`${graph()}/${encodeURIComponent(mediaId)}`, {
+    method: "GET",
+    signal: AbortSignal.timeout(8000),
+    headers: { Authorization: `Bearer ${vars().WHATSAPP_TOKEN}` },
+  });
+  const out = (await res.json().catch(() => ({}))) as WhatsAppMediaMeta & {
+    error?: { message?: string; code?: number | string; error_subcode?: number | string };
+  };
+  if (!res.ok || typeof out.url !== "string" || !out.url) {
+    throw new WhatsAppApiError(`WhatsApp media lookup: ${out.error?.message ?? res.status}`, {
+      code: out.error?.code ?? null,
+      subcode: out.error?.error_subcode ?? null,
+      httpStatus: res.status,
+    });
+  }
+  return out;
+}
+
 export async function lineDisplayName(userId: string) {
   if (!lineConfigured()) return null;
   const res = await fetch(`https://api.line.me/v2/bot/profile/${encodeURIComponent(userId)}`, { headers: { Authorization: `Bearer ${vars().LINE_CHANNEL_ACCESS_TOKEN}` }, signal: AbortSignal.timeout(5000) }).catch(() => null);

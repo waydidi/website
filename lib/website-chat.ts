@@ -6,6 +6,7 @@ import { ensureFoundationTables, logActivity } from "@/lib/sales-ai/activity-log
 import { whatsappWindowOpen, type ExtendedDeliveryStatus } from "@/lib/sales-ai/whatsapp-rules";
 import {
   checkBotOutboundGuards,
+  ensureWave2Tables,
   ensureWhatsAppShieldTables,
   recordExtendedDeliveryStatus,
   recordWhatsAppMetaError,
@@ -30,6 +31,19 @@ export type Conversation = CardConversation & {
   bot_lock_until?: string | null; telegram_card_at?: string | null; line_reply_token?: string | null; line_reply_token_at?: string | null;
   whatsapp_opted_out?: number; whatsapp_opted_out_at?: string | null; bot_pause_reason?: string | null;
 };
+export type WhatsAppMediaItem = {
+  media_id: string;
+  kind: string;
+  mime_type: string | null;
+  media_category: string | null;
+  status: string;
+  has_file: boolean;
+  preview_url: string | null;
+  slip_id: string | null;
+  slip_review_url: "/admin/payments";
+  extracted: Record<string, unknown> | null;
+};
+
 export type ChatMessage = {
   id: string; sender: "visitor" | "staff"; sender_name: string | null; is_bot?: number; card_json?: string | null;
   body: string; created_at: string; client_id: string | null; telegram_status: string | null;
@@ -37,6 +51,7 @@ export type ChatMessage = {
   delivery_status?: ExtendedDeliveryStatus | null;
   delivery_error_code?: string | null;
   delivery_updated_at?: string | null;
+  media?: WhatsAppMediaItem[];
 };
 export type Staffer = { name: string; staffId?: string | null; telegramUserId?: string | null };
 
@@ -75,9 +90,10 @@ export async function createConversation(tokenHash: string, context: { customerI
 export const messagesFor = (conversationId: string, afterRowid = 0, limit = 200) =>
   db().prepare(`SELECT rowid AS seq,${MESSAGE_COLUMNS} FROM website_chat_messages WHERE conversation_id=? AND rowid>? ORDER BY rowid ${afterRowid > 0 ? "ASC" : "DESC"} LIMIT ?`).bind(conversationId, afterRowid, limit).all<ChatMessage & { seq: number }>().then((r) => afterRowid > 0 ? r.results : r.results.reverse());
 
-/** Admin inbox view: attaches latest WhatsApp delivery status/error metadata per message. */
+/** Admin inbox view: attaches latest WhatsApp delivery status/error metadata and media extractions per message. */
 export async function messagesWithDeliveryFor(conversationId: string, afterRowid = 0, limit = 200) {
   await ensureFoundationTables();
+  await ensureWave2Tables();
   const rows = (
     await db()
       .prepare(
@@ -97,6 +113,55 @@ export async function messagesWithDeliveryFor(conversationId: string, afterRowid
       .bind(conversationId, afterRowid, limit)
       .all<ChatMessage & { seq: number }>()
   ).results;
+  const mediaRows = (
+    await db()
+      .prepare(
+        `SELECT media_id, channel_message_id, kind, mime_type, media_category, status, file_key, extracted_json, slip_id
+         FROM whatsapp_media
+         WHERE conversation_id=?
+         ORDER BY received_at ASC`,
+      )
+      .bind(conversationId)
+      .all<{
+        media_id: string;
+        channel_message_id: string;
+        kind: string;
+        mime_type: string | null;
+        media_category: string | null;
+        status: string | null;
+        file_key: string | null;
+        extracted_json: string | null;
+        slip_id: string | null;
+      }>()
+      .catch(() => ({ results: [] }))
+  ).results;
+  const mediaByMsg = new Map<string, WhatsAppMediaItem[]>();
+  for (const r of mediaRows) {
+    let extracted: Record<string, unknown> | null = null;
+    if (r.extracted_json) {
+      try {
+        const parsed = JSON.parse(r.extracted_json) as unknown;
+        if (parsed && typeof parsed === "object") extracted = parsed as Record<string, unknown>;
+      } catch {
+        extracted = null;
+      }
+    }
+    const item: WhatsAppMediaItem = {
+      media_id: r.media_id,
+      kind: r.kind,
+      mime_type: r.mime_type ?? null,
+      media_category: r.media_category ?? null,
+      status: r.status ?? "received",
+      has_file: Boolean(r.file_key),
+      preview_url: r.file_key ? `/api/admin/chat/media/${encodeURIComponent(r.media_id)}` : null,
+      slip_id: r.slip_id ?? null,
+      slip_review_url: "/admin/payments",
+      extracted,
+    };
+    const bucket = mediaByMsg.get(r.channel_message_id) ?? [];
+    bucket.push(item);
+    mediaByMsg.set(r.channel_message_id, bucket);
+  }
   const ordered = afterRowid > 0 ? rows : rows.reverse();
   return ordered.map((m) => {
     let deliveryStatus: ExtendedDeliveryStatus | null = m.delivery_status ?? null;
@@ -107,12 +172,15 @@ export async function messagesWithDeliveryFor(conversationId: string, afterRowid
       else if (m.channel_message_id === "failed" || m.channel_message_id.startsWith("failed:")) deliveryStatus = "failed";
       else if (m.sender === "staff") deliveryStatus = "sent";
     }
+    const waInboundId = m.client_id?.startsWith("whatsapp:") ? m.client_id.slice("whatsapp:".length) : null;
+    const attached = (m.channel_message_id ? mediaByMsg.get(m.channel_message_id) : undefined) ?? (waInboundId ? mediaByMsg.get(waInboundId) : undefined);
     return {
       ...m,
       channel_message_id: m.channel_message_id ?? null,
       delivery_status: deliveryStatus,
       delivery_error_code: m.delivery_error_code ?? null,
       delivery_updated_at: m.delivery_updated_at ?? null,
+      ...(attached?.length ? { media: attached } : {}),
     };
   });
 }

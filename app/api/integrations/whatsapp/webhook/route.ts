@@ -4,6 +4,7 @@ import { receiveChannelMessage } from "@/lib/channels/inbound";
 import { validWhatsappSignature, whatsappConfigured } from "@/lib/channels";
 import { logActivity } from "@/lib/sales-ai/activity-log";
 import { recordDeliveryStatus, recordWhatsappMedia } from "@/lib/sales-ai/channel-events";
+import { processWhatsAppMedia } from "@/lib/sales-ai/whatsapp-media";
 import { WHATSAPP_WEBHOOK_MAX_BYTES, whatsappMediaRef } from "@/lib/sales-ai/whatsapp-rules";
 import { recordCoexistenceEcho } from "@/lib/website-chat";
 import { constantTimeEqual } from "@/lib/security";
@@ -159,7 +160,6 @@ export async function POST(request: Request) {
         deferSideEffects: true,
       }).catch(fail("inbound"));
       if (!saved) continue;
-      if (saved.runAfter) deferredTasks.push(saved.runAfter);
       await logActivity({
         event: "inbound_message",
         status: "ok",
@@ -171,6 +171,18 @@ export async function POST(request: Request) {
         detail: { type: msg.type },
       });
       if (media) await recordWhatsappMedia(media, msg.id, saved.conversationId).catch(fail("media"));
+      if ((media && !saved.duplicate) || saved.runAfter) {
+        deferredTasks.push(async () => {
+          if (media && !saved.duplicate) {
+            await processWhatsAppMedia({
+              ref: media,
+              channelMessageId: msg.id,
+              conversationId: saved.conversationId,
+            }).catch((e) => console.error("whatsapp media processing failed", e instanceof Error ? e.message : "unknown"));
+          }
+          if (saved.runAfter) await saved.runAfter();
+        });
+      }
     }
 
     for (const s of v?.statuses ?? []) {

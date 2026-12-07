@@ -24,6 +24,45 @@ export const GLOBAL_CIRCUIT_KEY = "whatsapp_global";
 let readyForDb: Db | null = null;
 let readyPromise: Promise<void> | null = null;
 
+let wave2ReadyForDb: Db | null = null;
+let wave2ReadyPromise: Promise<void> | null = null;
+
+/**
+ * Idempotent bootstrap matching drizzle/0148_whatsapp_wave2_multimodal_quotes.sql so Wave 2
+ * multimodal & multi-leg/hourly quote columns work safely before remote D1 migrations run.
+ */
+export function ensureWave2Tables(): Promise<void> {
+  const current = db();
+  if (wave2ReadyForDb === current && wave2ReadyPromise) return wave2ReadyPromise;
+  wave2ReadyForDb = current;
+  wave2ReadyPromise = (async () => {
+    await ensureWhatsAppShieldTables();
+    const alters = [
+      "ALTER TABLE whatsapp_media ADD COLUMN media_category TEXT",
+      "ALTER TABLE whatsapp_media ADD COLUMN status TEXT NOT NULL DEFAULT 'received'",
+      "ALTER TABLE whatsapp_media ADD COLUMN file_key TEXT",
+      "ALTER TABLE whatsapp_media ADD COLUMN extracted_json TEXT",
+      "ALTER TABLE whatsapp_media ADD COLUMN slip_id TEXT",
+      "ALTER TABLE whatsapp_media ADD COLUMN processed_at TEXT",
+      "ALTER TABLE ai_quote_drafts ADD COLUMN service_type TEXT NOT NULL DEFAULT 'transfer'",
+      "ALTER TABLE ai_quote_drafts ADD COLUMN city TEXT",
+      "ALTER TABLE ai_quote_drafts ADD COLUMN hours INTEGER",
+      "ALTER TABLE ai_quote_drafts ADD COLUMN legs_json TEXT",
+      "ALTER TABLE crm_quotes ADD COLUMN service_type TEXT NOT NULL DEFAULT 'transfer'",
+      "ALTER TABLE crm_quotes ADD COLUMN hours INTEGER",
+      "ALTER TABLE crm_quotes ADD COLUMN legs_json TEXT",
+    ];
+    for (const sql of alters) {
+      await current.prepare(sql).run().catch(() => undefined);
+    }
+  })().catch((error) => {
+    wave2ReadyForDb = null;
+    wave2ReadyPromise = null;
+    throw error;
+  });
+  return wave2ReadyPromise;
+}
+
 /**
  * Idempotent bootstrap matching drizzle/0147_whatsapp_antiban_shield.sql so every anti-ban
  * guard works safely even before remote D1 migrations are applied.
@@ -575,6 +614,86 @@ export async function checkBotOutboundGuards(
       status: "suppressed_circuit_breaker",
       errorCode: "burst_cap",
       reason: `Automated WhatsApp message blocked: burst cap tripped (${detailText})`,
+    };
+  }
+
+  return { allowed: true };
+}
+
+/**
+ * Pre-send guard for approved WhatsApp templates (Utility and Marketing):
+ * - Global 131048 circuit breaker, undeliverable (131026), and pair cooldown (131056) block ALL templates.
+ * - Marketing templates are ALWAYS blocked when opted_out=1 (never overridable) or marketing_cooldown_until (131049/130472) is active.
+ * - Utility templates are blocked when opted_out=1 UNLESS activePaidBookingOverride === true (active paid booking alerts only).
+ */
+export async function checkTemplateOutboundGuards(input: {
+  conversationId: string;
+  channelUserId: string | null | undefined;
+  category: "utility" | "marketing";
+  activePaidBookingOverride?: boolean;
+  now?: Date;
+}): Promise<OutboundGuardResult> {
+  await ensureWhatsAppShieldTables();
+  const nowMs = (input.now ?? new Date()).getTime();
+  const conv = await db()
+    .prepare("SELECT whatsapp_opted_out FROM website_conversations WHERE id=?")
+    .bind(input.conversationId)
+    .first<{ whatsapp_opted_out?: number }>();
+  const guard = await getRecipientGuard(input.channelUserId);
+
+  const optedOut = conv?.whatsapp_opted_out === 1 || guard?.opted_out === 1;
+  if (optedOut) {
+    if (input.category === "marketing" || !input.activePaidBookingOverride) {
+      return {
+        allowed: false,
+        status: "suppressed_opt_out",
+        errorCode: "opted_out",
+        reason:
+          input.category === "marketing"
+            ? "Marketing template blocked: customer opted out (never overridable)"
+            : "Utility template blocked: customer opted out (enable active paid booking override only for confirmed paid trip updates)",
+      };
+    }
+  }
+
+  const circuit = await isGlobalCircuitTripped(nowMs);
+  if (circuit.tripped) {
+    return {
+      allowed: false,
+      status: "suppressed_circuit_breaker",
+      errorCode: circuit.lastErrorCode ?? "131048",
+      reason: `Template blocked: global WhatsApp circuit breaker active until ${circuit.trippedUntil}`,
+    };
+  }
+
+  if (guard?.undeliverable === 1) {
+    return {
+      allowed: false,
+      status: "suppressed_circuit_breaker",
+      errorCode: "131026",
+      reason: "Template blocked: recipient previously marked undeliverable (131026)",
+    };
+  }
+
+  if (guard?.pair_cooldown_until && Date.parse(guard.pair_cooldown_until) > nowMs) {
+    return {
+      allowed: false,
+      status: "suppressed_circuit_breaker",
+      errorCode: "131056",
+      reason: `Template blocked: pair rate-limit cooldown active until ${guard.pair_cooldown_until}`,
+    };
+  }
+
+  if (
+    input.category === "marketing" &&
+    guard?.marketing_cooldown_until &&
+    Date.parse(guard.marketing_cooldown_until) > nowMs
+  ) {
+    return {
+      allowed: false,
+      status: "suppressed_circuit_breaker",
+      errorCode: guard.last_error_code ?? "131049",
+      reason: `Marketing template blocked: Meta marketing cooldown active until ${guard.marketing_cooldown_until}`,
     };
   }
 
