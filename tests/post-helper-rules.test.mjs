@@ -85,11 +85,11 @@ test('the model replies are read into checked values; bad replies are refused', 
 test('closings follow the playbook: sales get one WhatsApp line, info gets a sign-off, social gets nothing; em dashes are removed', () => {
   const wa = '+66 63 206 4884';
   const sales = r.withClosing('sales', 'Easier with bags — what date?', wa, 0);
-  assert.match(sales, /^Easier with bags, what date\?\n\nIf you'd like a clear price to compare, WhatsApp \+66 63 206 4884 with your dates and pickup point\. No pressure, we'll just give you the number\.$/);
-  assert.equal(r.withClosing('adjacent', 'Hi', wa, 1, { mood: 'family' }).includes('Travelling with family is much calmer'), true);
+  assert.match(sales, /^Easier with bags, what date\?\n\nWant an exact number to stack up against buses or ferries\? Send your route and dates to WhatsApp \+66 63 206 4884 and we'll reply with one clear all-in quote, zero pressure\.$/);
+  assert.equal(r.withClosing('adjacent', 'Hi', wa, 1, { mood: 'family' }).includes('Keeping strollers, spare bags, and snacks safely in the car'), true);
   assert.equal(r.withClosing('sales', 'Message us on WhatsApp +66 63 206 4884', wa, 0), 'Message us on WhatsApp +66 63 206 4884', 'no second WhatsApp line');
   const info = r.withClosing('info', 'Karon is quieter.', wa, 2);
-  assert.match(info, /More Thailand tips and local travel ideas at Waydidi Travel\.$/); assert.doesNotMatch(info, /WhatsApp/);
+  assert.match(info, /More honest Thailand route tips and local travel notes at Waydidi Travel\.$/); assert.doesNotMatch(info, /WhatsApp/);
   assert.equal(r.withClosing('social', 'Welcome!', wa, 0), 'Welcome!');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"sales"}').replyType, 'sales');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"weird"}').replyType, 'info');
@@ -97,16 +97,31 @@ test('closings follow the playbook: sales get one WhatsApp line, info gets a sig
 
 // The same check as the extension's isSalesComment (extensions/fb-leads/replier.js): it attaches the QR picture.
 const qrSales = (t) => /whats\s?app/i.test(t) && /\+?\d[\d\s-]{7,}\d/.test(t);
+const aiCliches = /hidden gems|buckle up|vibrant|unforgettable|delve into|tapestry|your best bet is|the trade-off is/i;
 
-test('sales closings: five per mood, all different, each still gets the QR picture and has no em dash', () => {
+test('sales closings: five per mood, all different, each passes replier isSalesComment QR check with no em dash or AI cliches', () => {
   const wa = '+66 63 206 4884', all = [];
   for (const mood of r.MOODS) {
     const lines = r.SALES_CLOSINGS[mood];
     assert.equal(lines.length, 5, mood);
-    for (const l of lines) { const t = l.replace('{n}', wa); assert.equal(qrSales(t), true, t); assert.doesNotMatch(t, /—/); all.push(t); }
+    for (const l of lines) {
+      assert.ok(l.includes('WhatsApp'), `missing WhatsApp: ${l}`);
+      assert.ok(l.includes('{n}'), `missing {n}: ${l}`);
+      const t = l.replace('{n}', wa);
+      assert.equal(qrSales(t), true, t);
+      assert.doesNotMatch(t, /—/);
+      assert.doesNotMatch(t, aiCliches, t);
+      all.push(t);
+    }
   }
   assert.equal(new Set(all).size, 25, 'no line used for two moods');
   for (const mood of [...r.MOODS, 'none', undefined, 'angry']) assert.equal(qrSales(r.withClosing('sales', 'Sure.', wa, 3, { mood })), true, String(mood));
+  assert.equal(r.SIGNOFFS.length, 3);
+  assert.equal(new Set(r.SIGNOFFS).size, 3);
+  for (const s of r.SIGNOFFS) {
+    assert.match(s, /Waydidi Travel/);
+    assert.doesNotMatch(s, /whats\s?app|\+?\d[\d\s-]{7,}\d|—/i);
+  }
 });
 
 test('sales closings match the mood; no clear mood gets a line that suits anyone', () => {

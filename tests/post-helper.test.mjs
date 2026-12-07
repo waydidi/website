@@ -87,7 +87,7 @@ test('an information post gets a light sign-off and no WhatsApp; a social post g
  const info=await ph.draftForPost('Kata or Karon for a family?',{client:model({router:routedJson({replyType:'info',topic:'kata-or-karon'})}),now:()=>now});
  assert.match(text(info),/Information only/);assert.match(text(info),/Waydidi Travel/);assert.doesNotMatch(text(info),/WhatsApp/);
  const social=await ph.draftForPost('First time in Thailand, anyone around?',{client:model({router:routedJson({replyType:'social',topic:'first-time-hello'})}),now:()=>now});
- assert.doesNotMatch(text(social),/WhatsApp|have a look at Waydidi|tips like this|local travel ideas/);
+ assert.doesNotMatch(text(social),/WhatsApp|Waydidi Travel|check out Waydidi|shortcuts like this|local travel notes/);
  await db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('post_helper_whatsapp','+66 99 000 0000','x')").run();
  const sales=await ph.draftForPost('Looking for a private driver Bangkok',{client:model({router:routedJson({replyType:'sales',kind:'transport',topic:'bkk-private-driver'})}),now:()=>now});
  assert.match(text(sales),/\+66 99 000 0000/);
@@ -326,4 +326,23 @@ test('for a broader trip (not a point-to-point transfer), the writer offers to h
   assert.match(system, /this is not one fixed line to reuse, write it the way a different staff member would each time/);
   // The transfer-specific wording (door to door, luggage) is still there for a plain point-to-point ask.
   assert.match(system, /door to door, luggage, several stops, comfort/);
+});
+
+test('COMPOSE enforces Playbook v2.0 Fun Local Travel Expert x Straight Line Persuasion voice and bans AI cliches', async () => {
+  let system = '';
+  const m = model({ router: routedJson({ topic: 'v2-voice-rule', replyType: 'adjacent', kind: 'transport' }) });
+  const spy = { create: async (body) => { if (!String(body.system).startsWith('You read a post') && !String(body.system).startsWith('You research facts')) system = JSON.stringify(body.system); return m.create(body); } };
+  await ph.draftForPost('Two weeks in Phuket in January with a mate, nightlife plus beaches?', { client: spy, now: () => now }, { leadsOnly: true, maxSearches: 1 });
+  assert.match(system, /Fun Local Travel Expert/);
+  assert.match(system, /Straight Line Persuasion/);
+  assert.match(system, /future-pacing/);
+  assert.match(system, /pain-vs-pleasure/);
+  assert.match(system, /exact leg-mapping/);
+  assert.match(system, /Welcome to Thailand!/);
+  assert.match(system, /hidden gems/);
+  assert.match(system, /buckle up/);
+  assert.match(system, /vibrant/);
+  assert.match(system, /unforgettable/);
+  assert.match(system, /delve into/);
+  assert.doesNotMatch(system, /—/);
 });
