@@ -474,5 +474,17 @@
   "footer.developers": "B2B API & widget",
   "footer.sustainability": "Green fleet",
   "footer.press": "Press",
-  "footer.careers": "Careers"
+  "footer.careers": "Careers",
+  "footer.companyName": "WAYDIDI TRAVEL",
+  "footer.companyLocation": "Bangkok, Thailand",
+  "footer.companySubtitle": "Private transfers across Thailand",
+  "footer.needHelp": "Need our help?",
+  "footer.chatWithSupport": "Chat with Support",
+  "footer.online": "Online",
+  "footer.tripCardTitle": "Manage your trip anytime",
+  "footer.tripCardSubtitle": "Instant WhatsApp support & live booking management across Thailand.",
+  "footer.whatsappSupport": "WhatsApp Support",
+  "footer.manageBookingCta": "Manage Booking",
+  "footer.safetyStandards": "Safety & Driver Standards",
+  "footer.languageLabel": "Choose language"
 }

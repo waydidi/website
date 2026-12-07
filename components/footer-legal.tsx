@@ -81,7 +81,7 @@ export function FooterLegal(props: { locale?: Locale }) {
   return (
     <div
       data-end-footer="true"
-      className="mt-10 border-t border-white/25 bg-brand pt-7 text-center text-white"
+      className="mt-7 border-t border-white/15 pt-6 text-center text-white"
     >
       <p className="text-[14px] leading-6 text-white/95 sm:text-[15px]">
         {legalLine}
