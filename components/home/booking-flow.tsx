@@ -604,8 +604,6 @@ export function BookingFlow({
           "",
           window.location.pathname + window.location.hash,
         );
-      } else if (valid && draft && draft.stage !== "search") {
-        setRecoveryNotice(t("notice.draftRestored"));
       }
     } catch {
       sessionStorage.removeItem(RECOVERY_DRAFT_KEY);
