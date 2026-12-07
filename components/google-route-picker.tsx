@@ -132,11 +132,15 @@ export function GoogleRoutePicker({
   const calculateRef = useRef<(() => void) | null>(null);
   const autocompletesRef = useRef<any[]>([]);
   const onRouteChangeRef = useRef(onRouteChange);
+  const onPickupChangeRef = useRef(onPickupChange);
+  const onDropoffChangeRef = useRef(onDropoffChange);
   const onPickupPlaceChangeRef = useRef(onPickupPlaceChange);
   const onDropoffPlaceChangeRef = useRef(onDropoffPlaceChange);
   const pickupOnlyRef = useRef(pickupOnly);
   useEffect(() => {
     onRouteChangeRef.current = onRouteChange;
+    onPickupChangeRef.current = onPickupChange;
+    onDropoffChangeRef.current = onDropoffChange;
     onPickupPlaceChangeRef.current = onPickupPlaceChange;
     onDropoffPlaceChangeRef.current = onDropoffPlaceChange;
     pickupOnlyRef.current = pickupOnly;
@@ -309,7 +313,7 @@ export function GoogleRoutePicker({
                 originPlaceId = resolved.placeId;
                 pickupPlaceIdRef.current = resolved.placeId;
                 pickupLocationRef.current = resolved.location ?? preset.location;
-                onPickupPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+                onPickupPlaceChangeRef.current?.(resolved.placeId, resolved.location ?? preset.location);
               }
             }
           }
@@ -324,7 +328,7 @@ export function GoogleRoutePicker({
                 destinationPlaceId = resolved.placeId;
                 dropoffPlaceIdRef.current = resolved.placeId;
                 dropoffLocationRef.current = resolved.location ?? preset.location;
-                onDropoffPlaceChange?.(resolved.placeId, resolved.location ?? preset.location);
+                onDropoffPlaceChangeRef.current?.(resolved.placeId, resolved.location ?? preset.location);
               }
             }
           }
@@ -407,7 +411,7 @@ export function GoogleRoutePicker({
       pickupPlaceIdRef.current = place.placeId ?? "";
       pickupLocationRef.current = place.location ?? null;
       onPickupPlaceChangeRef.current?.(pickupPlaceIdRef.current, place.location);
-      onPickupChange(
+      onPickupChangeRef.current(
         place.address || pickupRef.current?.value || "",
       );
       if (!pickupOnly) {
@@ -418,7 +422,7 @@ export function GoogleRoutePicker({
     const selectDropoff = (place: SelectedPlace) => {
       dropoffPlaceIdRef.current = place.placeId ?? "";
       dropoffLocationRef.current = place.location ?? null;
-      onDropoffChange(
+      onDropoffChangeRef.current(
         place.address ||
           dropoffRef.current?.value ||
           "",
@@ -582,7 +586,11 @@ export function GoogleRoutePicker({
     if (!resolved) return;
     const currentId = field === "pickup" ? pickupPlaceIdRef.current : dropoffPlaceIdRef.current;
     if (currentId !== item.placeId && currentId !== resolved.placeId) return;
-    applyPlaceSelection(field, resolved, resolved.placeId !== item.placeId);
+    applyPlaceSelection(
+      field,
+      { ...resolved, address: item.fullText || resolved.address },
+      resolved.placeId !== item.placeId,
+    );
   };
 
   const matchingPopular = sheetQuery.trim().length >= 2
@@ -613,6 +621,8 @@ export function GoogleRoutePicker({
             ref={pickupRef}
             required
             value={pickup}
+            translate="no"
+            data-no-translate="true"
             onClick={(event) => {
               if (connectedMobile && isCompactViewport()) {
                 event.preventDefault();
@@ -644,6 +654,8 @@ export function GoogleRoutePicker({
             ref={dropoffRef}
             required={!optionalDropoff}
             value={dropoff}
+            translate="no"
+            data-no-translate="true"
             onClick={(event) => {
               if (connectedMobile && isCompactViewport()) {
                 event.preventDefault();
@@ -734,7 +746,7 @@ export function GoogleRoutePicker({
                     )}
                     {!sheetLoading &&
                       sheetResults.map((item) => (
-                        <li key={item.placeId}>
+                        <li key={item.placeId} translate="no" data-no-translate="true">
                           <button
                             type="button"
                             onClick={() => void pickLiveSuggestion(item)}
