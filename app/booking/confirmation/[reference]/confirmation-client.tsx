@@ -1,6 +1,7 @@
 "use client";
 
 import { RouteStopsDetails } from "@/components/route-stops-details";
+import { PostBookingUpsellsCard } from "@/components/booking/post-booking-upsells-card";
 import { saveBookingSignInPrefill, splitFullName } from "@/lib/sign-in-handoff";
 import { PurchasedCancellationPolicy } from "@/components/home/purchased-cancellation-policy";
 import type { CancellationOption } from "@/lib/cancellation-options";
@@ -71,6 +72,7 @@ export default function ConfirmationClient({
   const [timedOut, setTimedOut] = useState(false);
   const [busy, setBusy] = useState<"email" | null>(null);
   const [message, setMessage] = useState("");
+  const [upsellEngaged, setUpsellEngaged] = useState(false);
 
   const load = useCallback(
     async function loadBooking(attempt = 1) {
@@ -337,13 +339,27 @@ export default function ConfirmationClient({
           </div>
           <RouteStopsDetails routeStopsJson={booking.routeStopsJson} />
           {booking.cancellationPolicy?.purchased && <PurchasedCancellationPolicy option={booking.cancellationPolicy.option} hours={booking.cancellationPolicy.tiers[0].minHours}/>}
+          {booking.status === "confirmed" && (
+            <PostBookingUpsellsCard
+              reference={booking.reference}
+              token={token}
+              pickup={booking.pickup}
+              dropoff={booking.dropoff}
+              passengers={booking.passengers}
+              luggage={booking.luggage}
+              vehicle={booking.vehicle}
+              outboundFareThb={booking.outboundTotal ?? booking.total}
+              hasReturnTrip={Boolean(booking.returnDate)}
+              onEngage={() => setUpsellEngaged(true)}
+            />
+          )}
           {!cancelled && (
             <AccountPrompt
               email={booking.customerEmail}
               customerName={booking.customerName}
               customerPhone={booking.customerPhone}
               reference={booking.reference}
-              autoRedirect={booking.status === "confirmed"}
+              autoRedirect={booking.status === "confirmed" && !upsellEngaged}
             />
           )}
         </div>
@@ -369,7 +385,8 @@ function AccountPrompt({
 }) {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(10);
-  const [autoPaused, setAutoPaused] = useState(() => !autoRedirect);
+  const [userPaused, setUserPaused] = useState(false);
+  const autoPaused = userPaused || !autoRedirect;
   const redirectedRef = useRef(false);
 
   useEffect(() => {
@@ -443,7 +460,7 @@ function AccountPrompt({
           {!autoPaused && (
             <button
               type="button"
-              onClick={() => setAutoPaused(true)}
+              onClick={() => setUserPaused(true)}
               className="min-h-tap rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
             >
               Stay on this page
