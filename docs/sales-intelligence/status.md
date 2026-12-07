@@ -1,6 +1,6 @@
 # Sales Intelligence: status
 
-Updated 24 November 2026. PR 0 + PR 1 merged as #324. PR 2 on branch `claude/ecstatic-goodall-ozse1j`.
+Updated 7 December 2026. PR 0 + PR 1 merged as #324; PR 2 merged on `main` (`dcff8af`, off by default until `SALES_AI_QUOTE_APPROVAL` is set). Wave 1 (Anti-Ban Shield & Admin Inbox Visibility) in flight across PR A (backend protections) and PR B (Admin Inbox WhatsApp status UI).
 
 ## Evidence
 
@@ -43,9 +43,17 @@ Not built (decisions D16–D18): hourly quotes (go to staff), multi-leg quotes (
 
 To try it on the test number: set `SALES_AI_QUOTE_APPROVAL=whatsapp`, make sure your Telegram account is in the Telegram team list and linked to your owner staff account, then message the test number for a transfer price.
 
+## Wave 1: Anti-Ban Shield & Admin Inbox Visibility
+
+Built from the 7 December 2026 Meta Anti-Ban & Coexistence security audit before connecting live number `+66 63 206 4884`:
+
+- **PR A (Backend Anti-Ban & Coexistence Hardening):** Hard domain-scoped Waydidi Assistant prompt (Meta Jan 15, 2026 general-purpose AI compliance), WhatsApp idle-nudge exclusion (`sendIdleNudges` scoped to `web`), `smb_message_echoes` Coexistence sync + automatic `bot_paused` (`coexistence_app_reply`), multilingual `STOP` opt-out detection & suppression, Meta error-code circuit breakers (`131048` / `131049` / `130472` / `131026` / `131056` / `130429`) + per-recipient bot burst caps, Graph API version upgrade off expiring `v21.0`, and additive WhatsApp delivery/window/opt-out/pause fields on `/api/admin/chat`.
+- **PR B (Admin Inbox WhatsApp Status UI):** `components/chat-admin/whatsapp-status.tsx`, `components/chat-admin/inbox.tsx`, and `tests/chat-admin-whatsapp-ui.test.mjs` — per-message WhatsApp delivery badges (`Sent`, `Delivered`, `Read`, `Failed (code)`, `Not sent · 24h window closed`, `Not sent · Customer opted out`, `Paused · Meta rate protection`), live 24-hour customer-service window countdown banner & composer guard (disables free-form sends past 24h with a Wave 2 template placeholder), `Opted Out (STOP)` warning + explicit active-booking override toggle, Coexistence/pause reason pills (`Replied from WhatsApp App · AI paused`), sidebar status indicators, and right-panel `WhatsApp status` summary card.
+
 ## Behaviour changes to know about
 
-- A staff reply on WhatsApp more than 24 hours after the customer's last message is no longer attempted (Meta would reject it). It is kept in the chat and logged, but the admin inbox does not yet show a "not sent" marker. **Follow-up:** show it in the inbox and offer a template once templates exist.
+- A staff reply on WhatsApp more than 24 hours after the customer's last message is no longer attempted (Meta would reject it). The Admin Inbox now displays a live 24-hour window countdown, disables free-form sends once closed (with a Wave 2 template placeholder), and marks any unsent message clearly (`Not sent · 24h window closed`).
+- Opted-out WhatsApp customers (`STOP`) show an `Opted Out (STOP)` indicator in the Admin Inbox with manual replies locked behind an explicit active paid booking override to protect Meta quality rating.
 - Payment confirmations on WhatsApp more than 24 hours after the customer's last message are likewise not sent (they would fail at Meta). Website and email confirmations are unaffected.
 
 ## Blocked / needs the owner
