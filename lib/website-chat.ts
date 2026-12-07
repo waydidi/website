@@ -1,9 +1,15 @@
 import { ensureReliabilityTables, reliabilityDb, rememberTelegramRoute } from "./telegram/reliability-db";
 import { env } from "cloudflare:workers";
 import { SITE_URL } from "@/lib/site";
-import { deliverToChannel } from "@/lib/channels";
-import { logActivity } from "@/lib/sales-ai/activity-log";
-import { whatsappWindowOpen } from "@/lib/sales-ai/whatsapp-rules";
+import { deliverToChannel, WhatsAppApiError } from "@/lib/channels";
+import { ensureFoundationTables, logActivity } from "@/lib/sales-ai/activity-log";
+import { whatsappWindowOpen, type ExtendedDeliveryStatus } from "@/lib/sales-ai/whatsapp-rules";
+import {
+  checkBotOutboundGuards,
+  ensureWhatsAppShieldTables,
+  recordExtendedDeliveryStatus,
+  recordWhatsAppMetaError,
+} from "@/lib/sales-ai/whatsapp-health";
 import { ASSISTANT_NAME } from "@/lib/cee/name";
 import { editCard, sendCard, sendPrivate, sendPreparedTelegram, telegramChatId as teamTelegramChatId, telegramConfigured, TelegramDeliveryError } from "@/lib/telegram/client";
 import { ensureTelegramMessages, readTelegramMessage, freezeTelegramMessage, ownsTelegramMessage, telegramMessageGuard, telegramMessageOutcome, purgeTelegramMessages, type PreparedTelegram } from "@/lib/telegram/message-store";
@@ -22,12 +28,20 @@ export type Conversation = CardConversation & {
   assigned_staff_id: string | null; assigned_telegram_user_id: string | null; last_message_at: string | null; updated_at: string;
   bot_paused?: number; bot_state?: string | null; bot_thinking_at?: string | null; channel?: string; channel_user_id?: string | null;
   bot_lock_until?: string | null; telegram_card_at?: string | null; line_reply_token?: string | null; line_reply_token_at?: string | null;
+  whatsapp_opted_out?: number; whatsapp_opted_out_at?: string | null; bot_pause_reason?: string | null;
 };
-export type ChatMessage = { id: string; sender: "visitor" | "staff"; sender_name: string | null; is_bot?: number; card_json?: string | null; body: string; created_at: string; client_id: string | null; telegram_status: string | null };
+export type ChatMessage = {
+  id: string; sender: "visitor" | "staff"; sender_name: string | null; is_bot?: number; card_json?: string | null;
+  body: string; created_at: string; client_id: string | null; telegram_status: string | null;
+  channel_message_id?: string | null;
+  delivery_status?: ExtendedDeliveryStatus | null;
+  delivery_error_code?: string | null;
+  delivery_updated_at?: string | null;
+};
 export type Staffer = { name: string; staffId?: string | null; telegramUserId?: string | null };
 
 export const STATUSES: ChatStatus[] = ["open", "pending", "closed"];
-export const MESSAGE_COLUMNS = "id,sender,is_bot,card_json,COALESCE(sender_name,CASE WHEN sender='staff' THEN 'Waydidi team' END) sender_name,body,created_at,client_id,telegram_status";
+export const MESSAGE_COLUMNS = "id,sender,is_bot,card_json,COALESCE(sender_name,CASE WHEN sender='staff' THEN 'Waydidi team' END) sender_name,body,created_at,client_id,telegram_status,channel_message_id";
 const adminUrl = (id: string) => `${SITE_URL}/admin/chat?id=${encodeURIComponent(id)}`;
 const nowIso = () => new Date().toISOString();
 
@@ -61,8 +75,55 @@ export async function createConversation(tokenHash: string, context: { customerI
 export const messagesFor = (conversationId: string, afterRowid = 0, limit = 200) =>
   db().prepare(`SELECT rowid AS seq,${MESSAGE_COLUMNS} FROM website_chat_messages WHERE conversation_id=? AND rowid>? ORDER BY rowid ${afterRowid > 0 ? "ASC" : "DESC"} LIMIT ?`).bind(conversationId, afterRowid, limit).all<ChatMessage & { seq: number }>().then((r) => afterRowid > 0 ? r.results : r.results.reverse());
 
+/** Admin inbox view: attaches latest WhatsApp delivery status/error metadata per message. */
+export async function messagesWithDeliveryFor(conversationId: string, afterRowid = 0, limit = 200) {
+  await ensureFoundationTables();
+  const rows = (
+    await db()
+      .prepare(
+        `SELECT m.rowid AS seq,
+                m.id, m.sender, m.is_bot, m.card_json,
+                COALESCE(m.sender_name, CASE WHEN m.sender='staff' THEN 'Waydidi team' END) sender_name,
+                m.body, m.created_at, m.client_id, m.telegram_status, m.channel_message_id,
+                d.status AS delivery_status,
+                d.error_code AS delivery_error_code,
+                d.updated_at AS delivery_updated_at
+         FROM website_chat_messages m
+         LEFT JOIN channel_delivery_status d ON d.channel_message_id = m.channel_message_id
+         WHERE m.conversation_id=? AND m.rowid>?
+         ORDER BY m.rowid ${afterRowid > 0 ? "ASC" : "DESC"}
+         LIMIT ?`,
+      )
+      .bind(conversationId, afterRowid, limit)
+      .all<ChatMessage & { seq: number }>()
+  ).results;
+  const ordered = afterRowid > 0 ? rows : rows.reverse();
+  return ordered.map((m) => {
+    let deliveryStatus: ExtendedDeliveryStatus | null = m.delivery_status ?? null;
+    if (!deliveryStatus && m.channel_message_id) {
+      if (m.channel_message_id === "outside_window") deliveryStatus = "outside_window";
+      else if (m.channel_message_id.startsWith("suppressed_opt_out")) deliveryStatus = "suppressed_opt_out";
+      else if (m.channel_message_id.startsWith("suppressed_circuit_breaker")) deliveryStatus = "suppressed_circuit_breaker";
+      else if (m.channel_message_id === "failed" || m.channel_message_id.startsWith("failed:")) deliveryStatus = "failed";
+      else if (m.sender === "staff") deliveryStatus = "sent";
+    }
+    return {
+      ...m,
+      channel_message_id: m.channel_message_id ?? null,
+      delivery_status: deliveryStatus,
+      delivery_error_code: m.delivery_error_code ?? null,
+      delivery_updated_at: m.delivery_updated_at ?? null,
+    };
+  });
+}
+
 /** Customer message. Saved first; Telegram delivery is attempted afterwards and never loses the message. */
-export async function addVisitorMessage(c: Conversation, body: string, clientId: string | null) {
+export async function addVisitorMessage(
+  c: Conversation,
+  body: string,
+  clientId: string | null,
+  options: { deferTelegram?: boolean } = {},
+) {
   const now = nowIso(), id = crypto.randomUUID();
   const [inserted] = await db().batch([db().prepare(`INSERT INTO website_chat_messages(id,conversation_id,sender,body,created_at,client_id,telegram_status)
     VALUES(?,?,'visitor',?,?,?,?) ON CONFLICT(conversation_id,client_id) DO NOTHING`).bind(id, c.id, body, now, clientId, "pending"),
@@ -72,11 +133,11 @@ export async function addVisitorMessage(c: Conversation, body: string, clientId:
     // A lost response can leave the saved message pending. Retrying the same client ID
     // recovers its notification as well as deduplicating the customer message.
     const saved = await db().prepare("SELECT id FROM website_chat_messages WHERE conversation_id=? AND client_id=? AND telegram_status IN ('pending','failed')").bind(c.id, clientId).first<{ id: string }>();
-    if (saved) await deliverVisitorMessage(c.id, saved.id).catch(() => undefined);
-    return { duplicate: true as const };
+    if (saved && !options.deferTelegram) await deliverVisitorMessage(c.id, saved.id).catch(() => undefined);
+    return { duplicate: true as const, pendingDeliveryMessageId: saved?.id ?? null };
   }
-  await deliverVisitorMessage(c.id, id).catch(() => undefined);
-  return { duplicate: false as const, id };
+  if (!options.deferTelegram) await deliverVisitorMessage(c.id, id).catch(() => undefined);
+  return { duplicate: false as const, id, pendingDeliveryMessageId: id };
 }
 
 /** Sends (or re-sends) one customer message to Telegram. Safe to call again for messages that failed. */
@@ -212,13 +273,14 @@ export async function addStaffMessage(conversationId: string, body: string, who:
     if (existing) { await toChannel(c, existing.id, body); return { id: existing.id }; }
   }
   if (!c.assigned_name) await assign(c.id, who, false);
+  await ensureWhatsAppShieldTables();
   const now = nowIso(), id = crypto.randomUUID();
   // Check ownership in the insert itself: assignment can change between requests.
   const [inserted] = await db().batch([db().prepare(`INSERT INTO website_chat_messages(id,conversation_id,sender,body,staff_id,created_at,sender_name,telegram_message_id,telegram_status,client_id)
     SELECT ?,?,'staff',?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM website_conversations WHERE id=? AND expires_at>? AND ((? IS NOT NULL AND assigned_staff_id=?) OR (? IS NOT NULL AND assigned_telegram_user_id=?)))
     ON CONFLICT(conversation_id,client_id) DO NOTHING`).bind(id, c.id, body, who.staffId ?? null, now, who.name, telegramMessageId ?? null, origin === "telegram" ? "sent" : null, clientId,
       c.id, now, who.staffId ?? null, who.staffId ?? null, who.telegramUserId ?? null, who.telegramUserId ?? null),
-    db().prepare("UPDATE website_conversations SET bot_paused=1,updated_at=?,last_message_at=?,status=CASE WHEN status='closed' THEN 'open' ELSE status END WHERE id=? AND EXISTS(SELECT 1 FROM website_chat_messages WHERE id=?)").bind(now, now, c.id, id),
+    db().prepare("UPDATE website_conversations SET bot_paused=1,bot_pause_reason=CASE WHEN bot_pause_reason='opted_out' THEN 'opted_out' ELSE 'staff_reply' END,updated_at=?,last_message_at=?,status=CASE WHEN status='closed' THEN 'open' ELSE status END WHERE id=? AND EXISTS(SELECT 1 FROM website_chat_messages WHERE id=?)").bind(now, now, c.id, id),
   ]) as { meta: { changes: number } }[];
   if (!inserted.meta.changes) {
     if (clientId) {
@@ -245,7 +307,12 @@ export async function addStaffMessage(conversationId: string, body: string, who:
  * Waydidi Assistant isn't paused and the chat isn't closed, so a takeover at any moment before the insert stops the reply.
  * System notices (payment received, "thanks for waiting", idle nudges) leave it off and are always sent.
  */
-export async function addBotMessage(conversationId: string, rawBody: string, card?: object | null, options: { onlyWhileNonActive?: boolean } = {}) {
+export async function addBotMessage(
+  conversationId: string,
+  rawBody: string,
+  card?: object | null,
+  options: { onlyWhileNonActive?: boolean; bypassOptOut?: boolean } = {},
+) {
   const body = plainText(rawBody);
   const c = await conversationById(conversationId);
   if (!c) return null;
@@ -260,13 +327,63 @@ export async function addBotMessage(conversationId: string, rawBody: string, car
     return null;
   }
   await db().prepare("UPDATE website_conversations SET updated_at=?,last_message_at=? WHERE id=?").bind(now, now, c.id).run();
-  await toChannel(c, id, body);
+  await toChannel(c, id, body, { isBot: true, bypassOptOut: options.bypassOptOut });
   if (website) await deliverBotMessage(c.id, id).catch(() => undefined);
   return id;
 }
 
+/**
+ * Meta Coexistence echo: owner/staff replied directly from the WhatsApp Business App.
+ * Persists the message as human staff (never re-sending to WhatsApp) and pauses the AI bot immediately.
+ */
+export async function recordCoexistenceEcho(input: { userId: string; echoId: string; text: string }) {
+  await ensureWhatsAppShieldTables();
+  const c = await conversationForChannelUser("whatsapp", input.userId);
+  if (!c) return { recorded: false as const, duplicate: false as const, conversationId: null };
+  const now = nowIso();
+  const id = crypto.randomUUID();
+  const clientId = `whatsapp:echo:${input.echoId}`.slice(0, 120);
+  const body = input.text.trim().slice(0, 2000) || "[WhatsApp Business App message]";
+  const [inserted] = (await db().batch([
+    db()
+      .prepare(
+        `INSERT INTO website_chat_messages(id,conversation_id,sender,body,created_at,sender_name,is_bot,channel_message_id,client_id,telegram_status)
+         VALUES(?,?,'staff',?,?,'WhatsApp App',0,?,?,'skipped')
+         ON CONFLICT(conversation_id,client_id) DO NOTHING`,
+      )
+      .bind(id, c.id, body, now, input.echoId, clientId),
+    db()
+      .prepare(
+        `UPDATE website_conversations
+         SET bot_paused=1,bot_pause_reason='coexistence_app_reply',bot_thinking_at=NULL,updated_at=?,last_message_at=CASE WHEN EXISTS(SELECT 1 FROM website_chat_messages WHERE id=?) THEN ? ELSE last_message_at END
+         WHERE id=?`,
+      )
+      .bind(now, id, now, c.id),
+  ])) as { meta: { changes: number } }[];
+
+  const duplicate = !inserted.meta.changes;
+  if (!duplicate) {
+    await logActivity({
+      event: "mode_change",
+      status: "ok",
+      actor: "whatsapp_app",
+      channel: "whatsapp",
+      conversationId: c.id,
+      dedupeKey: `wa-echo:${input.echoId}`,
+      summary: "Staff replied from WhatsApp Business App (coexistence echo); Waydidi Assistant paused",
+      detail: { reason: "coexistence_app_reply", echoId: input.echoId },
+    });
+  }
+  return { recorded: true as const, duplicate, conversationId: c.id };
+}
+
 /** WhatsApp/LINE copy of a reply. A failure is noted on the message, never lost on the website. */
-async function toChannel(c: Conversation, messageId: string, body: string) {
+async function toChannel(
+  c: Conversation,
+  messageId: string,
+  body: string,
+  options: { isBot?: boolean; bypassOptOut?: boolean } = {},
+) {
   if (!c.channel || c.channel === "web") return;
   const delivered = await db().prepare("SELECT channel_message_id FROM website_chat_messages WHERE id=?").bind(messageId).first<{ channel_message_id: string | null }>();
   if (delivered?.channel_message_id && delivered.channel_message_id !== "failed") return;
@@ -279,19 +396,63 @@ async function toChannel(c: Conversation, messageId: string, body: string) {
       if (row && (await db().prepare("UPDATE website_conversations SET line_reply_token=NULL WHERE id=? AND line_reply_token=?").bind(c.id, row.t).run()).meta.changes) token = row.t;
     }
     if (c.channel === "whatsapp") {
+      await ensureWhatsAppShieldTables();
       // Meta allows free-form messages only within 24 hours of the customer's latest message, checked now (at send time).
       const last = await db().prepare("SELECT MAX(created_at) at FROM website_chat_messages WHERE conversation_id=? AND sender='visitor'").bind(c.id).first<{ at: string | null }>();
       if (!whatsappWindowOpen(last?.at)) {
         await db().prepare("UPDATE website_chat_messages SET channel_message_id='outside_window' WHERE id=?").bind(messageId).run();
+        await recordExtendedDeliveryStatus("outside_window", "outside_window", "131047");
         await logActivity({ event: "send_suppressed", status: "suppressed", actor: "system", channel: "whatsapp", conversationId: c.id, dedupeKey: `outside-window:${messageId}`,
           summary: "WhatsApp message not sent: more than 24 hours since the customer's last message (an approved template is needed)" });
         return;
       }
+      if (options.isBot && !options.bypassOptOut) {
+        const guard = await checkBotOutboundGuards(c.id, c.channel_user_id, messageId);
+        if (!guard.allowed) {
+          const marker = `${guard.status}:${messageId}`;
+          await db().prepare("UPDATE website_chat_messages SET channel_message_id=? WHERE id=?").bind(marker, messageId).run();
+          await recordExtendedDeliveryStatus(marker, guard.status, guard.errorCode);
+          await logActivity({
+            event: "send_suppressed",
+            status: "suppressed",
+            actor: "system",
+            channel: "whatsapp",
+            conversationId: c.id,
+            dedupeKey: `${guard.status}:${messageId}`,
+            summary: guard.reason,
+            detail: { status: guard.status, errorCode: guard.errorCode },
+          });
+          return;
+        }
+      }
     }
     const sentId = await deliverToChannel(c.channel, c.channel_user_id, body, token);
-    await db().prepare("UPDATE website_chat_messages SET channel_message_id=COALESCE(?,'sent') WHERE id=?").bind(sentId, messageId).run();
+    const storedId = sentId ?? "sent";
+    await db().prepare("UPDATE website_chat_messages SET channel_message_id=? WHERE id=?").bind(storedId, messageId).run();
+    if (c.channel === "whatsapp" && sentId) {
+      const ts = nowIso();
+      await ensureFoundationTables();
+      await db()
+        .prepare("INSERT OR IGNORE INTO channel_delivery_status(channel_message_id,channel,status,error_code,created_at,updated_at) VALUES(?,'whatsapp','sent',NULL,?,?)")
+        .bind(sentId, ts, ts)
+        .run()
+        .catch(() => undefined);
+    }
   } catch (error) {
-    await db().prepare("UPDATE website_chat_messages SET channel_message_id='failed' WHERE id=?").bind(messageId).run();
+    if (c.channel === "whatsapp" && error instanceof WhatsAppApiError) {
+      const marker = `failed:${messageId}`;
+      await db().prepare("UPDATE website_chat_messages SET channel_message_id=? WHERE id=?").bind(marker, messageId).run();
+      await recordExtendedDeliveryStatus(marker, "failed", error.code);
+      await recordWhatsAppMetaError({
+        code: error.code,
+        channelUserId: c.channel_user_id,
+        conversationId: c.id,
+        messageId: marker,
+        source: "send",
+      }).catch(() => undefined);
+    } else {
+      await db().prepare("UPDATE website_chat_messages SET channel_message_id='failed' WHERE id=?").bind(messageId).run();
+    }
     console.error("channel delivery failed", error instanceof Error ? error.message : "unknown");
   }
 }
@@ -309,8 +470,12 @@ export const conversationForChannelUser = (channel: string, userId: string) =>
   db().prepare("SELECT * FROM website_conversations WHERE channel=? AND channel_user_id=? AND expires_at>? ORDER BY created_at DESC LIMIT 1").bind(channel, userId, nowIso()).first<Conversation>();
 
 /** Stops (or resumes) Waydidi Assistant in one conversation. */
-export async function pauseBot(conversationId: string, paused: boolean, state?: string) {
-  await db().prepare("UPDATE website_conversations SET bot_paused=?,bot_state=COALESCE(?,bot_state) WHERE id=?").bind(paused ? 1 : 0, state ?? null, conversationId).run();
+export async function pauseBot(conversationId: string, paused: boolean, state?: string, reason?: string | null) {
+  await ensureWhatsAppShieldTables();
+  await db()
+    .prepare("UPDATE website_conversations SET bot_paused=?,bot_state=COALESCE(?,bot_state),bot_pause_reason=? WHERE id=?")
+    .bind(paused ? 1 : 0, state ?? null, paused ? (reason ?? "manual") : null, conversationId)
+    .run();
 }
 
 /** The assignee's Telegram ID: set when assigned from Telegram, or linked to their admin login. */

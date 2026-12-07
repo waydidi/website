@@ -52,7 +52,7 @@ async function conversation({ channel = 'web', visitorAgoMs = 0, body = 'Hello' 
 const botMessages = async (id) => (await db.prepare('SELECT body,channel_message_id FROM website_chat_messages WHERE conversation_id=? AND is_bot=1').bind(id).all()).results;
 const activity = async (event, id) => (await db.prepare('SELECT * FROM ai_activity_log WHERE event=? AND (? IS NULL OR conversation_id=?) ORDER BY created_at').bind(event, id ?? null, id ?? null).all()).results;
 const signed = (payload) => { const raw = JSON.stringify(payload); return new Request('https://example.invalid/api/integrations/whatsapp/webhook', { method: 'POST', body: raw, headers: { 'x-hub-signature-256': 'sha256=' + createHmac('sha256', SECRET).update(raw).digest('hex') } }); };
-const envelope = (value) => ({ entry: [{ changes: [{ value }] }] });
+const envelope = (value) => ({ object: 'whatsapp_business_account', entry: [{ changes: [{ value }] }] });
 
 test('redaction removes contact details, card numbers and keys but keeps dates', () => {
   const out = redact('Mail a.b@example.com, call +66 81 234 5678, card 4242 4242 4242 4242, key sk-ant-abcdefghijklmnop, Bearer abc.def.ghi123, pickup 2026-11-24 09:00');

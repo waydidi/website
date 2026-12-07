@@ -19,7 +19,7 @@ export async function GET(request: Request) {
         lineLiff: { configured: has("LINE_LIFF_ID") },
         googleMaps: { browserKey: has("GOOGLE_MAPS_BROWSER_KEY"), serverKey: has("GOOGLE_MAPS_SERVER_KEY") },
         emailResend: { configured: has("RESEND_API_KEY") && has("BOOKING_FROM_EMAIL") },
-        whatsapp: { configured: has("WHATSAPP_ACCESS_TOKEN") && has("WHATSAPP_APP_SECRET") },
+        whatsapp: { configured: has("WHATSAPP_TOKEN") && has("WHATSAPP_PHONE_NUMBER_ID") && has("WHATSAPP_APP_SECRET") },
         telegram: { configured: has("TELEGRAM_BOT_TOKEN") && has("TELEGRAM_WEBHOOK_SECRET") },
         objectStorageR2: { bound: Boolean(vars.BUCKET), mode: vars.BUCKET ? "r2" : "d1_fallback" },
         security: {
