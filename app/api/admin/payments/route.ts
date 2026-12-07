@@ -72,5 +72,9 @@ export async function POST(request: Request) {
         if (!receipt || receipt.booking_reference !== reference || receipt.amount_minor !== input.amountMinor)
             return NextResponse.json({ error: "Cash receipt conflicts or exceeds the outstanding balance." }, { status: 409 });
     }
+    const [paidCheck] = await getDb().select({ paymentStatus: bookings.paymentStatus }).from(bookings).where(eq(bookings.reference, reference)).limit(1);
+    if (paidCheck?.paymentStatus === "paid") {
+        await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(reference, "paid", now)).catch(() => undefined);
+    }
     return NextResponse.json({ ok: true });
 }

@@ -12,7 +12,7 @@ import { REFUND_POLICY_VERSION } from "@/lib/refund-policy";
 import { toSatang } from "@/lib/money";
 import { payPageUrl } from "@/lib/stripe";
 import { NextResponse } from "next/server";
-import { storeCommission, storeDiscount, storefrontBySlug } from "@/lib/storefront";
+import { storeCommission, storeDiscount, storefrontBySlug, storeFromRequest, storeSource, storefrontTransactionStatement } from "@/lib/storefront";
 import { referralUseStatement } from "@/lib/referrals";
 import { affiliateByCode, affiliateBySlug, affiliateDiscount, affiliateLinkStatement, isSelfReferral, refFromRequest, type Affiliate } from "@/lib/affiliates";
 import { customerFromRequest } from "@/lib/customer-auth";
@@ -383,10 +383,16 @@ export async function POST(request: Request) {
     // Promo code: checked here against the real quote price; the browser's
     // preview is never trusted.
     const account = await customerFromRequest(request);
-    // Storefront QR booking: the store's special price replaces promo codes and member discounts.
-    const storefront = input.source?.startsWith("store:") ? await storefrontBySlug(input.source.slice(6)) : null;
-    if (input.source?.startsWith("store:") && !storefront) input.source = undefined;
-    if (storefront) input.promoCode = undefined;
+    // Storefront QR booking: attribute via explicit store:<slug> source OR 30-day wd_store cookie.
+    // The store's special price replaces promo codes and member discounts.
+    const explicitStoreSlug = input.source?.startsWith("store:") ? input.source.slice(6) : null;
+    const resolvedStoreSlug = explicitStoreSlug ?? storeFromRequest(request);
+    const storefront = resolvedStoreSlug ? await storefrontBySlug(resolvedStoreSlug) : null;
+    if (explicitStoreSlug && !storefront) input.source = undefined;
+    if (storefront) {
+      input.source = storeSource(storefront.slug);
+      input.promoCode = undefined;
+    }
     let storeApplied: { fare: number; percent: number; discount: number } | null = null;
     if (storefront) {
       const discount = storeDiscount(total, storefront.discountPercent);
@@ -551,12 +557,37 @@ export async function POST(request: Request) {
     }));
     if (input.source) related.push(statement(getDb().insert(bookingSources).values({ bookingReference: reference, source: input.source, createdAt: now }).onConflictDoNothing()));
     if (storefront && storeApplied) {
+      const commission = storeCommission(storeApplied.fare - storeApplied.discount, storefront.commissionPercent);
       related.push(statement(getDb().insert(bookingStorefronts).values({
         bookingReference: reference, storefrontId: storefront.id,
         fareBeforeDiscount: storeApplied.fare, discountPercent: storeApplied.percent, discount: storeApplied.discount,
-        commissionPercent: storefront.commissionPercent, commission: storeCommission(storeApplied.fare - storeApplied.discount, storefront.commissionPercent),
+        commissionPercent: storefront.commissionPercent, commission,
         cashAtStore: input.paymentMethod === "cash", createdAt: now,
       }).onConflictDoNothing()));
+      related.push(await storefrontTransactionStatement({
+        bookingReference: reference,
+        storefrontId: storefront.id,
+        storefrontSlug: storefront.slug,
+        customerName: `${input.customerName.trim()} ${input.customerSurname.trim()}`,
+        customerEmail: input.customerEmail.trim().toLowerCase(),
+        customerPhone: input.customerPhone.trim(),
+        serviceType: input.serviceType === "hourly" ? "hourly" : "transfer",
+        vehicle: selected.name,
+        pickup: hourlyData?.pickupText ?? quoteData?.pickupText ?? input.pickup.trim(),
+        dropoff: input.serviceType === "hourly" ? hourlyData?.dropoffText ?? "Flexible itinerary — hourly service" : quoteData?.dropoffText ?? input.dropoff.trim(),
+        pickupDate: input.pickupDate,
+        pickupTime: input.pickupTime,
+        fareBeforeDiscount: storeApplied.fare,
+        discountPercent: storeApplied.percent,
+        discount: storeApplied.discount,
+        totalPaid: total,
+        commissionPercent: storefront.commissionPercent,
+        commission,
+        paymentMethod: input.paymentMethod === "cash" ? "cash" : "stripe",
+        paymentStatus: input.paymentMethod === "cash" ? "cash_at_store" : "pending",
+        paidAt: null,
+        createdAt: now,
+      }));
       if (storeApplied.discount > 0) related.push(promoRedemptionStatement({
         promoId: "storefront", code: `${storefront.name} special price`, bookingReference: reference, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
         originalTotal: storeApplied.fare, discount: storeApplied.discount, finalTotal: storeApplied.fare - storeApplied.discount, createdAt: now,

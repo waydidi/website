@@ -1276,6 +1276,7 @@ export const storefronts = sqliteTable("storefronts", {
   id: text("id").primaryKey(),
   slug: text("slug").notNull(),
   name: text("name").notNull(),
+  logoUrl: text("logo_url"),
   contactName: text("contact_name"),
   phone: text("phone"),
   area: text("area"),
@@ -1299,6 +1300,40 @@ export const bookingStorefronts = sqliteTable("booking_storefronts", {
   settledAt: text("settled_at"),
   createdAt: text("created_at").notNull(),
 }, (table) => [index("idx_booking_storefronts_store").on(table.storefrontId)]);
+
+// Daily QR scan counter per co-branded storefront partner.
+export const storefrontScans = sqliteTable("storefront_scans", {
+  storefrontId: text("storefront_id").notNull(),
+  day: text("day").notNull(),
+  scans: integer("scans").notNull().default(0),
+}, (table) => [primaryKey({ columns: [table.storefrontId, table.day] })]);
+
+// Full attributed booking & payment details collected for each QR storefront transaction.
+export const storefrontTransactions = sqliteTable("storefront_transactions", {
+  bookingReference: text("booking_reference").primaryKey(),
+  storefrontId: text("storefront_id").notNull(),
+  storefrontSlug: text("storefront_slug").notNull(),
+  customerName: text("customer_name").notNull(),
+  customerEmail: text("customer_email").notNull(),
+  customerPhone: text("customer_phone").notNull(),
+  serviceType: text("service_type").notNull(),
+  vehicle: text("vehicle").notNull(),
+  pickup: text("pickup").notNull(),
+  dropoff: text("dropoff").notNull(),
+  pickupDate: text("pickup_date").notNull(),
+  pickupTime: text("pickup_time").notNull(),
+  fareBeforeDiscount: integer("fare_before_discount").notNull(),
+  discountPercent: real("discount_percent").notNull(),
+  discount: integer("discount").notNull(),
+  totalPaid: integer("total_paid").notNull(),
+  commissionPercent: real("commission_percent").notNull(),
+  commission: integer("commission").notNull(),
+  paymentMethod: text("payment_method").notNull(),
+  paymentStatus: text("payment_status").notNull().default("pending"),
+  paidAt: text("paid_at"),
+  createdAt: text("created_at").notNull(),
+  updatedAt: text("updated_at").notNull(),
+}, (table) => [index("idx_storefront_tx_store_created").on(table.storefrontId, table.createdAt)]);
 
 export const journeyLegs = sqliteTable("journey_legs", {
   id: text("id").primaryKey(), bookingReference: text("booking_reference").notNull(),

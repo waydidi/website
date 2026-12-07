@@ -54,6 +54,7 @@ export async function expireAbandonedCheckouts(now = new Date()) {
       providerEventId: `checkout-expired:${updated.reference}`,
       createdAt: nowIso,
     }).onConflictDoNothing();
+    await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(updated.reference, "cancelled")).catch(() => undefined);
   }
   return expired;
 }

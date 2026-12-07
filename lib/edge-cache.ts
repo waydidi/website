@@ -12,6 +12,7 @@ export function edgeTtl(url: URL) {
   const parsed=parseLanguagePath(url.pathname);
   if(!parsed.valid)return 0;
   url=new URL(url);url.pathname=parsed.path;
+  if (url.pathname === "/s" || url.pathname.startsWith("/s/") || url.searchParams.has("store")) return 0;
   if (/^\/transfers(?:\/[a-z0-9-]+|\/city\/[a-z0-9-]+)?$/.test(url.pathname)) return 300;
   if (/^\/(th\/|zh\/)?blog(\/|$)/.test(url.pathname) && !url.searchParams.has("preview")) return 300;
   if (url.pathname === "/api/promotions") return 60;
@@ -22,7 +23,7 @@ export function edgeTtl(url: URL) {
   return 0;
 }
 
-const SESSION_COOKIES = ["waydidi_account", "waydidi_admin_session"];
+const SESSION_COOKIES = ["waydidi_account", "waydidi_admin_session", "wd_store"];
 
 /**
  * Only a signed-out request may fill the cache. Cached pages do not depend on sign-in, but

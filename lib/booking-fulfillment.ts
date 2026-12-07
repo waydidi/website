@@ -41,6 +41,7 @@ export async function fulfillBooking(booking:Booking,paymentIntentId?:string|nul
  [booking]=await getDb().select().from(bookings).where(eq(bookings.reference,booking.reference)).limit(1);
  await observeFunnelConfirmation(booking.reference);
  await import("@/lib/trip-booking").then((m)=>m.markTripPaid(booking.reference,publicSiteUrl(env.WAYDIDI_PUBLIC_URL))).catch(()=>console.error("smart trip close failed"));
+ if(booking.paymentStatus==="paid") await import("@/lib/storefront").then((m)=>m.syncStorefrontTransactionPayment(booking.reference,"paid",now)).catch(()=>undefined);
  await import("@/lib/telegram/bookings").then((m)=>m.notifyBookingTelegram(booking.reference)).catch(()=>console.error("telegram booking card failed"));
  if(env.BOOKING_BACKGROUND_DELIVERY!=="1")await deliverBooking(booking);
  const [fresh]=await getDb().select().from(bookings).where(eq(bookings.reference,booking.reference)).limit(1);
