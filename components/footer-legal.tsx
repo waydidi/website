@@ -1,5 +1,6 @@
 import Image from "next/image";
 import type { Locale } from "@/lib/i18n";
+import { PrivacyChoices } from "@/components/privacy-choices";
 
 // Add the Thai company registration / TAT licence numbers here once issued;
 // each non-empty entry is appended to the copyright line.
@@ -108,6 +109,10 @@ export function FooterLegal(props: { locale?: Locale }) {
           </li>
         ))}
       </ul>
+
+      <div className="mt-5 flex justify-center text-sm text-white/95">
+        <PrivacyChoices />
+      </div>
     </div>
   );
 }

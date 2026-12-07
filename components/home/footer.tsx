@@ -4,7 +4,6 @@ import { WaydidiWordmark } from "@/components/waydidi-logo";
 import { FooterLanguageBar } from "@/components/footer-language-bar";
 import { FooterLegal } from "@/components/footer-legal";
 import { FooterSupportRow } from "@/components/footer-support-row";
-import { PrivacyChoices } from "@/components/privacy-choices";
 import { FooterLinkGroup as FooterLinks } from "@/components/footer-link-group";
 import { getMessages, translate, type Locale, type MessageKey } from "@/lib/i18n";
 
@@ -137,9 +136,6 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
             <Link href="/luggage-policy" className="transition hover:text-white hover:underline">
               {t("footer.luggagePolicy")}
             </Link>
-          </div>
-          <div className="mt-4 text-white/95">
-            <PrivacyChoices />
           </div>
           <FooterLegal locale={locale} />
         </div>
