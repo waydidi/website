@@ -4,7 +4,7 @@ import { SITE_URL } from "@/lib/site";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowLeft, ArrowUp, Bold, ChevronDown, CircleHelp, Link2, Heading2, ImagePlus, Lightbulb, List, Pilcrow, Plus, Ticket, Trash2, Upload, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUp, Bold, ChevronDown, CircleHelp, Link2, Heading2, ImagePlus, Lightbulb, List, Pilcrow, Plus, Quote, Ticket, Trash2, Upload, X } from "lucide-react";
 import { BlogCover } from "@/components/blog/blog-cover";
 import { categoryLabel, COVER_TONES, type BlogBlock, type BlogPost, type CoverTone } from "@/lib/blog-posts";
 import type { EditorPost } from "./editor-types";
@@ -57,11 +57,12 @@ const BLOCK_TYPES: { type: BlogBlock["type"]; label: string; icon: typeof Pilcro
   { type: "heading", label: "Heading", icon: Heading2, hint: "Section title" },
   { type: "list", label: "List", icon: List, hint: "Checklist with ticks" },
   { type: "tip", label: "Tip box", icon: Lightbulb, hint: "Green highlighted tip" },
+  { type: "quote", label: "Pull quote", icon: Quote, hint: "Highlighted editorial quote" },
   { type: "image", label: "Image", icon: ImagePlus, hint: "Upload a photo" },
   { type: "faq", label: "FAQ", icon: CircleHelp, hint: "Questions & answers (shows in Google)" },
   { type: "booking", label: "Booking card", icon: Ticket, hint: "“See prices” for the post's route" },
 ];
-const newBlock = (type: BlogBlock["type"]): BlogBlock => type === "list" ? { type, items: [""] } : type === "image" ? { type, src: "", alt: "" } : type === "booking" ? { type } : type === "faq" ? { type, items: [{ q: "", a: "" }] } : { type, text: "" };
+const newBlock = (type: BlogBlock["type"]): BlogBlock => type === "list" ? { type, items: [""] } : type === "image" ? { type, src: "", alt: "" } : type === "booking" ? { type } : type === "faq" ? { type, items: [{ q: "", a: "" }] } : type === "quote" ? { type, text: "", attribution: "" } : { type, text: "" };
 
 const slugify = (v: string) => v.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90);
 const toLocal = (iso: string | null) => (iso ? new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString().slice(0, 16) : "");
@@ -169,6 +170,10 @@ export function PostEditor({ initial, knownCategories }: { initial: EditorPost; 
               {block.type === "paragraph" && <MarkupTextarea rows={3} value={block.text} onChange={(text) => setBlock(i, { ...block, text })} placeholder="Start writing…" className="w-full resize-y bg-transparent text-[16px] leading-7 outline-none placeholder:text-slate-300" />}
               {block.type === "heading" && <input value={block.text} onChange={(e) => setBlock(i, { ...block, text: e.target.value })} placeholder="Heading" className="w-full bg-transparent text-[22px] font-bold outline-none placeholder:text-slate-300" />}
               {block.type === "tip" && <MarkupTextarea rows={2} value={block.text} onChange={(text) => setBlock(i, { ...block, text })} placeholder="A helpful tip for travellers" className="w-full resize-y rounded-xl bg-[#EEF9F2] p-3 text-[15px] leading-6 text-[#17563A] outline-none placeholder:text-emerald-700/40" />}
+              {block.type === "quote" && <div className="space-y-2 border-l-[3px] border-brand pl-4">
+                <MarkupTextarea rows={2} value={block.text} onChange={(text) => setBlock(i, { ...block, text })} placeholder="Editorial pull-quote text…" className="w-full resize-y bg-transparent text-[17px] font-semibold leading-6 text-slate-900 outline-none placeholder:text-slate-300" />
+                <input value={block.attribution ?? ""} onChange={(e) => setBlock(i, { ...block, attribution: e.target.value })} maxLength={120} placeholder="Attribution (optional, e.g. Waydidi Travel Desk)" className="w-full border-t border-slate-100 bg-transparent pt-2 text-[14px] text-slate-600 outline-none placeholder:text-slate-300" />
+              </div>}
               {block.type === "list" && <div className="grid gap-2">
                 {block.items.map((item, j) => <div key={j} className="flex items-center gap-2"><span className="text-brand">✓</span><input value={item} onChange={(e) => setBlock(i, { ...block, items: block.items.map((x, k) => (k === j ? e.target.value : x)) })} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setBlock(i, { ...block, items: [...block.items.slice(0, j + 1), "", ...block.items.slice(j + 1)] }); } }} placeholder="List item" className="w-full border-b border-slate-100 bg-transparent py-1 text-[16px] outline-none" /><button type="button" onClick={() => setBlock(i, { ...block, items: block.items.filter((_, k) => k !== j) })} aria-label="Remove item" className="text-slate-300 hover:text-red-500"><X size={15} /></button></div>)}
                 <button type="button" onClick={() => setBlock(i, { ...block, items: [...block.items, ""] })} className="w-fit text-sm font-semibold text-brand-darker">+ Add item</button>
@@ -201,10 +206,17 @@ export function PostEditor({ initial, knownCategories }: { initial: EditorPost; 
           <div className="mt-3 flex gap-2"><input value={newCategory} onChange={(e) => setNewCategory(e.target.value)} placeholder="New category" className={input} /><button type="button" onClick={() => { const c = newCategory.trim(); if (!c) return; setCategories((all) => all.includes(c) ? all : [...all, c]); set("categories", post.categories.includes(c) ? post.categories : [...post.categories, c]); setNewCategory(""); }} className="shrink-0 rounded-xl bg-slate-100 px-3 text-sm font-bold">Add</button></div>
         </Panel>
         <Panel title="Featured image">
-          {post.featuredImage ? <div><img src={post.featuredImage} alt="" className="aspect-video w-full rounded-xl object-cover" /><div className="mt-2 flex gap-3 text-sm font-semibold"><button onClick={() => featuredInput.current?.click()} className="text-brand-darker">Replace</button><button onClick={() => set("featuredImage", null)} className="text-red-600">Remove</button></div></div>
-            : <button type="button" onClick={() => featuredInput.current?.click()} className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-500 hover:border-brand hover:text-brand-darker"><Upload size={20} />Set featured image</button>}
+          {post.featuredImage ? (
+            <div>
+              {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of uploaded featured image */}
+              <img src={post.featuredImage} alt="" className="aspect-video w-full rounded-xl object-cover" />
+              <div className="mt-2 flex gap-3 text-sm font-semibold"><button onClick={() => featuredInput.current?.click()} className="text-brand-darker">Replace</button><button onClick={() => set("featuredImage", null)} className="text-red-600">Remove</button></div>
+            </div>
+          ) : (
+            <button type="button" onClick={() => featuredInput.current?.click()} className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-500 hover:border-brand hover:text-brand-darker"><Upload size={20} />Set featured image</button>
+          )}
           <input ref={featuredInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; try { set("featuredImage", await uploadImage(file)); } catch (err) { setMessage({ tone: "error", text: (err as Error).message }); } }} />
-          <p className="mt-2 text-xs text-slate-500">Shown on the right half of the cover. JPG, PNG or WebP, up to 5 MB.</p>
+          <p className="mt-2 text-xs text-slate-500">Shown full-bleed on guide cards and the article hero. JPG, PNG or WebP, up to 5 MB.</p>
         </Panel>
         <Panel title="Cover design">
           <BlogCover post={previewPost} size="medium" />
@@ -246,7 +258,14 @@ function ImageBlock({ block, onChange }: { block: Extract<BlogBlock, { type: "im
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return <div>
-    {block.src ? <img src={block.src} alt={block.alt} className="w-full rounded-xl object-cover" /> : <button type="button" disabled={busy} onClick={() => ref.current?.click()} className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-500 hover:border-brand"><Upload size={20} />{busy ? "Uploading…" : "Upload image"}</button>}
+    {block.src ? (
+      <>
+        {/* eslint-disable-next-line @next/next/no-img-element -- admin preview of uploaded article image */}
+        <img src={block.src} alt={block.alt} className="w-full rounded-xl object-cover" />
+      </>
+    ) : (
+      <button type="button" disabled={busy} onClick={() => ref.current?.click()} className="flex aspect-video w-full flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 text-sm font-semibold text-slate-500 hover:border-brand"><Upload size={20} />{busy ? "Uploading…" : "Upload image"}</button>
+    )}
     <input ref={ref} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={async (e) => { const file = e.target.files?.[0]; e.target.value = ""; if (!file) return; setBusy(true); setError(""); try { onChange({ ...block, src: await uploadImage(file) }); } catch (err) { setError((err as Error).message); } finally { setBusy(false); } }} />
     {error && <p className="mt-1 text-sm font-semibold text-red-600">{error}</p>}
     <div className="mt-2 grid gap-2 sm:grid-cols-2">

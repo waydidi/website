@@ -8,8 +8,24 @@ export type SeoInput = {
 export type SeoCheck = { id: string; label: string; status: "good" | "warn" | "bad"; hint: string };
 
 const strip = (t: string) => t.replace(/\*\*([^*]+)\*\*/g, "$1").replace(/\[([^\]]+)\]\([^)]+\)/g, "$1");
-const blockText = (b: BlogBlock) => b.type === "paragraph" || b.type === "tip" || b.type === "heading" ? b.text : b.type === "list" ? b.items.join(" ") : b.type === "faq" ? b.items.map((f) => `${f.q} ${f.a}`).join(" ") : "";
-const rawText = (b: BlogBlock) => b.type === "paragraph" || b.type === "tip" ? b.text : b.type === "list" ? b.items.join(" ") : b.type === "faq" ? b.items.map((f) => f.a).join(" ") : "";
+const blockText = (b: BlogBlock) =>
+  b.type === "paragraph" || b.type === "tip" || b.type === "heading"
+    ? b.text
+    : b.type === "quote"
+      ? [b.text, b.attribution ?? ""].filter(Boolean).join(" ")
+      : b.type === "list"
+        ? b.items.join(" ")
+        : b.type === "faq"
+          ? b.items.map((f) => `${f.q} ${f.a}`).join(" ")
+          : "";
+const rawText = (b: BlogBlock) =>
+  b.type === "paragraph" || b.type === "tip" || b.type === "quote"
+    ? b.text
+    : b.type === "list"
+      ? b.items.join(" ")
+      : b.type === "faq"
+        ? b.items.map((f) => f.a).join(" ")
+        : "";
 
 export function seoChecks(p: SeoInput): SeoCheck[] {
   const checks: SeoCheck[] = [];
@@ -18,7 +34,7 @@ export function seoChecks(p: SeoInput): SeoCheck[] {
   const description = p.seoDescription || p.excerpt;
   const words = strip(p.blocks.map(blockText).join(" ")).split(/\s+/).filter(Boolean).length;
   const keyword = p.focusKeyword.trim().toLowerCase();
-  const firstParagraph = p.blocks.find((b) => b.type === "paragraph") as { text: string } | undefined;
+  const firstParagraph = (p.blocks.find((b) => b.type === "paragraph") ?? p.blocks.find((b) => b.type === "quote")) as { text: string } | undefined;
 
   if (keyword) {
     const has = (text: string) => text.toLowerCase().includes(keyword);

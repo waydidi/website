@@ -2,7 +2,7 @@ import { and, desc, eq, like, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "@/db";
 import { blogPosts, blogSlugHistory, bookingSources } from "@/db/schema";
-import { BLOG_POSTS, categoryLabel, COVER_TONES, postBlocks, type BlogBlock, type BlogPost } from "./blog-posts";
+import { BLOG_POSTS, categoryLabel, COVER_TONES, isSafeBlogImageUrl, postBlocks, type BlogBlock, type BlogPost } from "./blog-posts";
 
 type Row = typeof blogPosts.$inferSelect;
 
@@ -12,6 +12,10 @@ const parse = <T,>(json: string | null | undefined, fallback: T): T => {
 
 export function rowToPost(row: Row): BlogPost & { id: string; status: string } {
   const cover = parse<Partial<BlogPost["cover"]>>(row.coverJson, {});
+  const safePhoto = isSafeBlogImageUrl(row.featuredImage) ? row.featuredImage : undefined;
+  const blocks = parse<BlogBlock[]>(row.blocksJson, []).map((b) =>
+    b.type === "image" && b.src && !isSafeBlogImageUrl(b.src) ? { ...b, src: "" } : b,
+  );
   return {
     id: row.id,
     status: row.status,
@@ -24,9 +28,9 @@ export function rowToPost(row: Row): BlogPost & { id: string; status: string } {
     featured: row.featured,
     popular: row.popularRank ?? undefined,
     focusKeyword: (cover as { focusKeyword?: string }).focusKeyword || undefined,
-    cover: { headline: cover.headline || row.title, tone: COVER_TONES.includes(cover.tone as never) ? cover.tone! : "orange", photo: row.featuredImage ?? undefined },
+    cover: { headline: cover.headline || row.title, tone: COVER_TONES.includes(cover.tone as never) ? cover.tone! : "orange", photo: safePhoto },
     route: parse<BlogPost["route"] | null>(row.routeJson, null) ?? undefined,
-    blocks: parse<BlogBlock[]>(row.blocksJson, []),
+    blocks,
     seoTitle: row.seoTitle,
     seoDescription: row.seoDescription,
     author: row.author,
@@ -91,12 +95,18 @@ export async function adminPost(id: string) {
 
 export const slugify = (value: string) => value.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 90);
 
+const optionalSafeImageUrl = z
+  .string()
+  .max(500)
+  .refine((value) => value === "" || isSafeBlogImageUrl(value), "Use a relative / path or https:// image URL.");
+
 const block = z.discriminatedUnion("type", [
   z.object({ type: z.literal("paragraph"), text: z.string().max(5000) }),
   z.object({ type: z.literal("heading"), text: z.string().max(200) }),
   z.object({ type: z.literal("list"), items: z.array(z.string().max(500)).max(30) }),
   z.object({ type: z.literal("tip"), text: z.string().max(1000) }),
-  z.object({ type: z.literal("image"), src: z.string().max(500), alt: z.string().max(200), caption: z.string().max(300).optional() }),
+  z.object({ type: z.literal("quote"), text: z.string().trim().min(1).max(2000), attribution: z.string().trim().max(160).optional() }),
+  z.object({ type: z.literal("image"), src: optionalSafeImageUrl, alt: z.string().max(200), caption: z.string().max(300).optional() }),
   z.object({ type: z.literal("faq"), items: z.array(z.object({ q: z.string().max(300), a: z.string().max(2000) })).max(20) }),
   z.object({ type: z.literal("booking") }),
 ]);
@@ -111,7 +121,7 @@ export const postInputSchema = z.object({
   categories: z.array(z.string().trim().min(1).max(40)).max(8).default([]),
   featured: z.boolean().default(false),
   popularRank: z.number().int().min(1).max(20).nullable().optional(),
-  featuredImage: z.string().max(500).nullable().optional(),
+  featuredImage: optionalSafeImageUrl.nullable().optional(),
   cover: z.object({ headline: z.string().max(80).default(""), tone: z.enum(COVER_TONES), focusKeyword: z.string().trim().max(80).optional() }),
   route: z.object({ pickup: z.string().trim().min(2).max(120), dropoff: z.string().trim().max(120), label: z.string().trim().max(120), service: z.enum(["transfer", "hourly"]).optional() }).nullable().optional(),
   blocks: z.array(block).max(200),
