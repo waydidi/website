@@ -216,11 +216,11 @@ test("Step 1 hides Additional service and add-on lines when no vehicle is select
   assert.match(resultsSrc, /const extrasCount = seats \+ \(exchange \? 1 : 0\) \+ \(ferryAvailable \? ferry : 0\);/);
 });
 
-test("homepage hero uses full-viewport minus 10px bottom height and high-res WebP assets (>=2000px Transfer / >=2400px Hourly desktop, >=1200px mobile)", async () => {
+test("homepage hero uses full-viewport minus 30px bottom height and high-res WebP assets (>=2000px Transfer / >=2400px Hourly desktop, >=1200px mobile)", async () => {
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
   assert.match(flowSrc, /data-hero-fullpage=\{stage === "search" && !hero \? "true" : undefined\}/);
-  assert.match(flowSrc, /flex min-h-\[calc\(100svh-10px\)\] min-h-\[calc\(100dvh-10px\)\] flex-col overflow-hidden/);
-  assert.match(flowSrc, /flex flex-1 flex-col justify-center pb-\[46px\] pt-\[94px\] md:pb-\[54px\] md:pt-\[120px\] lg:pb-\[70px\]/);
+  assert.match(flowSrc, /flex min-h-\[calc\(100svh-30px\)\] min-h-\[calc\(100dvh-30px\)\] flex-col overflow-hidden/);
+  assert.match(flowSrc, /flex flex-1 flex-col justify-center pb-\[26px\] pt-\[94px\] md:pb-\[34px\] md:pt-\[120px\] lg:pb-\[50px\]/);
   assert.match(flowSrc, /src="\/hero-home\.webp"[\s\S]*width=\{2000\}[\s\S]*height=\{1334\}[\s\S]*fetchPriority="high"/);
   assert.match(flowSrc, /src="\/hero-hourly\.webp"[\s\S]*width=\{2560\}[\s\S]*height=\{1429\}/);
 
