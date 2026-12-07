@@ -1902,5 +1902,53 @@
   "footer.careers": {
     "text": "ร่วมงานกับเรา",
     "status": "machine"
+  },
+  "footer.companyName": {
+    "text": "WAYDIDI TRAVEL",
+    "status": "machine"
+  },
+  "footer.companyLocation": {
+    "text": "กรุงเทพมหานคร ประเทศไทย",
+    "status": "machine"
+  },
+  "footer.companySubtitle": {
+    "text": "บริการรถรับส่งส่วนตัวทั่วประเทศไทย",
+    "status": "machine"
+  },
+  "footer.needHelp": {
+    "text": "ต้องการความช่วยเหลือ?",
+    "status": "machine"
+  },
+  "footer.chatWithSupport": {
+    "text": "แชทกับทีมงาน",
+    "status": "machine"
+  },
+  "footer.online": {
+    "text": "ออนไลน์",
+    "status": "machine"
+  },
+  "footer.tripCardTitle": {
+    "text": "จัดการทริปของคุณได้ทุกเวลา",
+    "status": "machine"
+  },
+  "footer.tripCardSubtitle": {
+    "text": "ช่วยเหลือทันทีผ่าน WhatsApp และจัดการการจองแบบเรียลไทม์ทั่วไทย",
+    "status": "machine"
+  },
+  "footer.whatsappSupport": {
+    "text": "ติดต่อผ่าน WhatsApp",
+    "status": "machine"
+  },
+  "footer.manageBookingCta": {
+    "text": "จัดการการจอง",
+    "status": "machine"
+  },
+  "footer.safetyStandards": {
+    "text": "มาตรฐานความปลอดภัยและคนขับ",
+    "status": "machine"
+  },
+  "footer.languageLabel": {
+    "text": "เลือกภาษา",
+    "status": "machine"
   }
 }
