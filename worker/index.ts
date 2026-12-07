@@ -34,6 +34,7 @@ export class NonChat extends DurableObject {
 interface Env {
   ASSETS?: { fetch(request: Request): Promise<Response> };
   DB: SecurityDatabase; // D1 binding; queries go through getDb() in db/index.ts
+  AERODATABOX_KEY?: string;
   IMAGES?: {
     input(stream: ReadableStream): {
       transform(options: Record<string, unknown>): {
@@ -246,6 +247,16 @@ const worker = {
     // Every 5 minutes: journeys whose Stand by, Pick up and Drop photos are all in but not yet completed.
     ctx.waitUntil(import("../lib/evidence-auto-complete").then(m=>m.completeFilledJourneys()).catch((e)=>console.error("Evidence auto-complete sweep failed", e)));
     ctx.waitUntil(import("../lib/booking-bin").then(m=>m.purgeExpiredBookings()).catch(()=>console.error("Booking archive sweep failed")));
+    // Every 5 minutes: live AeroDataBox flight tracking sweep for confirmed airport pickups within 12h.
+    ctx.waitUntil(
+      import("../lib/modules/flight-tracking/aerodatabox")
+        .then((m) =>
+          m.sweepUpcomingFlights(_env as unknown as Record<string, unknown>, {
+            scheduledAt: new Date(controller.scheduledTime),
+          }),
+        )
+        .catch((e) => console.error("Flight tracking sweep failed", e instanceof Error ? e.message : "unknown")),
+    );
     ctx.waitUntil(runOperationsAutomation(new Date(controller.scheduledTime)));
   },
 };

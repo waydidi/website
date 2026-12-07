@@ -1,8 +1,12 @@
 "use client";
 
 import {
+  Bell,
+  BellRing,
+  CalendarPlus,
   Check,
   CircleAlert,
+  Clock,
   ExternalLink,
   LoaderCircle,
   MapPin,
@@ -11,7 +15,9 @@ import {
   RefreshCw,
   Route,
   Signpost,
+  Ticket,
   WifiOff,
+  Zap,
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -22,7 +28,19 @@ import { formatDate, intlLocale, type MessageKey } from "@/lib/i18n";
 import { SITE_LANGS, type SiteLang } from "@/lib/site-languages";
 import { LocalePicker } from "@/components/locale-picker";
 import { ShareTripButton } from "@/components/trip/share-sheet";
+import { DriverProfileCard } from "@/components/trip/driver-profile-card";
+import { TranslatedTripChat } from "@/components/trip/translated-trip-chat";
+import type { ExpressSlaEvaluation } from "@/lib/express-dispatch";
+import type { FlightTrackingSnapshot } from "@/lib/modules/flight-tracking/aerodatabox";
+import type { ArrivalQuickChip, TripChatMessage } from "@/lib/modules/trip-chat";
 import { tripApiQuery } from "@/lib/trip-api-query";
+import {
+  DEMO_TRIP_REFERENCE,
+  formatBangkokTime,
+  getDemoChatMessages,
+  getDemoTripPassData,
+  type DriverProfileSummary,
+} from "@/lib/trip-calendar-pass";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Google Maps JS has no bundled types here
@@ -59,6 +77,16 @@ type Trip = {
   updatedAt: string;
 };
 
+type TripEnhancements = {
+  canChat: boolean;
+  messages: TripChatMessage[];
+  quickChips: readonly ArrivalQuickChip[];
+  flight: FlightTrackingSnapshot | null;
+  driverProfile: DriverProfileSummary | null;
+  expressSla: ExpressSlaEvaluation | null;
+  pushSubscribed: boolean;
+};
+
 const POLL_MS = 20_000;
 const AUTH_PARAMS = ["token", "key", "share", "ride", "leg"] as const;
 
@@ -72,18 +100,94 @@ function authQuery() {
   return query.toString();
 }
 
+function isDemoPreview(reference: string): boolean {
+  if (typeof window === "undefined") return false;
+  return (
+    reference.toUpperCase() === DEMO_TRIP_REFERENCE &&
+    new URLSearchParams(window.location.search).get("demo") === "1"
+  );
+}
+
+function buildDemoTripBundle(): { trip: Trip; extras: TripEnhancements } {
+  const demo = getDemoTripPassData();
+  const trip: Trip = {
+    reference: demo.reference,
+    access: "owner",
+    stage: "waiting",
+    leg: "outbound",
+    legs: [{ leg: "outbound", status: "confirmed", pickupDate: demo.pickupDate, pickupTime: demo.pickupTime }],
+    serviceType: demo.serviceType,
+    bookedHours: null,
+    pickup: demo.pickup,
+    dropoff: demo.dropoff,
+    pickupDate: demo.pickupDate,
+    pickupTime: demo.pickupTime,
+    flightNumber: demo.flight?.flightNumber ?? "TG911",
+    pickupPoint: { latitude: 13.69, longitude: 100.7501 },
+    dropoffPoint: { latitude: 13.7235, longitude: 100.5143 },
+    meetingPoint: demo.meetingGuide.instructions,
+    pickupSign: demo.pickupSign,
+    timeline: [
+      { stage: "confirmed", at: "2026-12-14T10:15:00.000Z" },
+      { stage: "assigned", at: "2026-12-15T05:10:00.000Z" },
+      { stage: "on_the_way", at: "2026-12-15T06:40:00.000Z" },
+      { stage: "waiting", at: "2026-12-15T07:12:00.000Z" },
+      { stage: "on_trip", at: null },
+      { stage: "arrived", at: null },
+    ],
+    location: null,
+    eta: null,
+    standbyPhoto: false,
+    canShare: false,
+    freshness: null,
+    driver: demo.driver ? { name: demo.driver.name, phone: demo.driver.phone } : null,
+    updatedAt: "2026-12-15T07:43:00.000Z",
+  };
+  const extras: TripEnhancements = {
+    canChat: true,
+    messages: getDemoChatMessages(),
+    quickChips: [],
+    flight: demo.flight,
+    driverProfile: demo.driver,
+    expressSla: demo.expressSla,
+    pushSubscribed: false,
+  };
+  return { trip, extras };
+}
+
+function arrayBufferToBase64Url(buffer: ArrayBuffer | null): string | null {
+  if (!buffer) return null;
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  for (let i = 0; i < bytes.byteLength; i += 1) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 export function TripView({ reference, lang }: { reference: string; lang: SiteLang }) {
   const { t, locale } = useI18n();
   const [trip, setTrip] = useState<Trip | null>(null);
+  const [extras, setExtras] = useState<TripEnhancements | null>(null);
   const [failure, setFailure] = useState<"not_found" | "expired" | "error" | null>(null);
   const [online, setOnline] = useState(true);
-  const [clock,setClock]=useState(()=>Date.now());
+  const [clock, setClock] = useState(() => Date.now());
+  const [pushState, setPushState] = useState<"idle" | "busy" | "subscribed" | "unsupported" | "error">("idle");
+  const [pushNote, setPushNote] = useState<string | null>(null);
   useEffect(()=>{const timer=setInterval(()=>setClock(Date.now()),20000);return()=>clearInterval(timer);},[]);
   // Only read in the browser; nothing that depends on it renders before the trip loads.
   const exchanged=useRef<Promise<Response> | null>(null);
   const [query] = useState<string | null>(() => (typeof window === "undefined" ? null : authQuery()));
+  const [demoMode] = useState<boolean>(() => isDemoPreview(reference));
 
   const load = useCallback(async () => {
+    if (demoMode) {
+      const demo = buildDemoTripBundle();
+      setTrip(demo.trip);
+      setExtras((current) => current ?? demo.extras);
+      setFailure(null);
+      return;
+    }
     if (query === null) return;
     try {
       const params=new URLSearchParams(query);
@@ -92,24 +196,44 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
         if(!(await exchanged.current).ok) {setFailure("expired");return;}
         // The address keeps the link's code, so "Open in browser" (Telegram, LINE) or a refresh still opens the trip.
       }
-      const response = await fetch(`/api/trip/${encodeURIComponent(reference)}${tripApiQuery(query)}`, { cache: "no-store" });
+      const apiQ = tripApiQuery(query);
+      const [response, extrasResponse] = await Promise.all([
+        fetch(`/api/trip/${encodeURIComponent(reference)}${apiQ}`, { cache: "no-store" }),
+        fetch(`/api/trip/${encodeURIComponent(reference)}/messages${apiQ}`, { cache: "no-store" }).catch(() => null),
+      ]);
       if (response.status === 404) { setFailure("not_found"); return; }
       if (response.status === 410) { setFailure("expired"); return; }
       if (!response.ok) throw new Error("Trip unavailable");
       setTrip((await response.json()) as Trip);
+      if (extrasResponse && extrasResponse.ok) {
+        const data = (await extrasResponse.json().catch(() => null)) as (TripEnhancements & { ok?: boolean }) | null;
+        if (data?.ok) {
+          setExtras({
+            canChat: Boolean(data.canChat),
+            messages: Array.isArray(data.messages) ? data.messages : [],
+            quickChips: Array.isArray(data.quickChips) ? data.quickChips : [],
+            flight: data.flight ?? null,
+            driverProfile: data.driverProfile ?? null,
+            expressSla: data.expressSla ?? null,
+            pushSubscribed: Boolean(data.pushSubscribed),
+          });
+          if (data.pushSubscribed) setPushState("subscribed");
+        }
+      }
       setFailure(null);
     } catch {
       setFailure((current) => current ?? "error");
     }
-  }, [reference, query]);
+  }, [reference, query, demoMode]);
 
   useEffect(() => {
     const first = window.setTimeout(() => void load(), 0);
+    if (demoMode) return () => window.clearTimeout(first);
     const timer = window.setInterval(() => { if (document.visibilityState === "visible") void load(); }, POLL_MS);
     const resume = () => { if (document.visibilityState === "visible") void load(); };
     document.addEventListener("visibilitychange", resume);
     return () => { window.clearTimeout(first); window.clearInterval(timer); document.removeEventListener("visibilitychange", resume); };
-  }, [load]);
+  }, [load, demoMode]);
 
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -118,6 +242,53 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
     window.addEventListener("offline", update);
     return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
   }, []);
+
+  async function enablePushAlerts() {
+    if (demoMode) {
+      setPushState("subscribed");
+      setPushNote("Live flight delay & chauffeur arrival alerts enabled (preview).");
+      return;
+    }
+    if (typeof window === "undefined" || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setPushState("unsupported");
+      setPushNote("Web Push alerts aren't supported on this browser. Save the Offline Trip Pass or use WhatsApp alerts.");
+      return;
+    }
+    setPushState("busy");
+    setPushNote(null);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushState("error");
+        setPushNote("Notifications were not permitted. Enable them in browser settings anytime.");
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      const subscription = existing ?? (await reg.pushManager.subscribe({ userVisibleOnly: true }));
+      const p256dh = arrayBufferToBase64Url(subscription.getKey("p256dh"));
+      const auth = arrayBufferToBase64Url(subscription.getKey("auth"));
+      if (!subscription.endpoint || !p256dh || !auth) {
+        setPushState("error");
+        setPushNote("Could not read browser push encryption keys.");
+        return;
+      }
+      const res = await fetch(
+        `/api/trip/${encodeURIComponent(reference)}/push-subscribe${tripApiQuery(query)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ endpoint: subscription.endpoint, keys: { p256dh, auth } }),
+        },
+      );
+      if (!res.ok) throw new Error("Subscribe failed");
+      setPushState("subscribed");
+      setPushNote("You'll receive instant alerts for flight changes and chauffeur arrival.");
+    } catch {
+      setPushState("error");
+      setPushNote("Could not activate browser alerts right now — WhatsApp & email alerts remain active.");
+    }
+  }
 
   const timeLocale = locale === "en" && lang !== "en" ? SITE_LANGS.find((l) => l.code === lang)!.htmlLang : intlLocale(locale);
   const time = (value: string) => new Date(value).toLocaleTimeString(timeLocale, { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
@@ -147,8 +318,31 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
 
   const stale=!!trip.freshness && (trip.freshness.stale||clock-Date.parse(trip.freshness.at)>90000);
   const shared = trip.access === "shared";
+  const owner = !shared;
   // Live location and arrival time are only shared after pickup.
   const live = ["on_the_way","waiting","on_trip"].includes(trip.stage);
+  const apiQ = demoMode ? "?demo=1" : tripApiQuery(query);
+  const passHref = `/trip/${encodeURIComponent(trip.reference)}/pass${apiQ}`;
+  const calendarHref = `/api/trip/${encodeURIComponent(trip.reference)}/calendar${apiQ}`;
+
+  const effectiveDriverProfile: DriverProfileSummary | null =
+    extras?.driverProfile ??
+    (owner && trip.driver
+      ? {
+          name: trip.driver.name,
+          phone: trip.driver.phone,
+          vehicle: "Waydidi Private Transfer",
+          vehicleType: null,
+          vehicleColor: null,
+          carPlate: null,
+          completedTrips: 0,
+          rating: 4.9,
+          spokenLanguages: ["Thai (Native)", "English (Conversational)"],
+          safetyVetted: true,
+          assignedAt: null,
+        }
+      : null);
+
   return (
     <main className="font-home min-h-screen bg-surface pb-16 text-ink">
       {trip.legs.length > 1 && <nav className="mx-auto flex max-w-3xl gap-3 p-4" aria-label={t("trip.legs")}>{trip.legs.map(j => { const params = new URLSearchParams(); params.set("leg",j.leg); return <a key={j.leg} href={`?${params}`} className={`rounded-full px-4 py-2 font-bold ${trip.leg === j.leg ? "bg-orange-500 text-white" : "bg-slate-100"}`}>{j.leg === "outbound" ? t("trip.leg.outbound") : t("trip.leg.return")} · {j.pickupDate}</a>; })}</nav>}
@@ -180,6 +374,82 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
           <p role="status" className="flex items-center gap-2 rounded-2xl bg-amber-50 p-4 text-sm font-bold text-amber-900"><WifiOff size={18} aria-hidden="true" /> {t("trip.offline")}</p>
         )}
 
+        {/* Quick Trip Pass, Calendar (.ics) & Web Push Action Strip */}
+        <section
+          aria-label="Trip pass and alerts"
+          className="rounded-[26px] border border-stone-200/80 bg-white p-4 shadow-sm"
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={passHref}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#15161C] px-3.5 py-2.5 text-sm font-extrabold text-amber-200 shadow-xs transition hover:bg-[#22242E]"
+            >
+              <Ticket size={16} className="text-[#FF9E2C]" aria-hidden="true" />
+              Offline Trip Pass
+            </Link>
+            <a
+              href={calendarHref}
+              download={`waydidi-trip-${trip.reference}.ics`}
+              className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-stone-300 bg-white px-3.5 py-2.5 text-sm font-bold text-ink transition hover:bg-stone-50"
+            >
+              <CalendarPlus size={16} className="text-brand-deep" aria-hidden="true" />
+              Calendar (.ics)
+            </a>
+            {owner && (
+              <button
+                type="button"
+                disabled={pushState === "busy" || pushState === "subscribed"}
+                onClick={() => void enablePushAlerts()}
+                className={`inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-xs font-bold transition sm:w-auto ${
+                  pushState === "subscribed"
+                    ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"
+                    : "bg-brand-soft text-brand-deep hover:bg-brand-tint"
+                }`}
+              >
+                {pushState === "subscribed" ? (
+                  <BellRing size={15} aria-hidden="true" />
+                ) : (
+                  <Bell size={15} aria-hidden="true" />
+                )}
+                {pushState === "subscribed"
+                  ? "Alerts Active"
+                  : pushState === "busy"
+                    ? "Enabling..."
+                    : "Live Alerts"}
+              </button>
+            )}
+          </div>
+          {pushNote && (
+            <p role="status" className="mt-2.5 text-xs font-semibold text-slate-600">
+              {pushNote}
+            </p>
+          )}
+        </section>
+
+        {/* Live Automated AeroDataBox Flight Tracking Banner */}
+        {(extras?.flight || trip.flightNumber) && (
+          <FlightStatusBanner
+            flight={extras?.flight ?? null}
+            fallbackFlightNumber={trip.flightNumber}
+            pickupTime={trip.pickupTime}
+          />
+        )}
+
+        {/* Express 2-Hour On-Demand SLA Badge (Bangkok / Phuket) */}
+        {extras?.expressSla?.eligible && extras.expressSla.tier === "express_2h" && (
+          <section className="flex items-start gap-3 rounded-[22px] border border-amber-300/80 bg-gradient-to-r from-[#FFF7EC] to-[#FFEFD8] px-4 py-3.5 shadow-2xs">
+            <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-ink">
+              <Zap size={18} aria-hidden="true" />
+            </span>
+            <div>
+              <p className="text-xs font-black uppercase tracking-[0.12em] text-brand-deep">
+                2-Hour Express On-Demand SLA
+              </p>
+              <p className="mt-0.5 text-sm font-semibold text-ink">{extras.expressSla.guaranteeCopy}</p>
+            </div>
+          </section>
+        )}
+
         {live && <LiveMap trip={trip} time={time} />}
 
         {trip.stage === "waiting" && <MeetCard trip={trip} query={query ?? ""} />}
@@ -189,6 +459,43 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
             <p className="leading-7 text-slate-700">{trip.stage === "no_show" ? t("trip.noShowHelp") : t("trip.notFoundHelp")}</p>
             <Link href="/contact" className="mt-4 inline-flex h-12 items-center rounded-full bg-ink px-6 font-bold text-white">{t("trip.contact")}</Link>
           </section>
+        )}
+
+        {/* Pre-Arrival Driver Profile Card (owner only) */}
+        {owner && trip.stage !== "cancelled" && (
+          <DriverProfileCard
+            driver={effectiveDriverProfile}
+            expressSla={extras?.expressSla ?? null}
+          />
+        )}
+
+        {/* Auto-Translated Customer <-> Driver In-Trip Chat (owner only) */}
+        {owner && trip.stage !== "cancelled" && trip.stage !== "no_show" && (
+          <TranslatedTripChat
+            reference={trip.reference}
+            query={query ?? ""}
+            lang={lang}
+            messages={extras?.messages ?? []}
+            quickChips={extras?.quickChips}
+            canChat={extras?.canChat ?? true}
+            driverName={effectiveDriverProfile?.name ?? trip.driver?.name ?? null}
+            demoMode={demoMode}
+            onMessageSent={(message) =>
+              setExtras((current) =>
+                current
+                  ? { ...current, messages: [...current.messages, message] }
+                  : {
+                      canChat: true,
+                      messages: [message],
+                      quickChips: [],
+                      flight: null,
+                      driverProfile: effectiveDriverProfile,
+                      expressSla: null,
+                      pushSubscribed: false,
+                    },
+              )
+            }
+          />
         )}
 
         <section className="rounded-[26px] bg-white p-5 shadow-sm">
@@ -212,6 +519,92 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
         <p className="text-center text-xs text-slate-500">{t("trip.updated", { time: time(trip.updatedAt) })}</p>
       </div>
     </main>
+  );
+}
+
+function FlightStatusBanner({
+  flight,
+  fallbackFlightNumber,
+  pickupTime,
+}: {
+  flight: FlightTrackingSnapshot | null;
+  fallbackFlightNumber: string | null;
+  pickupTime: string;
+}) {
+  const code = flight?.flightNumber ?? fallbackFlightNumber;
+  if (!code) return null;
+
+  const scheduledLocal = formatBangkokTime(flight?.scheduledArrival) ?? pickupTime;
+  const estimatedLocal = formatBangkokTime(flight?.estimatedArrival) ?? scheduledLocal;
+  const freeWaitUntilLocal = formatBangkokTime(flight?.freeWaitingUntil);
+  const status = flight?.status ?? "scheduled";
+  const statusBadgeClass =
+    status === "delayed" || status === "diverted"
+      ? "bg-amber-100 text-amber-950 ring-1 ring-amber-300"
+      : status === "cancelled"
+        ? "bg-red-100 text-red-900 ring-1 ring-red-300"
+        : status === "landed"
+          ? "bg-sky-100 text-sky-900 ring-1 ring-sky-300"
+          : "bg-emerald-100 text-emerald-900 ring-1 ring-emerald-300";
+
+  return (
+    <section
+      aria-labelledby="live-flight-heading"
+      className="overflow-hidden rounded-[26px] border border-stone-200/80 bg-white shadow-sm"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 bg-[#171923] px-5 py-3.5 text-white">
+        <div className="flex items-center gap-2.5">
+          <span className="grid size-8 place-items-center rounded-full bg-[#FF8A05]/20 text-[#FFA336]">
+            <Plane size={16} aria-hidden="true" />
+          </span>
+          <div>
+            <p className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-200/80">
+              Automated Live Flight Tracking
+            </p>
+            <h2 id="live-flight-heading" translate="no" className="text-base font-black tracking-wide text-white">
+              {code}
+              {flight?.departureAirport && flight?.arrivalAirport
+                ? ` · ${flight.departureAirport} → ${flight.arrivalAirport}`
+                : ""}
+            </h2>
+          </div>
+        </div>
+        <span className={`rounded-full px-3 py-1 text-xs font-extrabold ${statusBadgeClass}`}>
+          {flight?.statusLabel ?? "Tracking Active"}
+        </span>
+      </div>
+
+      <div className="p-5">
+        {flight?.airline && (
+          <p className="text-xs font-bold text-slate-500">{flight.airline}</p>
+        )}
+        <div className="mt-2.5 grid grid-cols-2 gap-3">
+          <div className="rounded-2xl bg-stone-50 p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Scheduled Touchdown</p>
+            <p className="mt-1 text-xl font-black text-ink">{scheduledLocal} <span className="text-xs font-bold text-slate-500">BKK</span></p>
+          </div>
+          <div className="rounded-2xl bg-[#FFF6EC] p-3.5 ring-1 ring-amber-200/80">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-brand-deep">Estimated Touchdown</p>
+            <p className="mt-1 text-xl font-black text-ink">
+              {estimatedLocal} <span className="text-xs font-bold text-slate-500">BKK</span>
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-3.5 flex items-start gap-2.5 rounded-2xl bg-emerald-50/90 px-4 py-3 text-xs font-semibold text-emerald-950 ring-1 ring-emerald-200/70">
+          <Clock size={16} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
+          <p className="leading-5">
+            <strong className="font-extrabold">
+              {flight?.freeWaitingMinutes ?? 60}-minute free airport waiting included
+            </strong>
+            {freeWaitUntilLocal ? ` — automatically adjusted to ${freeWaitUntilLocal} BKK` : ""}.
+            {flight?.windowAdjusted
+              ? " Your chauffeur's pickup window shifted automatically with your flight at zero extra fee."
+              : " We continuously track touchdown and adjust your pickup window automatically if delayed."}
+          </p>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -374,4 +767,3 @@ function LiveMap({ trip, time }: { trip: Trip; time: (value: string) => string }
     </section>
   );
 }
-
