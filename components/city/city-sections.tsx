@@ -75,7 +75,7 @@ function RouteCard({ route, other, href, from, here }: { route: TransferRoute; o
     <Link href={href} className="group mt-3 block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2">
       <h3 className="text-[16px] font-semibold leading-snug text-ink group-hover:text-brand-deep">{route.from.name} to {route.to.name}</h3>
       <p className="mt-1 text-[14px] text-slate-600">{duration(route.durationMinutes)} · {Math.round(route.distanceMeters / 1000)} km</p>
-      <p className="mt-1 text-[14px] font-semibold text-brand-deep">{from ? `From ${baht(from)}` : "Get a price"}</p>
+      <p className={`mt-1 text-[14px] font-semibold ${from ? "text-brand-deep" : "text-brand"}`}>{from ? `From ${baht(from)}` : "Check price"}</p>
     </Link>
   </li>;
 }

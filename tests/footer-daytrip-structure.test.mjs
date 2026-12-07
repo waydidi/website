@@ -46,7 +46,7 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
   assert.match(publicFooter, /Private transfers across Thailand/);
 });
 
-test("FooterSupportRow wires Need our help?, OpenWebsiteChat Online badge, lib/contact links, and darker trip card", () => {
+test("FooterSupportRow wires Need our help?, OpenWebsiteChat Online badge, and lib/contact links without Manage your trip card", () => {
   const src = read("components/footer-support-row.tsx");
   assert.match(src, /import \{ OpenWebsiteChat \} from "@\/components\/website-chat"/);
   assert.match(src, /import \{ SUPPORT_EMAIL, WHATSAPP, WHATSAPP_URL \} from "@\/lib\/contact"/);
@@ -55,12 +55,8 @@ test("FooterSupportRow wires Need our help?, OpenWebsiteChat Online badge, lib/c
   assert.match(src, /bg-white[^\n"]*text-\[#A34200\]/);
   assert.match(src, /href=\{WHATSAPP_URL\}/);
   assert.match(src, /href=\{`mailto:\$\{SUPPORT_EMAIL\}`\}/);
-  assert.match(src, /data-footer-trip-card="true"/);
-  assert.match(src, /bg-black\/\[0\.14\]/);
-  assert.match(src, /Manage your trip anytime/);
-  assert.match(src, /WhatsApp Support/);
-  assert.match(src, /href="\/booking\/manage"/);
-  assert.match(src, /Manage Booking/);
+  assert.doesNotMatch(src, /data-footer-trip-card/);
+  assert.doesNotMatch(src, /Manage your trip anytime/);
 });
 
 test("FooterLanguageBar renders dot-separated SITE_LANGS buttons with LocalePicker cookie and navigation parity", () => {

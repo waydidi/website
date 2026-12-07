@@ -229,6 +229,10 @@ test("RouteDestinationPhoto renders full destination default with zero city pill
   assert.match(popularSrc, /RouteDestinationPhotoCard/);
   assert.doesNotMatch(popularSrc, /SplitRoutePhoto/);
   assert.match(popularSrc, /href=\{route\.href\}/);
+  assert.doesNotMatch(popularSrc, /originName\} guide|destinationName\} guide/);
+  assert.match(popularSrc, /Check price/);
+  assert.match(popularSrc, /text-brand/);
+  assert.doesNotMatch(popularSrc, /Get a price/);
 });
 
 test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricing, white orange CTAs, real road map card, and zero Daytrip copy", () => {

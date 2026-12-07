@@ -35,7 +35,7 @@ test("Bangkok shows routes from and to the city, each with a time, a distance an
     const cards = section.getByRole("link");
     expect(await cards.count()).toBeGreaterThan(2);
     for (const text of await cards.evaluateAll((links) => links.map((link) => (link as HTMLElement).innerText.replace(/\s+/g, " ").trim()))) {
-      expect(text).toMatch(/ to .+\d+(h|min).*\d+ km.*(From ฿[\d,]+|Get a price)$/);
+      expect(text).toMatch(/ to .+\d+(h|min).*\d+ km.*(From ฿[\d,]+|Check price)$/);
       expect(text).not.toMatch(/NaN|undefined|null/);
     }
   }

@@ -142,10 +142,16 @@ export function TopDayTripsSection({
                 <p className="mt-1 text-[13px] leading-5 tabular-nums text-slate-600 sm:text-[14px]">
                   {trip.durationText} · {trip.groupLabel}
                 </p>
-                <p className="mt-1 text-[14px] font-medium tabular-nums text-ink underline decoration-slate-400 underline-offset-4 group-hover:text-brand-deep group-hover:decoration-brand-deep">
+                <p
+                  className={`mt-1 text-[14px] tabular-nums underline underline-offset-4 ${
+                    trip.priceThb
+                      ? "font-medium text-ink decoration-slate-400 group-hover:text-brand-deep group-hover:decoration-brand-deep"
+                      : "font-semibold text-brand decoration-brand/70 group-hover:text-brand-hover group-hover:decoration-brand-hover"
+                  }`}
+                >
                   {trip.priceThb
                     ? `From ฿${trip.priceThb.toLocaleString("en-US")}`
-                    : "Get a price"}
+                    : "Check price"}
                 </p>
               </RouteDestinationPhotoCard>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-slate-600">

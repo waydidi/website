@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 import { useRef, useState } from "react";
 import { RouteDestinationPhotoCard } from "@/components/home/route-destination-photo-card";
@@ -122,27 +121,18 @@ export function PopularTransferRoutes({ items }: { items: PopularTransferItem[] 
                 <p className="mt-1 text-[13px] leading-5 tabular-nums text-slate-600 sm:text-[14px]">
                   {route.durationText} · {route.distanceText}
                 </p>
-                <p className="mt-1 text-[14px] font-medium tabular-nums text-ink underline decoration-slate-400 underline-offset-4 group-hover:text-brand-deep group-hover:decoration-brand-deep">
+                <p
+                  className={`mt-1 text-[14px] tabular-nums underline underline-offset-4 ${
+                    route.priceMinor
+                      ? "font-medium text-ink decoration-slate-400 group-hover:text-brand-deep group-hover:decoration-brand-deep"
+                      : "font-semibold text-brand decoration-brand/70 group-hover:text-brand-hover group-hover:decoration-brand-hover"
+                  }`}
+                >
                   {route.priceMinor
                     ? `From ฿${Math.round(route.priceMinor / 100).toLocaleString("en-US")}`
-                    : "Get a price"}
+                    : "Check price"}
                 </p>
               </RouteDestinationPhotoCard>
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-slate-600">
-                <Link
-                  href={`/destinations/${route.originSlug}`}
-                  className="hover:text-ink hover:underline"
-                >
-                  {route.originName} guide
-                </Link>
-                <span aria-hidden="true">·</span>
-                <Link
-                  href={`/destinations/${route.destinationSlug}`}
-                  className="hover:text-ink hover:underline"
-                >
-                  {route.destinationName} guide
-                </Link>
-              </div>
             </li>
           ))}
         </ul>
