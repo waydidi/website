@@ -55,7 +55,24 @@ export async function assignDriver(input: AssignmentInput) {
       ...(input.telegramHeader!==undefined ? [db.prepare(`INSERT INTO telegram_assignment_messages(assignment_id,header,reply_to,driver_dm) SELECT ?,?,?,? WHERE ${owned}`).bind(id,input.telegramHeader,input.telegramReplyTo??null,input.telegramDriverDm?1:0,claim)] : []),
       db.prepare(`UPDATE telegram_booking_cards SET assignment_posted=1 WHERE booking_reference=? AND ${owned}`).bind(input.reference,claim),
     ]);
-    if (claimed.meta.changes) return {ok:true as const,assignment:{id,bookingReference:input.reference,leg:input.leg,driverId:input.driverId,tokenHash,currentStatus:"assigned",assignedBy:input.by,assignedAt:at,tokenExpiresAt:expiry,updatedAt:at},token,duplicate:false,conflicts};
+    if (claimed.meta.changes) {
+      const carModelPlate = [driver.vehicle, driver.carPlate ? `(${driver.carPlate})` : ""].filter(Boolean).join(" ").trim() || parent.vehicle;
+      const meetingInfo = parent.pickupInstructions?.trim() || parent.pickup;
+      await import("@/lib/sales-ai/whatsapp-templates")
+        .then((m) =>
+          m.notifyDriverAssignedWhatsApp({
+            reference: input.reference,
+            assignmentId: id,
+            customerPhone: parent.customerPhone,
+            paymentStatus: parent.paymentStatus,
+            driverName: driver.fullName,
+            carModelPlate,
+            meetingInfo,
+          }),
+        )
+        .catch(() => undefined);
+      return {ok:true as const,assignment:{id,bookingReference:input.reference,leg:input.leg,driverId:input.driverId,tokenHash,currentStatus:"assigned",assignedBy:input.by,assignedAt:at,tokenExpiresAt:expiry,updatedAt:at},token,duplicate:false,conflicts};
+    }
   }
   return {ok:false as const,error:"Dispatch changed concurrently. Refresh and retry."};
 }

@@ -15,8 +15,11 @@ import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 // so Waydidi Assistant hands the chat to staff instead of guessing.
 
 export type Car = { vehicle: VehicleId; name: string; seats: number; bags: number; price: number; bookUrl: string };
+export type MultiLegInput = { pickup: string; dropoff: string; date: string; time: string };
+export type MultiLegSummary = { pickup: string; dropoff: string; date: string; time: string; summary: string };
 export type QuoteResult =
   | { ok: true; kind: "transfer" | "hourly"; summary: string; cars: Car[]; notes: string[] }
+  | { ok: true; kind: "multi_leg"; summary: string; legs: MultiLegSummary[]; cars: Car[]; notes: string[] }
   | { ok: false; reason: string; handover: boolean };
 
 const today = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10); // Bangkok date
@@ -51,8 +54,42 @@ export function bookingLink(p: { service: "transfer" | "hourly"; pickup: string;
 }
 
 type Place = { id: string; formattedAddress?: string; displayName?: { text?: string }; location?: { latitude: number; longitude: number } };
-/** Free text ("Hilton Pattaya", "BKK airport") → one place in Thailand. */
+
+const THAILAND_BOUNDS = { minLat: 5.5, maxLat: 20.5, minLng: 97.3, maxLng: 105.7 } as const;
+const COORD_RE = /(-?\d{1,2}\.\d{3,8})\s*,\s*(-?\d{1,3}\.\d{3,8})/;
+
+/** Parses direct lat,lng pins (including WhatsApp "📍 My location: lat,lng (Place)" format) inside Thailand bounds. */
+export function parseThailandCoordinatePin(text: string): { matched: true; place: Place | null } | { matched: false } {
+  const m = COORD_RE.exec(text);
+  if (!m) return { matched: false };
+  const lat = Number(m[1]), lng = Number(m[2]);
+  if (
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < THAILAND_BOUNDS.minLat ||
+    lat > THAILAND_BOUNDS.maxLat ||
+    lng < THAILAND_BOUNDS.minLng ||
+    lng > THAILAND_BOUNDS.maxLng
+  ) {
+    return { matched: true, place: null };
+  }
+  const parenMatch = /\(([^()]{2,200})\)\s*$/.exec(text.trim());
+  const placeLabel = parenMatch?.[1]?.trim() || `Pinned location (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+  return {
+    matched: true,
+    place: {
+      id: `pin:${lat.toFixed(5)},${lng.toFixed(5)}`,
+      displayName: { text: placeLabel },
+      formattedAddress: placeLabel,
+      location: { latitude: lat, longitude: lng },
+    },
+  };
+}
+
+/** Free text ("Hilton Pattaya", "BKK airport") or Thailand lat,lng pin → one place in Thailand. */
 export async function findPlace(text: string): Promise<Place | null> {
+  const pin = parseThailandCoordinatePin(text);
+  if (pin.matched) return pin.place;
   const key = env.GOOGLE_MAPS_SERVER_KEY;
   if (!key) return null;
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
@@ -91,7 +128,9 @@ export async function quoteTransfer(input: { pickup: string; dropoff: string; da
   if (!leg?.distanceMeters) return { ok: false, reason: "Could not work out the route; hand over to staff.", handover: true };
   const prices = limitVehicles(await withSeason(await pricesForArea(area.id, leg.distanceMeters), input.date, { service: "transfer", areaId: area.id }), from.location!, to.location!);
   const pickupText = label(from, input.pickup), dropoffText = label(to, input.dropoff);
-  const cars = fitting(prices, input.passengers, input.bags, (v) => bookingLink({ service: "transfer", pickup: pickupText, dropoff: dropoffText, date: input.date, time: input.time, passengers: input.passengers, luggage: input.bags, vehicle: v, pickupPlaceId: from.id, dropoffPlaceId: to.id }));
+  const pickupPlaceId = from.id.startsWith("pin:") ? undefined : from.id;
+  const dropoffPlaceId = to.id.startsWith("pin:") ? undefined : to.id;
+  const cars = fitting(prices, input.passengers, input.bags, (v) => bookingLink({ service: "transfer", pickup: pickupText, dropoff: dropoffText, date: input.date, time: input.time, passengers: input.passengers, luggage: input.bags, vehicle: v, pickupPlaceId, dropoffPlaceId }));
   if (!cars.length) return { ok: false, reason: "No single car fits this group and luggage; hand over to staff.", handover: true };
   const inclusions = await loadInclusions({ lat: from.location!.latitude, lng: from.location!.longitude }, { lat: to.location!.latitude, lng: to.location!.longitude }).catch(() => null);
   const minutes = leg.duration ? Math.round(Number.parseFloat(leg.duration) / 60) : null;
@@ -121,6 +160,78 @@ export async function quoteHourly(input: { city: string; pickup: string; hours: 
   if (!cars.length) return { ok: false, reason: "No single car fits this group; hand over to staff.", handover: true };
   return { ok: true, kind: "hourly", summary: `${area.name}, car and driver for ${hours} hours from ${input.pickup}, ${input.date} at ${input.time}, ${input.passengers} passengers`, cars,
     notes: [`Minimum ${HOURLY_MIN_HOURS} hours.`, "Includes driver, fuel and tolls; entry tickets and meals are paid on site.", "Extra time is charged by the hour."] };
+}
+
+/** Prices 2–3 private transfer legs (including round-trips), summing authoritative per-leg prices for cars fitting every leg. */
+export async function quoteMultiLeg(
+  input: { legs: MultiLegInput[]; passengers: number; bags: number },
+  legQuoter: typeof quoteTransfer = quoteTransfer,
+): Promise<QuoteResult> {
+  if (!Array.isArray(input.legs) || input.legs.length < 2) {
+    return { ok: false, reason: "Multi-leg quotes need at least 2 legs; use quote_transfer for a single trip.", handover: false };
+  }
+  if (input.legs.length > 3) {
+    return { ok: false, reason: "Trips with more than 3 legs need a custom itinerary quote; hand over to staff.", handover: true };
+  }
+  if (input.passengers < 1) return { ok: false, reason: "Ask how many people are travelling.", handover: false };
+  if (input.passengers > 10) return { ok: false, reason: "More than 10 passengers needs several cars; hand over to staff.", handover: true };
+
+  const legResults: Array<Extract<QuoteResult, { ok: true; kind: "transfer" | "hourly" }>> = [];
+  for (let i = 0; i < input.legs.length; i++) {
+    const leg = input.legs[i];
+    const r = await legQuoter({
+      pickup: leg.pickup,
+      dropoff: leg.dropoff,
+      date: leg.date,
+      time: leg.time,
+      passengers: input.passengers,
+      bags: input.bags,
+    });
+    if (!r.ok) {
+      return { ok: false, reason: `Leg ${i + 1}: ${r.reason}`, handover: r.handover };
+    }
+    if (r.kind !== "transfer") {
+      return { ok: false, reason: `Leg ${i + 1} could not be priced as a transfer; hand over to staff.`, handover: true };
+    }
+    legResults.push(r);
+  }
+
+  // Keep only vehicles that fit and are priceable on ALL legs; sum server-side totals.
+  const firstCars = legResults[0].cars;
+  const combinedCars: Car[] = [];
+  for (const baseCar of firstCars) {
+    let total = baseCar.price;
+    let fitsAll = true;
+    for (let i = 1; i < legResults.length; i++) {
+      const match = legResults[i].cars.find((c) => c.vehicle === baseCar.vehicle);
+      if (!match) {
+        fitsAll = false;
+        break;
+      }
+      total += match.price;
+    }
+    if (fitsAll) {
+      combinedCars.push({ ...baseCar, price: total });
+    }
+  }
+  combinedCars.sort((a, b) => a.price - b.price);
+  if (!combinedCars.length) {
+    return { ok: false, reason: "No single vehicle class fits all legs of this trip; hand over to staff.", handover: true };
+  }
+
+  const legSummaries: MultiLegSummary[] = input.legs.map((l, idx) => ({
+    pickup: l.pickup,
+    dropoff: l.dropoff,
+    date: l.date,
+    time: l.time,
+    summary: legResults[idx].summary,
+  }));
+  const summary = `${input.legs.length}-leg trip: ${input.legs.map((l, idx) => `Leg ${idx + 1} ${l.pickup} → ${l.dropoff} (${l.date} ${l.time})`).join(" | ")}, ${input.passengers} passengers, ${input.bags} bags`;
+  const notes = [
+    `Combined fixed price for all ${input.legs.length} private transfer legs, per car (not per person).`,
+    "Includes driver, fuel, and standard tolls on each leg.",
+  ];
+  return { ok: true, kind: "multi_leg", summary, legs: legSummaries, cars: combinedCars, notes };
 }
 
 /** Published day-trip packages for a city, with their "from" price and page. */

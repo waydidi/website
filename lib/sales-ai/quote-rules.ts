@@ -13,15 +13,23 @@ export function approvalChannels(value: string | null | undefined): Set<string> 
   return new Set((value ?? "").split(",").map((s) => s.trim().toLowerCase()).filter((s) => ["web", "whatsapp", "line"].includes(s)));
 }
 
+export type DraftServiceType = "transfer" | "hourly" | "multi_leg";
+export type DraftLeg = { pickup: string; dropoff: string; date: string; time: string };
 export type DraftOption = { vehicle: string; name: string; price: number | null };
 export type DraftStatus = "pending" | "approving" | "sending" | "sent" | "undelivered" | "rejected" | "superseded" | "taken_over" | "expired";
 export type Draft = {
   id: string; conversation_id: string; channel: string; status: DraftStatus; revision: number;
+  service_type?: DraftServiceType; city?: string | null; hours?: number | null; legs_json?: string | null;
   pickup: string; dropoff: string; trip_date: string; trip_time: string; passengers: number; bags: number;
   summary: string; price_source: "price_table" | "manual"; options_json: string; selected: number;
   price_thb: number | null; table_price_thb: number | null; edited_by: string | null;
   visitor_seq: number; telegram_message_id: number | null; crm_quote_id: string | null; note: string | null;
   quote_expires_at: string | null; decided_by: string | null; decided_at: string | null; expires_at: string; created_at: string;
+};
+
+export const draftLegs = (d: Pick<Draft, "legs_json">): DraftLeg[] => {
+  if (!d.legs_json) return [];
+  try { const v = JSON.parse(d.legs_json); return Array.isArray(v) ? v : []; } catch { return []; }
 };
 
 export const options = (d: Pick<Draft, "options_json">): DraftOption[] => {
@@ -90,9 +98,21 @@ const bangkok = (iso: string) => new Intl.DateTimeFormat("en-GB", { timeZone: "A
 /** The owner's Telegram card (English, owner decision D15). Customer contact details are not shown. */
 export function draftCard(d: Draft, publicId: string | null, latestVisitorSeq: number) {
   const opts = options(d);
+  const legs = draftLegs(d);
+  const serviceBadge =
+    d.service_type === "hourly"
+      ? `Hourly (${d.hours ?? 0} hrs)`
+      : d.service_type === "multi_leg"
+        ? `Multi-leg (${legs.length || 2} legs)`
+        : "Transfer";
+  const legLines =
+    d.service_type === "multi_leg" && legs.length
+      ? legs.map((l, idx) => `Leg ${idx + 1}: ${esc(l.pickup)} → ${esc(l.dropoff)} (${esc(l.date)} ${esc(l.time)})`)
+      : [];
   const lines = [
-    `<b>Quote draft${d.price_source === "manual" ? " · needs your price" : ""}</b> · ${esc(publicId ?? d.conversation_id.slice(0, 8))} · ${esc(d.channel)}`,
+    `<b>Quote draft${d.price_source === "manual" ? " · needs your price" : ""}</b> · ${serviceBadge} · ${esc(publicId ?? d.conversation_id.slice(0, 8))} · ${esc(d.channel)}`,
     esc(d.summary),
+    ...legLines,
     `${d.passengers} passenger(s), ${d.bags} bag(s)`,
     "",
     d.price_source === "manual" ? "Price source: none (no published price for this route)" : "Price source: website price tables",
