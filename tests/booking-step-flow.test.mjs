@@ -216,12 +216,12 @@ test("Step 1 hides Additional service and add-on lines when no vehicle is select
   assert.match(resultsSrc, /const extrasCount = seats \+ \(exchange \? 1 : 0\) \+ \(ferryAvailable \? ferry : 0\);/);
 });
 
-test("homepage hero uses full-viewport min-h-[100svh] layout and top-HD WebP assets (>=2400px desktop, >=1200px mobile)", async () => {
+test("homepage hero uses full-viewport min-h-[100svh] layout and high-res WebP assets (>=2000px Transfer / >=2400px Hourly desktop, >=1200px mobile)", async () => {
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
   assert.match(flowSrc, /data-hero-fullpage=\{stage === "search" && !hero \? "true" : undefined\}/);
   assert.match(flowSrc, /flex min-h-\[100svh\] min-h-dvh flex-col overflow-hidden/);
   assert.match(flowSrc, /flex flex-1 flex-col justify-center/);
-  assert.match(flowSrc, /src="\/hero-home\.webp"[\s\S]*width=\{2560\}[\s\S]*height=\{1429\}[\s\S]*fetchPriority="high"/);
+  assert.match(flowSrc, /src="\/hero-home\.webp"[\s\S]*width=\{2000\}[\s\S]*height=\{1334\}[\s\S]*fetchPriority="high"/);
   assert.match(flowSrc, /src="\/hero-hourly\.webp"[\s\S]*width=\{2560\}[\s\S]*height=\{1429\}/);
 
   const readWebpDimensions = async (relPath) => {
@@ -242,9 +242,12 @@ test("homepage hero uses full-viewport min-h-[100svh] layout and top-HD WebP ass
     throw new Error(`Unexpected WebP chunk ${tag} in ${relPath}`);
   };
 
-  for (const desktopAsset of ["public/hero-home.webp", "public/hero-hourly.webp"]) {
+  for (const [desktopAsset, minWidth] of [
+    ["public/hero-home.webp", 2000],
+    ["public/hero-hourly.webp", 2400],
+  ]) {
     const { width } = await readWebpDimensions(desktopAsset);
-    assert.ok(width >= 2400, `Expected ${desktopAsset} width >= 2400px, got ${width}`);
+    assert.ok(width >= minWidth, `Expected ${desktopAsset} width >= ${minWidth}px, got ${width}`);
   }
   for (const mobileAsset of ["public/hero-home-mobile.webp", "public/hero-hourly-mobile.webp"]) {
     const { width } = await readWebpDimensions(mobileAsset);

@@ -2154,15 +2154,15 @@ export function BookingFlow({
                     srcSet="/hero-home-mobile.webp"
                     type="image/webp"
                   />
-                  {/* High-definition WebP pair (1320x1078 retina mobile / 2560x1429 HD desktop) */}
+                  {/* Restored traveler & driver hero pair (1400x1334 retina mobile / 2000x1334 desktop) */}
                   <img
                     src="/hero-home.webp"
                     alt=""
-                    width={2560}
-                    height={1429}
+                    width={2000}
+                    height={1334}
                     fetchPriority="high"
                     decoding="async"
-                    className="h-full w-full object-cover object-[54%_42%] md:object-[58%_38%] lg:object-[50%_38%]"
+                    className="h-full w-full object-cover object-[46%_28%] md:object-[50%_55%] lg:object-[50%_72%]"
                   />
                 </picture>
                 <picture
@@ -2177,7 +2177,7 @@ export function BookingFlow({
                     srcSet="/hero-hourly-mobile.webp"
                     type="image/webp"
                   />
-                  {/* High-definition WebP pair (1320x1056 retina mobile / 2560x1429 HD desktop), preloaded at low priority for flicker-free tab swap */}
+                  {/* High-definition Thailand resort & Toyota Alphard WebP pair (1320x1078 retina mobile / 2560x1429 HD desktop), preloaded at low priority for flicker-free tab swap */}
                   <img
                     src="/hero-hourly.webp"
                     alt=""
@@ -2185,7 +2185,7 @@ export function BookingFlow({
                     height={1429}
                     fetchPriority="low"
                     decoding="async"
-                    className="h-full w-full object-cover object-[56%_45%] md:object-[52%_48%] lg:object-[50%_50%]"
+                    className="h-full w-full object-cover object-[54%_42%] md:object-[58%_38%] lg:object-[50%_38%]"
                   />
                 </picture>
               </>
