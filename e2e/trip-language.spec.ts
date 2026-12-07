@@ -25,7 +25,12 @@ test("follows the browser language and keeps addresses as written", async ({ bro
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("คนขับกำลังไปรับคุณ");
   await expect(page.locator("html")).toHaveAttribute("lang", "th");
   await expect(page.getByText("Hilton Pattaya, Beach Road")).toHaveAttribute("translate", "no");
-  await expect(page.getByText("Somchai Jaidee")).toBeVisible();
+  await expect(page.getByText("Somchai Jaidee").first()).toBeVisible();
+  await expect(page.getByText("Somchai Jaidee").first()).toHaveAttribute("translate", "no");
+  const driverCardHeading = page.locator("#driver-profile-heading");
+  await expect(driverCardHeading).toBeVisible();
+  await expect(driverCardHeading).toHaveText("Somchai Jaidee");
+  await expect(driverCardHeading).toHaveAttribute("translate", "no");
   await context.close();
 });
 
