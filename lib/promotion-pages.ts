@@ -67,6 +67,7 @@ export type PublicMonthlyPromotion = {
   excerpt: string | null;
   image: string | null;
   image_alt: string | null;
+  updated_at: string;
 };
 
 export async function promotionContent(id: string): Promise<PromotionContent | null> {
@@ -128,7 +129,8 @@ export async function publicMonthlyPromotions(): Promise<PublicMonthlyPromotion[
           CASE WHEN p.published=1 THEN p.slug ELSE NULL END AS slug,
           CASE WHEN p.published=1 THEN p.excerpt ELSE NULL END AS excerpt,
           CASE WHEN p.published=1 THEN p.image ELSE NULL END AS image,
-          CASE WHEN p.published=1 THEN p.image_alt ELSE NULL END AS image_alt
+          CASE WHEN p.published=1 THEN p.image_alt ELSE NULL END AS image_alt,
+          COALESCE(CASE WHEN p.published=1 THEN p.updated_at ELSE NULL END, c.updated_at) AS updated_at
         FROM promo_codes c
         LEFT JOIN promotion_pages p ON p.promo_id=c.id
         WHERE c.status='active'
