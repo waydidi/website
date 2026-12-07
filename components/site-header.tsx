@@ -128,8 +128,11 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
       </div>
       <DialogPrimitive.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <DialogPrimitive.Portal>
-          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-200 motion-reduce:animate-none xl:hidden" />
-          <DialogPrimitive.Content className="fixed inset-y-0 right-0 z-50 flex w-[82vw] max-w-[340px] flex-col overflow-y-auto bg-white text-plum shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-right data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right duration-300 motion-reduce:animate-none xl:hidden">
+          <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/45 backdrop-blur-[1px] data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0 duration-[400ms] motion-reduce:animate-none xl:hidden" />
+          <DialogPrimitive.Content
+            data-mobile-menu-sheet="top"
+            className="mobile-menu-top-sheet fixed inset-x-0 top-0 z-50 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-y-auto bg-white text-plum shadow-2xl outline-none motion-reduce:animate-none xl:hidden"
+          >
             <DialogPrimitive.Title className="sr-only">
               {t("nav.mobileNav")}
             </DialogPrimitive.Title>
@@ -138,61 +141,83 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
               aria-label={t("nav.mobileNav")}
               className="flex min-h-full flex-col"
             >
-              <div className="flex justify-end px-5 pt-[calc(1rem+env(safe-area-inset-top))]">
+              {/* Top bar inside sheet: brand logo left, clean X close right */}
+              <div className="flex items-center justify-between border-b border-slate-200/80 px-5 pb-3.5 pt-[calc(0.9rem+env(safe-area-inset-top))]">
+                <Link
+                  href="/"
+                  onClick={closeMenu}
+                  aria-label={t("nav.home")}
+                  className="inline-flex shrink-0 text-brand"
+                >
+                  <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[44px] min-[360px]:w-[116px]" />
+                </Link>
                 <DialogPrimitive.Close asChild>
                   <button
                     type="button"
-                    className="inline-flex min-h-tap cursor-pointer items-center gap-1 rounded-full px-3 text-[17px] font-semibold text-brand-deep transition hover:bg-brand-tint/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+                    aria-label={t("nav.closeMenu")}
+                    className="grid size-11 cursor-pointer place-items-center rounded-full text-plum transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
                   >
-                    Hide <ChevronRight size={22} strokeWidth={2.25} aria-hidden="true" />
+                    <X size={24} strokeWidth={2.2} aria-hidden="true" />
                   </button>
                 </DialogPrimitive.Close>
               </div>
-              <div className="px-5 pt-3 text-plum"><LocalePicker /></div>
-              <ul className="px-5 pt-5">
-                {navItems.map((item) => item.type === "menu" ? (
-                  <li key={item.labelKey} className="mb-4">
-                    <p className="text-[15px] font-medium text-slate-600">{t(item.labelKey)}</p>
-                    <ul className="mt-2 border-l-[1.5px] border-slate-200 pl-5">
-                      {item.links.map((link) => (
-                        <li key={link.href}>
-                          <Link
-                            href={link.href}
-                            onClick={closeMenu}
-                            className="flex min-h-tap items-center text-[17px] font-semibold text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
-                          >
-                            {t(link.labelKey)}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </li>
-                ) : (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      onClick={closeMenu}
-                      className="flex min-h-tap items-center text-[17px] font-semibold text-brand-deep hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
-                    >
-                      {t(item.labelKey)}
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-auto grid justify-items-start gap-3 px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-8">
-                <Link
-                  href={accountHref}
-                  onClick={closeMenu}
-                  className="inline-flex min-h-tap items-center gap-2 rounded-full bg-brand-tint px-5 py-2.5 text-[16px] font-semibold text-brand-deep transition hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
-                >
-                  <UserRound size={20} aria-hidden="true" /> {account?.signedIn ? t("nav.myAccount") : t("nav.signIn")}
-                </Link>
+
+              {/* Navigation sections */}
+              <div className="flex-1 px-5 py-3">
+                <ul className="space-y-1">
+                  {navItems.map((item) => item.type === "menu" ? (
+                    <li key={item.labelKey} className="pt-2.5 first:pt-1">
+                      <p className="pb-1 text-[11.5px] font-bold uppercase tracking-[.12em] text-slate-500">
+                        {t(item.labelKey)}
+                      </p>
+                      <ul className="divide-y divide-slate-100 border-b border-slate-200/80">
+                        {item.links.map((link) => (
+                          <li key={link.href}>
+                            <Link
+                              href={link.href}
+                              onClick={closeMenu}
+                              className="flex min-h-[46px] items-center justify-between gap-3 text-[16px] font-semibold text-plum transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+                            >
+                              <span>{t(link.labelKey)}</span>
+                              <ChevronRight size={17} className="shrink-0 text-slate-400" aria-hidden="true" />
+                            </Link>
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ) : (
+                    <li key={item.href} className="border-b border-slate-200/80">
+                      <Link
+                        href={item.href}
+                        onClick={closeMenu}
+                        className="flex min-h-[48px] items-center justify-between gap-3 text-[16.5px] font-bold text-plum transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+                      >
+                        <span>{t(item.labelKey)}</span>
+                        <ChevronRight size={17} className="shrink-0 text-brand-deep/75" aria-hidden="true" />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {/* Bottom dock: LocalePicker, Sign in, and Check your booking CTA */}
+              <div className="mt-auto space-y-3 border-t border-slate-200/80 bg-canvas/70 px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-plum"><LocalePicker /></div>
+                  <Link
+                    href={accountHref}
+                    onClick={closeMenu}
+                    className="inline-flex min-h-tap items-center gap-2 rounded-full bg-brand-tint px-4 py-2 text-[15px] font-semibold text-brand-deep transition hover:bg-brand-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+                  >
+                    <UserRound size={18} aria-hidden="true" /> {account?.signedIn ? t("nav.myAccount") : t("nav.signIn")}
+                  </Link>
+                </div>
                 <Link
                   href="/booking/manage"
                   onClick={closeMenu}
-                  className="inline-flex min-h-tap items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-[16px] font-bold text-ink transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 text-[15.5px] font-bold text-ink transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
                 >
-                  <CarFront size={20} aria-hidden="true" /> {t("nav.checkBooking")}
+                  <CarFront size={19} aria-hidden="true" /> {t("nav.checkBooking")}
                 </Link>
               </div>
             </nav>

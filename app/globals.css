@@ -752,12 +752,41 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   50% { opacity: var(--pulse-min); }
 }
 
+/* Full-width top-down mobile navigation menu sheet (0.4s / 400ms) */
+@keyframes waydidi-mobile-menu-down {
+  from {
+    opacity: 0.92;
+    transform: translate3d(0, -100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes waydidi-mobile-menu-up {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.92;
+    transform: translate3d(0, -100%, 0);
+  }
+}
+.mobile-menu-top-sheet[data-state="open"] {
+  animation: waydidi-mobile-menu-down 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.mobile-menu-top-sheet[data-state="closed"] {
+  animation: waydidi-mobile-menu-up 400ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t-tabs-pill, .t-tab, .t-badge, .t-badge-dot, .t-error-msg { animation: none !important; transition: none !important; }
   .t-input { animation: none !important; transform: none !important; }
   .t-skel-skeleton, .t-skel-content { transition: none !important; transform: none !important; }
   .t-skel-skeleton.is-pulsing > * { animation: none !important; }
   .waydidi-bird-loader, .waydidi-bird-loader-wrap, .waydidi-progress-bar { animation: none !important; }
+  .mobile-menu-top-sheet { animation: none !important; }
   .partner-hub-theme, .partner-hub-theme * { transition: none !important; }
 }
 
