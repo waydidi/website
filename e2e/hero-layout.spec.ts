@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { closeDevNotice } from "./dev-notice";
 
-// The homepage hero is a full-viewport-minus-30px (calc(100svh - 30px)) editorial stage aligned with the 1160px header column:
+// The homepage hero is a full-viewport-minus-35px (calc(100svh - 35px)) editorial stage aligned with the 1160px header column:
 // a full-bleed HD hero photo with scrim, vertically centered heading & search form cleanly below the
 // overlay header, the white service-tab pill with a sliding Waydidi-orange indicator, a one-row search
 // bar from 1024px, and a stacked search card below that.
@@ -33,8 +33,8 @@ for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
     await page.waitForLoadState("networkidle");
     const g = await layout(page);
     expect(g.fontSize).toBeCloseTo(37.33, 0);
-    expect(g.hero.h, "hero height is 30px shorter than viewport").toBeGreaterThanOrEqual(height - 32);
-    expect(g.hero.h, "hero bottom sits 30px above viewport bottom").toBeLessThanOrEqual(height - 28);
+    expect(g.hero.h, "hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(height - 37);
+    expect(g.hero.h, "hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(height - 33);
     expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
     expect(g.h1.y, "heading sits within upper-middle viewport").toBeLessThan(height * 0.65);
     expect(g.sub.shown).toBe(false);
@@ -55,8 +55,8 @@ test("hero at 768px: full-viewport stage with stacked rounded card under the tab
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(37.33, 0);
-  expect(g.hero.h, "hero height is 30px shorter than viewport").toBeGreaterThanOrEqual(1024 - 32);
-  expect(g.hero.h, "hero bottom sits 30px above viewport bottom").toBeLessThanOrEqual(1024 - 28);
+  expect(g.hero.h, "hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(1024 - 37);
+  expect(g.hero.h, "hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(1024 - 33);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(1024);
   expect(g.sub.shown).toBe(false);
@@ -72,8 +72,8 @@ test("hero at 390px: full-viewport stage, compact heading, no subtitle, stacked 
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(25.33, 0);
-  expect(g.hero.h, "hero height is 30px shorter than viewport").toBeGreaterThanOrEqual(844 - 32);
-  expect(g.hero.h, "hero bottom sits 30px above viewport bottom").toBeLessThanOrEqual(844 - 28);
+  expect(g.hero.h, "hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(844 - 37);
+  expect(g.hero.h, "hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(844 - 33);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(844);
   expect(g.sub.shown).toBe(false);
@@ -170,8 +170,8 @@ for (const [label, width, height] of [
     const transfer = await measure();
     expect(transfer.layer).toBe("transfer");
     expect(transfer.src).toBe("/hero-home.webp");
-    expect(transfer.heroHeight, "Transfer hero height is 30px shorter than viewport").toBeGreaterThanOrEqual(height - 32);
-    expect(transfer.heroHeight, "Transfer hero bottom sits 30px above viewport bottom").toBeLessThanOrEqual(height - 28);
+    expect(transfer.heroHeight, "Transfer hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(height - 37);
+    expect(transfer.heroHeight, "Transfer hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(height - 33);
 
     await page.locator("#booking-search").getByRole("tab", { name: "By the hour" }).click();
     await expect(page.locator("#booking-search").getByRole("tab", { name: "By the hour" })).toHaveAttribute("aria-selected", "true");
