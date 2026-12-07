@@ -37,7 +37,9 @@ export type ServerWhatsAppTemplate = {
   category?: string | null;
   languages?: string[] | null;
   params?: (string | { key: string; label?: string; placeholder?: string })[] | null;
+  bodyPreview?: Partial<Record<WhatsAppTemplateLanguage, string>> | null;
   preview?: Partial<Record<WhatsAppTemplateLanguage, string>> | null;
+  description?: string | null;
   complianceNote?: string | null;
 };
 
@@ -177,6 +179,14 @@ export function normalizeTemplateCatalog(
         : (fallback?.params ?? []);
 
     const defaultEn = params.map((p, idx) => `${p.label}: {{${idx + 1}}}`).join("\n");
+    const enPreview = raw.bodyPreview?.en || raw.preview?.en || fallback?.preview.en || defaultEn;
+    const thPreview =
+      raw.bodyPreview?.th ||
+      raw.preview?.th ||
+      fallback?.preview.th ||
+      raw.bodyPreview?.en ||
+      raw.preview?.en ||
+      defaultEn;
     return {
       name: raw.name,
       label: raw.label?.trim() || fallback?.label || humanizeParamKey(raw.name),
@@ -184,10 +194,11 @@ export function normalizeTemplateCatalog(
       languages,
       params,
       preview: {
-        en: raw.preview?.en || fallback?.preview.en || defaultEn,
-        th: raw.preview?.th || fallback?.preview.th || raw.preview?.en || defaultEn,
+        en: enPreview,
+        th: thPreview,
       },
       complianceNote:
+        raw.description?.trim() ||
         raw.complianceNote?.trim() ||
         fallback?.complianceNote ||
         (category === "marketing"

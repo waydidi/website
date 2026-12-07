@@ -31,9 +31,6 @@ type ExtendedPublicQuote = NonNullable<Awaited<ReturnType<typeof publicQuote>>> 
   service_type?: string | null;
   hours?: number | null;
   legs_json?: string | null;
-  customer_name?: string | null;
-  customer_email?: string | null;
-  customer_phone?: string | null;
 };
 
 function parseQuoteLegs(raw: string | null | undefined): QuoteLeg[] {
@@ -313,9 +310,6 @@ export default async function Page({
                 isAirportPickup={airportPickup}
                 maxPassengers={vehicleInfo?.passengers ?? 10}
                 maxLuggage={vehicleInfo?.bags ?? 10}
-                initialName={quote.customer_name ?? ""}
-                initialEmail={quote.customer_email ?? ""}
-                initialPhone={quote.customer_phone ?? ""}
               />
             </div>
           </div>

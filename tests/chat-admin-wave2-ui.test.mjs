@@ -29,6 +29,7 @@ const {
 } = await vite.ssrLoadModule("/components/chat-admin/whatsapp-template-drawer.tsx");
 
 const {
+  safeMediaUrl,
   isImageMedia,
   slipStatusBadgeMeta,
   resolveSlipReviewUrl,
@@ -74,13 +75,24 @@ test("WhatsApp template catalog matches all 5 Meta templates and merges server m
   assert.equal(normalizeTemplateCatalog(null).length, 5);
   assert.equal(normalizeTemplateCatalog([]).length, 5);
 
-  // Merges minimal server entries with local previews & labels
+  // Merges minimal server entries with local previews & labels, and honors PR A bodyPreview + description
   const merged = normalizeTemplateCatalog([
-    { name: "waydidi_quote_ready", category: "utility", params: ["route", "price_thb", "quote_url"] },
+    {
+      name: "waydidi_quote_ready",
+      category: "utility",
+      params: ["route", "price_thb", "quote_url"],
+      bodyPreview: {
+        en: "Custom server EN preview for {{1}} ({{2}}) — {{3}}",
+        th: "ข้อความจากเซิร์ฟเวอร์ {{1}} ราคา {{2}} ลิงก์ {{3}}",
+      },
+      description: "Server compliance description for quote ready.",
+    },
   ]);
   assert.equal(merged.length, 1);
   assert.equal(merged[0].label, "Quote Ready");
-  assert.match(merged[0].preview.th, /ใบเสนอราคา/);
+  assert.equal(merged[0].preview.en, "Custom server EN preview for {{1}} ({{2}}) — {{3}}");
+  assert.equal(merged[0].preview.th, "ข้อความจากเซิร์ฟเวอร์ {{1}} ราคา {{2}} ลิงก์ {{3}}");
+  assert.equal(merged[0].complianceNote, "Server compliance description for quote ready.");
 });
 
 test("Template prefill, live EN/TH preview, STOP opt-out guardrails, and Meta 132001 errors work accurately", () => {
@@ -140,21 +152,68 @@ test("Template prefill, live EN/TH preview, STOP opt-out guardrails, and Meta 13
   assert.match(formatMetaTemplateError("Meta error 132001"), /not yet approved/i);
 });
 
-test("WhatsApp media helpers classify thumbnails, payment slip statuses, and safe review URLs", () => {
+test("WhatsApp media helpers enforce safeMediaUrl, raster-only inline images, payment slip statuses, and safe review URLs", () => {
+  // safeMediaUrl allows relative '/' (not '//') and 'https://' only
+  assert.equal(safeMediaUrl("/api/admin/media/m1"), "/api/admin/media/m1");
+  assert.equal(safeMediaUrl("https://cdn.waydidi.com/slip.png"), "https://cdn.waydidi.com/slip.png");
+  assert.equal(safeMediaUrl("//evil.example/payload.png"), null);
+  assert.equal(safeMediaUrl("http://insecure.example/slip.png"), null);
+  assert.equal(safeMediaUrl("javascript:alert(1)"), null);
+  assert.equal(safeMediaUrl("data:image/svg+xml,<svg/>"), null);
+  assert.equal(safeMediaUrl(null), null);
+
+  // Raster images allowed; SVG and unsafe URLs rejected for inline <img>
+  for (const mime of ["image/jpeg", "image/png", "image/webp", "image/gif"]) {
+    assert.equal(
+      isImageMedia({
+        media_id: `m-${mime}`,
+        kind: "image",
+        mime_type: mime,
+        media_category: "flight_ticket",
+        status: "processed",
+        has_file: true,
+        preview_url: "/api/admin/media/m1",
+        slip_id: null,
+        slip_review_url: null,
+        extracted: null,
+      }),
+      true,
+      `${mime} should render inline`,
+    );
+  }
+
   assert.equal(
     isImageMedia({
-      media_id: "m1",
+      media_id: "m-svg",
       kind: "image",
-      mime_type: "image/jpeg",
-      media_category: "flight_ticket",
+      mime_type: "image/svg+xml",
+      media_category: "general_image",
       status: "processed",
       has_file: true,
-      preview_url: "/api/admin/media/m1",
+      preview_url: "/api/admin/media/m-svg",
       slip_id: null,
       slip_review_url: null,
       extracted: null,
     }),
-    true,
+    false,
+    "image/svg+xml must never render inline",
+  );
+
+  assert.equal(
+    isImageMedia({
+      media_id: "m-proto-rel",
+      kind: "image",
+      mime_type: "image/jpeg",
+      media_category: "general_image",
+      status: "processed",
+      has_file: true,
+      preview_url: "//evil.example/tracker.jpg",
+      slip_id: null,
+      slip_review_url: null,
+      extracted: null,
+    }),
+    false,
+    "protocol-relative URL must be rejected",
   );
 
   assert.equal(
@@ -195,7 +254,7 @@ test("WhatsApp media helpers classify thumbnails, payment slip statuses, and saf
     isPaid: false,
   });
 
-  // Safe review queue URL resolution
+  // Safe review queue URL resolution (blocks javascript:, http:, and // protocol-relative URLs)
   assert.equal(
     resolveSlipReviewUrl({
       media_id: "s1",
@@ -211,26 +270,28 @@ test("WhatsApp media helpers classify thumbnails, payment slip statuses, and saf
     }),
     "/admin/payments?slip=slip-1",
   );
-  assert.equal(
-    resolveSlipReviewUrl({
-      media_id: "s2",
-      kind: "image",
-      mime_type: "image/png",
-      media_category: "payment_slip",
-      status: "processed",
-      has_file: false,
-      preview_url: null,
-      slip_id: null,
-      slip_review_url: "javascript:alert(1)",
-      extracted: null,
-    }),
-    "/admin/payments",
-  );
+  for (const badUrl of ["javascript:alert(1)", "//evil.example/admin/payments", "http://evil.example/p"]) {
+    assert.equal(
+      resolveSlipReviewUrl({
+        media_id: "s-bad",
+        kind: "image",
+        mime_type: "image/png",
+        media_category: "payment_slip",
+        status: "processed",
+        has_file: false,
+        preview_url: null,
+        slip_id: null,
+        slip_review_url: badUrl,
+        extracted: null,
+      }),
+      "/admin/payments",
+    );
+  }
 });
 
 test("Quote 1-tap checkout payload builder trims, normalizes, and matches POST /api/quotes/[token] contract", () => {
   const payload = buildQuoteCheckoutPayload({
-    paymentMethod: "stripe",
+    paymentMethod: "card",
     leadName: "  Sarah Chen  ",
     leadEmail: " sarah@example.com ",
     leadPhone: " +65 9123 4567 ",
@@ -241,7 +302,7 @@ test("Quote 1-tap checkout payload builder trims, normalizes, and matches POST /
 
   assert.deepEqual(payload, {
     action: "checkout",
-    paymentMethod: "stripe",
+    paymentMethod: "card",
     leadName: "Sarah Chen",
     leadEmail: "sarah@example.com",
     leadPhone: "+65 9123 4567",
@@ -288,14 +349,16 @@ test("Wave 2 Admin Inbox, Quote, and Chat-Pay UIs enforce WCAG AAA orange contra
   assert.match(mediaSrc, /Open Slip Review Queue →/);
   assert.match(mediaSrc, /Voice note · not transcribed/);
 
-  // Quote & Chat-Pay Stripe + checkout contracts
+  // Quote & Chat-Pay Stripe + checkout contracts (plus public quote PII guard)
   assert.match(quotePageSrc, /stripePaymentProvider\.enabled/);
   assert.match(quotePageSrc, /service_type\?:/);
   assert.match(quotePageSrc, /hours\?:/);
   assert.match(quotePageSrc, /legs_json\?:/);
+  assert.doesNotMatch(quotePageSrc, /customer_name|customer_email|customer_phone/);
   assert.match(quotePageSrc, /Free airport Meet &amp; Greet/);
   assert.match(quotePageSrc, /Flight tracking included/);
   assert.match(quotePageSrc, /No hidden fees/);
+  assert.match(quoteAcceptSrc, /type QuotePaymentMethod = "card" \| "cash"/);
   assert.match(quoteAcceptSrc, /Use the full booking form →/);
   assert.match(quoteAcceptSrc, /body:\s*"\{\}"/);
   assert.match(chatPayPageSrc, /stripePaymentProvider\.enabled \|\| paysoConfigured\(\)/);

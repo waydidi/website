@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-export type QuotePaymentMethod = "stripe" | "cash";
+export type QuotePaymentMethod = "card" | "cash";
 
 export type QuoteCheckoutPayload = {
   action: "checkout";
@@ -53,9 +53,6 @@ export function QuoteAccept({
   isAirportPickup = false,
   maxPassengers = 10,
   maxLuggage = 10,
-  initialName = "",
-  initialEmail = "",
-  initialPhone = "",
 }: {
   token: string;
   accepted: boolean;
@@ -64,18 +61,15 @@ export function QuoteAccept({
   isAirportPickup?: boolean;
   maxPassengers?: number;
   maxLuggage?: number;
-  initialName?: string;
-  initialEmail?: string;
-  initialPhone?: string;
 }) {
-  const [leadName, setLeadName] = useState(initialName);
-  const [leadEmail, setLeadEmail] = useState(initialEmail);
-  const [leadPhone, setLeadPhone] = useState(initialPhone);
+  const [leadName, setLeadName] = useState("");
+  const [leadEmail, setLeadEmail] = useState("");
+  const [leadPhone, setLeadPhone] = useState("");
   const [flightNumber, setFlightNumber] = useState("");
   const [passengers, setPassengers] = useState(Math.min(2, Math.max(1, maxPassengers)));
   const [luggage, setLuggage] = useState(Math.min(2, Math.max(0, maxLuggage)));
   const [paymentMethod, setPaymentMethod] = useState<QuotePaymentMethod>(
-    stripeEnabled ? "stripe" : "cash",
+    stripeEnabled ? "card" : "cash",
   );
   const [busy, setBusy] = useState<"checkout" | "legacy" | null>(null);
   const [error, setError] = useState("");
@@ -152,10 +146,10 @@ export function QuoteAccept({
 
   const ctaLabel =
     busy === "checkout"
-      ? paymentMethod === "stripe"
+      ? paymentMethod === "card"
         ? "Opening secure checkout…"
         : "Confirming your ride…"
-      : paymentMethod === "stripe"
+      : paymentMethod === "card"
         ? formattedTotal
           ? `Confirm & Pay ${formattedTotal}`
           : "Confirm & Pay Online"
@@ -311,9 +305,9 @@ export function QuoteAccept({
 
         {stripeEnabled && (
           <label
-            data-payment-option="stripe"
+            data-payment-option="card"
             className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
-              paymentMethod === "stripe"
+              paymentMethod === "card"
                 ? "border-brand bg-orange-50/60 ring-1 ring-brand"
                 : "border-slate-200 bg-white hover:border-slate-300"
             }`}
@@ -321,10 +315,10 @@ export function QuoteAccept({
             <input
               type="radio"
               name="paymentMethod"
-              value="stripe"
-              checked={paymentMethod === "stripe"}
+              value="card"
+              checked={paymentMethod === "card"}
               disabled={busy !== null}
-              onChange={() => setPaymentMethod("stripe")}
+              onChange={() => setPaymentMethod("card")}
               className="mt-1 size-4 shrink-0 accent-brand"
             />
             <div className="min-w-0 flex-1">
@@ -381,7 +375,7 @@ export function QuoteAccept({
         data-quote-primary-cta="true"
         className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-brand px-6 text-[16px] font-bold text-ink shadow-xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {paymentMethod === "stripe" && <Lock size={16} aria-hidden="true" />}
+        {paymentMethod === "card" && <Lock size={16} aria-hidden="true" />}
         <span>{ctaLabel}</span>
         <ArrowRight size={17} aria-hidden="true" />
       </button>

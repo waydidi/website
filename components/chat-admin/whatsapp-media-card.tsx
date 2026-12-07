@@ -49,10 +49,32 @@ export type WhatsAppMediaItem = {
   extracted: WhatsAppMediaExtracted | null;
 };
 
+const SAFE_RASTER_IMAGE_MIMES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+export function safeMediaUrl(url: string | null | undefined): string | null {
+  const trimmed = url?.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:") return trimmed;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
 export function isImageMedia(item: WhatsAppMediaItem): boolean {
-  if (!item.has_file || !item.preview_url) return false;
-  if (item.mime_type?.toLowerCase().startsWith("image/")) return true;
-  return item.kind === "image";
+  if (!item.has_file || !safeMediaUrl(item.preview_url)) return false;
+  const normalizedMime = item.mime_type?.split(";")[0]?.trim().toLowerCase() ?? "";
+  return SAFE_RASTER_IMAGE_MIMES.has(normalizedMime);
 }
 
 export type SlipStatusMeta = {
@@ -73,11 +95,7 @@ export function slipStatusBadgeMeta(slipStatus: string | null | undefined): Slip
 }
 
 export function resolveSlipReviewUrl(item: WhatsAppMediaItem): string {
-  const raw = item.slip_review_url?.trim();
-  if (raw && (raw.startsWith("/") || raw.startsWith("https://") || raw.startsWith("http://"))) {
-    return raw;
-  }
-  return "/admin/payments";
+  return safeMediaUrl(item.slip_review_url) ?? "/admin/payments";
 }
 
 const SLIP_CARD_CLASS: Record<SlipStatusMeta["tone"], string> = {
@@ -93,7 +111,8 @@ const SLIP_PILL_CLASS: Record<SlipStatusMeta["tone"], string> = {
 };
 
 export function WhatsAppMediaCard({ item }: { item: WhatsAppMediaItem }) {
-  const showThumb = isImageMedia(item);
+  const safePreviewUrl = safeMediaUrl(item.preview_url);
+  const showThumb = isImageMedia(item) && Boolean(safePreviewUrl);
   const ex = item.extracted;
 
   return (
@@ -101,16 +120,16 @@ export function WhatsAppMediaCard({ item }: { item: WhatsAppMediaItem }) {
       data-whatsapp-media-card={item.media_category ?? item.kind}
       className="mt-1.5 w-full max-w-[360px] space-y-2"
     >
-      {showThumb && item.preview_url && (
+      {showThumb && safePreviewUrl && (
         <a
-          href={item.preview_url}
+          href={safePreviewUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="group block overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs transition hover:border-brand"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={item.preview_url}
+            src={safePreviewUrl}
             alt={ex?.summary || `${item.media_category ?? item.kind} attachment`}
             loading="lazy"
             className="max-h-48 w-full object-cover"
@@ -288,9 +307,9 @@ export function WhatsAppMediaCard({ item }: { item: WhatsAppMediaItem }) {
               {item.mime_type && (
                 <p className="text-[11px] text-slate-500">{item.mime_type}</p>
               )}
-              {item.has_file && item.preview_url && !showThumb && (
+              {item.has_file && safePreviewUrl && !showThumb && (
                 <a
-                  href={item.preview_url}
+                  href={safePreviewUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="mt-1 inline-flex items-center gap-1 font-semibold text-brand-deep underline"
