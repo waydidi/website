@@ -443,7 +443,7 @@ export async function checkoutQuote(token: string, rawInput: Record<string, unkn
                 vehicle: q.vehicle as VehicleId,
                 total: existing.total,
                 origin,
-                idempotencyKey: `quote-${q.id}-v${q.version}`,
+                idempotencyKey: `quote-${q.id}-v${q.version}-${freshAccessToken.slice(0, 8)}`,
             });
             await db.prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?")
                 .bind(session.id, stamp, existing.reference)
@@ -451,12 +451,7 @@ export async function checkoutQuote(token: string, rawInput: Record<string, unkn
             return { ok: true, mode: "stripe", url: session.url, reference: existing.reference };
         }
         if (isCommittedStatus(existing.status)) {
-            const freshAccessToken = secureToken();
-            const freshAccessHash = await sha256(freshAccessToken);
-            await db.prepare("UPDATE bookings SET access_token_hash=?,updated_at=? WHERE reference=?")
-                .bind(freshAccessHash, stamp, existing.reference)
-                .run();
-            return { ok: true, mode: "confirmed", url: `/booking/confirmation/${existing.reference}?token=${freshAccessToken}`, reference: existing.reference };
+            throw new CrmError("This quote has already been booked. Check your confirmation email or view your trip at /account/trips.", 409);
         }
     }
 
@@ -572,7 +567,7 @@ export async function checkoutQuote(token: string, rawInput: Record<string, unkn
         vehicle: q.vehicle as VehicleId,
         total: totalThb,
         origin,
-        idempotencyKey: `quote-${q.id}-v${q.version}`,
+        idempotencyKey: `quote-${q.id}-v${q.version}-${accessToken.slice(0, 8)}`,
     });
     await db.prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?")
         .bind(session.id, stamp, reference)

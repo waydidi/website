@@ -499,9 +499,23 @@ export async function processWhatsAppMedia(
     const res = await fetch(meta.url, {
       method: "GET",
       headers: { Authorization: `Bearer ${vars().WHATSAPP_TOKEN}` },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     });
+    if (res.status >= 300 && res.status < 400) {
+      await updateMediaRow(ref.mediaId, { status: "rejected" });
+      await logActivity({
+        event: "security",
+        status: "error",
+        actor: "whatsapp",
+        channel: "whatsapp",
+        conversationId,
+        dedupeKey: `wa-media-redir:${ref.mediaId}`,
+        summary: `Rejected redirected WhatsApp media download (HTTP ${res.status})`,
+        detail: { mediaId: ref.mediaId, httpStatus: res.status },
+      });
+      return { status: "rejected", reason: "redirect_rejected" };
+    }
     if (!res.ok) {
       await updateMediaRow(ref.mediaId, { status: "failed" });
       return { status: "failed", reason: `download_http_${res.status}` };

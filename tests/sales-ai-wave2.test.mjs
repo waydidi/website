@@ -144,8 +144,11 @@ globalThis.fetch = async (url, init) => {
     if (mediaDelayGate) await mediaDelayGate;
     const item = mediaBytesByUrl[u];
     if (!item) return new Response('missing', { status: 404 });
+    if (item.status && item.status >= 300 && item.status < 400) {
+      return new Response(null, { status: item.status, headers: { location: item.location ?? 'https://evil.example.com/steal' } });
+    }
     return new Response(item.bytes, {
-      status: 200,
+      status: item.status ?? 200,
       headers: {
         'content-type': item.mime,
         ...(item.contentLength ? { 'content-length': String(item.contentLength) } : {}),
@@ -466,6 +469,18 @@ test('Wave 2 Pillar 2: Thailand lat,lng pins, SSRF & size caps, flight OCR, fail
   });
   assert.equal(ssrfRes.status, 'rejected');
   assert.equal(ssrfRes.reason, 'disallowed_media_host');
+
+  // HTTP 302 redirect rejection (workerd-safe redirect: "manual" + explicit 3xx block)
+  await insertInbound('wamid.redir', 'med-redir', 'image', 'image/jpeg');
+  mediaMetaById['med-redir'] = { url: 'https://lookaside.fbsbx.com/redir.jpg', mime_type: 'image/jpeg', file_size: 100 };
+  mediaBytesByUrl['https://lookaside.fbsbx.com/redir.jpg'] = { status: 302, location: 'https://evil.example.com/leak' };
+  const redirRes = await waMedia.processWhatsAppMedia({
+    ref: { kind: 'image', mediaId: 'med-redir', mimeType: 'image/jpeg', sha256: null, caption: null },
+    channelMessageId: 'wamid.redir',
+    conversationId: c.id,
+  });
+  assert.equal(redirRes.status, 'rejected');
+  assert.equal(redirRes.reason, 'redirect_rejected');
 
   // Size-cap rejection (>10MB image, >2MB audio)
   await insertInbound('wamid.bigimg', 'med-bigimg', 'image', 'image/jpeg');
@@ -975,10 +990,32 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap c
   assert.equal(cashJson.ok, true);
   assert.equal(cashJson.mode, 'confirmed');
   assert.match(cashJson.url, /^\/booking\/confirmation\//);
-  const bookingCash = await db.prepare('SELECT total,status,payment_status FROM bookings WHERE reference=?').bind(cashJson.reference).first();
+  const bookingCash = await db.prepare('SELECT total,status,payment_status,access_token_hash FROM bookings WHERE reference=?').bind(cashJson.reference).first();
   assert.equal(bookingCash.total, 2500);
   assert.equal(bookingCash.status, 'confirmed');
   assert.equal(bookingCash.payment_status, 'cash_due');
+
+  // Re-submitting checkout on an already confirmed booking must NOT overwrite access_token_hash (returns 409)
+  await db.prepare("UPDATE crm_quotes SET status='accepted' WHERE id=?").bind(qCash.id).run();
+  const dupCheckout = await quoteRoute.POST(
+    new Request(`https://example.invalid/api/quotes/${qCash.token}`, {
+      method: 'POST',
+      headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'checkout',
+        paymentMethod: 'cash',
+        leadName: 'Sam Cash',
+        leadEmail: 'sam.cash@example.com',
+        leadPhone: '+66820004002',
+        passengers: 2,
+        luggage: 2,
+      }),
+    }),
+    { params: Promise.resolve({ token: qCash.token }) },
+  );
+  assert.equal(dupCheckout.status, 409);
+  const afterDup = await db.prepare('SELECT access_token_hash FROM bookings WHERE reference=?').bind(cashJson.reference).first();
+  assert.equal(afterDup.access_token_hash, bookingCash.access_token_hash, 'confirmed booking confirmation link must remain valid');
 
   // D) chat-pay: WhatsApp conversation with no email captures leadEmail & launches Stripe Checkout
   const waPayChat = await seedChat({ channel: 'whatsapp', userId: '66820004099', email: null });

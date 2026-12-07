@@ -134,7 +134,7 @@ export async function stripeCheckoutForChatLink(link: LinkRow, origin: string): 
     vehicle: link.vehicle as VehicleId,
     total: link.amount,
     origin,
-    idempotencyKey: `chatpay-${link.id}`,
+    idempotencyKey: `chatpay-${link.id}-${accessToken.slice(0, 8)}`,
   });
   await db().prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?").bind(session.id, now, reference).run();
   return { url: session.url, reference };
