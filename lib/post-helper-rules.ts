@@ -212,39 +212,39 @@ export function parseComposed(raw: string): { comment: string } | null {
 // number: the extension attaches the QR picture only to a comment that has both (isSalesComment in replier.js).
 export const SALES_CLOSINGS: Record<Mood, string[]> = {
   excited: [
-    "Sounds like a brilliant trip. If you'd like a driver who works around your plans instead of a tour schedule, message us on WhatsApp {n} and we'll sort out the details with you.",
-    "What a trip to look forward to! When you're ready to lock in the transport, WhatsApp us on {n} and we'll fit it around your days.",
-    "You're going to love it. Send your dates to WhatsApp {n} and we'll help you get between places without the hassle.",
-    "Love this plan. If you want a private car so you can stop wherever you like along the way, our WhatsApp is {n}.",
-    "Exciting times! Drop us a message on WhatsApp {n} whenever you'd like help putting the days together.",
+    "This trip is going to be a blast. Whenever you want a private car that runs on your clock instead of a tour bus schedule, drop your dates on WhatsApp {n} and we'll map out the legs.",
+    "Such a fun route to look forward to. Ping us on WhatsApp {n} with your dates and we'll sort the airport runs and sightseeing days so you just enjoy the ride.",
+    "You're set up for a great Thailand run. If you want a local driver ready for late starts, extra beach stops, or spontaneous food detours, WhatsApp {n} anytime.",
+    "Love how this itinerary is shaping up. Message us on WhatsApp {n} with your rough dates and we'll keep all the between-city drives completely effortless.",
+    "Already sounds like a top trip. Send your dates over to WhatsApp {n} whenever you're ready and we'll build the rides right around your plans.",
   ],
   stressed: [
-    "If it helps to take one thing off your list, send your flight time and hotel to WhatsApp {n} and we'll confirm a car for you quickly.",
-    "Don't worry, this is easy to sort out. Message us on WhatsApp {n} with where you are and where you need to be, and we'll take it from there.",
-    "Send the details to WhatsApp {n} now and you'll have an answer from us shortly, so you can stop thinking about it.",
-    "Late arrivals are something we handle all the time. WhatsApp {n} with your flight number and we'll plan the pickup around it.",
-    "If you'd rather have it settled tonight, our WhatsApp is {n}. Just tell us the pickup, drop-off and time.",
+    "Easy fix, we sort last-minute and late-night pickups every single day. Send your flight number and hotel to WhatsApp {n} and we'll lock in a car fast.",
+    "Take this one straight off your plate. WhatsApp {n} with where you're starting, where you're heading, and your pickup time, and we'll reply quickly.",
+    "No need to scramble on arrival. Drop your landing time and hotel name on WhatsApp {n} and we'll track the flight so your driver is waiting when you walk out.",
+    "Totally manageable, even on short notice. Message WhatsApp {n} with your route and bag count and we'll get you a clear answer right away.",
+    "If you want this settled before you board so you can switch off, WhatsApp {n} with your pickup details and we'll confirm the driver quickly.",
   ],
   family: [
-    "With kids it's so much easier when the car waits for you, not the other way round. Send your dates and how many of you are travelling to WhatsApp {n} and we'll suggest the right size of vehicle.",
-    "Travelling with family is much calmer when you can stop whenever someone needs a break. Message us on WhatsApp {n} and we'll plan the days at your pace.",
-    "Tell us who's coming and how many bags you have on WhatsApp {n}, and we'll make sure everyone and everything fits comfortably.",
-    "If you'd like the days planned around naps, snacks and slower walkers, WhatsApp {n} and we'll put something together with you.",
-    "A private car means no rushing for group tour times with the little ones. Our WhatsApp is {n} if you'd like to check your dates.",
+    "With kids and luggage, having a cold AC van wait while everyone grabs food or takes a breather changes the whole day. Send your dates and headcount to WhatsApp {n} and we'll match the right vehicle.",
+    "Keeping strollers, spare bags, and snacks safely in the car while you explore beats herding everyone onto group buses. Message WhatsApp {n} and we'll pace the days around your family.",
+    "Send how many are travelling and roughly how many suitcases you're bringing to WhatsApp {n}, and we'll make sure everyone has room to stretch out.",
+    "Travelling with little ones or older parents is way smoother when you call the nap and coffee stops. WhatsApp {n} with your dates and hotel and we'll map out an easy pace.",
+    "Zero rushing for tour-bus departure times when the car is yours for the day. Drop your group size and dates on WhatsApp {n} and we'll pull options together.",
   ],
   price: [
-    "If you'd like a clear price to compare, WhatsApp {n} with your dates and pickup point. No pressure, we'll just give you the number.",
-    "Send the route and date to WhatsApp {n} and we'll reply with one all-in price, so it's easy to compare.",
-    "For a group your size, splitting one car often works out well per person. Message WhatsApp {n} and we'll give you an exact figure.",
-    "Happy to give you a price to weigh up against other options. Our WhatsApp is {n}, just tell us where and when.",
-    "WhatsApp {n} with the details and we'll send you a straightforward quote.",
+    "Want an exact number to stack up against buses or ferries? Send your route and dates to WhatsApp {n} and we'll reply with one clear all-in quote, zero pressure.",
+    "Drop your pickup, drop-off, and group size on WhatsApp {n} and we'll send a straight upfront price with fuel and motorway tolls included so comparing is easy.",
+    "Once you split one private car or van across a few people, the per-person cost often surprises folks. Message WhatsApp {n} with your route and we'll give you the real figure.",
+    "Happy to give you a clean number to weigh against your other options. WhatsApp {n} with where you're going, when, and how many bags you have.",
+    "Send the exact legs and dates to WhatsApp {n} and we'll shoot back a straightforward price so you can decide what makes the most sense.",
   ],
   unsure: [
-    "If you're still shaping the plan, drop us a message on WhatsApp {n}. Happy to talk it through first and book only when it feels right.",
-    "No need to have it all figured out yet. Message us on WhatsApp {n} with the dates you have, and we'll help you work out the rest.",
-    "First trips to Thailand come with lots of questions, and that's normal. Ask us anything on WhatsApp {n}, no booking needed.",
-    "If it helps to talk it over with someone local, our WhatsApp is {n}. We can suggest a plan and you decide from there.",
-    "Tell us roughly what you enjoy and how many days you have on WhatsApp {n}, and we'll suggest a few ideas to start from.",
+    "Still bouncing ideas around? Message us on WhatsApp {n} with how many days you have and what vibe you like, happy to talk it through with zero pressure to book.",
+    "You definitely don't need every day locked in yet. Send your rough dates to WhatsApp {n} and we'll help you figure out which legs make sense and which to skip.",
+    "First Thailand trips come with a hundred small logistics questions, and that's completely normal. Ask away on WhatsApp {n}, no booking needed.",
+    "If it helps to sense-check your route with someone who knows the roads locally, drop us a note on WhatsApp {n} and we'll walk through a couple of clean options.",
+    "Not sure yet which stops fit comfortably without spending all day in traffic? WhatsApp {n} with your dates and wishlist and we'll help trim it into a smooth plan.",
   ],
 };
 /** A post with no clear mood gets a line that suits anyone: the price and unsure sets. */
@@ -262,9 +262,9 @@ export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, r
   return pick(lines.filter((l) => lastUse(l) === oldest), seed);
 }
 export const SIGNOFFS = [
-  "For more local-style travel recommendations, have a look at Waydidi Travel.",
-  "If you enjoy Thailand travel tips like this, we share more at Waydidi Travel.",
-  "More Thailand tips and local travel ideas at Waydidi Travel.",
+  "For more real local Thailand tips and easy route ideas, check out Waydidi Travel.",
+  "Always happy to share local Thailand shortcuts like this over at Waydidi Travel.",
+  "More honest Thailand route tips and local travel notes at Waydidi Travel.",
 ];
 export { WHATSAPP as DEFAULT_WHATSAPP } from "./contact";
 export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(seed)) % list.length];
