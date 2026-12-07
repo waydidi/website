@@ -2208,7 +2208,7 @@ export function BookingFlow({
                 ? "flex flex-1 flex-col justify-center pb-[46px] pt-[94px] md:pb-[54px] md:pt-[120px] lg:pb-[70px]"
                 : !hero.homeSpacing
                   ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]"
-                  : "pb-14 pt-[94px] md:pb-16 md:pt-[120px] lg:pb-20"
+                  : "pb-[46px] pt-[94px] md:pb-[54px] md:pt-[120px] lg:pb-[70px]"
             }`}
           >
             <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]"}>
