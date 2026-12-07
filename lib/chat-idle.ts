@@ -22,7 +22,7 @@ export async function sendIdleNudges(now = new Date(), limit = 50) {
   const since = new Date(now.getTime() - 2 * 3600_000).toISOString();
   const rows = (await db.prepare(`SELECT c.id,c.idle_nudge_msg_id,m.id last_id,m.sender last_sender,m.created_at last_at
     FROM website_conversations c JOIN website_chat_messages m ON m.rowid=(SELECT MAX(rowid) FROM website_chat_messages WHERE conversation_id=c.id)
-    WHERE c.status='open' AND c.expires_at>? AND m.sender='staff' AND m.created_at<=? AND m.created_at>? LIMIT ?`)
+    WHERE c.status='open' AND COALESCE(c.channel,'web')='web' AND c.expires_at>? AND m.sender='staff' AND m.created_at<=? AND m.created_at>? LIMIT ?`)
     .bind(now.toISOString(), before, since, limit).all<Row>()).results;
   let sent = 0;
   for (const r of rows) {

@@ -158,7 +158,7 @@ test('WhatsApp: verification, signature check, one conversation per number, Wayd
  assert.equal(await (await wa.GET(new Request('https://x/api/integrations/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=42'))).text(),'42');
  assert.equal((await wa.GET(new Request('https://x/api/integrations/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=nope&hub.challenge=42'))).status,403);
  await bot.setCeeEnabled(false); // inbound only first
- const payload=(id,text)=>JSON.stringify({entry:[{changes:[{value:{contacts:[{wa_id:'66812345678',profile:{name:'Somchai'}}],messages:[{from:'66812345678',id,type:'text',text:{body:text}}]}}]}]});
+ const payload=(id,text)=>JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{value:{contacts:[{wa_id:'66812345678',profile:{name:'Somchai'}}],messages:[{from:'66812345678',id,type:'text',text:{body:text}}]}}]}]});
  const post=async(body,sig)=>wa.POST(new Request('https://x/api/integrations/whatsapp/webhook',{method:'POST',headers:{'x-hub-signature-256':sig},body}));
  assert.equal((await post(payload('wamid.1','hi'),'sha256=bad')).status,401);
  let b=payload('wamid.1','How much BKK to Pattaya?');assert.equal((await post(b,'sha256='+await sign('shh',b,'hex'))).status,200);
@@ -168,7 +168,7 @@ test('WhatsApp: verification, signature check, one conversation per number, Wayd
  assert.equal(convs.length,1);assert.equal(convs[0].customer_name,'Somchai');assert.equal(convs[0].customer_phone,'+66812345678');
  assert.equal((await db.prepare("SELECT COUNT(*) n FROM website_chat_messages WHERE conversation_id=?").bind(convs[0].id).first()).n,2);
  await chat.addBotMessage(convs[0].id,'Sure! How many people?');
- const out=sent.filter((x)=>x.body?.type==='text').at(-1);assert.equal(out.url,'https://graph.facebook.com/v21.0/123/messages');assert.deepEqual([out.body.to,out.body.text.body],['66812345678','Sure! How many people?']);
+ const out=sent.filter((x)=>x.body?.type==='text').at(-1);assert.equal(out.url,'https://graph.facebook.com/v23.0/123/messages');assert.deepEqual([out.body.to,out.body.text.body],['66812345678','Sure! How many people?']);
  await bot.setCeeEnabled(true);
 });
 test('LINE: signature check, display name, staff replies pushed to LINE',async()=>{
@@ -279,7 +279,7 @@ test('load: 60 chats (20 each on website, WhatsApp, LINE), 3 quick messages each
  const jobs=[];const t0=Date.now();
  for(const id of chats){const s1=await bot.latestVisitorSeq(id);jobs.push(bot.runCee(id,{client,expectSeq:s1}));const s2=await visitor(id,'to Pattaya');jobs.push(bot.runCee(id,{client,expectSeq:s2}));const s3=await visitor(id,'tomorrow');jobs.push(bot.runCee(id,{client,expectSeq:s3}));}
  await Promise.all(jobs);const ms=Date.now()-t0;
- for(const id of chats){const r=await replies(id);assert.equal(r.length,1,`chat ${id}`);assert.equal(r[0].body,'Answer to: 3 messages');}
+ for(let i=0;i<chats.length;i++){const id=chats[i];const r=await replies(id);assert.equal(r.length,1,`chat ${id}`);if(channels[i%3]==='whatsapp'){assert.match(r[0].body,/automated booking assistant/i);assert.ok(r[0].body.endsWith('\n\nAnswer to: 3 messages'),r[0].body);}else assert.equal(r[0].body,'Answer to: 3 messages');}
  assert.equal(calls,60);console.log(`# load: 60 chats × 3 messages → 60 replies, ${calls} model calls, ${ms} ms total (model simulated at 20–100 ms)`);
 });
 

@@ -5,7 +5,10 @@ import { getWaydidiAdmin } from "@/lib/admin";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { askFirstMinutes, askFirstOn, setAskFirst } from "@/lib/cee/ask-first";
 import { ceeEnabled, setCeeEnabled } from "@/lib/cee/bot";
-import { addStaffMessage, assign, pauseBot, conversationById, deliverVisitorMessage, messagesFor, setStatus, STATUSES } from "@/lib/website-chat";
+import { ensureFoundationTables } from "@/lib/sales-ai/activity-log";
+import { ensureWhatsAppShieldTables } from "@/lib/sales-ai/whatsapp-health";
+import { whatsappWindowExpiresAt, whatsappWindowOpen } from "@/lib/sales-ai/whatsapp-rules";
+import { addStaffMessage, assign, pauseBot, conversationById, deliverVisitorMessage, messagesWithDeliveryFor, setStatus, STATUSES } from "@/lib/website-chat";
 import type { ChatStatus } from "@/lib/telegram/cards";
 
 const headers = { "Cache-Control": "no-store" };
@@ -40,10 +43,33 @@ export async function GET(request: Request) {
     filters.push(`(c.public_id LIKE ?1q OR c.customer_name LIKE ?1q OR c.customer_email LIKE ?1q OR c.customer_phone LIKE ?1q OR EXISTS(SELECT 1 FROM website_chat_messages s WHERE s.conversation_id=c.id AND s.body LIKE ?1q))`.replace(/\?1q/g, "?"));
     for (let i = 0; i < 5; i++) binds.push(`%${q}%`);
   }
-  const conversations = (await env.DB.prepare(`SELECT c.id,c.public_id,c.status,c.channel,c.customer_name,c.customer_email,c.source_title,c.source_url,c.assigned_name,c.assigned_staff_id,c.last_message_at,c.updated_at,c.follow_up_at,c.read_by,c.read_at,${UNREAD} unread,
+  await ensureWhatsAppShieldTables();
+  await ensureFoundationTables();
+  const nowMs = Date.parse(now);
+  const rawConversations = (await env.DB.prepare(`SELECT c.id,c.public_id,c.status,c.channel,c.customer_name,c.customer_email,c.source_title,c.source_url,c.assigned_name,c.assigned_staff_id,c.last_message_at,c.updated_at,c.follow_up_at,c.read_by,c.read_at,c.whatsapp_opted_out,c.whatsapp_opted_out_at,c.bot_pause_reason,${UNREAD} unread,
     (SELECT body FROM website_chat_messages WHERE conversation_id=c.id ORDER BY rowid DESC LIMIT 1) preview,
-    (SELECT sender FROM website_chat_messages WHERE conversation_id=c.id ORDER BY rowid DESC LIMIT 1) last_sender
-    FROM website_conversations c WHERE ${filters.join(" AND ")} ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 100`).bind(...binds).all()).results;
+    (SELECT sender FROM website_chat_messages WHERE conversation_id=c.id ORDER BY rowid DESC LIMIT 1) last_sender,
+    (SELECT MAX(created_at) FROM website_chat_messages WHERE conversation_id=c.id AND sender='visitor') last_visitor_at
+    FROM website_conversations c WHERE ${filters.join(" AND ")} ORDER BY COALESCE(c.last_message_at,c.updated_at) DESC LIMIT 100`).bind(...binds).all()).results as Array<Record<string, unknown> & {
+    channel?: string | null;
+    whatsapp_opted_out?: number | null;
+    whatsapp_opted_out_at?: string | null;
+    bot_pause_reason?: string | null;
+    last_visitor_at?: string | null;
+  }>;
+  const conversations = rawConversations.map(({ last_visitor_at, ...row }) => {
+    const channel = row.channel ?? "web";
+    const isWa = channel === "whatsapp";
+    return {
+      ...row,
+      channel,
+      whatsapp_window_expires_at: isWa ? whatsappWindowExpiresAt(last_visitor_at) : null,
+      whatsapp_window_open: isWa ? whatsappWindowOpen(last_visitor_at, nowMs) : null,
+      whatsapp_opted_out: Boolean(row.whatsapp_opted_out),
+      whatsapp_opted_out_at: row.whatsapp_opted_out_at ?? null,
+      bot_pause_reason: row.bot_pause_reason ?? null,
+    };
+  });
 
   const id = url.searchParams.get("id");
   let conversation = null, messages: unknown[] = [], selectionError: string | null = null;
@@ -51,12 +77,28 @@ export async function GET(request: Request) {
     const c = await conversationById(id);
     if (!c || c.expires_at <= now) selectionError = "That chat has expired or is unavailable. Choose another conversation.";
     else {
-      conversation = { id: c.id, public_id: c.public_id, status: c.status, customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone,
+      const channel = c.channel ?? "web";
+      const isWa = channel === "whatsapp";
+      const lastVisitor = isWa
+        ? ((await env.DB.prepare("SELECT MAX(created_at) at FROM website_chat_messages WHERE conversation_id=? AND sender='visitor'").bind(c.id).first()) as { at: string | null } | null)
+        : null;
+      conversation = {
+        id: c.id, public_id: c.public_id, status: c.status, channel,
+        customer_name: c.customer_name, customer_email: c.customer_email, customer_phone: c.customer_phone,
         customer_id: c.customer_id, customer_country: c.customer_country ?? null, source_url: c.source_url, source_title: c.source_title, topic: c.topic, assigned_name: c.assigned_name, assigned_staff_id: c.assigned_staff_id,
         created_at: c.created_at, last_message_at: c.last_message_at,
         // No messages for 15 minutes: the inbox offers "Completed" / "Follow up".
-        quiet: Boolean(c.last_message_at && Date.parse(now) - Date.parse(c.last_message_at) >= 15 * 60 * 1000), follow_up_at: (c as { follow_up_at?: string | null }).follow_up_at ?? null, on_telegram: Boolean(c.telegram_message_id), bot_paused: Boolean((c as { bot_paused?: number }).bot_paused) };
-      messages = await messagesFor(c.id);
+        quiet: Boolean(c.last_message_at && nowMs - Date.parse(c.last_message_at) >= 15 * 60 * 1000),
+        follow_up_at: (c as { follow_up_at?: string | null }).follow_up_at ?? null,
+        on_telegram: Boolean(c.telegram_message_id),
+        bot_paused: Boolean((c as { bot_paused?: number }).bot_paused),
+        bot_pause_reason: c.bot_pause_reason ?? null,
+        whatsapp_window_expires_at: isWa ? whatsappWindowExpiresAt(lastVisitor?.at) : null,
+        whatsapp_window_open: isWa ? whatsappWindowOpen(lastVisitor?.at, nowMs) : null,
+        whatsapp_opted_out: Boolean(c.whatsapp_opted_out),
+        whatsapp_opted_out_at: c.whatsapp_opted_out_at ?? null,
+      };
+      messages = await messagesWithDeliveryFor(c.id);
       // Opening a chat marks it read for the whole team (badge and bell clear on every device).
       const latest = (messages as { seq: number; sender: string }[]).filter((m) => m.sender === "visitor").at(-1)?.seq ?? 0;
       if (latest > ((c as { read_seq?: number }).read_seq ?? 0)) {
@@ -141,7 +183,7 @@ export async function POST(request: Request) {
       await setStatus(c.id, "pending");
       break;
     }
-    case "cee_pause": await pauseBot(c.id, true); break;
+    case "cee_pause": await pauseBot(c.id, true, undefined, "manual"); break;
     case "cee_resume": await pauseBot(c.id, false); break;
     default: return reply("Unknown chat action.", 400);
   }

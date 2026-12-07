@@ -18,7 +18,7 @@ export const FOUNDATION_TABLES = [
   `CREATE INDEX IF NOT EXISTS ai_activity_event ON ai_activity_log(event,created_at)`,
   `CREATE TABLE IF NOT EXISTS whatsapp_media(media_id TEXT PRIMARY KEY,conversation_id TEXT,channel_message_id TEXT NOT NULL,kind TEXT NOT NULL,mime_type TEXT,sha256 TEXT,received_at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS whatsapp_media_conversation ON whatsapp_media(conversation_id,received_at)`,
-  `CREATE TABLE IF NOT EXISTS channel_delivery_status(channel_message_id TEXT PRIMARY KEY,channel TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('sent','delivered','read','failed')),error_code TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS channel_delivery_status(channel_message_id TEXT PRIMARY KEY,channel TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('sent','delivered','read','failed','outside_window','suppressed_opt_out','suppressed_circuit_breaker')),error_code TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL)`,
 ];
 
 let ready: Promise<unknown> | null = null;

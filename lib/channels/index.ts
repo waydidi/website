@@ -10,16 +10,43 @@ export const CHANNEL_LABEL: Record<Channel, string> = { web: "Website", whatsapp
 export const whatsappConfigured = () => Boolean(vars().WHATSAPP_TOKEN && vars().WHATSAPP_PHONE_NUMBER_ID && vars().WHATSAPP_APP_SECRET && vars().WHATSAPP_VERIFY_TOKEN);
 export const lineConfigured = () => Boolean(vars().LINE_CHANNEL_ACCESS_TOKEN && vars().LINE_CHANNEL_SECRET);
 
+export const DEFAULT_WHATSAPP_GRAPH_VERSION = "v23.0";
+
+export class WhatsAppApiError extends Error {
+  readonly code: string | null;
+  readonly subcode: string | null;
+  readonly httpStatus: number;
+  constructor(
+    message: string,
+    opts: { code?: number | string | null; subcode?: number | string | null; httpStatus: number },
+  ) {
+    super(message);
+    this.name = "WhatsAppApiError";
+    this.code = opts.code != null ? String(opts.code) : null;
+    this.subcode = opts.subcode != null ? String(opts.subcode) : null;
+    this.httpStatus = opts.httpStatus;
+  }
+}
+
 // Graph API version: WHATSAPP_GRAPH_VERSION (e.g. "v23.0") pins a newer supported version without a code change.
-const graph = () => `https://graph.facebook.com/${/^v\d{1,3}\.\d{1,2}$/.test(vars().WHATSAPP_GRAPH_VERSION ?? "") ? vars().WHATSAPP_GRAPH_VERSION : "v21.0"}`;
-async function whatsapp(body: Record<string, unknown>) {
+const graph = () => `https://graph.facebook.com/${/^v\d{1,3}\.\d{1,2}$/.test(vars().WHATSAPP_GRAPH_VERSION ?? "") ? vars().WHATSAPP_GRAPH_VERSION : DEFAULT_WHATSAPP_GRAPH_VERSION}`;
+async function whatsapp(body: Record<string, unknown>, timeoutMs = 10000) {
   const res = await fetch(`${graph()}/${vars().WHATSAPP_PHONE_NUMBER_ID}/messages`, {
-    method: "POST", signal: AbortSignal.timeout(10000),
+    method: "POST", signal: AbortSignal.timeout(timeoutMs),
     headers: { Authorization: `Bearer ${vars().WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
     body: JSON.stringify({ messaging_product: "whatsapp", ...body }),
   });
-  const out = await res.json().catch(() => ({})) as { messages?: { id: string }[]; error?: { message?: string } };
-  if (!res.ok) throw new Error(`WhatsApp: ${out.error?.message ?? res.status}`);
+  const out = await res.json().catch(() => ({})) as {
+    messages?: { id: string }[];
+    error?: { message?: string; code?: number | string; error_subcode?: number | string };
+  };
+  if (!res.ok) {
+    throw new WhatsAppApiError(`WhatsApp: ${out.error?.message ?? res.status}`, {
+      code: out.error?.code ?? null,
+      subcode: out.error?.error_subcode ?? null,
+      httpStatus: res.status,
+    });
+  }
   return out.messages?.[0]?.id ?? null;
 }
 async function line(path: string, body: Record<string, unknown>) {
@@ -46,7 +73,7 @@ export async function deliverToChannel(channel: string | null | undefined, userI
 
 /** "Typing…" on the customer's phone while Waydidi Assistant works (and marks their message read on WhatsApp). */
 export async function showTyping(channel: string, userId: string, messageId: string | null) {
-  if (channel === "whatsapp" && whatsappConfigured() && messageId) await whatsapp({ status: "read", message_id: messageId, typing_indicator: { type: "text" } });
+  if (channel === "whatsapp" && whatsappConfigured() && messageId) await whatsapp({ status: "read", message_id: messageId, typing_indicator: { type: "text" } }, 3000);
   if (channel === "line" && lineConfigured()) await line("chat/loading/start", { chatId: userId, loadingSeconds: 20 });
 }
 

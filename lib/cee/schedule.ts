@@ -11,7 +11,7 @@ import { getLimits, spamPaused } from "./guard";
 export const WAIT_MS = 5000;
 type Namespace = { idFromName: (name: string) => unknown; get: (id: unknown) => { fetch: (url: string, init: RequestInit) => Promise<Response> } };
 
-export async function scheduleNon(conversationId: string) {
+export async function scheduleNon(conversationId: string, options: { backgroundOnly?: boolean } = {}) {
   if (!(await ceeEnabled())) return;
   const c = await conversationById(conversationId);
   if (!c || c.status === "closed" || c.assigned_name || c.bot_paused) return;
@@ -23,9 +23,14 @@ export async function scheduleNon(conversationId: string) {
     try { await ns.get(ns.idFromName(c.id)).fetch("https://non/schedule", { method: "POST", body: c.id }); return; }
     catch (error) { console.error("non schedule failed", error instanceof Error ? error.message : "unknown"); }
   }
+  const ctx = getRequestExecutionContext();
+  if (!ctx && options.backgroundOnly) {
+    // Webhook fast-ack path must never block on a 5 s delay + LLM loop if Durable Object/ctx is absent.
+    await setBotThinking(c.id, false).catch(() => undefined);
+    return;
+  }
   const seq = await latestVisitorSeq(c.id);
   const job = new Promise((r) => setTimeout(r, WAIT_MS)).then(() => runCee(c.id, { expectSeq: seq }));
-  const ctx = getRequestExecutionContext();
   if (ctx) ctx.waitUntil(job); else await job;
 }
 
