@@ -112,3 +112,77 @@ test("Admin Promotions workspace supports 60/40 PromotionEditor with all 6 vehic
   assert.match(newPageSrc, /<PromotionEditor \/>/);
   assert.match(editPageSrc, /promotionContent\(id\)/);
 });
+
+test("PromotionsHeader provides LMWN white editorial header, OWN_HEADER excludes /promotions, and links use only always-live routes", async () => {
+  const publicHeaderSrc = await readFile(`${root}/components/public-header.tsx`, "utf8");
+  const promoHeaderSrc = await readFile(`${root}/components/promotions/promotions-header.tsx`, "utf8");
+
+  assert.match(publicHeaderSrc, /OWN_HEADER\s*=\s*\[[^\]]*"\/promotions"/);
+  assert.match(publicHeaderSrc, /OWN_HEADER\s*=\s*\[[^\]]*"\/reservation"/);
+  assert.match(publicHeaderSrc, /OWN_HEADER\s*=\s*\[[^\]]*"\/embed"/);
+
+  assert.match(promoHeaderSrc, /border-b border-\[#DEE2E4\] bg-white/);
+  assert.match(promoHeaderSrc, /h-\[72px\][\s\S]*lg:h-\[81px\]/);
+  assert.match(promoHeaderSrc, /WaydidiLogo/);
+  assert.match(promoHeaderSrc, /data-mobile-menu-sheet="top"/);
+  assert.match(promoHeaderSrc, /mobile-menu-top-sheet/);
+  assert.doesNotMatch(promoHeaderSrc, /href:\s*"\/transfers"/, "Must not link to feature-flagged /transfers");
+  for (const href of [
+    "/airport-transfer",
+    "/hourly-driver",
+    "/destinations",
+    "/promotions",
+    "/partners",
+    "/blog",
+    "/help",
+  ]) {
+    assert.ok(promoHeaderSrc.includes(`"${href}"`), `PromotionsHeader missing live route ${href}`);
+  }
+});
+
+test("Public /promotions and /promotions/[slug] adopt LMWN orange editorial hierarchy, bg-brand text-ink contrast, safe inline pictures, and FAQ schema", async () => {
+  const pageSrc = await readFile(`${root}/app/promotions/page.tsx`, "utf8");
+  const boardSrc = await readFile(`${root}/components/promotions/promotions-board-client.tsx`, "utf8");
+  const slugSrc = await readFile(`${root}/app/promotions/[slug]/page.tsx`, "utf8");
+  const bodySrc = await readFile(`${root}/components/promotions/campaign-body.tsx`, "utf8");
+
+  assert.match(pageSrc, /<PromotionsHeader/);
+  assert.match(pageSrc, /border-l-\[6px\] border-brand/);
+  assert.match(pageSrc, /bg-\[#F5F7FA\]/);
+  assert.match(pageSrc, /"@type":\s*"FAQPage"/);
+  assert.match(pageSrc, /\\u003c/);
+  assert.match(pageSrc, /bg-brand[^\n"]*text-ink/);
+
+  assert.match(boardSrc, /bg-brand text-ink/);
+  assert.match(boardSrc, /bg-\[#FFF9F2\]/);
+  assert.match(boardSrc, /border-l-\[6px\] border-brand/);
+  assert.match(boardSrc, /Browse codes by category/);
+  assert.doesNotMatch(boardSrc, /bg-brand[^\n"]*text-white/, "Never use white text on bg-brand orange");
+
+  assert.match(slugSrc, /<PromotionsHeader/);
+  assert.match(slugSrc, /\\u003c/);
+
+  assert.match(bodySrc, /parsePromotionBody\(content\.body\)/);
+  assert.match(bodySrc, /isSafePromotionImageUrl\(block\.src\)/);
+  assert.match(bodySrc, /border-l-\[6px\] border-brand/);
+  assert.match(bodySrc, /bg-\[#F5F7FA\]/);
+  assert.match(bodySrc, /bg-brand text-ink/);
+  assert.doesNotMatch(bodySrc, /dangerouslySetInnerHTML/);
+  assert.doesNotMatch(bodySrc, /bg-brand[^\n"]*text-white/, "Never use white text on bg-brand orange");
+});
+
+test("PromotionEditor provides visual Block + Picture composer synced to page.body with LMWN template and MAX_INLINE_PROMOTION_IMAGES cap", async () => {
+  const editorSrc = await readFile(`${root}/components/promotions/promotion-editor.tsx`, "utf8");
+
+  assert.match(editorSrc, /parsePromotionBody/);
+  assert.match(editorSrc, /serializePromotionBlocks/);
+  assert.match(editorSrc, /MAX_INLINE_PROMOTION_IMAGES/);
+  assert.match(editorSrc, /isSafePromotionImageUrl/);
+  assert.match(editorSrc, /data-testid="promotion-block-composer"/);
+  assert.match(editorSrc, /Insert LMWN template/);
+  assert.match(editorSrc, /Heading \(LMWN bar\)/);
+  assert.match(editorSrc, /How-to-apply steps/);
+  assert.match(editorSrc, /FAQ Q&A/);
+  assert.match(editorSrc, /Replace picture/);
+  assert.match(editorSrc, /Raw markdown/);
+});

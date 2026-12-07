@@ -365,3 +365,224 @@ test('redemption log pages actual bookings without customer PII and counts live 
   assert.equal(JSON.stringify(all).includes('private@example.invalid'), false);
   assert.equal(JSON.stringify(all).includes('private-phone'), false);
 });
+
+test('parsePromotionBody and serializePromotionBlocks round-trip all LMWN block types and preserve legacy markdown', () => {
+  const imgA = '/api/promotion-images/11111111-2222-4333-8444-555555555555.png';
+  const imgB = '/api/promotion-images/aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee.webp';
+
+  assert.equal(content.MAX_INLINE_PROMOTION_IMAGES, 10);
+  assert.equal(content.isSafePromotionImageUrl(imgA), true);
+  assert.equal(content.isSafePromotionImageUrl(imgB), true);
+  assert.equal(content.isSafePromotionImageUrl('/api/promotion-images/11111111-2222-4333-8444-555555555555.jpg'), true);
+  for (const bad of [
+    '',
+    'https://evil.example/x.png',
+    'http://evil.example/x.png',
+    '//evil.example/x.png',
+    'javascript:alert(1)',
+    'data:image/svg+xml,<svg/>',
+    'blob:https://waydidi.com/123',
+    '/api/promotion-images/../../secret.png',
+    `${imgA}?query=1`,
+    `${imgA}#hash`,
+    '/api/promotion-images/11111111-2222-4333-8444-555555555555.svg',
+  ]) {
+    assert.equal(content.isSafePromotionImageUrl(bad), false, `Expected unsafe URL: ${bad}`);
+  }
+
+  // Legacy plain markdown stays 100% backward-compatible
+  const legacy = '## An original offer\n\nEnjoy Thailand.';
+  const legacyBlocks = content.parsePromotionBody(legacy);
+  assert.deepEqual(legacyBlocks, [
+    { type: 'heading', text: 'An original offer' },
+    { type: 'paragraph', text: 'Enjoy Thailand.' },
+  ]);
+  assert.equal(content.serializePromotionBlocks(legacyBlocks), legacy);
+
+  // Full LMWN block set round-trips cleanly
+  const blocks = [
+    { type: 'heading', text: 'Bangkok Airport Summer Offer' },
+    { type: 'paragraph', text: 'Save **15%** on [private airport transfers](/transfers) across Thailand.' },
+    { type: 'image', src: imgA, alt: 'Waydidi executive sedan at [BKK]' },
+    {
+      type: 'image',
+      src: imgB,
+      alt: 'Airport Meet & Greet',
+      caption: 'Driver waits at "Gate 3" (Suvarnabhumi BKK)',
+    },
+    { type: 'list', items: ['Tolls & fuel included', 'Free 90-minute airport wait'] },
+    { type: 'steps', items: ['Choose route and vehicle', 'Enter promo code at checkout', 'Confirm THB total'] },
+    {
+      type: 'faq',
+      items: [
+        { q: 'Can existing customers use this code?', a: 'Yes, valid on eligible transfers.' },
+        { q: 'Does it stack with member discounts?', a: 'Only one discount applies per booking.' },
+      ],
+    },
+  ];
+
+  const serialized = content.serializePromotionBlocks(blocks);
+  assert.deepEqual(content.extractPromotionBodyImages(serialized), [imgA, imgB]);
+  assert.deepEqual(content.parsePromotionBody(serialized), blocks);
+
+  // Defense-in-depth: parsePromotionBody drops unsafe image URLs even if called directly
+  const parsedWithUnsafe = content.parsePromotionBody(
+    `## Safe heading\n\n![bad](https://evil.example/x.png)\n\n![good](${imgA})\n\n* Bullet via asterisk`,
+  );
+  assert.deepEqual(parsedWithUnsafe, [
+    { type: 'heading', text: 'Safe heading' },
+    { type: 'image', src: imgA, alt: 'good' },
+    { type: 'list', items: ['Bullet via asterisk'] },
+  ]);
+});
+
+test('POST /api/admin/promotions persists valid inline images and rejects unsafe URLs, HTML tags, and >10 images with 400', async () => {
+  globalThis.__promotionAdmin = { id: 'owner', role: 'owner' };
+  const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82]);
+  const form = new FormData();
+  form.set('file', new File([pngBytes], 'inline.png', { type: 'image/png' }));
+  const uploadRes = await imageUpload.POST(
+    new Request('https://waydidi.com/api/admin/promotions/images', {
+      method: 'POST',
+      headers: { origin: 'https://waydidi.com' },
+      body: form,
+    }),
+  );
+  assert.equal(uploadRes.status, 200);
+  const { url: uploadedUrl } = await uploadRes.json();
+
+  const validBody = content.serializePromotionBlocks([
+    { type: 'heading', text: 'How to claim' },
+    { type: 'paragraph', text: 'Use **INLINEOK** on your next airport transfer.' },
+    { type: 'image', src: uploadedUrl, alt: 'BKK pickup banner', caption: 'Meet at Arrivals Gate 3' },
+    { type: 'steps', items: ['Pick your route', 'Paste INLINEOK at checkout'] },
+    { type: 'faq', items: [{ q: 'Is there a minimum fare?', a: 'No minimum fare required.' }] },
+  ]);
+
+  const okRes = await api.POST(
+    request(
+      input('INLINEOK', {
+        status: 'active',
+        page: { ...input('INLINEOK').page, body: validBody, published: true },
+      }),
+    ),
+  );
+  assert.equal(okRes.status, 200, JSON.stringify(await okRes.clone().json()));
+  const published = await store.publishedPromotionPage('inlineok');
+  assert.ok(published);
+  const parsedStored = content.parsePromotionBody(published.body);
+  assert.equal(parsedStored.filter((b) => b.type === 'image').length, 1);
+  assert.equal(parsedStored.find((b) => b.type === 'image').src, uploadedUrl);
+  assert.equal(parsedStored.find((b) => b.type === 'image').caption, 'Meet at Arrivals Gate 3');
+
+  // Exactly 10 inline images succeeds (200)
+  const tenImagesBody = Array.from({ length: 10 }, (_, idx) => `![Pic ${idx + 1}](${uploadedUrl})`).join('\n\n');
+  const tenRes = await api.POST(
+    request(input('TENPICS', { page: { ...input('TENPICS').page, body: tenImagesBody } })),
+  );
+  assert.equal(tenRes.status, 200);
+
+  // 11 inline images (> MAX_INLINE_PROMOTION_IMAGES) rejected with 400
+  const elevenImagesBody = Array.from({ length: 11 }, (_, idx) => `![Pic ${idx + 1}](${uploadedUrl})`).join('\n\n');
+  const elevenRes = await api.POST(
+    request(input('ELEVENPICS', { page: { ...input('ELEVENPICS').page, body: elevenImagesBody } })),
+  );
+  assert.equal(elevenRes.status, 400);
+
+  // All adversarial inline image & HTML smuggling payloads must fail closed with 400
+  const maliciousBodies = [
+    '![evil](https://evil.example/x.png)',
+    '![evil](http://evil.example/x.png)',
+    '![evil](//evil.example/x.png)',
+    '![evil](javascript:alert(1))',
+    '![evil](data:image/svg+xml,<svg onload=alert(1)>)',
+    '![evil](data:image/png;base64,iVBORw0KGgo=)',
+    '![evil](blob:https://waydidi.com/1234)',
+    '![evil](/api/promotion-images/../../secret.png)',
+    '![](<https://evil.example/x.png>)',
+    `![evil](${uploadedUrl}?tamper=1)`,
+    'Inline inside paragraph ![evil](https://evil.example/inline.png) text',
+    '<img src=x onerror=alert(1)>',
+    '<script>alert(1)</script>',
+    '<iframe src="https://evil.example"></iframe>',
+    '<svg onload="alert(1)"></svg>',
+  ];
+
+  for (let i = 0; i < maliciousBodies.length; i += 1) {
+    const code = `BADBODY${i}`;
+    const res = await api.POST(
+      request(input(code, { page: { ...input(code).page, body: maliciousBodies[i] } })),
+    );
+    assert.equal(res.status, 400, `Expected 400 for malicious body: ${maliciousBodies[i]}`);
+  }
+});
+
+test('publicMonthlyPromotions returns accurate updated_at without leaking unpublished draft timestamps or metadata', async () => {
+  const ruleTs = '2026-11-01T08:00:00.000Z';
+  const draftPageTs = '2026-12-05T15:30:00.000Z';
+  const pubPageTs = '2026-12-06T11:45:00.000Z';
+
+  // 1. Active code with no page row
+  const noPage = input('TSNOPAGE', { status: 'active' });
+  delete noPage.page;
+  const r1 = await promo.savePromotion(promo.promoInputSchema.parse(noPage));
+  assert.equal(r1.ok, true);
+  await db.prepare('UPDATE promo_codes SET updated_at=? WHERE id=?').bind(ruleTs, r1.id).run();
+
+  // 2. Active code with an UNPUBLISHED draft page edited much later
+  const r2 = await promo.savePromotion(
+    promo.promoInputSchema.parse(
+      input('TSDRAFT', {
+        status: 'active',
+        page: {
+          ...content.emptyPromotionContent(),
+          slug: 'hidden-draft-ts-slug',
+          excerpt: 'Hidden draft excerpt',
+          image: '/api/promotion-images/11111111-2222-4333-8444-555555555555.png',
+          body: 'Draft text',
+          published: false,
+        },
+      }),
+    ),
+  );
+  assert.equal(r2.ok, true);
+  await db.prepare('UPDATE promo_codes SET updated_at=? WHERE id=?').bind(ruleTs, r2.id).run();
+  await db.prepare('UPDATE promotion_pages SET updated_at=? WHERE promo_id=?').bind(draftPageTs, r2.id).run();
+
+  // 3. Active code with a PUBLISHED page edited later than the rule
+  const r3 = await promo.savePromotion(
+    promo.promoInputSchema.parse(
+      input('TSPUB', {
+        status: 'active',
+        page: {
+          ...content.emptyPromotionContent(),
+          slug: 'published-ts-slug',
+          excerpt: 'Published excerpt',
+          image: '/api/promotion-images/11111111-2222-4333-8444-555555555555.png',
+          body: 'Published text',
+          published: true,
+        },
+      }),
+    ),
+  );
+  assert.equal(r3.ok, true);
+  await db.prepare('UPDATE promo_codes SET updated_at=? WHERE id=?').bind(ruleTs, r3.id).run();
+  await db.prepare('UPDATE promotion_pages SET updated_at=? WHERE promo_id=?').bind(pubPageTs, r3.id).run();
+
+  const monthly = await store.publicMonthlyPromotions();
+  const byCode = new Map(monthly.map((row) => [row.code, row]));
+
+  assert.equal(byCode.get('TSNOPAGE').updated_at, ruleTs);
+
+  const draftRow = byCode.get('TSDRAFT');
+  assert.equal(draftRow.updated_at, ruleTs, 'Unpublished draft p.updated_at must not leak');
+  assert.equal(draftRow.slug, null);
+  assert.equal(draftRow.excerpt, null);
+  assert.equal(draftRow.image, null);
+  assert.equal(draftRow.image_alt, null);
+
+  const pubRow = byCode.get('TSPUB');
+  assert.equal(pubRow.updated_at, pubPageTs, 'Published page should expose p.updated_at');
+  assert.equal(pubRow.slug, 'published-ts-slug');
+  assert.equal(pubRow.image, '/api/promotion-images/11111111-2222-4333-8444-555555555555.png');
+});
