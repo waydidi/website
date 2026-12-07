@@ -149,7 +149,7 @@ test("ChatInbox integrates WhatsApp delivery badges, 24h window guard, opt-out o
   assert.match(inboxSrc, /<WhatsAppWindowBanner/);
   assert.match(inboxSrc, /<WhatsAppPauseBadge/);
   assert.match(inboxSrc, /data-whatsapp-window-guard="true"/);
-  assert.match(inboxSrc, /Send Approved Template \(Wave 2\)/);
+  assert.match(inboxSrc, /Send Approved Template/);
   assert.match(inboxSrc, /data-whatsapp-optout-guard="true"/);
   assert.match(inboxSrc, /Override for active paid booking/);
   assert.match(inboxSrc, /Opted Out \(STOP\)/);

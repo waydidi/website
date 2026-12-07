@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   Ban,
   ChevronDown,
+  FileText,
   Globe,
   Mail,
   MessageCircle,
@@ -17,6 +18,7 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { countryLabel } from "@/lib/country";
+import { WhatsAppMediaCard, type WhatsAppMediaItem } from "./whatsapp-media-card";
 import {
   formatWindowCountdown,
   pauseReasonMeta,
@@ -25,6 +27,10 @@ import {
   WhatsAppWindowBanner,
   type WhatsAppDeliveryStatus,
 } from "./whatsapp-status";
+import {
+  WhatsAppTemplateDrawer,
+  type ServerWhatsAppTemplate,
+} from "./whatsapp-template-drawer";
 
 type Row = {
   id: string;
@@ -77,6 +83,7 @@ type Msg = {
   delivery_status?: WhatsAppDeliveryStatus | null;
   delivery_error_code?: string | null;
   delivery_updated_at?: string | null;
+  media?: WhatsAppMediaItem[] | null;
 };
 
 type Data = {
@@ -87,6 +94,7 @@ type Data = {
   team: { id: string; name: string }[];
   me: { id: string; name: string };
   cee?: { enabled: boolean; keySet: boolean; askFirst?: boolean; askMinutes?: number };
+  whatsapp_templates?: ServerWhatsAppTemplate[] | null;
 };
 
 const FILTERS: [string, string][] = [
@@ -125,6 +133,7 @@ export function ChatInbox() {
   const [error, setError] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [optOutOverrideId, setOptOutOverrideId] = useState<string | null>(null);
+  const [templateDrawerId, setTemplateDrawerId] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
@@ -227,6 +236,7 @@ export function ChatInbox() {
   const optOutOverride = Boolean(c && optOutOverrideId === c.id);
   const composerBlockedByOptOut = isOptedOut && !optOutOverride;
   const pauseMeta = c?.bot_paused ? pauseReasonMeta(c.bot_pause_reason) : null;
+  const templateDrawerOpen = Boolean(c && isWhatsApp && templateDrawerId === c.id);
 
   async function send(e: FormEvent) {
     e.preventDefault();
@@ -431,19 +441,35 @@ export function ChatInbox() {
                     </p>
                   </div>
                   {c && (
-                    <select
-                      aria-label="Status"
-                      value={c.status}
-                      disabled={busy}
-                      onChange={(e) => void act({ action: "status", status: e.target.value })}
-                      className="h-9 rounded-lg border border-slate-200 px-2 text-[13px]"
-                    >
-                      {Object.entries(STATUS).map(([k, [l]]) => (
-                        <option key={k} value={k}>
-                          {l}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                      {isWhatsApp && (
+                        <button
+                          type="button"
+                          data-open-template-header="true"
+                          disabled={busy}
+                          onClick={() => setTemplateDrawerId(c.id)}
+                          aria-label="Send approved WhatsApp template"
+                          title="Send an approved WhatsApp template"
+                          className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 text-[12.5px] font-semibold text-slate-800 transition hover:border-brand hover:bg-orange-50/50 disabled:opacity-50"
+                        >
+                          <FileText size={14} className="shrink-0 text-brand-deep" aria-hidden="true" />
+                          <span className="hidden sm:inline">Template</span>
+                        </button>
+                      )}
+                      <select
+                        aria-label="Status"
+                        value={c.status}
+                        disabled={busy}
+                        onChange={(e) => void act({ action: "status", status: e.target.value })}
+                        className="h-9 rounded-lg border border-slate-200 px-2 text-[13px]"
+                      >
+                        {Object.entries(STATUS).map(([k, [l]]) => (
+                          <option key={k} value={k}>
+                            {l}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   )}
                 </div>
 
@@ -479,6 +505,13 @@ export function ChatInbox() {
                     >
                       {m.body}
                     </p>
+                    {m.sender === "visitor" && Array.isArray(m.media) && m.media.length > 0 && (
+                      <div className="flex w-full flex-col items-start">
+                        {m.media.map((item) => (
+                          <WhatsAppMediaCard key={item.media_id} item={item} />
+                        ))}
+                      </div>
+                    )}
                     {m.sender === "staff" && (isWhatsApp || m.delivery_status) && (
                       <div className="mt-1 flex flex-wrap items-center justify-end gap-2">
                         <WhatsAppDeliveryBadge
@@ -588,11 +621,12 @@ export function ChatInbox() {
                     </p>
                     <button
                       type="button"
-                      disabled
-                      aria-disabled="true"
-                      className="h-9 w-full shrink-0 cursor-not-allowed rounded-full border border-slate-300 bg-slate-100 px-3.5 text-[12.5px] font-semibold text-slate-500 sm:w-auto"
+                      data-open-template-drawer="true"
+                      onClick={() => c && setTemplateDrawerId(c.id)}
+                      className="inline-flex h-9 w-full shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-brand px-4 text-[12.5px] font-bold text-ink transition hover:bg-brand-hover sm:w-auto"
                     >
-                      Send Approved Template (Wave 2)
+                      <FileText size={14} aria-hidden="true" />
+                      <span>Send Approved Template</span>
                     </button>
                   </div>
                 ) : composerBlockedByOptOut ? (
@@ -911,6 +945,19 @@ export function ChatInbox() {
           </aside>
         )}
       </section>
+
+      {templateDrawerOpen && c && (
+        <WhatsAppTemplateDrawer
+          key={c.id}
+          conversationId={c.id}
+          customerName={c.customer_name}
+          topic={c.topic}
+          optedOut={isOptedOut}
+          serverTemplates={data?.whatsapp_templates}
+          onClose={() => setTemplateDrawerId(null)}
+          onSent={load}
+        />
+      )}
     </>
   );
 }
