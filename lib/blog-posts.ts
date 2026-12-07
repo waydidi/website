@@ -20,6 +20,7 @@ export type BlogBlock =
   | { type: "heading"; text: string }
   | { type: "list"; items: string[] }
   | { type: "tip"; text: string }
+  | { type: "quote"; text: string; attribution?: string }
   | { type: "image"; src: string; alt: string; caption?: string }
   | { type: "faq"; items: { q: string; a: string }[] }
   | { type: "booking" };
@@ -195,8 +196,55 @@ export const BLOG_POSTS: BlogPost[] = [
 
 export const blogPost = (slug: string) => BLOG_POSTS.find((post) => post.slug === slug) ?? null;
 
+/**
+ * Strictly allows same-origin relative paths (`/path`, never `//`) with no whitespace/control
+ * characters or valid `https://` URLs. Rejects `javascript:`, `data:`, `vbscript:`, `http://`, etc.
+ */
+export function isSafeBlogImageUrl(src: string | null | undefined): src is string {
+  if (typeof src !== "string" || !src || /[\u0000-\u001f\u007f\s\\]/.test(src)) return false;
+  if (src.startsWith("/")) return !src.startsWith("//");
+  try {
+    const parsed = new URL(src);
+    return parsed.protocol === "https:" && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+const JSON_LD_ESCAPE: Record<string, string> = {
+  "<": "\\u003c",
+  ">": "\\u003e",
+  "&": "\\u0026",
+  "\u2028": "\\u2028",
+  "\u2029": "\\u2029",
+};
+
+/** Serializes JSON-LD safely for inline `<script type="application/ld+json">` embedding. */
+export function safeJsonLd(data: unknown): string {
+  return (JSON.stringify(data) ?? "null").replace(/[<>&\u2028\u2029]/g, (ch) => JSON_LD_ESCAPE[ch]!);
+}
+
 export const readingMinutes = (post: BlogPost) =>
-  Math.max(2, Math.round(postBlocks(post).map((b) => (b.type === "faq" ? b.items.map((f) => `${f.q} ${f.a}`).join(" ") : "text" in b ? b.text : "items" in b ? b.items.join(" ") : "")).join(" ").split(/\s+/).length / 200));
+  Math.max(
+    2,
+    Math.round(
+      postBlocks(post)
+        .map((b) =>
+          b.type === "faq"
+            ? b.items.map((f) => `${f.q} ${f.a}`).join(" ")
+            : b.type === "quote"
+              ? [b.text, b.attribution ?? ""].join(" ")
+              : "text" in b
+                ? b.text
+                : "items" in b
+                  ? b.items.join(" ")
+                  : "",
+        )
+        .join(" ")
+        .split(/\s+/)
+        .filter(Boolean).length / 200,
+    ),
+  );
 
 /** Link to the homepage search, pre-filled with an article's route. */
 export function routeHref(route: NonNullable<BlogPost["route"]>, ref?: string) {
@@ -233,4 +281,31 @@ export function postHeadings(blocks: BlogBlock[]) {
     used.set(base, n + 1);
     return [{ index, text: b.text, id: n ? `${base}-${n + 1}` : base }];
   });
+}
+
+/**
+ * Picks up to `count` related posts excluding `post.slug`, preferring posts that share
+ * at least one category (newest first), then topping up from remaining newest posts.
+ */
+export function selectRelatedPosts(post: BlogPost, allPosts: BlogPost[], count = 3): BlogPost[] {
+  if (count <= 0) return [];
+  const targetCategories = new Set(post.categories.map((c) => categorySlug(c)));
+  const seen = new Set<string>([post.slug]);
+  const matching: BlogPost[] = [];
+  const remaining: BlogPost[] = [];
+
+  for (const candidate of allPosts) {
+    if (!candidate.slug || seen.has(candidate.slug)) continue;
+    seen.add(candidate.slug);
+    const sharesCategory =
+      targetCategories.size > 0 &&
+      candidate.categories.some((c) => targetCategories.has(categorySlug(c)));
+    if (sharesCategory) matching.push(candidate);
+    else remaining.push(candidate);
+  }
+
+  const byNewest = (a: BlogPost, b: BlogPost) => b.date.localeCompare(a.date);
+  matching.sort(byNewest);
+  remaining.sort(byNewest);
+  return [...matching, ...remaining].slice(0, count);
 }
