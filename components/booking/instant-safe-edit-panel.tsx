@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -57,8 +57,14 @@ const TIME_SLOTS: readonly string[] = Array.from(
 
 export function ManageBookingHub() {
   const [mode, setMode] = useState<ManageMode>("safe-edit");
+  const userSwitchedRef = useRef(false);
   const [sessionBooking, setSessionBooking] = useState<ActiveSessionBooking | null>(null);
   const [recentEdits, setRecentEdits] = useState<SelfEditAuditItem[]>([]);
+
+  function selectMode(next: ManageMode) {
+    userSwitchedRef.current = true;
+    setMode(next);
+  }
 
   // Form fields
   const [reference, setReference] = useState("");
@@ -79,20 +85,55 @@ export function ManageBookingHub() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/bookings/manage/safe-edit?probe=1", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { booking?: ActiveSessionBooking | null; edits?: SelfEditAuditItem[] } | null) => {
-        if (!active || !data?.booking) return;
-        const b = data.booking;
-        setSessionBooking(b);
-        setReference(b.reference);
-        setFlightNumber(b.flightNumber ?? "");
-        setPickupTime(b.pickupTime);
-        setPickupNotes(b.pickupNotes ?? "");
-        setSpecialRequests(b.specialRequests ?? "");
-        if (Array.isArray(data.edits)) setRecentEdits(data.edits);
-      })
-      .catch(() => undefined);
+
+    function hydrateSessionBooking(b: ActiveSessionBooking) {
+      setSessionBooking(b);
+      setReference(b.reference);
+      setFlightNumber(b.flightNumber ?? "");
+      setPickupTime(b.pickupTime);
+      setPickupNotes(b.pickupNotes ?? "");
+      setSpecialRequests(b.specialRequests ?? "");
+    }
+
+    Promise.all([
+      fetch("/api/bookings/manage?probe=1", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null) as Promise<{ booking?: Partial<ActiveSessionBooking> | null } | null>,
+      fetch("/api/bookings/manage/safe-edit?probe=1", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .catch(() => null) as Promise<{
+        booking?: ActiveSessionBooking | null;
+        edits?: SelfEditAuditItem[];
+      } | null>,
+    ]).then(([manageData, safeEditData]) => {
+      if (!active) return;
+
+      if (safeEditData?.booking) {
+        hydrateSessionBooking(safeEditData.booking);
+        if (Array.isArray(safeEditData.edits)) setRecentEdits(safeEditData.edits);
+      } else if (manageData?.booking?.reference) {
+        hydrateSessionBooking({
+          reference: manageData.booking.reference,
+          status: manageData.booking.status ?? "confirmed",
+          pickup: manageData.booking.pickup ?? "",
+          dropoff: manageData.booking.dropoff ?? "",
+          pickupDate: manageData.booking.pickupDate ?? "",
+          pickupTime: manageData.booking.pickupTime ?? "",
+          flightNumber: manageData.booking.flightNumber ?? null,
+          pickupNotes: manageData.booking.pickupNotes ?? null,
+          specialRequests: manageData.booking.specialRequests ?? null,
+          bookingVersion: manageData.booking.bookingVersion ?? 1,
+        });
+      }
+
+      // When the traveler already has an active management session, open their full
+      // booking dashboard (details, Change date & time, cancel, change history) directly
+      // while keeping Instant Safe Update one click away in the top bar.
+      if ((manageData?.booking?.reference || safeEditData?.booking?.reference) && !userSwitchedRef.current) {
+        setMode("full-manage");
+      }
+    });
+
     return () => {
       active = false;
     };
@@ -189,23 +230,25 @@ export function ManageBookingHub() {
 
   if (mode === "full-manage") {
     return (
-      <div className="bg-slate-50">
-        <div className="border-b border-slate-200 bg-white px-4 py-3 sm:px-6">
+      <div className="flex flex-col overflow-x-clip bg-slate-50">
+        <div className="order-2 border-t border-slate-200 bg-white px-4 py-3 sm:px-6 lg:order-1 lg:border-t-0 lg:border-b">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
             <p className="text-[13.5px] font-bold text-slate-600">
               Only updating your flight number, pickup time (±2h), or notes?
             </p>
             <button
               type="button"
-              onClick={() => setMode("safe-edit")}
+              onClick={() => selectMode("safe-edit")}
               className="inline-flex min-h-tap items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[13px] font-black text-ink transition hover:bg-brand-hover"
             >
               <Zap size={14} aria-hidden="true" />
-              Back to Instant Safe Update
+              Instant Safe Update (฿0 Fee)
             </button>
           </div>
         </div>
-        <BookingLookup />
+        <div className="order-1 lg:order-2">
+          <BookingLookup />
+        </div>
       </div>
     );
   }
@@ -237,7 +280,7 @@ export function ManageBookingHub() {
               type="button"
               role="tab"
               aria-selected={true}
-              onClick={() => setMode("safe-edit")}
+              onClick={() => selectMode("safe-edit")}
               className="min-h-tap rounded-xl bg-plum px-4 py-2 text-[13px] font-black text-white"
             >
               Instant Update
@@ -246,7 +289,7 @@ export function ManageBookingHub() {
               type="button"
               role="tab"
               aria-selected={false}
-              onClick={() => setMode("full-manage")}
+              onClick={() => selectMode("full-manage")}
               className="min-h-tap rounded-xl px-4 py-2 text-[13px] font-bold text-slate-600 transition hover:text-plum"
             >
               Route / Date / Cancel
@@ -352,7 +395,7 @@ export function ManageBookingHub() {
                     {error.redirectToStaff && (
                       <button
                         type="button"
-                        onClick={() => setMode("full-manage")}
+                        onClick={() => selectMode("full-manage")}
                         className="mt-3 inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-plum px-4 py-1.5 text-[12.5px] font-black text-white transition hover:bg-navy"
                       >
                         Switch to Staff Change Request
@@ -518,7 +561,7 @@ export function ManageBookingHub() {
               </p>
               <button
                 type="button"
-                onClick={() => setMode("full-manage")}
+                onClick={() => selectMode("full-manage")}
                 className="mt-4 inline-flex min-h-tap w-full items-center justify-center gap-2 rounded-full bg-white px-5 py-2.5 text-[13.5px] font-black text-plum transition hover:bg-brand-wash"
               >
                 Open Full Booking Management
