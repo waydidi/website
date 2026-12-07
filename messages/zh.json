@@ -1826,5 +1826,81 @@
   "partnerHub.cta.signIn": {
     "text": "登录合作伙伴中心",
     "status": "machine"
+  },
+  "footer.business": {
+    "text": "企业与合作",
+    "status": "machine"
+  },
+  "footer.fleet": {
+    "text": "车队介绍",
+    "status": "machine"
+  },
+  "footer.airports": {
+    "text": "泰国机场接送",
+    "status": "machine"
+  },
+  "footer.vipFastTrack": {
+    "text": "机场 VIP 快速通道",
+    "status": "machine"
+  },
+  "footer.cruisePorts": {
+    "text": "邮轮码头接送",
+    "status": "machine"
+  },
+  "footer.islandFerries": {
+    "text": "海岛渡轮码头接送",
+    "status": "machine"
+  },
+  "footer.golfTransfers": {
+    "text": "高尔夫球场接送",
+    "status": "machine"
+  },
+  "footer.sightseeingStops": {
+    "text": "沿途观光停靠",
+    "status": "machine"
+  },
+  "footer.verifiedReviews": {
+    "text": "真实旅客评价",
+    "status": "machine"
+  },
+  "footer.giftCards": {
+    "text": "礼品卡",
+    "status": "machine"
+  },
+  "footer.corporate": {
+    "text": "企业差旅服务",
+    "status": "machine"
+  },
+  "footer.events": {
+    "text": "活动与团队包车",
+    "status": "machine"
+  },
+  "footer.hotels": {
+    "text": "酒店合作",
+    "status": "machine"
+  },
+  "footer.vacationRentals": {
+    "text": "别墅与民宿合作",
+    "status": "machine"
+  },
+  "footer.creators": {
+    "text": "旅行创作者合作",
+    "status": "machine"
+  },
+  "footer.developers": {
+    "text": "B2B API 与预订组件",
+    "status": "machine"
+  },
+  "footer.sustainability": {
+    "text": "绿色环保车队",
+    "status": "machine"
+  },
+  "footer.press": {
+    "text": "新闻与媒体",
+    "status": "machine"
+  },
+  "footer.careers": {
+    "text": "加入我们",
+    "status": "machine"
   }
 }

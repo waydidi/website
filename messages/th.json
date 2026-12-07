@@ -1826,5 +1826,81 @@
   "partnerHub.cta.signIn": {
     "text": "เข้าสู่ระบบพาร์ทเนอร์ฮับ",
     "status": "machine"
+  },
+  "footer.business": {
+    "text": "ธุรกิจและพันธมิตร",
+    "status": "machine"
+  },
+  "footer.fleet": {
+    "text": "รถให้บริการของเรา",
+    "status": "machine"
+  },
+  "footer.airports": {
+    "text": "สนามบินในประเทศไทย",
+    "status": "machine"
+  },
+  "footer.vipFastTrack": {
+    "text": "บริการ VIP Fast Track สนามบิน",
+    "status": "machine"
+  },
+  "footer.cruisePorts": {
+    "text": "รถรับส่งท่าเรือสำราญ",
+    "status": "machine"
+  },
+  "footer.islandFerries": {
+    "text": "รถรับส่งท่าเรือข้ามเกาะ",
+    "status": "machine"
+  },
+  "footer.golfTransfers": {
+    "text": "รถรับส่งสนามกอล์ฟ",
+    "status": "machine"
+  },
+  "footer.sightseeingStops": {
+    "text": "จุดแวะเที่ยวระหว่างทาง",
+    "status": "machine"
+  },
+  "footer.verifiedReviews": {
+    "text": "รีวิวจากผู้เดินทางจริง",
+    "status": "machine"
+  },
+  "footer.giftCards": {
+    "text": "บัตรของขวัญ",
+    "status": "machine"
+  },
+  "footer.corporate": {
+    "text": "การเดินทางสำหรับองค์กร",
+    "status": "machine"
+  },
+  "footer.events": {
+    "text": "งานอีเวนต์และกรุ๊ปทัวร์",
+    "status": "machine"
+  },
+  "footer.hotels": {
+    "text": "สำหรับโรงแรม",
+    "status": "machine"
+  },
+  "footer.vacationRentals": {
+    "text": "วิลล่าและ Airbnb",
+    "status": "machine"
+  },
+  "footer.creators": {
+    "text": "ครีเอเตอร์สายท่องเที่ยว",
+    "status": "machine"
+  },
+  "footer.developers": {
+    "text": "B2B API และวิดเจ็ต",
+    "status": "machine"
+  },
+  "footer.sustainability": {
+    "text": "รถไฟฟ้าและรักษ์โลก",
+    "status": "machine"
+  },
+  "footer.press": {
+    "text": "ข่าวประชาสัมพันธ์",
+    "status": "machine"
+  },
+  "footer.careers": {
+    "text": "ร่วมงานกับเรา",
+    "status": "machine"
   }
 }
