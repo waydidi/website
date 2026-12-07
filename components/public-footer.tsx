@@ -5,7 +5,6 @@ import { WaydidiWordmark } from "@/components/waydidi-logo";
 import { FooterLanguageBar } from "@/components/footer-language-bar";
 import { FooterLegal } from "@/components/footer-legal";
 import { FooterSupportRow } from "@/components/footer-support-row";
-import { PrivacyChoices } from "@/components/privacy-choices";
 import { FooterLinkGroup } from "@/components/footer-link-group";
 
 const columns = [
@@ -128,9 +127,6 @@ export function PublicFooter() {
             <Link href="/about" className="transition hover:text-white hover:underline">
               About
             </Link>
-          </div>
-          <div className="mt-4 text-white/95">
-            <PrivacyChoices />
           </div>
           <FooterLegal />
         </div>

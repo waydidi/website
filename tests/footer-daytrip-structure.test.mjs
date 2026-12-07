@@ -32,9 +32,13 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
     assert.match(src, /bg-black\/\[0\.12\]/, `${name} uses darker bottom legal band`);
 
     const termsIdx = src.indexOf('href="/terms"');
-    const choicesIdx = src.indexOf("<PrivacyChoices");
     const legalIdx = src.indexOf("<FooterLegal");
-    assert.ok(termsIdx > -1 && choicesIdx > termsIdx && legalIdx > choicesIdx, `${name} orders Terms -> PrivacyChoices -> FooterLegal`);
+    assert.ok(termsIdx > -1 && legalIdx > termsIdx, `${name} orders Terms -> FooterLegal`);
+    assert.doesNotMatch(
+      src,
+      /<PrivacyChoices/,
+      `${name} places Your Privacy Choices inside FooterLegal below payment badges`,
+    );
   }
 
   assert.match(homeFooter, /id="support"/);
@@ -85,6 +89,12 @@ test("FooterLinkGroup keeps mobile <details>/<summary> with hairline dividers an
   assert.match(legal, /data-end-footer="true"/);
   assert.doesNotMatch(legal, /bg-brand/, "FooterLegal stays transparent inside the darker bottom legal band");
   assert.match(legal, /© Copyright 2026 Waydidi Travel, all rights reserved/);
+  const paymentIdx = legal.indexOf('aria-label="Accepted payment methods"');
+  const choicesIdx = legal.indexOf("<PrivacyChoices");
+  assert.ok(
+    paymentIdx > -1 && choicesIdx > paymentIdx,
+    "FooterLegal renders Your Privacy Choices below the Accepted payment methods list",
+  );
 });
 
 test("footer components contain no placeholder social circles or fake App Store / Google Play links", () => {

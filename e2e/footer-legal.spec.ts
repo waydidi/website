@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("footer shows Your Privacy Choices under Terms of Use and payment badges with JCB and without Google Pay", async ({ page }) => {
+test("footer shows Your Privacy Choices below payment badges with JCB and without Google Pay", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -19,11 +19,16 @@ test("footer shows Your Privacy Choices under Terms of Use and payment badges wi
   await expect(paymentList).toBeVisible();
 
   const termsBox = await terms.boundingBox();
-  const choicesBox = await privacyChoices.boundingBox();
   const copyrightBox = await copyright.boundingBox();
+  const paymentBox = await paymentList.boundingBox();
+  const choicesBox = await privacyChoices.boundingBox();
 
-  expect(choicesBox!.y, "Your Privacy Choices sits under Terms of Use").toBeGreaterThan(termsBox!.y);
-  expect(choicesBox!.y, "Your Privacy Choices sits above the copyright bar").toBeLessThan(copyrightBox!.y);
+  expect(copyrightBox!.y, "Copyright sits under Terms of Use").toBeGreaterThan(termsBox!.y);
+  expect(paymentBox!.y, "Payment badges sit under copyright").toBeGreaterThan(copyrightBox!.y);
+  expect(
+    choicesBox!.y,
+    "Your Privacy Choices sits below the payment logos",
+  ).toBeGreaterThan(paymentBox!.y + paymentBox!.height - 2);
 
   const logos = await paymentList.locator("li").evaluateAll((items) =>
     items.map((li) => {
