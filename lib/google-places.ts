@@ -6,8 +6,39 @@ type Place = { id: string; displayName?: string; formattedAddress?: string; loca
 type Prediction = { placeId: string; text: { toString(): string }; toPlace(): Place };
 type Places = {
   AutocompleteSessionToken: new () => object;
-  AutocompleteSuggestion: { fetchAutocompleteSuggestions(request: { input: string; includedRegionCodes: string[]; sessionToken?: object; locationBias?: PlaceBounds }): Promise<{ suggestions: { placePrediction?: Prediction }[] }> };
+  AutocompleteSuggestion: {
+    fetchAutocompleteSuggestions(request: {
+      input: string;
+      includedRegionCodes: string[];
+      sessionToken?: object;
+      locationBias?: PlaceBounds;
+      language?: string;
+    }): Promise<{ suggestions: { placePrediction?: Prediction }[] }>;
+  };
 };
+const LATIN_SITE_LANGS = ["fr", "de", "es", "vi", "id", "fil"] as const;
+
+/**
+ * Infers the Google Places language code from the script the user is typing so
+ * autocomplete suggestions stay in the search language rather than the browser locale.
+ */
+export function detectQueryLanguage(query: string): string | undefined {
+  if (/[\u0E00-\u0E7F]/.test(query)) return "th";
+  if (/[\u4E00-\u9FFF]/.test(query)) return "zh-CN";
+  if (/[\uAC00-\uD7AF\u1100-\u11FF]/.test(query)) return "ko";
+  if (/[\u0400-\u04FF]/.test(query)) return "ru";
+  if (/[\u0900-\u097F]/.test(query)) return "hi";
+  if (/[A-Za-z\u00C0-\u024F\u1E00-\u1EFF]/.test(query)) {
+    const docLang = (typeof document !== "undefined" ? document.documentElement?.lang ?? "" : "")
+      .trim()
+      .toLowerCase();
+    const matched = LATIN_SITE_LANGS.find(
+      (code) => docLang === code || docLang.startsWith(`${code}-`),
+    );
+    return matched ?? "en";
+  }
+  return undefined;
+}
 let loading: Promise<boolean> | null = null;
 const ready = () => Boolean(window.google?.maps?.places?.AutocompleteSuggestion);
 const bounded = <T,>(promise: Promise<T>, ms: number): Promise<T> => new Promise((resolve, reject) => {
@@ -60,7 +91,7 @@ export function loadMaps(): Promise<boolean> {
 export function attachPlaceAutocomplete(input: HTMLInputElement, onPick: (place: SelectedPlace) => void) {
   const places = window.google.maps.places as Places;
   const list = document.createElement("div"), id = `wd-places-${crypto.randomUUID()}`;
-  list.id = id; list.role = "listbox"; list.dataset.noTranslate = "true";
+  list.id = id; list.role = "listbox"; list.dataset.noTranslate = "true"; list.setAttribute("translate", "no");
   list.className = "fixed z-[100] overflow-y-auto rounded-xl border border-slate-200 bg-white text-sm text-slate-900 shadow-xl";
   list.hidden = true; document.body.appendChild(list);
   const attrs = ["role", "aria-autocomplete", "aria-controls", "aria-expanded", "aria-activedescendant"];
@@ -82,15 +113,19 @@ export function attachPlaceAutocomplete(input: HTMLInputElement, onPick: (place:
   const choose = async (prediction: Prediction) => {
     const request = ++version; clearTimeout(timer); close();
     try {
+      const predictionText = prediction.text.toString().trim();
       const place = prediction.toPlace();
       sessionToken = undefined; // fetchFields ends this session; new typing must get a fresh token.
-      await bounded(place.fetchFields({ fields: ["id", "displayName", "formattedAddress", "location"] }), 12000);
+      const fields = predictionText ? ["id", "location"] : ["id", "displayName", "formattedAddress", "location"];
+      await bounded(place.fetchFields({ fields }), 12000);
       if (!alive || request !== version) return;
       const name = place.displayName ?? "", formatted = place.formattedAddress ?? "";
-      const address = name && formatted && !formatted.startsWith(name) ? `${name}, ${formatted}` : formatted || name;
-      if (!place.id || !address) return;
+      const fallbackAddress = name && formatted && !formatted.startsWith(name) ? `${name}, ${formatted}` : formatted || name;
+      const address = predictionText || fallbackAddress;
+      const placeId = place.id || prediction.placeId;
+      if (!placeId || !address) return;
       input.value = address;
-      onPick({ placeId: place.id, address, location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null });
+      onPick({ placeId, address, location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null });
     } catch { /* Free typing remains available when Google rejects a request. */ }
 
   };
@@ -100,7 +135,17 @@ export function attachPlaceAutocomplete(input: HTMLInputElement, onPick: (place:
     timer = setTimeout(async () => {
       try {
         sessionToken ??= new places.AutocompleteSessionToken();
-        const result = await bounded(places.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: text, includedRegionCodes: ["th"], sessionToken, ...(bounds ? { locationBias: bounds } : {}) }), 10000);
+        const language = detectQueryLanguage(text);
+        const result = await bounded(
+          places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+            input: text,
+            includedRegionCodes: ["th"],
+            sessionToken,
+            ...(bounds ? { locationBias: bounds } : {}),
+            ...(language ? { language } : {}),
+          }),
+          10000,
+        );
         if (!alive || request !== version || document.activeElement !== input) return;
         predictions = result.suggestions.flatMap((s) => s.placePrediction ? [s.placePrediction] : []);
         list.replaceChildren();
@@ -135,10 +180,19 @@ export function attachPlaceAutocomplete(input: HTMLInputElement, onPick: (place:
 
 /** Resolve freely typed text without invoking the retired AutocompleteService. */
 export async function resolveGooglePlaceId(text: string): Promise<string | null> {
-  if (text.trim().length < 2 || !await loadMaps()) return null;
+  const trimmed = text.trim();
+  if (trimmed.length < 2 || !await loadMaps()) return null;
   try {
     const places = window.google.maps.places as Places;
-    const result = await bounded(places.AutocompleteSuggestion.fetchAutocompleteSuggestions({ input: text.trim(), includedRegionCodes: ["th"] }), 10000);
+    const language = detectQueryLanguage(trimmed);
+    const result = await bounded(
+      places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+        input: trimmed,
+        includedRegionCodes: ["th"],
+        ...(language ? { language } : {}),
+      }),
+      10000,
+    );
     return result.suggestions[0]?.placePrediction?.placeId ?? null;
   } catch { return null; }
 }
@@ -156,21 +210,25 @@ export async function fetchPlaceSuggestions(
   text: string,
   bounds?: PlaceBounds | null,
 ): Promise<PlaceSuggestionItem[]> {
-  if (text.trim().length < 2 || !(await loadMaps())) return [];
+  const trimmed = text.trim();
+  if (trimmed.length < 2 || !(await loadMaps())) return [];
   try {
     const places = window.google.maps.places as Places;
+    const language = detectQueryLanguage(trimmed);
     const result = await bounded(
       places.AutocompleteSuggestion.fetchAutocompleteSuggestions({
-        input: text.trim(),
+        input: trimmed,
         includedRegionCodes: ["th"],
         ...(bounds ? { locationBias: bounds } : {}),
+        ...(language ? { language } : {}),
       }),
       10000,
     );
     return result.suggestions.flatMap((s) => {
       const pred = s.placePrediction;
       if (!pred) return [];
-      const fullText = pred.text.toString();
+      const predictionText = pred.text.toString().trim();
+      const fullText = predictionText;
       const comma = fullText.indexOf(",");
       const mainText = comma > 0 ? fullText.slice(0, comma).trim() : fullText;
       const secondaryText = comma > 0 ? fullText.slice(comma + 1).trim() : "Thailand";
@@ -182,16 +240,18 @@ export async function fetchPlaceSuggestions(
         resolve: async () => {
           try {
             const place = pred.toPlace();
-            await bounded(place.fetchFields({ fields: ["id", "displayName", "formattedAddress", "location"] }), 12000);
+            const fields = predictionText ? ["id", "location"] : ["id", "displayName", "formattedAddress", "location"];
+            await bounded(place.fetchFields({ fields }), 12000);
             const name = place.displayName ?? "", formatted = place.formattedAddress ?? "";
-            const address = name && formatted && !formatted.startsWith(name) ? `${name}, ${formatted}` : formatted || name || fullText;
+            const fallbackAddress = name && formatted && !formatted.startsWith(name) ? `${name}, ${formatted}` : formatted || name;
+            const address = predictionText || fallbackAddress;
             return {
               placeId: place.id || pred.placeId,
               address,
               location: place.location ? { lat: place.location.lat(), lng: place.location.lng() } : null,
             };
           } catch {
-            return { placeId: pred.placeId, address: fullText, location: null };
+            return { placeId: pred.placeId, address: predictionText, location: null };
           }
         },
       }];
