@@ -8,7 +8,8 @@ import { useEffect, useState } from "react";
 import { NavDropdown, navItems } from "@/components/home/nav";
 import { useI18n } from "@/components/i18n-provider";
 import { LocalePicker } from "@/components/locale-picker";
-import { WaydidiLogo } from "@/components/waydidi-logo";
+import { StorefrontCobrandLockup } from "@/components/storefront-cobrand-lockup";
+import type { PublicStorefrontBranding } from "@/lib/storefront";
 
 type AccountState = { signedIn: false } | { signedIn: true; name: string | null; email: string };
 
@@ -26,15 +27,51 @@ function useAccount() {
   return account;
 }
 
+function useActiveStorefront(
+  initial?: PublicStorefrontBranding | null,
+): PublicStorefrontBranding | null {
+  const [hydrated, setHydrated] = useState<PublicStorefrontBranding | null>(null);
+  useEffect(() => {
+    if (initial !== undefined) return;
+    let active = true;
+    fetch("/api/storefronts/active", { cache: "no-store" })
+      .then((response) =>
+        response.ok
+          ? (response.json() as Promise<{
+              active?: boolean;
+              store?: PublicStorefrontBranding | null;
+            }>)
+          : { active: false, store: null },
+      )
+      .then((data) => {
+        if (active) setHydrated(data.active && data.store ? data.store : null);
+      })
+      .catch(() => {
+        if (active) setHydrated(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [initial]);
+  return initial !== undefined ? initial : hydrated;
+}
+
 /**
  * Site-wide header. `overlay` floats it (fixed) over an orange hero and only
  * paints the background once the page scrolls; otherwise it is sticky and
  * always orange. Labels are translated on pages wrapped in I18nProvider and
  * fall back to English elsewhere.
  */
-export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
+export function SiteHeader({
+  overlay = false,
+  storefront,
+}: {
+  overlay?: boolean;
+  storefront?: PublicStorefrontBranding | null;
+}) {
   const [scrolled, setScrolled] = useState(false);
   const account = useAccount();
+  const activeStorefront = useActiveStorefront(storefront);
   const { t } = useI18n();
   const accountLabel = account?.signedIn ? account.name || t("nav.myAccount") : t("nav.signIn");
   const accountHref = account?.signedIn ? "/account" : "/account/sign-in";
@@ -84,12 +121,13 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
       className={`z-40 w-full transition-[background-color,color,box-shadow] duration-300 ${overlay ? "fixed inset-x-0 top-0 h-[63px] sm:h-[69px]" : "sticky top-0 h-[70px] sm:h-[76px]"} ${light ? "bg-white/95 text-brand-deep backdrop-blur-md shadow-[0_1px_0_rgba(21,22,28,0.06),0_4px_16px_rgba(21,22,28,0.06)]" : solid ? "bg-brand text-ink" : "bg-transparent text-white"}`}
     >
       {/* Content sits in a 1160px column (1200px with its side padding), like the hero below it. */}
-      <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between px-5">
-      <Link href="/" className={`inline-flex shrink-0 transition-colors duration-300 ${light ? "text-brand" : "text-white"}`} aria-label={t("nav.home")}>
-        {/* Explicit widths (logo is 810:308): Safari collapses a width-less
-            mask span to 0px when its container is allowed to shrink. */}
-        <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
-      </Link>
+      <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between gap-2 px-5">
+      <StorefrontCobrandLockup
+        storefront={activeStorefront}
+        light={light}
+        homeHref={activeStorefront ? `/s/${activeStorefront.slug}` : "/"}
+        ariaLabel={t("nav.home")}
+      />
       <nav className="hidden items-center gap-6 text-[14px] font-medium xl:flex">
         {navItems.map((item) => item.type === "menu" ? (
           <NavDropdown key={item.labelKey} label={t(item.labelKey)} links={item.links.map((link) => ({ href: link.href, label: t(link.labelKey) }))} />
@@ -141,16 +179,20 @@ export function SiteHeader({ overlay = false }: { overlay?: boolean }) {
               aria-label={t("nav.mobileNav")}
               className="flex min-h-full flex-col"
             >
-              {/* Top bar inside sheet: brand logo left, clean X close right */}
-              <div className="flex items-center justify-between border-b border-slate-200/80 px-5 pb-3.5 pt-[calc(0.9rem+env(safe-area-inset-top))]">
-                <Link
-                  href="/"
+              {/* Top bar inside sheet: brand logo (or Waydidi | Store logo) left, clean X close right */}
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 px-5 pb-3.5 pt-[calc(0.9rem+env(safe-area-inset-top))]">
+                <StorefrontCobrandLockup
+                  storefront={activeStorefront}
+                  light
+                  homeHref={activeStorefront ? `/s/${activeStorefront.slug}` : "/"}
+                  ariaLabel={t("nav.home")}
                   onClick={closeMenu}
-                  aria-label={t("nav.home")}
-                  className="inline-flex shrink-0 text-brand"
-                >
-                  <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[44px] min-[360px]:w-[116px]" />
-                </Link>
+                  logoClassName={
+                    activeStorefront
+                      ? "h-[34px] w-[90px] min-[360px]:h-[38px] min-[360px]:w-[100px]"
+                      : "h-[38px] w-[100px] min-[360px]:h-[44px] min-[360px]:w-[116px]"
+                  }
+                />
                 <DialogPrimitive.Close asChild>
                   <button
                     type="button"

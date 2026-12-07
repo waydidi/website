@@ -19,6 +19,7 @@ import {
   buildSightseeingDayTrips,
 } from "@/lib/popular-showcase";
 import { publishedTransferRoutes } from "@/lib/transfer-routes-server";
+import type { PublicStorefrontBranding } from "@/lib/storefront";
 import { TripadvisorReviewsBar } from "./tripadvisor-reviews";
 
 // The booking flow is interactive and owns the page; the marketing sections
@@ -26,7 +27,15 @@ import { TripadvisorReviewsBar } from "./tripadvisor-reviews";
 // as HTML rather than as part of the client bundle. Shared by the homepage and
 // the search results address (/reservation); homepage-only extras such as the
 // "under development" notice come in as children.
-export async function HomeContent({ locale, children }: { locale: Locale; children?: ReactNode }) {
+export async function HomeContent({
+  locale,
+  children,
+  storefront,
+}: {
+  locale: Locale;
+  children?: ReactNode;
+  storefront?: PublicStorefrontBranding | null;
+}) {
   const messages = getMessages(locale);
   const [pricedTransfers, publishedPackages] = await Promise.all([
     publishedTransferRoutes().catch(() => []),
@@ -49,7 +58,12 @@ export async function HomeContent({ locale, children }: { locale: Locale; childr
   });
 
   return (
-    <BookingFlow locale={locale} messages={messages} multiCity={multiCityEnabled()}>
+    <BookingFlow
+      locale={locale}
+      messages={messages}
+      multiCity={multiCityEnabled()}
+      storefront={storefront}
+    >
       {children}
       <TripadvisorReviewsBar />
       <HowItWorks />

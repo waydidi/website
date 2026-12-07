@@ -11,6 +11,7 @@ import { isOfflinePayment } from "@/lib/payment-methods";
 import { env } from "cloudflare:workers";
 import { paymentDiscrepancies, PAYMENT_DISCREPANCY_LABELS } from "./payment-discrepancies";
 import { recordPaymentObservation } from "./payment-review-db";
+import { syncStorefrontTransactionPayment } from "@/lib/storefront";
 
 type Booking = typeof bookings.$inferSelect;
 export type ReconciliationSource = "webhook" | "customer_return" | "admin" | "scheduled";
@@ -57,6 +58,7 @@ export async function reconcilePaymentSession(booking: Booking, session: Provide
     }).where(and(eq(bookings.reference, booking.reference), notInArray(bookings.paymentStatus, ["refunded", "partially_refunded", "disputed"])));
     await getDb().update(bookingPayments).set({ status: "paid", providerSessionId: session.sessionId, providerTransactionId: session.transactionId ?? booking.paymentIntentId, providerStatus: session.providerStatus ?? "paid", amountExpected: booking.total, amountExpectedMinor: toSatang(booking.total), amountPaid: booking.total, amountPaidMinor: session.amountMinor, currency: "thb", failureCode: null, failureMessage: null, lastCheckedAt: now, reconciliationStatus: "matched", reconciliationAttempts: attempts, updatedAt: now }).where(and(eq(bookingPayments.id, `primary:${booking.reference}`), notInArray(bookingPayments.status, ["refunded", "partially_refunded", "disputed"])));
     await record(booking.reference, `payment_reconciled_${source}`, `payment:${session.provider}:${session.sessionId}`);
+    await syncStorefrontTransactionPayment(booking.reference, "paid", now).catch(() => undefined);
     const [fresh] = await getDb().select().from(bookings).where(eq(bookings.reference, booking.reference)).limit(1);
     if (deliverConfirmation && fresh.paymentStatus === "paid") await fulfillBooking(fresh, session.transactionId ?? null);
     const [after] = await getDb().select().from(bookings).where(eq(bookings.reference,booking.reference)).limit(1);
@@ -70,6 +72,9 @@ export async function reconcilePaymentSession(booking: Booking, session: Provide
   }).where(and(eq(bookings.reference, booking.reference), notInArray(bookings.paymentStatus, protectedStatuses)));
   await getDb().update(bookingPayments).set({ status: paymentStatus, providerSessionId: session.sessionId, providerStatus: session.providerStatus ?? paymentStatus, amountExpected: booking.total, amountExpectedMinor: toSatang(booking.total), lastCheckedAt: now, reconciliationStatus: paymentStatus === "expired" ? "resolved" : "pending", reconciliationAttempts: attempts, updatedAt: now }).where(and(eq(bookingPayments.id, `primary:${booking.reference}`), notInArray(bookingPayments.status, protectedStatuses)));
   await record(booking.reference, `payment_${paymentStatus}`, `payment-status:${session.provider}:${session.sessionId}:${paymentStatus}`);
+  if (paymentStatus === "expired") {
+    await syncStorefrontTransactionPayment(booking.reference, "cancelled").catch(() => undefined);
+  }
   return { status: paymentStatus, bookingStatus: booking.status };
 }
 

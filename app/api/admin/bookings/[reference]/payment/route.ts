@@ -43,6 +43,9 @@ export async function POST(request: Request, context: { params: Promise<{ refere
     }
   }
   console.info("Admin changed booking payment", { reference, to: target, admin: admin.email });
+  if (target === "paid") {
+    await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(reference, "paid", now)).catch(() => undefined);
+  }
   // The driver's job says whether to collect cash: the Admin group chooses what happens with the driver.
   // The confirmation PDF is made again from the new details (same reference).
   await import("@/lib/confirmation-refresh").then((m) => m.refreshStoredConfirmationPdf(reference)).catch(() => undefined);

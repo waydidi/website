@@ -183,7 +183,8 @@ const worker = {
     if (languagesEnabled) cacheUrl.searchParams.set('__wd_language_version', '1');
     if (/^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) cacheUrl.searchParams.set('__wd_transfer_pages', (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === '1' ? '1' : '0');
     const edgeCache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
-    if (ttl && edgeCache) {
+    const hasStoreCookie = /(?:^|;\s*)wd_store=[^;]+/.test(request.headers.get("cookie") ?? "");
+    if (ttl && edgeCache && !hasStoreCookie) {
       const hit = await edgeCache.match(cacheUrl.toString()).catch(() => undefined);
       if (hit) return withSecurityHeaders(hit, url);
     }
@@ -199,6 +200,19 @@ const worker = {
       if (known) {
         response = new Response(response.body, response);
         response.headers.append("Set-Cookie", `wd_ref=${ref}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure; HttpOnly`);
+      }
+    }
+    // Co-branded QR storefront link (/s/<slug> or /?store=<slug>): count daily QR scan and remember store for 30 days.
+    const storeRoutePath = languagesEnabled && delivery.valid ? delivery.path : accessPath;
+    const storePathMatch = request.method === "GET" ? storeRoutePath.match(/^\/s\/([a-z0-9-]{2,40})\/?$/i) : null;
+    const storeParam = request.method === "GET" && storeRoutePath === "/" ? url.searchParams.get("store") : null;
+    const storeCandidate = (storePathMatch?.[1] ?? storeParam ?? "").trim().toLowerCase();
+    if (storeCandidate && /^[a-z0-9-]{2,40}$/.test(storeCandidate) && response.status === 200) {
+      const matchedStore = await import("../lib/storefront").then((m) => m.recordStorefrontScan(storeCandidate)).catch(() => null);
+      if (matchedStore) {
+        response = new Response(response.body, response);
+        const secureAttr = url.protocol === "https:" ? "; Secure" : "";
+        response.headers.append("Set-Cookie", `wd_store=${matchedStore.slug}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; HttpOnly${secureAttr}`);
       }
     }
     if (ttl && edgeCache && response.status === 200 && !response.headers.has("Set-Cookie") && mayFillEdgeCache(request)) {

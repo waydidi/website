@@ -127,7 +127,13 @@ export async function approveSlip(id: string, amountMinor: number, by: string, n
       ...receipt,
       db().prepare("UPDATE payment_slips SET status='approved', approved_amount_minor=?, decided_by=?, decided_at=? WHERE id=? AND status='needs_review' AND EXISTS(SELECT 1 FROM cash_receipts WHERE id=? AND amount_minor=?)").bind(amountMinor, by, at, id, receiptId, amountMinor),
     ]);
-    if (results[results.length - 1].meta.changes) return { ok: true };
+    if (results[results.length - 1].meta.changes) {
+      const paidRow = await db().prepare("SELECT payment_status FROM bookings WHERE reference=?").bind(slip.booking_reference).first<{ payment_status: string }>();
+      if (paidRow?.payment_status === "paid") {
+        await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(slip.booking_reference, "paid", at)).catch(() => undefined);
+      }
+      return { ok: true };
+    }
   } catch (error) {
     if (/UNIQUE/i.test(error instanceof Error ? error.message : "")) return { ok: false, status: 409, error: "This bank reference was already approved on another slip." };
     throw error;

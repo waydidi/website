@@ -103,6 +103,9 @@ async function syncBookingRefund(reference: string) {
   const status = pending ? "processing" : refundedMinor === 0 ? (rows.some((r) => r.status === "failed") ? "failed" : null) : refundedMinor >= paid ? "refunded" : "partially_refunded";
   const last = done.map((r) => r.completedAt ?? "").sort().pop() || null;
   await getDb().update(bookings).set({ refundStatus: status, refundAmount: Math.round(refundedMinor / 100), refundCompletedAt: status === "refunded" || status === "partially_refunded" ? last : null, updatedAt: new Date().toISOString() }).where(eq(bookings.reference, reference));
+  if (status === "refunded") {
+    await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(reference, "refunded", null)).catch(() => undefined);
+  }
 }
 
 /** Ask the provider how each in-flight refund is doing (called from webhooks and the admin). */

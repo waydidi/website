@@ -2,6 +2,7 @@ import { SHARE_IMAGE } from "@/components/seo";
 import type { Metadata } from "next";
 import { getMessages, localeInfo, type Locale } from "@/lib/i18n";
 import { SITE_URL } from "@/lib/public-content";
+import type { PublicStorefrontBranding } from "@/lib/storefront";
 import { HomeContent } from "./home-content";
 
 export function homeMetadata(locale: Locale): Metadata {
@@ -24,6 +25,12 @@ export function homeMetadata(locale: Locale): Metadata {
   };
 }
 
-export function HomePage({ locale }: { locale: Locale }) {
-  return <HomeContent locale={locale} />;
+export function HomePage({
+  locale,
+  storefront,
+}: {
+  locale: Locale;
+  storefront?: PublicStorefrontBranding | null;
+}) {
+  return <HomeContent locale={locale} storefront={storefront} />;
 }
