@@ -276,13 +276,26 @@ function withSecurityHeaders(response: Response, url: URL) {
     if (url.hostname.endsWith(".workers.dev") && url.hostname !== new URL(SITE_URL).hostname) secured.headers.set("X-Robots-Tag", "noindex, nofollow");
     secured.headers.set("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
     secured.headers.set("X-Content-Type-Options", "nosniff");
-    secured.headers.set("X-Frame-Options", "DENY");
+    // Only the chromeless partner quote widget (/embed/quote) may be framed by third-party sites;
+    // every other route remains strictly fail-closed against clickjacking.
+    const isEmbedQuote = url.pathname === "/embed/quote";
+    if (isEmbedQuote) {
+      secured.headers.delete("X-Frame-Options");
+    } else {
+      secured.headers.set("X-Frame-Options", "DENY");
+    }
     secured.headers.set("Referrer-Policy", /^\/(trip|driver)(\/|$)/.test(url.pathname) ? "no-referrer" : "strict-origin-when-cross-origin");
     secured.headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(self)");
     // LINE's LIFF SDK and its API are allowed on /liff and /driver/bind-line pages only.
     const liff = /^\/(liff|driver\/bind-line)(\/|$)/.test(url.pathname);
     const csp = "default-src 'self'; img-src 'self' data: blob: https://*.stripe.com https://*.google-analytics.com https://www.googletagmanager.com https://tile.openstreetmap.org https://maps.gstatic.com https://maps.googleapis.com https://*.googleusercontent.com https://upload.wikimedia.org; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com https://static.cloudflareinsights.com https://js.stripe.com https://cdnjs.cloudflare.com https://maps.googleapis.com https://maps.gstatic.com https://www.googletagmanager.com; connect-src 'self' https://api.open-meteo.com https://challenges.cloudflare.com https://cloudflareinsights.com https://api.stripe.com https://checkout.stripe.com https://merchant-ui-api.stripe.com https://router.project-osrm.org https://maps.googleapis.com https://*.googleapis.com https://maps.gstatic.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com; font-src 'self' data: https://fonts.gstatic.com; frame-src https://challenges.cloudflare.com https://js.stripe.com https://checkout.stripe.com https://hooks.stripe.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self' https://checkout.stripe.com";
-    secured.headers.set("Content-Security-Policy", liff ? csp.replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://static.line-scdn.net").replace("connect-src 'self'", "connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://*.line-scdn.net") : csp);
+    let finalCsp = liff
+      ? csp.replace("script-src 'self' 'unsafe-inline'", "script-src 'self' 'unsafe-inline' https://static.line-scdn.net").replace("connect-src 'self'", "connect-src 'self' https://api.line.me https://liff.line.me https://access.line.me https://*.line-scdn.net")
+      : csp;
+    if (isEmbedQuote) {
+      finalCsp = finalCsp.replace("frame-ancestors 'none'", "frame-ancestors *");
+    }
+    secured.headers.set("Content-Security-Policy", finalCsp);
     return secured;
 }
 
