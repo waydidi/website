@@ -197,7 +197,7 @@ export function BookingDetailsStep({
     : baseFareMinor;
 
   return (
-    <section className="min-h-[calc(100svh-64px)] bg-canvas pb-40">
+    <section className="min-h-[calc(100svh-64px)] bg-white pb-32 lg:bg-[#F2F3F5]">
       <BookingStepHeader
         title="Passenger details"
         nextLabel={quoteRequired ? "Submit quote request" : "Payment"}
@@ -222,13 +222,13 @@ export function BookingDetailsStep({
         onEditTrip={onEditTrip}
       />
 
-      <div className="mx-auto max-w-[680px] space-y-4 px-4 pt-4 sm:px-6">
-        {/* Lead passenger card */}
-        <div className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-7">
+      <div className="mx-auto max-w-[760px] space-y-2.5 px-3 py-2.5 sm:px-4 lg:space-y-3 lg:px-6 lg:pt-3">
+        {/* Booking details card */}
+        <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-[20px] font-black tracking-[-.02em] text-ink sm:text-[22px]">
-                Lead passenger
+                Booking details
               </h2>
             </div>
             <span className="text-[13px] font-medium text-slate-500">Adult (over 18)</span>
@@ -285,6 +285,28 @@ export function BookingDetailsStep({
                 {fieldErrors[key] && <p className="mt-1.5 text-sm font-medium text-danger">{fieldErrors[key]}</p>}
               </div>
             ))}
+
+            {/* Auto-filled, read-only grey Name sign tag */}
+            <div>
+              <label
+                htmlFor="lead-name-sign-tag"
+                className="mb-1.5 block text-[13px] font-bold text-slate-500"
+              >
+                Name sign tag
+              </label>
+              <input
+                id="lead-name-sign-tag"
+                data-booking-field="nameSignTag"
+                type="text"
+                readOnly
+                disabled
+                aria-readonly="true"
+                tabIndex={-1}
+                value={[booking.name.trim(), booking.surname.trim()].filter(Boolean).join(" ")}
+                placeholder="Auto-filled from First name & Last name"
+                className="h-14 w-full cursor-not-allowed select-none pointer-events-none rounded-xl border border-[#E0DFDC] bg-[#EAEAE8] px-4 text-[15px] font-medium text-slate-500 outline-none placeholder:text-slate-400"
+              />
+            </div>
 
             {/* Phone with country dial code */}
             <div>
@@ -467,12 +489,12 @@ export function BookingDetailsStep({
         </div>
 
         {/* Special requirements expandable row (matching screenshot 5) */}
-        <div className="overflow-hidden rounded-[22px] border border-[#E6E4DF] bg-white shadow-sm">
+        <div className="overflow-hidden rounded-xl border border-[#E3E5E8] bg-white">
           <button
             type="button"
             onClick={() => setSpecialOpen((prev) => !prev)}
             aria-expanded={specialOpen}
-            className="flex min-h-[60px] w-full items-center justify-between gap-3 px-5 py-4 text-left transition hover:bg-slate-50/70 sm:px-7"
+            className="flex min-h-[56px] w-full items-center justify-between gap-3 px-3.5 py-3.5 text-left transition hover:bg-slate-50/70 sm:px-5"
           >
             <span className="flex items-center gap-3 text-[15px] font-bold text-ink">
               <MessageSquareText size={19} className="text-slate-600" aria-hidden="true" />
@@ -484,7 +506,7 @@ export function BookingDetailsStep({
           </button>
 
           {specialOpen && (
-            <div className="space-y-3.5 border-t border-[#ECEAE4] px-5 pb-5 pt-4 sm:px-7">
+            <div className="space-y-3.5 border-t border-[#ECEAE4] px-3.5 pb-4 pt-3.5 sm:px-5">
               <div>
                 <div className="relative">
                   <label className="sr-only" htmlFor="lead-sign">
@@ -558,7 +580,7 @@ export function BookingDetailsStep({
 
         {/* Cancellation policy cards (matching screenshots 6 & 7 in Waydidi style) */}
         {showCancellation && cancellationSettings && (
-          <fieldset className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-7">
+          <fieldset className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
             <legend className="sr-only">{t("cancellation.choose")}</legend>
             <h2 className="text-[19px] font-black tracking-[-.02em] text-ink">Cancellation policy</h2>
             <div className="mt-4 flex gap-3 overflow-x-auto pb-2 sm:grid sm:grid-cols-3 sm:overflow-visible sm:pb-0">
@@ -665,7 +687,7 @@ export function BookingDetailsStep({
         )}
 
         {/* Pickup and drop-off location section (matching screenshots 7 & 8) */}
-        <div className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-7">
+        <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
           <h2 className="text-[19px] font-black tracking-[-.02em] text-ink">Pickup and drop-off location</h2>
           <div className="mt-3 flex items-start gap-2.5 rounded-xl bg-brand-soft/65 px-3.5 py-3 text-[13px] text-ink">
             <Info size={16} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
@@ -718,7 +740,7 @@ export function BookingDetailsStep({
 
         {/* Upgrade your ride card (matching screenshot 8) */}
         {upgradeVehicle && upgradeDelta > 0 && onUpgradeVehicle && !quoteRequired && (
-          <div className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-7">
+          <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
             <h2 className="text-[19px] font-black tracking-[-.02em] text-ink">Upgrade your ride</h2>
             <div className="mt-3.5 rounded-2xl border-2 border-brand/50 bg-brand-wash/40 p-4">
               <div className="flex items-start justify-between gap-3">
@@ -829,8 +851,8 @@ export function BookingDetailsStep({
       {/* Sticky bottom bar */}
       {mounted &&
         createPortal(
-          <div className="font-home fixed inset-x-0 bottom-0 z-40 border-t border-[#E6E4DF] bg-white px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_rgba(33,20,10,0.06)]">
-            <div className="mx-auto max-w-[680px]">
+          <div className="font-home fixed inset-x-0 bottom-0 z-40 border-t border-[#E3E5E8] bg-white px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-8px_24px_rgba(33,20,10,0.06)]">
+            <div className="mx-auto max-w-[760px]">
               <div className="flex items-baseline justify-between gap-2">
                 <p className="flex items-baseline gap-1.5">
                   <strong className="text-[18px] font-black text-ink">{total}</strong>

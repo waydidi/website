@@ -71,7 +71,7 @@ export function ChauffeurPreferencesPanel({
   return (
     <div
       data-component="chauffeur-preferences-panel"
-      className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-7"
+      className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5"
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>

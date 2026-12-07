@@ -106,8 +106,17 @@ test("/reservation is excluded from PublicPathHeader and BookingFlow renders a s
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
 
   assert.match(publicHeaderSrc, /OWN_HEADER\s*=\s*\[[^\]]*"\/reservation"/);
-  assert.match(flowSrc, /h-\[70px\] w-full bg-brand text-ink sm:h-\[76px\]/);
+  assert.match(flowSrc, /h-\[63px\] w-full bg-brand text-ink sm:h-\[69px\]/);
   assert.match(flowSrc, /min-\[360px\]:h-\[50px\] min-\[360px\]:w-\[132px\]/);
+  assert.doesNotMatch(flowSrc, /Prefer a low-emission EV or Hybrid vehicle\?/);
+
+  const detailsSrc = await readFile(`${root}/components/home/booking-details-step.tsx`, "utf8");
+  assert.match(detailsSrc, /bg-white pb-32 lg:bg-\[#F2F3F5\]/);
+  assert.match(detailsSrc, /rounded-xl border border-\[#E3E5E8\] bg-white p-3\.5 sm:p-5/);
+  assert.match(detailsSrc, /Booking details/);
+  assert.doesNotMatch(detailsSrc, />\s*Lead passenger\s*</);
+  assert.match(detailsSrc, /Name sign tag/);
+  assert.match(detailsSrc, /data-booking-field="nameSignTag"[\s\S]*readOnly[\s\S]*disabled/);
 });
 
 test("booking step removes FREE Cancellation 48H banner and supports toggling selected vehicles & additional services off", async () => {
