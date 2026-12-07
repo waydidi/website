@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { closeDevNotice } from "./dev-notice";
 
-// The homepage hero is a full-viewport (100svh) editorial stage aligned with the 1160px header column:
+// The homepage hero is a full-viewport-minus-10px (calc(100svh - 10px)) editorial stage aligned with the 1160px header column:
 // a full-bleed HD hero photo with scrim, vertically centered heading & search form cleanly below the
 // overlay header, the white service-tab pill with a sliding Waydidi-orange indicator, a one-row search
 // bar from 1024px, and a stacked search card below that.
@@ -33,7 +33,8 @@ for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
     await page.waitForLoadState("networkidle");
     const g = await layout(page);
     expect(g.fontSize).toBeCloseTo(37.33, 0);
-    expect(g.hero.h, "fills full viewport height").toBeGreaterThanOrEqual(height - 2);
+    expect(g.hero.h, "hero height is 10px shorter than viewport").toBeGreaterThanOrEqual(height - 12);
+    expect(g.hero.h, "hero bottom sits 10px above viewport bottom").toBeLessThanOrEqual(height - 8);
     expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
     expect(g.h1.y, "heading sits within upper-middle viewport").toBeLessThan(height * 0.65);
     expect(g.sub.shown).toBe(false);
@@ -54,7 +55,8 @@ test("hero at 768px: full-viewport stage with stacked rounded card under the tab
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(37.33, 0);
-  expect(g.hero.h, "fills full viewport height").toBeGreaterThanOrEqual(1024 - 2);
+  expect(g.hero.h, "hero height is 10px shorter than viewport").toBeGreaterThanOrEqual(1024 - 12);
+  expect(g.hero.h, "hero bottom sits 10px above viewport bottom").toBeLessThanOrEqual(1024 - 8);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(1024);
   expect(g.sub.shown).toBe(false);
@@ -70,7 +72,8 @@ test("hero at 390px: full-viewport stage, compact heading, no subtitle, stacked 
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(25.33, 0);
-  expect(g.hero.h, "fills full viewport height").toBeGreaterThanOrEqual(844 - 2);
+  expect(g.hero.h, "hero height is 10px shorter than viewport").toBeGreaterThanOrEqual(844 - 12);
+  expect(g.hero.h, "hero bottom sits 10px above viewport bottom").toBeLessThanOrEqual(844 - 8);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(844);
   expect(g.sub.shown).toBe(false);
@@ -167,6 +170,8 @@ for (const [label, width, height] of [
     const transfer = await measure();
     expect(transfer.layer).toBe("transfer");
     expect(transfer.src).toBe("/hero-home.webp");
+    expect(transfer.heroHeight, "Transfer hero height is 10px shorter than viewport").toBeGreaterThanOrEqual(height - 12);
+    expect(transfer.heroHeight, "Transfer hero bottom sits 10px above viewport bottom").toBeLessThanOrEqual(height - 8);
 
     await page.locator("#booking-search").getByRole("tab", { name: "By the hour" }).click();
     await expect(page.locator("#booking-search").getByRole("tab", { name: "By the hour" })).toHaveAttribute("aria-selected", "true");
