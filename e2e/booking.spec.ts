@@ -48,9 +48,11 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 f
   // Step 3: Passenger details
   await expect(page.getByRole("heading", { level: 1, name: "Passenger details" })).toBeVisible();
   await expect(page.getByText("Step 3 of 4")).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Lead passenger" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Booking details" })).toBeVisible();
   await page.getByRole("textbox", { name: "First name" }).fill("Test");
   await page.getByRole("textbox", { name: "Last name" }).fill("Customer");
+  await expect(page.locator('[data-booking-field="nameSignTag"]')).toHaveValue("Test Customer");
+  await expect(page.locator('[data-booking-field="nameSignTag"]')).toBeDisabled();
   await page.getByRole("textbox", { name: /Mobile number/i }).fill("81 234 5678");
   await page.getByRole("textbox", { name: "Email address" }).fill("test@example.com");
 

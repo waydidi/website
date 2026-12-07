@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, EyeOff, ShieldCheck, UserCheck } from "lucide-react";
+import { EyeOff, UserCheck } from "lucide-react";
 import type {
   DelegatedBookingDetails,
   DelegatedFieldErrors,
@@ -30,7 +30,7 @@ export function DelegatedBookingFields({
   return (
     <div
       data-component="delegated-booking-fields"
-      className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-7"
+      className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5"
     >
       <div className="flex items-start justify-between gap-3">
         <label className="flex flex-1 cursor-pointer items-start gap-3.5">
@@ -143,39 +143,6 @@ export function DelegatedBookingFields({
           </label>
         </div>
       )}
-
-      {/* Optional corporate Cost Center / PO reference */}
-      <div className="mt-4 border-t border-[#ECEAE4] pt-4">
-        <label
-          htmlFor="delegated-cost-center"
-          className="flex items-center gap-2 text-[13px] font-bold text-ink"
-        >
-          <Building2 size={15} className="text-brand-deep" aria-hidden="true" />
-          Cost Center / PO Reference
-          <span className="font-medium text-slate-500">(optional · for monthly corporate VAT billing)</span>
-        </label>
-        <input
-          id="delegated-cost-center"
-          data-booking-field="costCenterCode"
-          type="text"
-          maxLength={40}
-          value={value.costCenterCode}
-          onChange={(event) => update("costCenterCode", event.target.value.toUpperCase())}
-          placeholder="e.g. CC-BKK-401 or PO-2026-089"
-          aria-invalid={Boolean(errors.costCenterCode)}
-          className={`mt-2 ${inputClass(Boolean(errors.costCenterCode))} uppercase placeholder:normal-case`}
-        />
-        {errors.costCenterCode ? (
-          <p role="alert" className="mt-1.5 text-[13px] font-semibold text-danger">
-            {errors.costCenterCode}
-          </p>
-        ) : (
-          <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-slate-500">
-            <ShieldCheck size={13} className="shrink-0 text-success" aria-hidden="true" />
-            Appears on your consolidated monthly Thai tax invoice and CSV accounting export.
-          </p>
-        )}
-      </div>
     </div>
   );
 }

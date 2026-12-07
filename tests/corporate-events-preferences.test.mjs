@@ -455,11 +455,12 @@ test("BookingFlow, /corporate, and /events UI contracts preserve design system a
 
   assert.match(flowSrc, /import \{ DelegatedBookingFields \} from "\.\/delegated-booking-fields"/);
   assert.match(flowSrc, /import \{ ChauffeurPreferencesPanel \} from "\.\/chauffeur-preferences-panel"/);
-  assert.match(flowSrc, /EV \/ Hybrid Vehicle Preferred/);
+  assert.match(flowSrc, /<ChauffeurPreferencesPanel[\s\S]*value=\{chauffeurPreferences\}/);
+  assert.doesNotMatch(flowSrc, /Prefer a low-emission EV or Hybrid vehicle\?/);
 
   assert.match(delegatedSrc, /Booking for someone else \(Executive \/ Guest \/ Family\)/);
   assert.match(delegatedSrc, /Hide fare price on passenger tracking link/);
-  assert.match(delegatedSrc, /Cost Center \/ PO Reference/);
+  assert.doesNotMatch(delegatedSrc, /Cost Center \/ PO Reference/);
 
   assert.match(prefsSrc, /In-Car Chauffeur Preferences/);
   assert.match(prefsSrc, /EV \/ Hybrid Vehicle Preferred/);

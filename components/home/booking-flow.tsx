@@ -18,7 +18,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Leaf,
   Loader2,
   Luggage,
   MapPin,
@@ -2115,7 +2114,7 @@ export function BookingFlow({
         {stage === "search" ? (
           <SiteHeader overlay />
         ) : (
-          <header className="relative z-40 h-[70px] w-full bg-brand text-ink sm:h-[76px]">
+          <header className="relative z-40 h-[63px] w-full bg-brand text-ink sm:h-[69px]">
             <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between px-5">
               <Link href="/" className="inline-flex shrink-0 text-white" aria-label={t("nav.home")}>
                 <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
@@ -2537,37 +2536,7 @@ export function BookingFlow({
       {/* Keyed by stage so each step fades in rather than swapping abruptly. */}
       <div key={stage} className="animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none">
       {stage === "vehicle" && (
-        <>
-          <div className="border-b border-emerald-200/70 bg-emerald-50/80">
-            <div className="mx-auto flex max-w-[1140px] flex-wrap items-center justify-between gap-2 px-4 py-2.5 sm:px-6">
-              <div className="flex items-center gap-2 text-[13px] font-semibold text-emerald-950">
-                <Leaf size={15} className="shrink-0 text-success" aria-hidden="true" />
-                <span>Prefer a low-emission EV or Hybrid vehicle?</span>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={chauffeurPreferences.evHybridPreferred}
-                onClick={() =>
-                  setChauffeurPreferences((current) => ({
-                    ...current,
-                    evHybridPreferred: !current.evHybridPreferred,
-                  }))
-                }
-                className={`inline-flex min-h-[34px] cursor-pointer items-center gap-2 rounded-full border px-3.5 text-[12.5px] font-bold transition ${
-                  chauffeurPreferences.evHybridPreferred
-                    ? "border-emerald-600 bg-emerald-600 text-white"
-                    : "border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-100/70"
-                }`}
-              >
-                <Leaf size={13} aria-hidden="true" />
-                {chauffeurPreferences.evHybridPreferred
-                  ? "EV / Hybrid Preferred · Active"
-                  : "EV / Hybrid Vehicle Preferred"}
-              </button>
-            </div>
-          </div>
-          {serviceType === "transfer" || hourlyMap ? <BookingResultsMap
+        serviceType === "transfer" || hourlyMap ? <BookingResultsMap
           area={hourlyMap}
           hourly={serviceType === "hourly" ? { hours: hourlyQuote?.bookedHours ?? booking.bookedHours, itinerary: hourlyQuote?.area.name ?? hourlyMap?.name ?? hourlyArea, serviceArea: hourlyQuote?.serviceArea ?? hourlyMap?.name ?? hourlyArea, overtimeRate: hourlyQuote?.prices[chosenVehicle.id]?.extraHourRate ?? 0, averageDurationMinutes: hourlyQuote?.averageDurationMinutes } : undefined}
           quoteRequest={quoteRequest}
@@ -2690,8 +2659,7 @@ export function BookingFlow({
               {quoteRequest ? "Private driver · price confirmed before payment" : "Private driver · price held for 30 minutes"}
             </p>
           </div>
-        </section>}
-        </>
+        </section>
       )}
 
       {stage === "flight" && (
