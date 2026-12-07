@@ -115,6 +115,8 @@ const FlightDetailsStep = dynamic(
   () => import("./flight-details-step").then((mod) => mod.FlightDetailsStep),
 );
 import { SiteHeader } from "@/components/site-header";
+import { StorefrontCobrandLockup, storeSource } from "@/components/storefront-cobrand-lockup";
+import type { PublicStorefrontBranding } from "@/lib/storefront";
 import { useCurrency } from "@/components/use-currency";
 import { inclusionLines, type Inclusions } from "@/lib/route-inclusions";
 import { formatTimeLabel } from "./dates";
@@ -291,6 +293,7 @@ export function BookingFlow({
   hero,
   initialRoute,
   multiCity = false,
+  storefront,
 }: {
   children: ReactNode;
   /** Shows the Multi-city tab. The server reads MULTI_CITY_REQUESTS and passes it in. */
@@ -298,6 +301,8 @@ export function BookingFlow({
   initialRoute?: {pickup:string;dropoff:string};
   locale?: Locale;
   messages?: Messages;
+  /** Active co-branded partner QR storefront branding, when visiting /s/[slug]. */
+  storefront?: PublicStorefrontBranding | null;
   /** Compact photo hero with its own headline (destination pages). */
   hero?: { title: string; subtitle: string; image?: string; top?: ReactNode; /** The homepage hero's spacing above and below (city pages). */ homeSpacing?: boolean };
 }) {
@@ -1596,7 +1601,9 @@ export function BookingFlow({
           exchangeStop,
           ferryHotelPeople: ferryHotel,
           copyEmail: booking.copyEmail?.trim() || undefined,
-          source: (() => { try { return sessionStorage.getItem("waydidi_source") || undefined; } catch { return undefined; } })(),
+          source: storefront
+            ? storeSource(storefront.slug)
+            : (() => { try { return sessionStorage.getItem("waydidi_source") || undefined; } catch { return undefined; } })(),
           saveBilling: Boolean(booking.taxInvoice && saveBilling && signedIn),
           taxInvoice: booking.taxInvoice ? { name: (booking.taxName ?? "").trim(), taxId: (booking.taxId ?? "").replace(/[\s-]/g, ""), branch: (booking.taxBranch ?? "").trim() || "Head office", address: (booking.taxAddress ?? "").trim() } : undefined,
           oversizedLuggage: booking.oversizedLuggage,
@@ -2113,13 +2120,21 @@ export function BookingFlow({
         }`}
       >
         {stage === "search" ? (
-          <SiteHeader overlay />
+          <SiteHeader overlay storefront={storefront} />
         ) : (
           <header className="relative z-40 h-[70px] w-full bg-brand text-ink sm:h-[76px]">
             <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between px-5">
-              <Link href="/" className="inline-flex shrink-0 text-white" aria-label={t("nav.home")}>
-                <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
-              </Link>
+              {storefront ? (
+                <StorefrontCobrandLockup
+                  storefront={storefront}
+                  homeHref={`/s/${storefront.slug}`}
+                  ariaLabel={t("nav.home")}
+                />
+              ) : (
+                <Link href="/" className="inline-flex shrink-0 text-white" aria-label={t("nav.home")}>
+                  <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
+                </Link>
+              )}
             </div>
           </header>
         )}
