@@ -61,7 +61,7 @@ await chat.addStaffMessage('staff-atomic','Other chat same message ID',{name:'Bo
 assert.equal((await d1.prepare("SELECT COUNT(*) n FROM website_chat_messages WHERE conversation_id='staff-atomic'").first()).n,2);
 
 await d1.prepare("CREATE TRIGGER fail_inbound BEFORE INSERT ON website_chat_messages WHEN NEW.sender='visitor' BEGIN SELECT RAISE(FAIL,'simulated incoming failure'); END").run();
-const raw=JSON.stringify({entry:[{changes:[{value:{messages:[{from:'66800000000',id:'wa-audit',type:'text',text:{body:'Incoming customer message'}}]}}]}]});
+const raw=JSON.stringify({object:'whatsapp_business_account',entry:[{changes:[{value:{messages:[{from:'66800000000',id:'wa-audit',type:'text',text:{body:'Incoming customer message'}}]}}]}]});
 const sig='sha256='+createHmac('sha256','test-secret').update(raw).digest('hex');
 assert.equal((await wa.POST(new Request('https://example.invalid/whatsapp',{method:'POST',headers:{'x-hub-signature-256':sig},body:raw}))).status,503);await d1.prepare('DROP TRIGGER fail_inbound').run();
 console.log('WhatsApp returns retryable failure');
