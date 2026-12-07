@@ -4,11 +4,19 @@ import { notFound } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { WaydidiFooter } from "@/components/home/footer";
 import { CampaignBody } from "@/components/promotions/campaign-body";
+import { PromotionsHeader } from "@/components/promotions/promotions-header";
 import { promotionTerms } from "@/lib/promotion-content";
 import { publishedPromotionPage } from "@/lib/promotion-pages";
 import { SITE_URL } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
+
+function escapeJsonLd(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026");
+}
 
 export async function generateMetadata({
   params,
@@ -88,25 +96,27 @@ export default async function PromotionPage({
   };
 
   return (
-    <main className="bg-white text-ink">
-      <nav
-        aria-label="Breadcrumb"
-        className="mx-auto flex max-w-3xl items-center gap-1.5 px-6 py-4 text-sm text-slate-500"
-      >
-        <Link href="/" className="hover:text-brand-deep hover:underline">
-          Home
-        </Link>
-        <ChevronRight size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
-        <Link href="/promotions" className="hover:text-brand-deep hover:underline">
-          Promotions
-        </Link>
-        <ChevronRight size={14} className="shrink-0 text-slate-400" aria-hidden="true" />
-        <span aria-current="page" className="truncate font-medium text-ink">
-          {p.title}
-        </span>
-      </nav>
+    <div className="min-h-screen bg-white text-ink">
+      <PromotionsHeader />
 
-      <div className="mx-auto max-w-3xl">
+      <main className="mx-auto max-w-[960px] px-4 pb-10 pt-6 sm:px-6 sm:pt-8">
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center gap-1.5 text-[13px] text-[#6B7280]"
+        >
+          <Link href="/" className="transition hover:text-brand-deep hover:underline">
+            Home
+          </Link>
+          <ChevronRight size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <Link href="/promotions" className="transition hover:text-brand-deep hover:underline">
+            Promotions
+          </Link>
+          <ChevronRight size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
+          <span aria-current="page" className="truncate font-semibold text-[#3D4245]">
+            {p.title}
+          </span>
+        </nav>
+
         <CampaignBody
           title={p.title}
           code={p.code}
@@ -114,6 +124,10 @@ export default async function PromotionPage({
           startsAt={p.starts_at}
           endsAt={p.ends_at}
           terms={terms}
+          minFare={p.min_fare}
+          service={p.service}
+          firstBookingOnly={Boolean(p.first_booking_only)}
+          updatedAt={p.updated_at}
           content={{
             slug: p.slug,
             excerpt: p.excerpt,
@@ -125,16 +139,16 @@ export default async function PromotionPage({
             published: true,
           }}
         />
-      </div>
+      </main>
 
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(schema).replace(/</g, "\\u003c"),
+          __html: escapeJsonLd(schema),
         }}
       />
 
       <WaydidiFooter />
-    </main>
+    </div>
   );
 }
