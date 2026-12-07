@@ -354,7 +354,7 @@ test("Monthly Thai 7% VAT invoice summary & CSV export enforce exact satang math
       ('WD-1002', 'Pimchanok', 'R.', 'ea@siam.co.th', 'Sathorn Square', 'Amata City Chonburi', '2026-12-12', '08:00', 'luxury_minivan', 4800, 'confirmed'),
       ('WD-1003', 'Pimchanok', 'R.', 'ea@siam.co.th', 'Silom', 'DMK Airport', '2026-12-15', '14:00', 'comfort_sedan', 1200, 'cancelled'),
       ('WD-1004', 'Pimchanok', 'R.', 'ea@siam.co.th', 'BKK', 'Asoke', '2026-11-29', '10:00', 'comfort_sedan', 1500, 'completed'),
-      ('WD-1005', 'Attack', 'Test', 'bad@evil.test', '=CMD("calc")', '+SUM(A1:A2)', '2026-12-18', '11:00', 'comfort_suv', 2000, 'paid');
+      ('WD-1005', 'Attack', 'Test', 'bad@evil.test', '=CMD("calc")', '+SUM(A1:A2)', '2026-12-18', '11:00', 'comfort_suv', 2000, 'confirmed');
 
     INSERT INTO booking_tax_invoices (id, booking_reference, name, tax_id, branch, address, created_at) VALUES
       ('ti_1', 'WD-1001', 'Siam Regional Holdings Co., Ltd.', '0105561234567', 'Head office', '98 Wireless Rd, Bangkok', '2026-12-03T00:00:00Z'),

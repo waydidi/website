@@ -17,6 +17,7 @@ import {
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
 import { SITE_URL } from "@/lib/public-content";
+import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
 import { EventsFleetForm } from "./events-fleet-form";
 
 const URL_PATH = "/events";
@@ -121,7 +122,7 @@ const EVENTS_FAQ = [
   },
   {
     q: "Can we update passenger flight numbers after confirming the fleet?",
-    a: "Yes. You can lock in your vehicle counts first and send your final Excel/CSV passenger flight manifest up to 48 hours before arrival, with last-minute name swaps handled smoothly in your dedicated WhatsApp dispatch group.",
+    a: `Yes. You can lock in your vehicle counts first and send your final Excel/CSV passenger flight manifest up to ${FULL_REFUND_HOURS} hours before arrival, with last-minute name swaps handled smoothly in your dedicated WhatsApp dispatch group.`,
   },
   {
     q: "Do you provide branded Meet & Greet signs and on-site airport greeters?",

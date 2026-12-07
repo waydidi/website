@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { COMMITTED_SQL } from "@/lib/booking-status";
 import {
   chauffeurPreferencesSchema,
   delegatedBookingSchema,
@@ -765,7 +766,7 @@ export async function buildMonthlyCorporateInvoiceSummary(
     LEFT JOIN corporate_accounts ca ON ca.tax_id = ti.tax_id
     WHERE b.pickup_date >= ?
       AND b.pickup_date < ?
-      AND b.status IN ('confirmed', 'completed', 'paid')
+      AND b.status IN (${COMMITTED_SQL})
       AND (ti.booking_reference IS NOT NULL OR m.cost_center_code IS NOT NULL)
       ${
         companyFilter
