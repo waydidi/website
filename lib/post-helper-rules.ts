@@ -234,7 +234,7 @@ export const SALES_CLOSINGS: Record<Mood, string[]> = {
   ],
   price: [
     "Want an exact number to stack up against buses or ferries? Send your route and dates to WhatsApp {n} and we'll reply with one clear all-in quote, zero pressure.",
-    "Drop your pickup, drop-off, and group size on WhatsApp {n} and we'll send a straight upfront price with fuel and motorway tolls included so comparing is easy.",
+    "Drop your pickup, drop-off, and group size on WhatsApp {n} and we'll send one straight upfront quote with every inclusion spelled out so comparing is easy.",
     "Once you split one private car or van across a few people, the per-person cost often surprises folks. Message WhatsApp {n} with your route and we'll give you the real figure.",
     "Happy to give you a clean number to weigh against your other options. WhatsApp {n} with where you're going, when, and how many bags you have.",
     "Send the exact legs and dates to WhatsApp {n} and we'll shoot back a straightforward price so you can decide what makes the most sense.",
