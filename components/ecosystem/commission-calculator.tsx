@@ -13,22 +13,48 @@ type CommissionCalculatorProps = {
   defaultAvgFareThb?: number;
 };
 
-const TIER_RATES = [
-  { id: "starter", label: "Starter (0–9 rides/mo)", percent: PARTNER_DEFAULT_COMMISSION_PERCENT },
-  { id: "silver", label: "Silver (10–29 rides/mo)", percent: PARTNER_DEFAULT_COMMISSION_PERCENT + 2 },
-  { id: "gold", label: "Gold (30+ rides/mo)", percent: PARTNER_DEFAULT_COMMISSION_PERCENT + 4 },
-] as const;
+type TierId = "starter" | "silver" | "gold";
+
+const TIER_RATES: readonly {
+  id: TierId;
+  name: string;
+  threshold: string;
+  label: string;
+  percent: number;
+}[] = [
+  {
+    id: "starter",
+    name: "Starter",
+    threshold: "0–9 lifetime rides",
+    label: "Starter · 0–9 lifetime rides",
+    percent: PARTNER_DEFAULT_COMMISSION_PERCENT,
+  },
+  {
+    id: "silver",
+    name: "Silver",
+    threshold: "10–29 lifetime rides",
+    label: "Silver · 10–29 lifetime rides",
+    percent: PARTNER_DEFAULT_COMMISSION_PERCENT + 2,
+  },
+  {
+    id: "gold",
+    name: "Gold",
+    threshold: "30+ lifetime rides",
+    label: "Gold · 30+ lifetime rides",
+    percent: PARTNER_DEFAULT_COMMISSION_PERCENT + 4,
+  },
+];
 
 export function CommissionCalculator({
   audience = "hotel",
   defaultMonthlyRides = 40,
   defaultAvgFareThb = 1850,
 }: CommissionCalculatorProps) {
+  const [selectedTierId, setSelectedTierId] = useState<TierId>("starter");
   const [monthlyRides, setMonthlyRides] = useState(defaultMonthlyRides);
   const [avgFareThb, setAvgFareThb] = useState(defaultAvgFareThb);
 
-  const activeTier =
-    monthlyRides >= 30 ? TIER_RATES[2] : monthlyRides >= 10 ? TIER_RATES[1] : TIER_RATES[0];
+  const activeTier = TIER_RATES.find((t) => t.id === selectedTierId) ?? TIER_RATES[0];
 
   const guestDiscountPerRide = Math.round((avgFareThb * PARTNER_DEFAULT_DISCOUNT_PERCENT) / 100);
   const netFarePerRide = avgFareThb - guestDiscountPerRide;
@@ -51,9 +77,9 @@ export function CommissionCalculator({
               : "See how much your villa portfolio can earn"}
           </h2>
           <p className="mt-2 text-[14.5px] leading-6 text-[#4B5563]">
-            Guests save {PARTNER_DEFAULT_DISCOUNT_PERCENT}% automatically when booking through your link or widget,
-            while your {audience === "hotel" ? "front desk" : "hosting business"} earns {activeTier.percent}% on every
-            completed ride.
+            Guests save {PARTNER_DEFAULT_DISCOUNT_PERCENT}% with your partner code, while your{" "}
+            {audience === "hotel" ? "front desk" : "hosting business"} earns {activeTier.percent}% on every completed
+            ride at the {activeTier.name} tier. Tiers unlock permanently from lifetime completed rides.
           </p>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-3.5 py-1.5 text-[13px] font-bold text-emerald-800">
@@ -64,10 +90,46 @@ export function CommissionCalculator({
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[1.1fr_1fr]">
         <div className="space-y-5 rounded-[20px] bg-[#F4F6FA] p-5">
+          <fieldset>
+            <legend className="text-[14px] font-bold text-[#15161C]">
+              Partner tier (based on lifetime completed rides)
+            </legend>
+            <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {TIER_RATES.map((tier) => {
+                const selected = tier.id === activeTier.id;
+                return (
+                  <button
+                    key={tier.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setSelectedTierId(tier.id)}
+                    className={`cursor-pointer rounded-xl border px-3 py-2.5 text-left transition ${
+                      selected
+                        ? "border-brand bg-brand text-ink shadow-xs"
+                        : "border-slate-200 bg-white text-[#15161C] hover:border-slate-300"
+                    }`}
+                  >
+                    <span className="flex items-baseline justify-between gap-1 text-[13.5px] font-bold">
+                      <span>{tier.name}</span>
+                      <span>{tier.percent}%</span>
+                    </span>
+                    <span
+                      className={`mt-0.5 block text-[11.5px] ${
+                        selected ? "font-medium text-ink/85" : "text-slate-600"
+                      }`}
+                    >
+                      {tier.threshold}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
           <div>
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="calc-rides" className="text-[14px] font-bold text-[#15161C]">
-                Completed guest transfers per month
+                Expected completed guest transfers per month
               </label>
               <span className="rounded-lg bg-white px-3 py-1 text-[15px] font-extrabold text-brand-deep shadow-xs">
                 {monthlyRides} rides
@@ -120,7 +182,7 @@ export function CommissionCalculator({
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col justify-between rounded-[20px] bg-[#15161C] p-5 text-white sm:col-span-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[12.5px] font-semibold uppercase tracking-wider text-white/70">
+              <span className="text-[12.5px] font-semibold uppercase tracking-wider text-white/75">
                 Projected annual commission
               </span>
               <Sparkles size={16} className="text-brand" aria-hidden="true" />
@@ -128,9 +190,9 @@ export function CommissionCalculator({
             <p className="mt-2 text-[36px] font-extrabold leading-none tracking-[-.03em] text-brand sm:text-[42px]">
               ฿{annualCommission.toLocaleString("en-US")}
             </p>
-            <p className="mt-2 text-[13px] text-white/75">
+            <p className="mt-2 text-[13px] text-white/80">
               Approx. <strong className="text-white">฿{monthlyCommission.toLocaleString("en-US")}</strong> per month at{" "}
-              {activeTier.percent}% tier rate
+              {activeTier.name} ({activeTier.percent}%)
             </p>
           </div>
 
@@ -155,8 +217,10 @@ export function CommissionCalculator({
       </div>
 
       <p className="mt-4 text-[12.5px] text-[#5B616E]">
-        Illustrative estimate based on Waydidi Partner Hub Starter/Silver/Gold tiers. Commission is calculated on
-        completed rides after guest discount; cancelled or refunded rides earn ฿0.
+        Illustrative estimate based on Waydidi lifetime cumulative completed-ride tiers (Starter: 0–9 lifetime rides ·{" "}
+        {PARTNER_DEFAULT_COMMISSION_PERCENT}%, Silver: 10–29 lifetime rides · {PARTNER_DEFAULT_COMMISSION_PERCENT + 2}%,
+        Gold: 30+ lifetime rides · {PARTNER_DEFAULT_COMMISSION_PERCENT + 4}%). Commission is calculated on completed
+        rides after guest discount; cancelled or refunded rides earn ฿0.
       </p>
     </div>
   );

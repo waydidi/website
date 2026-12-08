@@ -185,7 +185,7 @@ export default function PartnersPage() {
             <div className="mt-7 flex flex-col gap-3 sm:mt-9 sm:flex-row sm:items-center">
               <a
                 href="#apply"
-                className="inline-flex h-[52px] w-full items-center justify-center rounded-full bg-brand px-9 text-[16px] font-semibold text-white shadow-[0_8px_24px_rgba(255,138,5,0.35)] transition hover:bg-brand-hover sm:w-auto"
+                className="inline-flex h-[52px] w-full items-center justify-center rounded-full bg-brand px-9 text-[16px] font-bold text-ink shadow-[0_8px_24px_rgba(255,138,5,0.35)] transition hover:bg-brand-hover sm:w-auto"
               >
                 Become our partner
               </a>
@@ -268,14 +268,14 @@ export default function PartnersPage() {
                     {href.startsWith("/") ? (
                       <Link
                         href={href}
-                        className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
+                        className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-ink"
                       >
                         Learn more
                       </Link>
                     ) : (
                       <a
                         href={href}
-                        className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
+                        className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-ink"
                       >
                         Learn more
                       </a>
@@ -291,18 +291,18 @@ export default function PartnersPage() {
       {/* 4. Waydidi Partner Hub Brand Card + Services Cards (matching Daytrip Screenshot 3) */}
       <section className="bg-white pb-16 pt-2 sm:pb-24">
         <div className="mx-auto max-w-[1160px] px-5 sm:px-6 lg:px-8">
-          {/* Featured Brand Portal Banner (Waydidi Orange equivalent of Daytrip Blue Card) */}
-          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#FF8A05] via-[#F27900] to-[#DD6700] px-5 pt-10 text-center text-white sm:rounded-[32px] sm:px-10 sm:pt-14">
+          {/* Featured Brand Portal Banner */}
+          <div className="relative overflow-hidden rounded-[26px] bg-gradient-to-b from-[#251B2E] via-[#1C1424] to-[#140E1A] px-5 pt-10 text-center text-white sm:rounded-[32px] sm:px-10 sm:pt-14">
             {/* Decorative curved background ribbon */}
             <svg
               aria-hidden="true"
               viewBox="0 0 600 500"
               fill="none"
-              className="pointer-events-none absolute -right-12 -top-10 h-[420px] w-[420px] opacity-20 sm:h-[520px] sm:w-[520px]"
+              className="pointer-events-none absolute -right-12 -top-10 h-[420px] w-[420px] opacity-25 sm:h-[520px] sm:w-[520px]"
             >
               <path
                 d="M120 -20 C120 140, 390 140, 390 280 C390 400, 210 420, 210 520"
-                stroke="#FFFFFF"
+                stroke="#FF8A05"
                 strokeWidth="76"
                 strokeLinecap="round"
               />
@@ -312,14 +312,14 @@ export default function PartnersPage() {
               <h2 className="text-[26px] font-bold leading-[1.18] tracking-[-.025em] text-white sm:text-[36px]">
                 Our Partner Hub is built for Thailand travel partners
               </h2>
-              <p className="mt-3.5 text-[15px] leading-[1.55] text-white/90 sm:text-[16.5px]">
+              <p className="mt-3.5 text-[15px] leading-[1.55] text-white/85 sm:text-[16.5px]">
                 Book and manage guest trips, track commissions, and keep your hotel or store profile updated in one
                 dedicated portal.
               </p>
               <div className="mt-6">
                 <Link
                   href="/partner/hub"
-                  className="inline-flex h-[48px] items-center justify-center rounded-full bg-white px-9 text-[15.5px] font-bold text-[#D96500] shadow-[0_6px_20px_rgba(0,0,0,0.14)] transition hover:bg-orange-50"
+                  className="inline-flex h-[48px] items-center justify-center rounded-full bg-brand px-9 text-[15.5px] font-bold text-ink shadow-[0_6px_20px_rgba(0,0,0,0.22)] transition hover:bg-brand-hover"
                 >
                   Sign in
                 </Link>
@@ -332,10 +332,10 @@ export default function PartnersPage() {
                 {/* Back window: My bookings */}
                 <div className="w-[86%] rounded-t-2xl border border-white/40 bg-white p-3.5 text-[#15161C] shadow-2xl sm:w-[78%] sm:p-5">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                    <span className="text-[12px] font-black tracking-tight text-brand sm:text-[13px]">
-                      Waydidi <span className="font-medium text-slate-400">Partner Hub</span>
+                    <span className="text-[12px] font-black tracking-tight text-brand-darker sm:text-[13px]">
+                      Waydidi <span className="font-medium text-slate-500">Partner Hub</span>
                     </span>
-                    <span className="rounded-full bg-brand px-2.5 py-1 text-[10px] font-bold text-white">
+                    <span className="rounded-full bg-brand px-2.5 py-1 text-[10px] font-bold text-ink">
                       + New booking
                     </span>
                   </div>
@@ -356,7 +356,9 @@ export default function PartnersPage() {
                             Confirmed
                           </span>
                         </div>
-                        <p className="mt-1 text-[10px] text-slate-500">Comfort SUV · 2 guests · 10% commission</p>
+                        <p className="mt-1 text-[10px] text-slate-500">
+                          Comfort SUV · 2 guests · {PARTNER_DEFAULT_COMMISSION_PERCENT}% commission
+                        </p>
                       </div>
                       <div className="rounded-xl border border-slate-100 bg-[#F8FAFC] p-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -376,8 +378,8 @@ export default function PartnersPage() {
                 {/* Front overlapping window: Quick Search & Auto Light/Dark Portal */}
                 <div className="absolute bottom-0 right-0 w-[82%] rounded-t-2xl border border-slate-200/80 bg-white p-3.5 text-[#15161C] shadow-[0_14px_40px_rgba(15,23,42,0.28)] sm:w-[74%] sm:p-5">
                   <div className="flex items-center justify-between pb-2.5">
-                    <span className="text-[12px] font-black text-brand sm:text-[13px]">
-                      Waydidi <span className="font-medium text-slate-400">Partner Hub</span>
+                    <span className="text-[12px] font-black text-brand-darker sm:text-[13px]">
+                      Waydidi <span className="font-medium text-slate-500">Partner Hub</span>
                     </span>
                     <span className="rounded-full bg-[#F4F6FA] px-2.5 py-0.5 text-[10px] font-semibold text-slate-600">
                       {PARTNER_DEFAULT_COMMISSION_PERCENT}% commission · Auto Light/Dark
@@ -385,13 +387,13 @@ export default function PartnersPage() {
                   </div>
                   <div className="rounded-xl bg-[#0F294D] p-3 text-white sm:p-4">
                     <div className="flex items-center gap-2 text-[10px] font-semibold text-white/80">
-                      <span className="rounded-full bg-brand px-2.5 py-0.5 text-white">Transfers</span>
+                      <span className="rounded-full bg-brand px-2.5 py-0.5 font-bold text-ink">Transfers</span>
                       <span>By the hour</span>
                       <span>Day trips</span>
                     </div>
-                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-full bg-white px-3 py-1.5 text-[10.5px] text-slate-500">
+                    <div className="mt-2.5 flex items-center justify-between gap-2 rounded-full bg-white px-3 py-1.5 text-[10.5px] text-slate-600">
                       <span className="truncate">Suvarnabhumi Airport → Hua Hin</span>
-                      <span className="shrink-0 rounded-full bg-brand px-3 py-1 text-[10px] font-bold text-white">
+                      <span className="shrink-0 rounded-full bg-brand px-3 py-1 text-[10px] font-bold text-ink">
                         Search
                       </span>
                     </div>
@@ -431,14 +433,14 @@ export default function PartnersPage() {
                   {href.startsWith("/") ? (
                     <Link
                       href={href}
-                      className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
+                      className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-ink"
                     >
                       Learn more
                     </Link>
                   ) : (
                     <a
                       href={href}
-                      className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-white"
+                      className="flex h-[44px] w-full items-center justify-center rounded-full bg-white text-[15px] font-semibold text-[#15161C] shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand hover:text-ink"
                     >
                       Learn more
                     </a>
@@ -482,7 +484,7 @@ export default function PartnersPage() {
           <ol className="mt-7 grid gap-4 sm:grid-cols-3">
             {VETTING_STEPS.map(({ step, title, description }) => (
               <li key={step} className="rounded-[20px] bg-[#F4F6FA] p-6">
-                <span className="inline-grid size-9 place-items-center rounded-full bg-brand text-[15px] font-bold text-white">
+                <span className="inline-grid size-9 place-items-center rounded-full bg-brand text-[15px] font-bold text-ink">
                   {step}
                 </span>
                 <h3 className="mt-4 text-[17px] font-bold text-[#15161C]">{title}</h3>
