@@ -12,16 +12,21 @@ import {
   executeAffiliatePayout,
   findCodeCollision,
   isSlug,
+  kitPriceOverrides,
   kitPrices,
   payoutList,
   saveKitPrices,
   type Affiliate,
 } from "@/lib/affiliates";
-import { sendTripEmail } from "@/lib/email";
-import { KIT_ROUTES } from "@/lib/partner-kit";
+import {
+  sendPartnerDeclineEmail,
+  sendPartnerLinkRotatedEmail,
+  sendPartnerWelcomeEmail,
+} from "@/lib/affiliate-emails";
+import { KIT_DEFAULT_PRICES, KIT_ROUTES } from "@/lib/partner-kit";
+import { getPayoutProfile } from "@/lib/payout-profiles";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { SITE_URL } from "@/lib/site";
-import { WHATSAPP } from "@/lib/contact";
 
 type Stmt = { bind: (...v: unknown[]) => Stmt; first: <T>() => Promise<T | null>; run: () => Promise<{ meta: { changes: number } }> };
 const db = () => env.DB as unknown as { prepare: (sql: string) => Stmt };
@@ -41,7 +46,10 @@ export async function GET(request: Request) {
   if (!staff) return reply("Staff access required.", 403);
   if (staff.role !== "owner") return reply("Owner access required.", 403);
   const params = new URL(request.url).searchParams;
-  if (params.get("kit")) return NextResponse.json({ prices: await kitPrices() }, { headers });
+  if (params.get("kit")) {
+    const [prices, overrides] = await Promise.all([kitPrices(), kitPriceOverrides()]);
+    return NextResponse.json({ prices, overrides, defaults: KIT_DEFAULT_PRICES }, { headers });
+  }
   const payouts = params.get("payouts");
   if (payouts) return NextResponse.json({ payouts: await payoutList(payouts) }, { headers });
   const id = params.get("id");
@@ -75,47 +83,46 @@ export async function POST(request: Request) {
       .run();
     let emailed = false;
     if (status === "active" && a.email) {
-      // Welcome email always uses canonical SITE_URL (https://waydidi.com), never request origin.
-      const r = await sendTripEmail({
-        to: a.email,
-        kicker: "Waydidi Partners",
-        title: "Welcome to Waydidi Partners",
-        intro: `Hi ${a.name}, your partner account is ready. Share your link or code: you earn ${a.commission_percent}% of every completed ride, and your customers get ${a.discount_percent}% off with your code.`,
-        rows: [
-          ["Your link", `${SITE_URL}/?ref=${a.slug}`],
-          ["Your code", a.code],
-          ["You earn", `${a.commission_percent}% per completed ride`],
-          ["Customer discount", `${a.discount_percent}% with your code`],
-        ],
-        cta: "Open my partner dashboard",
-        link: `${SITE_URL}${await dashboardPath(a)}`,
-        footer: `Keep the dashboard link private: it opens your account without a password. Questions? WhatsApp ${WHATSAPP}.`,
-        tag: `partner-welcome-${a.id}`,
-      }).catch(() => null);
-      emailed = r?.status === "sent";
+      emailed = await sendPartnerWelcomeEmail(a).catch(() => false);
+    } else if (status === "declined" && a.email) {
+      emailed = await sendPartnerDeclineEmail(a).catch(() => false);
     }
     return NextResponse.json({ ok: true, emailed }, { headers });
   }
 
   if (b.action === "new-link" && typeof b.id === "string") {
-    await db().prepare("UPDATE affiliates SET link_version=COALESCE(link_version,0)+1,updated_at=? WHERE id=?").bind(now, b.id).run();
-    return NextResponse.json({ ok: true }, { headers });
+    const existing = await db()
+      .prepare("SELECT id, name, email, link_version FROM affiliates WHERE id=?")
+      .bind(b.id)
+      .first<Pick<Affiliate, "id" | "name" | "email" | "link_version">>();
+    if (!existing) return reply("Partner not found.", 404);
+    const nextVersion = Number(existing.link_version ?? 0) + 1;
+    await db().prepare("UPDATE affiliates SET link_version=?,updated_at=? WHERE id=?").bind(nextVersion, now, b.id).run();
+    const emailed = existing.email ? await sendPartnerLinkRotatedEmail(existing, nextVersion).catch(() => false) : false;
+    return NextResponse.json({ ok: true, emailed, linkVersion: nextVersion }, { headers });
   }
 
   if (b.action === "kit-prices" && b.prices && typeof b.prices === "object") {
-    // "From" prices for the content kit captions (empty = not shown).
+    // "From" prices for the content kit captions (empty = falls back to KIT_DEFAULT_PRICES).
     const prices: Record<string, number> = {};
     for (const r of KIT_ROUTES) {
       const v = Math.round(Number((b.prices as Record<string, unknown>)[r.id]));
       if (v > 0 && v < 1_000_000) prices[r.id] = v;
     }
     await saveKitPrices(prices, staff.displayName);
-    return NextResponse.json({ ok: true, prices }, { headers });
+    return NextResponse.json({ ok: true, prices: await kitPrices(), overrides: prices }, { headers });
   }
 
   if (b.action === "pay" && typeof b.id === "string") {
     const month = typeof b.month === "string" && /^\d{4}-\d{2}$/.test(b.month) ? b.month : undefined;
-    const rawWht = b.whtBps === undefined || b.whtBps === null || b.whtBps === "" ? 0 : Number(b.whtBps);
+    const includeHeld = Boolean(b.includeHeld);
+    let rawWht: number;
+    if (b.whtBps === undefined || b.whtBps === null || b.whtBps === "") {
+      const profile = await getPayoutProfile("affiliate", b.id).catch(() => null);
+      rawWht = profile?.configured ? profile.defaultWhtBps : 0;
+    } else {
+      rawWht = Number(b.whtBps);
+    }
     if (!Number.isInteger(rawWht) || rawWht < 0 || rawWht > 1500) {
       return reply("WHT basis points must be an integer between 0 and 1500 (0–15%).");
     }
@@ -127,6 +134,7 @@ export async function POST(request: Request) {
       month,
       whtBps: rawWht,
       transferReference,
+      includeHeld,
       idempotencyKey,
     });
     if (!payout.ok) return reply(payout.error, payout.status);
@@ -194,7 +202,20 @@ export async function POST(request: Request) {
       .prepare("INSERT INTO affiliates(id,slug,code,name,email,phone,kind,commission_percent,discount_percent,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
       .bind(id, slug, code, name, email, phone, kind, commission, discount, status, notes, now, now)
       .run();
-    return NextResponse.json({ ok: true, id }, { headers });
+    const emailed =
+      status === "active" && email
+        ? await sendPartnerWelcomeEmail({
+            id,
+            name,
+            email,
+            slug,
+            code,
+            commission_percent: commission,
+            discount_percent: discount,
+            link_version: 0,
+          }).catch(() => false)
+        : false;
+    return NextResponse.json({ ok: true, id, emailed }, { headers });
   } catch (e) {
     return reply(/UNIQUE/i.test(e instanceof Error ? e.message : "") ? "That link name or code is already used by another partner." : "Couldn't save.");
   }

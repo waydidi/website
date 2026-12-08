@@ -2,9 +2,38 @@
 // Kept free of cloudflare:workers / database imports so unit tests run directly with `node --test`.
 
 export const REF_COOKIE = "wd_ref";
+export const REF_SUB_COOKIE = "wd_ref_sub";
 export const REF_DAYS = 30;
 export const DEFAULT_COMMISSION = 8;
 export const DEFAULT_DISCOUNT = 5;
+export const PAYOUT_HOLD_DAYS = 14;
+export const DEFAULT_MIN_PAYOUT_THB = 1000;
+export const MIN_PAYOUT_MIN_THB = 500;
+export const MIN_PAYOUT_MAX_THB = 50_000;
+
+export const PAYOUT_METHODS = ["promptpay", "thai_bank", "wise"] as const;
+export type PayoutMethod = (typeof PAYOUT_METHODS)[number];
+
+export const WHT_ENTITY_TYPES = ["thai_individual", "thai_company", "foreign_no_wht"] as const;
+export type WhtEntityType = (typeof WHT_ENTITY_TYPES)[number];
+
+export function defaultWhtBpsForEntity(entity: WhtEntityType): number {
+  return entity === "foreign_no_wht" ? 0 : 300;
+}
+
+/** Normalize a Thai 13-digit Tax ID / National ID (strips hyphens/spaces), returning null if invalid. */
+export function normalizeThaiTaxId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const digits = raw.replace(/\D/g, "");
+  return /^\d{13}$/.test(digits) ? digits : null;
+}
+
+/** Mask an account number or tax ID using only its stored last 4 characters. */
+export function maskSecretTail(last4: string | null | undefined, dots = 6): string {
+  const tail = (last4 ?? "").trim();
+  if (!tail) return "";
+  return `${"•".repeat(dots)}${tail.slice(-4)}`;
+}
 
 export const TIERS = [
   { id: "starter", name: "Starter", rides: 0, bonus: 0 },
@@ -40,6 +69,68 @@ export function normalizeRefParam(raw: string | null | undefined): string | null
 /** Dash-insensitive lowercase key used when matching `?ref=` against Partner Hub referral codes (e.g. WD-ABC123). */
 export function normalizeRefKey(raw: string): string {
   return raw.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** Normalize a SubID / campaign tag (`?subid=`, `sub_id`, or `utm_campaign`) into a safe 1..40 char lowercase tag, or null. */
+export function normalizeSubId(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,39}$/i.test(trimmed)) return null;
+  return trimmed.toLowerCase();
+}
+
+/** Read and normalize the remembered SubID from the `wd_ref_sub` cookie. */
+export function subIdFromRequest(request: Request): string | null {
+  const m = (request.headers.get("cookie") ?? "").match(/(?:^|;\s*)wd_ref_sub=([A-Za-z0-9_-]{1,40})(?:;|$)/);
+  return m ? normalizeSubId(m[1]) : null;
+}
+
+/** Resolve SubID from a landing URL containing `?ref=` (`subid` -> `sub_id` -> `utm_campaign`). */
+export function resolveSubIdFromUrl(url: URL): string | null {
+  const candidate =
+    url.searchParams.get("subid") ??
+    url.searchParams.get("sub_id") ??
+    url.searchParams.get("utm_campaign");
+  return normalizeSubId(candidate);
+}
+
+/**
+ * Extract explicit partner referral attribution from WhatsApp or chat message text.
+ * Supports `Ref: #mint`, `Ref: mint`, `[ref:mint]`, `ref=mint`, `?ref=mint&subid=ig-bio`,
+ * and optional `subid=tag` / `sub_id=tag` / `subid:tag` markers.
+ */
+export function extractRefFromText(text: string | null | undefined): { ref: string; subId: string | null } | null {
+  if (!text) return null;
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const refMatch =
+    trimmed.match(/\[\s*ref\s*[:=]\s*#?([a-z0-9][a-z0-9-]{1,40})\s*\]/i) ??
+    trimmed.match(/(?:^|[\s(?&])ref\s*[:=]\s*#?([a-z0-9][a-z0-9-]{1,40})(?=$|[\s)\].,;!?&/#])/i);
+  if (!refMatch) return null;
+  const ref = normalizeRefParam(refMatch[1]);
+  if (!ref) return null;
+
+  const subMatch =
+    trimmed.match(/\[\s*sub_?id\s*[:=]\s*([a-z0-9][a-z0-9_-]{0,39})\s*\]/i) ??
+    trimmed.match(/(?:^|[\s(?&])sub_?id\s*[:=]\s*([a-z0-9][a-z0-9_-]{0,39})(?=$|[\s)\].,;!?&])/i);
+  const subId = subMatch ? normalizeSubId(subMatch[1]) : null;
+  return { ref, subId };
+}
+
+/** Bangkok calendar date cutoff for the 14-day post-ride refund hold (`pickup_date <= cutoff` is mature/payable). */
+export function payoutHoldCutoffDate(nowMs = Date.now(), holdDays = PAYOUT_HOLD_DAYS): string {
+  return bangkokDaysAgo(holdDays, nowMs);
+}
+
+/** True when a completed booking's pickup date is on or before the 14-day refund hold cutoff. */
+export function isBookingPastHold(
+  pickupDate: string | null | undefined,
+  nowMs = Date.now(),
+  holdDays = PAYOUT_HOLD_DAYS,
+): boolean {
+  if (!pickupDate || !/^\d{4}-\d{2}-\d{2}$/.test(pickupDate)) return false;
+  return pickupDate <= payoutHoldCutoffDate(nowMs, holdDays);
 }
 
 const BOT_UA_RE =

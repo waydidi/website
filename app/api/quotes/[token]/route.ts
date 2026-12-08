@@ -1,4 +1,5 @@
 import { acceptQuote, checkoutQuote, CrmError } from "@/lib/crm";
+import { refFromRequest, subIdFromRequest } from "@/lib/affiliates";
 import { sameOrigin, isJsonRequest } from "@/lib/security";
 export async function POST(request: Request, { params }: {
     params: Promise<{
@@ -11,7 +12,8 @@ export async function POST(request: Request, { params }: {
         const { token } = await params;
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown> | null;
         if (body && body.action === "checkout") {
-            return Response.json(await checkoutQuote(token, body, new URL(request.url).origin), { headers: { 'Cache-Control': 'no-store' } });
+            const cookieAttribution = { refSlug: refFromRequest(request), subId: subIdFromRequest(request) };
+            return Response.json(await checkoutQuote(token, body, new URL(request.url).origin, cookieAttribution), { headers: { 'Cache-Control': 'no-store' } });
         }
         return Response.json(await acceptQuote(token), { headers: { 'Cache-Control': 'no-store' } });
     }

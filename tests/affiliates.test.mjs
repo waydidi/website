@@ -545,6 +545,7 @@ test("refund clawbacks, fare-change sync, and V2 Finance Ledger affiliate payout
         month: "2026-06",
         whtBps: 300,
         transferReference: "KBANK-20260630-001",
+        includeHeld: true,
       }),
     }),
   );
@@ -595,7 +596,7 @@ test("refund clawbacks, fare-change sync, and V2 Finance Ledger affiliate payout
     new Request("https://waydidi.com/api/admin/affiliates", {
       method: "POST",
       headers: { "Content-Type": "application/json", origin: "https://waydidi.com" },
-      body: JSON.stringify({ action: "pay", id: affId, month: "2026-06" }),
+      body: JSON.stringify({ action: "pay", id: affId, month: "2026-06", includeHeld: true }),
     }),
   );
   const repeatBody = await repeatRes.json();
@@ -621,7 +622,7 @@ test("refund clawbacks, fare-change sync, and V2 Finance Ledger affiliate payout
     new Request("https://waydidi.com/api/admin/affiliates", {
       method: "POST",
       headers: { "Content-Type": "application/json", origin: "https://waydidi.com" },
-      body: JSON.stringify({ action: "pay", id: affId, month: "2026-07" }),
+      body: JSON.stringify({ action: "pay", id: affId, month: "2026-07", includeHeld: true }),
     }),
   );
   assert.equal(blockedPayRes.status, 409);

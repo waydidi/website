@@ -11,6 +11,8 @@ export const PII_COLUMNS = {
   taxInvoiceTaxId: "booking_tax_invoices.tax_id",
   billingTaxId: "customer_billing_profiles.tax_id",
   receiptTaxId: "booking_receipt_documents.customer.tax_id",
+  partnerPayoutAccount: "partner_payout_profiles.account_number",
+  partnerTaxId: "partner_payout_profiles.tax_id",
 } as const;
 export type PiiColumn = (typeof PII_COLUMNS)[keyof typeof PII_COLUMNS];
 

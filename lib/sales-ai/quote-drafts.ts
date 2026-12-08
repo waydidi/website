@@ -222,6 +222,14 @@ async function finishApproval(id: string, owner: { name: string; staff_id: strin
         legsJson: d.legs_json ?? null,
       }, owner.staff_id, "owner") as { id: string };
       await db().prepare("UPDATE ai_quote_drafts SET crm_quote_id=?,quote_expires_at=?,updated_at=? WHERE id=? AND crm_quote_id IS NULL").bind(made.id, expires, stamp, id).run();
+      const convRef = await db()
+        .prepare("SELECT ref_slug, ref_sub_id FROM website_conversations WHERE id=?")
+        .bind(d.conversation_id)
+        .first<{ ref_slug?: string | null; ref_sub_id?: string | null }>()
+        .catch(() => null);
+      if (convRef?.ref_slug) {
+        await import("@/lib/crm").then((m) => m.stampQuoteRef(made.id, convRef.ref_slug, convRef.ref_sub_id)).catch(() => undefined);
+      }
       d = (await draftById(id))!;
     }
     // A new link each try: nothing has been sent yet, so an older link was never seen by the customer.

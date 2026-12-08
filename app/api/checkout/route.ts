@@ -17,14 +17,20 @@ import { referralUseStatement } from "@/lib/referrals";
 import {
   affiliateByCode,
   affiliateBySlug,
+  affiliateCommission,
   affiliateDiscount,
   affiliateLinkStatement,
+  completedRides,
+  effectiveRate,
   isSelfReferral,
+  normalizeRefKey,
   refFromRequest,
   shouldDropPassiveLinkForReferral,
   shouldSkipPassiveStorefront,
+  subIdFromRequest,
   type Affiliate,
 } from "@/lib/affiliates";
+import { sendPartnerBookingAttributedEmail } from "@/lib/affiliate-emails";
 import {
   approvedPartnerByRef,
   approvedPartnerByReferralCode,
@@ -659,9 +665,22 @@ export async function POST(request: Request) {
     }
     // Friend invite: remembered so the member gets their thank-you coupon once this ride is completed.
     if (promoApplied?.promoId.startsWith("referral:")) related.push(await referralUseStatement(reference, promoApplied.promoId.slice(9), input.customerEmail, input.customerPhone));
+    const cookieRefSlug = refFromRequest(request);
+    const cookieSubId = subIdFromRequest(request);
+    const affiliateSubId =
+      affiliate && (affiliateVia === "link" || cookieRefSlug === affiliate.slug) ? cookieSubId : null;
+    const hubPartnerSubId =
+      hubPartner &&
+      (hubPartnerVia === "portal" ||
+        (cookieRefSlug && normalizeRefKey(cookieRefSlug) === normalizeRefKey(hubPartner.referralCode)))
+        ? cookieSubId
+        : null;
+    let estimatedPartnerCommissionThb = 0;
     if (affiliate) {
       // Commission strictly on net vehicle fare (after discounts, excluding add-ons, ferry pass-throughs, and route stops).
-      related.push(await affiliateLinkStatement({ reference, affiliate, via: affiliateVia, fare: netVehicleFare + affiliateDiscountThb, discount: affiliateDiscountThb }));
+      const rate = effectiveRate(affiliate, await completedRides(affiliate.id).catch(() => 0));
+      estimatedPartnerCommissionThb = affiliateCommission(netVehicleFare, rate);
+      related.push(await affiliateLinkStatement({ reference, affiliate, via: affiliateVia, fare: netVehicleFare + affiliateDiscountThb, discount: affiliateDiscountThb, subId: affiliateSubId }));
       related.push(statement(getDb().insert(bookingSources).values({ bookingReference: reference, source: `aff:${affiliate.slug}`, createdAt: now }).onConflictDoNothing()));
       if (affiliateDiscountThb > 0) related.push(promoRedemptionStatement({
         promoId: "affiliate", code: affiliate.code, bookingReference: reference, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
@@ -669,7 +688,8 @@ export async function POST(request: Request) {
       }));
     } else if (hubPartner) {
       // Approved Partner Hub attribution (code or passive ?ref=), persisted atomically into partner_bookings on net vehicle fare.
-      related.push(await partnerBookingStatement({ reference, partner: hubPartner, via: hubPartnerVia, netVehicleFareThb: netVehicleFare }));
+      estimatedPartnerCommissionThb = affiliateCommission(netVehicleFare, hubPartner.commissionPercent);
+      related.push(await partnerBookingStatement({ reference, partner: hubPartner, via: hubPartnerVia, netVehicleFareThb: netVehicleFare, subId: hubPartnerSubId }));
       related.push(statement(getDb().insert(bookingSources).values({ bookingReference: reference, source: `partner:${hubPartner.id}`, createdAt: now }).onConflictDoNothing()));
       if (hubPartnerDiscountThb > 0) related.push(promoRedemptionStatement({
         promoId: "partner_hub", code: hubPartner.referralCode, bookingReference: reference, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
@@ -682,6 +702,35 @@ export async function POST(request: Request) {
       // Another checkout took the code's last use (overall or for this customer) since it was checked: nothing was saved.
       await releaseGifts(reference);
       return NextResponse.json({ code: "PROMO_INVALID", error: "This promo code has just been fully used. Please check your price and try again.", field: "promoCode", retryable: true }, { status: 409 });
+    }
+    const routePickup = hourlyData?.pickupText ?? quoteData?.pickupText ?? input.pickup.trim();
+    const routeDropoff = input.serviceType === "hourly" ? hourlyData?.dropoffText ?? "Flexible itinerary — hourly service" : quoteData?.dropoffText ?? input.dropoff.trim();
+    if (affiliate) {
+      await sendPartnerBookingAttributedEmail({
+        email: affiliate.email,
+        partnerName: affiliate.name,
+        partnerId: affiliate.id,
+        linkVersion: affiliate.link_version ?? 0,
+        reference,
+        pickup: routePickup,
+        dropoff: routeDropoff,
+        pickupDate: input.pickupDate,
+        estimatedCommissionThb: estimatedPartnerCommissionThb,
+        via: affiliateVia,
+        subId: affiliateSubId,
+      }).catch(() => undefined);
+    } else if (hubPartner) {
+      await sendPartnerBookingAttributedEmail({
+        email: hubPartner.email,
+        partnerName: hubPartner.businessName,
+        reference,
+        pickup: routePickup,
+        dropoff: routeDropoff,
+        pickupDate: input.pickupDate,
+        estimatedCommissionThb: estimatedPartnerCommissionThb,
+        via: hubPartnerVia === "code" ? "code" : "link",
+        subId: hubPartnerSubId,
+      }).catch(() => undefined);
     }
     await saveAcceptedPolicy(reference,now,cancellationOption,cancellationSettings);
     // Copies of the booking emails: an address the customer typed, and the signed-in

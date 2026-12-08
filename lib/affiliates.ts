@@ -2,13 +2,27 @@ import { env } from "cloudflare:workers";
 import { commissionState } from "@/lib/storefront";
 import { tripSecretHmacHex } from "@/lib/trip-secret";
 import { executeOwnerPayoutBatch } from "@/lib/modules/finance/ledger";
+import { KIT_DEFAULT_PRICES } from "@/lib/partner-kit";
+import { getPayoutProfile, getPayoutProfilesMap, toPayoutSummary, type PayoutSummaryDto } from "@/lib/payout-profiles";
+import {
+  sendPartnerBookingAttributedEmail,
+  sendPartnerPayoutSettledEmail,
+  sendPartnerTierUpgradeEmail,
+} from "@/lib/affiliate-emails";
 import type { SecurityDatabase } from "@/lib/worker-db";
 import {
   DEFAULT_COMMISSION,
   DEFAULT_DISCOUNT,
+  DEFAULT_MIN_PAYOUT_THB,
+  MIN_PAYOUT_MAX_THB,
+  MIN_PAYOUT_MIN_THB,
+  PAYOUT_HOLD_DAYS,
+  PAYOUT_METHODS,
   REF_COOKIE,
   REF_DAYS,
+  REF_SUB_COOKIE,
   TIERS,
+  WHT_ENTITY_TYPES,
   affiliateCommission,
   affiliateDiscount,
   allocatePayoutItemsWithClawbacks,
@@ -22,26 +36,44 @@ import {
   cleanCode,
   cleanSlug,
   computeRefundClawbackThb,
+  defaultWhtBpsForEntity,
   effectiveRate,
+  extractRefFromText,
+  isBookingPastHold,
   isBotUserAgent,
   isDashboardAccessibleStatus,
   isPrefetchRequest,
   isSelfReferralMatch,
   isSlug,
+  maskSecretTail,
   normalizeEmailForSelfReferral,
   normalizeRefKey,
   normalizeRefParam,
+  normalizeSubId,
+  normalizeThaiTaxId,
+  payoutHoldCutoffDate,
+  resolveSubIdFromUrl,
   shouldDropPassiveLinkForReferral,
   shouldSkipPassiveStorefront,
+  subIdFromRequest,
   tierFor,
+  type PayoutMethod,
+  type WhtEntityType,
 } from "@/lib/affiliate-rules";
 
 export {
   DEFAULT_COMMISSION,
   DEFAULT_DISCOUNT,
+  DEFAULT_MIN_PAYOUT_THB,
+  MIN_PAYOUT_MAX_THB,
+  MIN_PAYOUT_MIN_THB,
+  PAYOUT_HOLD_DAYS,
+  PAYOUT_METHODS,
   REF_COOKIE,
   REF_DAYS,
+  REF_SUB_COOKIE,
   TIERS,
+  WHT_ENTITY_TYPES,
   affiliateCommission,
   affiliateDiscount,
   allocatePayoutItemsWithClawbacks,
@@ -55,18 +87,29 @@ export {
   cleanCode,
   cleanSlug,
   computeRefundClawbackThb,
+  defaultWhtBpsForEntity,
   effectiveRate,
+  extractRefFromText,
+  isBookingPastHold,
   isBotUserAgent,
   isDashboardAccessibleStatus,
   isPrefetchRequest,
   isSelfReferralMatch,
   isSlug,
+  maskSecretTail,
   normalizeEmailForSelfReferral,
   normalizeRefKey,
   normalizeRefParam,
+  normalizeSubId,
+  normalizeThaiTaxId,
+  payoutHoldCutoffDate,
+  resolveSubIdFromUrl,
   shouldDropPassiveLinkForReferral,
   shouldSkipPassiveStorefront,
+  subIdFromRequest,
   tierFor,
+  type PayoutMethod,
+  type WhtEntityType,
 };
 
 // Affiliates: partners (bloggers, hotels, guides) who send customers with their own link
@@ -93,6 +136,7 @@ export type Affiliate = {
   pitch?: string | null;
   decided_at?: string | null;
   decided_by?: string | null;
+  tier_notified?: string | null;
 };
 
 export type AffiliateAdjustment = {
@@ -113,8 +157,8 @@ const CANCELLED_STATUSES_SQL = "'cancelled','no_show','binned','expired','refund
 
 const readyByDb = new WeakMap<object, Promise<unknown>>();
 
-// The tables are created on first use (CREATE … IF NOT EXISTS), so the feature works even before
-// migrations (drizzle/0096_affiliates.sql, drizzle/0149_affiliate_wave1_hardening.sql) run on prod D1.
+// Tables are created on first use (CREATE … IF NOT EXISTS), so the feature works even before
+// migrations (0096, 0149, 0150) run on prod D1.
 export function ensureAffiliateTables(database: SecurityDatabase = db()) {
   const existing = readyByDb.get(database as unknown as object);
   if (existing) return existing;
@@ -122,6 +166,8 @@ export function ensureAffiliateTables(database: SecurityDatabase = db()) {
     for (const sql of [
       "CREATE TABLE IF NOT EXISTS affiliates (id TEXT PRIMARY KEY, slug TEXT NOT NULL UNIQUE, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL, email TEXT, phone TEXT, kind TEXT NOT NULL DEFAULT 'creator', commission_percent REAL NOT NULL DEFAULT 8, discount_percent REAL NOT NULL DEFAULT 5, status TEXT NOT NULL DEFAULT 'active', notes TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
       "CREATE TABLE IF NOT EXISTS affiliate_clicks (affiliate_id TEXT NOT NULL, day TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (affiliate_id, day))",
+      "CREATE TABLE IF NOT EXISTS affiliate_subid_clicks (affiliate_id TEXT NOT NULL, day TEXT NOT NULL, sub_id TEXT NOT NULL, clicks INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (affiliate_id, day, sub_id))",
+      "CREATE INDEX IF NOT EXISTS idx_affiliate_subid_clicks_aff ON affiliate_subid_clicks(affiliate_id, day)",
       "CREATE TABLE IF NOT EXISTS booking_affiliates (booking_reference TEXT PRIMARY KEY, affiliate_id TEXT NOT NULL, via TEXT NOT NULL, fare_before_discount INTEGER NOT NULL, discount INTEGER NOT NULL DEFAULT 0, commission_percent REAL NOT NULL, commission INTEGER NOT NULL, paid_at TEXT, created_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS idx_booking_affiliates_affiliate ON booking_affiliates(affiliate_id)",
       `CREATE TABLE IF NOT EXISTS affiliate_adjustments (
@@ -139,7 +185,7 @@ export function ensureAffiliateTables(database: SecurityDatabase = db()) {
     ]) {
       await database.prepare(sql).run();
     }
-    // Safe idempotent column additions (already present on prod D1 for affiliates; payout_id added in 0149).
+    // Safe idempotent column additions across 0096 -> 0149 -> 0150.
     for (const col of [
       "link_version INTEGER NOT NULL DEFAULT 0",
       "website TEXT",
@@ -147,10 +193,12 @@ export function ensureAffiliateTables(database: SecurityDatabase = db()) {
       "pitch TEXT",
       "decided_at TEXT",
       "decided_by TEXT",
+      "tier_notified TEXT",
     ]) {
       await database.prepare(`ALTER TABLE affiliates ADD COLUMN ${col}`).run().catch(() => undefined);
     }
     await database.prepare("ALTER TABLE booking_affiliates ADD COLUMN payout_id TEXT").run().catch(() => undefined);
+    await database.prepare("ALTER TABLE booking_affiliates ADD COLUMN sub_id TEXT").run().catch(() => undefined);
   })().catch((e) => {
     readyByDb.delete(database as unknown as object);
     throw e;
@@ -181,15 +229,37 @@ export async function affiliateByCode(code: string, database: SecurityDatabase =
     .catch(() => null);
 }
 
-/** One more click on a partner link (counted per Bangkok calendar day). */
-export async function countClick(slug: string, database: SecurityDatabase = db()) {
+/** One more click on a partner link (counted per Bangkok calendar day, plus optional SubID breakdown). */
+export async function countClick(
+  slug: string,
+  subIdOrDatabase?: string | null | SecurityDatabase,
+  databaseArg?: SecurityDatabase,
+) {
+  const isDbArg =
+    subIdOrDatabase !== null &&
+    typeof subIdOrDatabase === "object" &&
+    "prepare" in subIdOrDatabase;
+  const database: SecurityDatabase = isDbArg ? (subIdOrDatabase as SecurityDatabase) : (databaseArg ?? db());
+  const subId = isDbArg ? null : normalizeSubId(subIdOrDatabase as string | null | undefined);
+
   const a = await affiliateBySlug(slug, database);
   if (!a) return false;
   const day = bangkokToday();
-  await database
-    .prepare("INSERT INTO affiliate_clicks(affiliate_id,day,clicks) VALUES(?,?,1) ON CONFLICT(affiliate_id,day) DO UPDATE SET clicks=clicks+1")
-    .bind(a.id, day)
-    .run();
+  const stmts = [
+    database
+      .prepare("INSERT INTO affiliate_clicks(affiliate_id,day,clicks) VALUES(?,?,1) ON CONFLICT(affiliate_id,day) DO UPDATE SET clicks=clicks+1")
+      .bind(a.id, day),
+    ...(subId
+      ? [
+          database
+            .prepare(
+              "INSERT INTO affiliate_subid_clicks(affiliate_id,day,sub_id,clicks) VALUES(?,?,?,1) ON CONFLICT(affiliate_id,day,sub_id) DO UPDATE SET clicks=clicks+1",
+            )
+            .bind(a.id, day, subId),
+        ]
+      : []),
+  ];
+  await database.batch(stmts);
   return true;
 }
 
@@ -219,7 +289,14 @@ export function isSelfReferral(
 
 /** The partner's commission row for a booking, ready to save in the same batch as the booking itself. */
 export async function affiliateLinkStatement(
-  input: { reference: string; affiliate: Affiliate; via: "link" | "code"; fare: number; discount: number },
+  input: {
+    reference: string;
+    affiliate: Affiliate;
+    via: "link" | "code" | "chat";
+    fare: number;
+    discount: number;
+    subId?: string | null;
+  },
   database: SecurityDatabase = db(),
 ) {
   await ensureAffiliateTables(database);
@@ -227,11 +304,12 @@ export async function affiliateLinkStatement(
   const rate = effectiveRate(input.affiliate, await completedRides(input.affiliate.id, database).catch(() => 0));
   const netFare = Math.max(0, input.fare - input.discount);
   const commission = affiliateCommission(netFare, rate);
+  const subId = normalizeSubId(input.subId);
   return database
     .prepare(
-      "INSERT INTO booking_affiliates(booking_reference,affiliate_id,via,fare_before_discount,discount,commission_percent,commission,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(booking_reference) DO NOTHING",
+      "INSERT INTO booking_affiliates(booking_reference,affiliate_id,via,fare_before_discount,discount,commission_percent,commission,sub_id,created_at) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(booking_reference) DO NOTHING",
     )
-    .bind(input.reference, input.affiliate.id, input.via, input.fare, input.discount, rate, commission, new Date().toISOString());
+    .bind(input.reference, input.affiliate.id, input.via, input.fare, input.discount, rate, commission, subId, new Date().toISOString());
 }
 
 export async function linkBooking(
@@ -239,6 +317,148 @@ export async function linkBooking(
   database: SecurityDatabase = db(),
 ) {
   await (await affiliateLinkStatement(input, database)).run();
+}
+
+/**
+ * Resolve & persist affiliate or approved Partner Hub attribution for external channels
+ * (WhatsApp, website chat payment links, CRM quotes). Idempotent via ON CONFLICT DO NOTHING,
+ * enforces self-referral checks, and fires zero-PII booking attribution email.
+ */
+export async function attributeExternalBooking(
+  input: {
+    reference: string;
+    refSlug?: string | null;
+    subId?: string | null;
+    via?: "chat" | "link";
+    fareThb: number;
+    customerEmail?: string | null;
+    customerPhone?: string | null;
+    accountEmail?: string | null;
+    pickup: string;
+    dropoff: string;
+    pickupDate: string;
+  },
+  database: SecurityDatabase = db(),
+): Promise<{ attributed: false } | { attributed: true; target: "affiliate" | "partner_hub"; partnerId: string; commissionThb: number }> {
+  const normalizedRef = normalizeRefParam(input.refSlug);
+  if (!normalizedRef || !Number.isFinite(input.fareThb) || input.fareThb <= 0) {
+    return { attributed: false };
+  }
+  const subId = normalizeSubId(input.subId);
+  const via = input.via ?? "chat";
+
+  const aff = await affiliateBySlug(normalizedRef, database);
+  if (aff) {
+    if (isSelfReferral(aff, input.customerEmail, input.customerPhone, input.accountEmail)) {
+      return { attributed: false };
+    }
+    const rate = effectiveRate(aff, await completedRides(aff.id, database).catch(() => 0));
+    const commissionThb = affiliateCommission(input.fareThb, rate);
+    const stmt = await affiliateLinkStatement(
+      { reference: input.reference, affiliate: aff, via, fare: Math.round(input.fareThb), discount: 0, subId },
+      database,
+    );
+    const res = (await stmt.run().catch(() => ({ meta: { changes: 0 } }))) as { meta?: { changes?: number } };
+    if ((res.meta?.changes ?? 0) > 0) {
+      await sendPartnerBookingAttributedEmail({
+        email: aff.email,
+        partnerName: aff.name,
+        partnerId: aff.id,
+        linkVersion: aff.link_version ?? 0,
+        reference: input.reference,
+        pickup: input.pickup,
+        dropoff: input.dropoff,
+        pickupDate: input.pickupDate,
+        estimatedCommissionThb: commissionThb,
+        via,
+        subId,
+      }).catch(() => undefined);
+    }
+    return { attributed: true, target: "affiliate", partnerId: aff.id, commissionThb };
+  }
+
+  const partnerHub = await import("@/lib/partner-hub").catch(() => null);
+  if (!partnerHub) return { attributed: false };
+  const hubPartner = await partnerHub.approvedPartnerByRef(normalizedRef).catch(() => null);
+  if (!hubPartner) return { attributed: false };
+  if (partnerHub.isPartnerSelfReferral(hubPartner, input.customerEmail, input.customerPhone, input.accountEmail)) {
+    return { attributed: false };
+  }
+  const stmt = await partnerHub.partnerBookingStatement({
+    reference: input.reference,
+    partner: hubPartner,
+    via: "portal",
+    netVehicleFareThb: Math.round(input.fareThb),
+    subId,
+  });
+  const res = (await stmt.run().catch(() => ({ meta: { changes: 0 } }))) as { meta?: { changes?: number } };
+  const commissionThb = affiliateCommission(Math.round(input.fareThb), hubPartner.commissionPercent);
+  if ((res.meta?.changes ?? 0) > 0) {
+    await sendPartnerBookingAttributedEmail({
+      email: hubPartner.email,
+      partnerName: hubPartner.businessName,
+      reference: input.reference,
+      pickup: input.pickup,
+      dropoff: input.dropoff,
+      pickupDate: input.pickupDate,
+      estimatedCommissionThb: commissionThb,
+      via,
+      subId,
+    }).catch(() => undefined);
+  }
+  return { attributed: true, target: "partner_hub", partnerId: hubPartner.id, commissionThb };
+}
+
+/**
+ * Check whether completing a booking pushed its affiliate into Silver (10) or Gold (30) tier,
+ * atomically claiming `affiliates.tier_notified` so the upgrade email sends strictly once per tier.
+ */
+export async function checkAndNotifyTierUpgrade(
+  bookingReference: string,
+  database: SecurityDatabase = db(),
+): Promise<{ upgraded: false } | { upgraded: true; tierId: string; tierName: string; emailed: boolean }> {
+  await ensureAffiliateTables(database).catch(() => undefined);
+  const link = await database
+    .prepare("SELECT affiliate_id FROM booking_affiliates WHERE booking_reference = ?")
+    .bind(bookingReference)
+    .first<{ affiliate_id: string }>()
+    .catch(() => null);
+  if (!link) return { upgraded: false };
+
+  const a = await database
+    .prepare("SELECT * FROM affiliates WHERE id = ? AND status = 'active'")
+    .bind(link.affiliate_id)
+    .first<Affiliate>()
+    .catch(() => null);
+  if (!a) return { upgraded: false };
+
+  const done = await completedRides(a.id, database).catch(() => 0);
+  const { tier } = tierFor(done);
+  if (tier.id !== "silver" && tier.id !== "gold") return { upgraded: false };
+
+  const now = new Date().toISOString();
+  const claim = (await database
+    .prepare(
+      `UPDATE affiliates
+       SET tier_notified = ?, updated_at = ?
+       WHERE id = ?
+         AND COALESCE(tier_notified, '') <> ?
+         AND (? = 'gold' OR COALESCE(tier_notified, '') <> 'gold')`,
+    )
+    .bind(tier.id, now, a.id, tier.id, tier.id)
+    .run()
+    .catch(() => ({ meta: { changes: 0 } }))) as { meta?: { changes?: number } };
+
+  if ((claim.meta?.changes ?? 0) !== 1) return { upgraded: false };
+
+  const emailed = await sendPartnerTierUpgradeEmail(a, {
+    tierId: tier.id,
+    tierName: tier.name,
+    newRatePercent: effectiveRate(a, done),
+    completedRides: done,
+  }).catch(() => false);
+
+  return { upgraded: true, tierId: tier.id, tierName: tier.name, emailed };
 }
 
 export type AffiliateSummary = Affiliate & {
@@ -249,38 +469,57 @@ export type AffiliateSummary = Affiliate & {
   earned: number;
   paid: number;
   adjustments: number;
+  readyToPay: number;
+  inHold: number;
+  minPayoutThb: number;
+  meetsThreshold: boolean;
+  payoutSummary: PayoutSummaryDto | null;
   completed: number;
   tier: string;
   rate: number;
 };
 
-/** Every partner with clicks (30 Bangkok days), bookings, sales, adjustments, and commission (pending, earned and unpaid, paid). */
+/** Every partner with clicks (30 Bangkok days), bookings, sales, adjustments, hold buckets, payout summary, and commission. */
 export async function affiliateSummaries(database: SecurityDatabase = db()): Promise<AffiliateSummary[]> {
   await ensureAffiliateTables(database);
   const since = bangkokDaysAgo(30);
-  const [list, clicks, rows, adjs] = await Promise.all([
+  const holdCutoff = payoutHoldCutoffDate();
+  const [list, clicks, rows, adjs, profilesMap] = await Promise.all([
     database.prepare("SELECT * FROM affiliates ORDER BY created_at DESC").all<Affiliate>(),
     database
       .prepare("SELECT affiliate_id,SUM(clicks) n FROM affiliate_clicks WHERE day>=? GROUP BY affiliate_id")
       .bind(since)
       .all<{ affiliate_id: string; n: number }>(),
     database
-      .prepare("SELECT ba.affiliate_id,ba.commission,ba.fare_before_discount-ba.discount sale,ba.paid_at,b.status FROM booking_affiliates ba JOIN bookings b ON b.reference=ba.booking_reference")
-      .all<{ affiliate_id: string; commission: number; sale: number; paid_at: string | null; status: string }>(),
+      .prepare(
+        "SELECT ba.affiliate_id,ba.commission,ba.fare_before_discount-ba.discount sale,ba.paid_at,b.status,b.pickup_date FROM booking_affiliates ba JOIN bookings b ON b.reference=ba.booking_reference",
+      )
+      .all<{ affiliate_id: string; commission: number; sale: number; paid_at: string | null; status: string; pickup_date: string }>(),
     database
       .prepare("SELECT affiliate_id, COALESCE(SUM(amount_thb), 0) AS open_adj FROM affiliate_adjustments WHERE settled_payout_id IS NULL GROUP BY affiliate_id")
       .all<{ affiliate_id: string; open_adj: number }>(),
+    getPayoutProfilesMap("affiliate", database),
   ]);
   const clickMap = new Map(clicks.results.map((c) => [c.affiliate_id, c.n]));
   const adjMap = new Map(adjs.results.map((a) => [a.affiliate_id, Number(a.open_adj ?? 0)]));
   return list.results.map((a) => {
     const allMine = rows.results.filter((r) => r.affiliate_id === a.id && r.status !== "pending_payment");
-    const live = allMine.filter((r) => commissionState(r.status) !== "cancelled" && r.status !== "expired" && r.status !== "refunded" && r.status !== "payment_failed");
+    const live = allMine.filter(
+      (r) =>
+        commissionState(r.status) !== "cancelled" &&
+        r.status !== "expired" &&
+        r.status !== "refunded" &&
+        r.status !== "payment_failed",
+    );
     const sumLive = (f: (r: (typeof live)[number]) => boolean) => live.filter(f).reduce((n, r) => n + r.commission, 0);
     const completed = live.filter((r) => r.status === "completed").length;
     const unpaidRaw = sumLive((r) => commissionState(r.status) === "earned" && !r.paid_at);
+    const readyRaw = sumLive((r) => commissionState(r.status) === "earned" && !r.paid_at && r.pickup_date <= holdCutoff);
+    const inHold = sumLive((r) => commissionState(r.status) === "earned" && !r.paid_at && r.pickup_date > holdCutoff);
     const adjustments = adjMap.get(a.id) ?? 0;
-    // Paid reflects all rows actually paid out (including rows later refunded/cancelled, which are offset via negative adjustments).
+    const readyToPay = Math.max(0, readyRaw + adjustments);
+    const profile = profilesMap.get(a.id) ?? null;
+    const minPayoutThb = profile?.minPayoutThb ?? DEFAULT_MIN_PAYOUT_THB;
     const paid = allMine.filter((r) => Boolean(r.paid_at)).reduce((n, r) => n + r.commission, 0);
     return {
       ...a,
@@ -294,6 +533,11 @@ export async function affiliateSummaries(database: SecurityDatabase = db()): Pro
       earned: Math.max(0, unpaidRaw + adjustments),
       paid,
       adjustments,
+      readyToPay,
+      inHold,
+      minPayoutThb,
+      meetsThreshold: readyToPay >= minPayoutThb,
+      payoutSummary: toPayoutSummary(profile),
     };
   });
 }
@@ -309,6 +553,7 @@ export async function affiliateBookings(affiliateId: string, database: SecurityD
     .all<{
       booking_reference: string;
       via: string;
+      sub_id?: string | null;
       fare_before_discount: number;
       discount: number;
       commission: number;
@@ -344,12 +589,13 @@ export async function affiliateForDashboard(id: string, key: string, database: S
   return diff === 0 ? a : null;
 }
 
-/** Everything a partner sees: this month's numbers, SQL-aggregated lifetime totals (no 300-row cap), and 30 recent bookings (no customer names). */
+/** Everything a partner sees: this month's numbers, SQL-aggregated lifetime totals (no 300-row cap), hold buckets, SubID breakdown, payout summary, and 30 recent bookings (no customer names). */
 export async function partnerDashboard(a: Affiliate, database: SecurityDatabase = db()) {
   await ensureAffiliateTables(database);
   const monthStart = bangkokMonthStart();
   const monthStartUtc = bangkokMonthStartUtcIso();
-  const [clicks, agg, adjRow, recentRows] = await Promise.all([
+  const holdCutoff = payoutHoldCutoffDate();
+  const [clicks, agg, adjRow, recentRows, subClickRows, subBookingRows, payoutProfile] = await Promise.all([
     database
       .prepare("SELECT COALESCE(SUM(clicks),0) n FROM affiliate_clicks WHERE affiliate_id=? AND day>=?")
       .bind(a.id, monthStart)
@@ -359,6 +605,8 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
         `SELECT
           COALESCE(SUM(CASE WHEN ba.created_at >= ? AND b.status NOT IN (${CANCELLED_STATUSES_SQL}) THEN 1 ELSE 0 END), 0) AS month_bookings,
           COALESCE(SUM(CASE WHEN ba.paid_at IS NULL AND b.status = 'completed' THEN ba.commission ELSE 0 END), 0) AS owed_raw,
+          COALESCE(SUM(CASE WHEN ba.paid_at IS NULL AND b.status = 'completed' AND b.pickup_date <= ? THEN ba.commission ELSE 0 END), 0) AS ready_raw,
+          COALESCE(SUM(CASE WHEN ba.paid_at IS NULL AND b.status = 'completed' AND b.pickup_date > ? THEN ba.commission ELSE 0 END), 0) AS in_hold,
           COALESCE(SUM(CASE WHEN ba.paid_at IS NULL AND b.status NOT IN ('completed', ${CANCELLED_STATUSES_SQL}) THEN ba.commission ELSE 0 END), 0) AS pending,
           COALESCE(SUM(CASE WHEN ba.paid_at IS NOT NULL THEN ba.commission ELSE 0 END), 0) AS paid,
           COALESCE(SUM(CASE WHEN b.status = 'completed' THEN 1 ELSE 0 END), 0) AS completed_rides
@@ -366,10 +614,12 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
         JOIN bookings b ON b.reference = ba.booking_reference
         WHERE ba.affiliate_id = ? AND b.status <> 'pending_payment'`,
       )
-      .bind(monthStartUtc, a.id)
+      .bind(monthStartUtc, holdCutoff, holdCutoff, a.id)
       .first<{
         month_bookings: number;
         owed_raw: number;
+        ready_raw: number;
+        in_hold: number;
         pending: number;
         paid: number;
         completed_rides: number;
@@ -380,7 +630,7 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
       .first<{ open_adjustments: number }>(),
     database
       .prepare(
-        `SELECT ba.booking_reference,ba.via,ba.fare_before_discount,ba.discount,ba.commission,ba.paid_at,ba.created_at,b.pickup_date,b.pickup,b.dropoff,b.status
+        `SELECT ba.booking_reference,ba.via,ba.sub_id,ba.fare_before_discount,ba.discount,ba.commission,ba.paid_at,ba.created_at,b.pickup_date,b.pickup,b.dropoff,b.status
          FROM booking_affiliates ba JOIN bookings b ON b.reference=ba.booking_reference
          WHERE ba.affiliate_id=? AND b.status<>'pending_payment'
          ORDER BY ba.created_at DESC LIMIT 30`,
@@ -389,6 +639,7 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
       .all<{
         booking_reference: string;
         via: string;
+        sub_id: string | null;
         fare_before_discount: number;
         discount: number;
         commission: number;
@@ -399,14 +650,51 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
         dropoff: string;
         status: string;
       }>(),
+    database
+      .prepare("SELECT sub_id, COALESCE(SUM(clicks), 0) AS clicks FROM affiliate_subid_clicks WHERE affiliate_id = ? GROUP BY sub_id")
+      .bind(a.id)
+      .all<{ sub_id: string; clicks: number }>()
+      .catch(() => ({ results: [] as Array<{ sub_id: string; clicks: number }> })),
+    database
+      .prepare(
+        `SELECT ba.sub_id, COUNT(*) AS bookings, COALESCE(SUM(ba.commission), 0) AS commission
+         FROM booking_affiliates ba JOIN bookings b ON b.reference = ba.booking_reference
+         WHERE ba.affiliate_id = ?
+           AND ba.sub_id IS NOT NULL
+           AND ba.sub_id <> ''
+           AND b.status NOT IN ('pending_payment', ${CANCELLED_STATUSES_SQL})
+         GROUP BY ba.sub_id`,
+      )
+      .bind(a.id)
+      .all<{ sub_id: string; bookings: number; commission: number }>()
+      .catch(() => ({ results: [] as Array<{ sub_id: string; bookings: number; commission: number }> })),
+    getPayoutProfile("affiliate", a.id, database).catch(() => null),
   ]);
 
   const completedCount = Number(agg?.completed_rides ?? 0);
   const openAdjustments = Number(adjRow?.open_adjustments ?? 0);
   const owed = Math.max(0, Number(agg?.owed_raw ?? 0) + openAdjustments);
+  const readyToPay = Math.max(0, Number(agg?.ready_raw ?? 0) + openAdjustments);
+  const inHold = Number(agg?.in_hold ?? 0);
+  const minPayoutThb = payoutProfile?.minPayoutThb ?? DEFAULT_MIN_PAYOUT_THB;
   const pending = Number(agg?.pending ?? 0);
   const paid = Number(agg?.paid ?? 0);
   const t = tierFor(completedCount);
+
+  const subMap = new Map<string, { subId: string; clicks: number; bookings: number; commission: number }>();
+  for (const row of subClickRows.results) {
+    subMap.set(row.sub_id, { subId: row.sub_id, clicks: Number(row.clicks ?? 0), bookings: 0, commission: 0 });
+  }
+  for (const row of subBookingRows.results) {
+    const existing = subMap.get(row.sub_id) ?? { subId: row.sub_id, clicks: 0, bookings: 0, commission: 0 };
+    existing.bookings = Number(row.bookings ?? 0);
+    existing.commission = Number(row.commission ?? 0);
+    subMap.set(row.sub_id, existing);
+  }
+  const subIds = [...subMap.values()]
+    .sort((x, y) => y.commission - x.commission || y.bookings - x.bookings || y.clicks - x.clicks || x.subId.localeCompare(y.subId))
+    .slice(0, 20);
+
   const recent = recentRows.results.map((r) => {
     const state = r.paid_at
       ? ("paid" as const)
@@ -418,6 +706,7 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
       from: r.pickup,
       to: r.dropoff,
       via: r.via,
+      subId: r.sub_id ?? null,
       commission: r.commission,
       state,
     };
@@ -427,6 +716,11 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
     monthName: new Date(`${monthStart}T00:00:00Z`).toLocaleDateString("en-GB", { month: "long", timeZone: "UTC" }),
     month: { clicks: Number(clicks?.n ?? 0), bookings: Number(agg?.month_bookings ?? 0) },
     owed,
+    readyToPay,
+    inHold,
+    minPayoutThb,
+    meetsThreshold: readyToPay >= minPayoutThb,
+    payoutSummary: toPayoutSummary(payoutProfile),
     pending,
     paid,
     adjustments: openAdjustments,
@@ -441,6 +735,7 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
           progress: Math.round(((completedCount - t.tier.rides) / (t.next.rides - t.tier.rides)) * 100),
         }
       : null,
+    subIds,
     recent,
   };
 }
@@ -449,11 +744,6 @@ export async function partnerDashboard(a: Affiliate, database: SecurityDatabase 
 
 export type CodeCollisionSource = "affiliate" | "promo" | "referral" | "partner_hub";
 
-/**
- * Checks whether a promo/referral code (or optional slug) collides across ALL code namespaces:
- * `affiliates`, `promo_codes`, `referral_codes`, and `partner_profiles.referral_code`.
- * Queries each optional table independently so a missing table never hides a real clash.
- */
 export async function findCodeCollision(
   code: string,
   options: { slug?: string; excludeAffiliateId?: string } = {},
@@ -500,7 +790,6 @@ export async function findCodeCollision(
 
 // ---- Applications from the public join page (waydidi.com/partners) ----
 
-/** A free link name and code for a new partner, based on what they asked for or their name. */
 export async function freeSlugAndCode(wanted: string, name: string, database: SecurityDatabase = db()) {
   for (let i = 0; i < 50; i++) {
     const { slug, code } = buildCandidateSlugAndCode(wanted, name, i, DEFAULT_DISCOUNT);
@@ -565,15 +854,8 @@ export async function applyAsAffiliate(a: Application, database: SecurityDatabas
   return { ok: true as const, id, slug, code };
 }
 
-// ---- Commission sync on booking edits, cancellations, and refunds ----
+// ---- Commission sync on booking edits, cancellations, unbin restores, and refunds ----
 
-/**
- * Reconcile affiliate commission when a booking is cancelled/binned, restored from bin, or its vehicle fare changes.
- * - Unpaid + cancelled/binned: zeroes unpaid `booking_affiliates.commission`.
- * - Paid + cancelled/binned: idempotently creates a negative clawback row in `affiliate_adjustments`.
- * - Unpaid + restoreUnpaid (unbinned to active/completed): recalculates `commission` from original fare/discount/rate.
- * - Unpaid + fare changed: recalculates `commission` on the revised net vehicle fare.
- */
 export async function syncAffiliateCommissionOnBookingChange(
   reference: string,
   options: { newNetFareThb?: number; status?: string; reason?: string; restoreUnpaid?: boolean } = {},
@@ -670,12 +952,6 @@ export async function syncAffiliateCommissionOnBookingChange(
   return { ok: true as const, action: "none" as const };
 }
 
-/**
- * Reconcile affiliate commission when a full or partial refund settles.
- * - Unpaid (`paid_at IS NULL`): idempotently reduces `booking_affiliates.commission` proportionally (or to 0 on full refund).
- * - Already paid (`paid_at IS NOT NULL`): leaves historical `paid_at` intact and idempotently inserts a negative
- *   clawback adjustment in `affiliate_adjustments` to be deducted from the affiliate's next payout.
- */
 export async function clawbackAffiliateOnRefund(
   reference: string,
   refundedMinor: number,
@@ -743,20 +1019,24 @@ export async function clawbackAffiliateOnRefund(
   return { ok: true as const, action: "clawback_recorded" as const, clawbackThb: delta };
 }
 
-// ---- Monthly payouts: commission for rides completed in a month (by pickup date), routed through V2 Finance Ledger ----
+// ---- Monthly payouts: 14-day hold buckets + V2 Finance Ledger settlement ----
 
 export async function payoutList(month: string, database: SecurityDatabase = db()) {
   if (!/^\d{4}-\d{2}$/.test(month)) return [];
   await ensureAffiliateTables(database);
-  const [{ results }, adjRows] = await Promise.all([
+  const holdCutoff = payoutHoldCutoffDate();
+  const [{ results }, adjRows, profilesMap] = await Promise.all([
     database
       .prepare(
         `SELECT a.id,a.name,a.email,a.phone,a.notes,COUNT(*) rides,SUM(ba.commission) amount,
-          SUM(CASE WHEN ba.paid_at IS NULL THEN ba.commission ELSE 0 END) unpaid, MAX(ba.paid_at) paid_at
+          SUM(CASE WHEN ba.paid_at IS NULL THEN ba.commission ELSE 0 END) unpaid,
+          SUM(CASE WHEN ba.paid_at IS NULL AND b.pickup_date <= ? THEN ba.commission ELSE 0 END) ready_raw,
+          SUM(CASE WHEN ba.paid_at IS NULL AND b.pickup_date > ? THEN ba.commission ELSE 0 END) in_hold,
+          MAX(ba.paid_at) paid_at
          FROM booking_affiliates ba JOIN bookings b ON b.reference=ba.booking_reference JOIN affiliates a ON a.id=ba.affiliate_id
          WHERE b.status='completed' AND b.pickup_date LIKE ? GROUP BY a.id ORDER BY unpaid DESC, amount DESC`,
       )
-      .bind(`${month}-%`)
+      .bind(holdCutoff, holdCutoff, `${month}-%`)
       .all<{
         id: string;
         name: string;
@@ -766,19 +1046,38 @@ export async function payoutList(month: string, database: SecurityDatabase = db(
         rides: number;
         amount: number;
         unpaid: number;
+        ready_raw: number;
+        in_hold: number;
         paid_at: string | null;
       }>(),
     database
       .prepare("SELECT affiliate_id, COALESCE(SUM(amount_thb), 0) AS open_adj FROM affiliate_adjustments WHERE settled_payout_id IS NULL GROUP BY affiliate_id")
       .all<{ affiliate_id: string; open_adj: number }>(),
+    getPayoutProfilesMap("affiliate", database),
   ]);
   const adjMap = new Map(adjRows.results.map((r) => [r.affiliate_id, Number(r.open_adj ?? 0)]));
   return results.map((r) => {
     const adjustments = adjMap.get(r.id) ?? 0;
+    const readyToPay = Math.max(0, Number(r.ready_raw ?? 0) + adjustments);
+    const inHold = Number(r.in_hold ?? 0);
+    const profile = profilesMap.get(r.id) ?? null;
+    const minPayoutThb = profile?.minPayoutThb ?? DEFAULT_MIN_PAYOUT_THB;
     return {
-      ...r,
-      adjustments,
+      id: r.id,
+      name: r.name,
+      email: r.email,
+      phone: r.phone,
+      notes: r.notes,
+      rides: Number(r.rides ?? 0),
+      amount: Number(r.amount ?? 0),
       unpaid: Math.max(0, Number(r.unpaid ?? 0) + adjustments),
+      paid_at: r.paid_at,
+      adjustments,
+      readyToPay,
+      inHold,
+      minPayoutThb,
+      meetsThreshold: readyToPay >= minPayoutThb,
+      payoutSummary: toPayoutSummary(profile),
     };
   });
 }
@@ -792,9 +1091,10 @@ async function sha256Hex(value: string): Promise<string> {
 
 /**
  * Execute an Owner-approved affiliate payout through the V2 Finance Ledger (`executeOwnerPayoutBatch`):
+ * - Enforces 14-day post-ride refund hold unless `includeHeld: true`
  * - Creates canonical `payouts`, `payout_items`, and `financial_ledger_entries` (with optional Thai WHT & transfer ref)
  * - Deducts open `affiliate_adjustments` (refund/cancel clawbacks) before payout
- * - Stamps `booking_affiliates.paid_at` & `payout_id`, and settles included `affiliate_adjustments`
+ * - Stamps `booking_affiliates.paid_at` & `payout_id`, settles included `affiliate_adjustments`, and sends remittance email
  */
 export async function executeAffiliatePayout(
   input: {
@@ -803,6 +1103,7 @@ export async function executeAffiliatePayout(
     month?: string;
     whtBps?: number;
     transferReference?: string | null;
+    includeHeld?: boolean;
     ipHash?: string | null;
     idempotencyKey?: string;
   },
@@ -810,23 +1111,43 @@ export async function executeAffiliatePayout(
 ) {
   await ensureAffiliateTables(database);
   const month = input.month && /^\d{4}-\d{2}$/.test(input.month) ? input.month : undefined;
+  const includeHeld = Boolean(input.includeHeld);
+  const holdCutoff = payoutHoldCutoffDate();
   const whtBps = input.whtBps ?? 0;
   if (!Number.isInteger(whtBps) || whtBps < 0 || whtBps > 1500) {
     return { ok: false as const, status: 400, code: "INVALID_WHT_BPS", error: "WHT rate must be between 0 and 1500 basis points (0–15%)." };
   }
   const transferReference = input.transferReference?.trim().slice(0, 120) || null;
 
-  const [unpaidRows, openAdjustments] = await Promise.all([
+  const holdSql = includeHeld ? "" : " AND b.pickup_date <= ?";
+  const eligibleBindings = [
+    input.affiliateId,
+    ...(month ? [`${month}-%`] : []),
+    ...(includeHeld ? [] : [holdCutoff]),
+  ];
+
+  const [unpaidRows, heldCountRow, openAdjustments] = await Promise.all([
     database
       .prepare(
         `SELECT ba.booking_reference, ba.commission
          FROM booking_affiliates ba
          JOIN bookings b ON b.reference = ba.booking_reference
-         WHERE ba.affiliate_id = ? AND ba.paid_at IS NULL AND ba.commission > 0 AND b.status = 'completed'${month ? " AND b.pickup_date LIKE ?" : ""}
+         WHERE ba.affiliate_id = ? AND ba.paid_at IS NULL AND ba.commission > 0 AND b.status = 'completed'${month ? " AND b.pickup_date LIKE ?" : ""}${holdSql}
          ORDER BY ba.created_at ASC, ba.booking_reference ASC`,
       )
-      .bind(...(month ? [input.affiliateId, `${month}-%`] : [input.affiliateId]))
+      .bind(...eligibleBindings)
       .all<{ booking_reference: string; commission: number }>(),
+    includeHeld
+      ? Promise.resolve({ n: 0 })
+      : database
+          .prepare(
+            `SELECT COUNT(*) AS n
+             FROM booking_affiliates ba
+             JOIN bookings b ON b.reference = ba.booking_reference
+             WHERE ba.affiliate_id = ? AND ba.paid_at IS NULL AND ba.commission > 0 AND b.status = 'completed'${month ? " AND b.pickup_date LIKE ?" : ""} AND b.pickup_date > ?`,
+          )
+          .bind(...[input.affiliateId, ...(month ? [`${month}-%`] : []), holdCutoff])
+          .first<{ n: number }>(),
     database
       .prepare(
         "SELECT id, booking_reference, amount_thb FROM affiliate_adjustments WHERE affiliate_id = ? AND settled_payout_id IS NULL ORDER BY created_at ASC, id ASC",
@@ -834,6 +1155,15 @@ export async function executeAffiliatePayout(
       .bind(input.affiliateId)
       .all<{ id: string; booking_reference: string | null; amount_thb: number }>(),
   ]);
+
+  if (!includeHeld && unpaidRows.results.length === 0 && Number(heldCountRow?.n ?? 0) > 0) {
+    return {
+      ok: false as const,
+      status: 409,
+      code: "RIDES_IN_HOLD",
+      error: "Completed rides are still within the 14-day refund hold window. Check 'Include held rides' to override.",
+    };
+  }
 
   const alloc = allocatePayoutItemsWithClawbacks(
     unpaidRows.results.map((r) => ({ bookingReference: r.booking_reference, commissionThb: r.commission })),
@@ -902,6 +1232,25 @@ export async function executeAffiliatePayout(
     await database.batch(settleStmts);
   }
 
+  if (!batch.duplicate && alloc.settledBookingRefs.length > 0) {
+    const affiliateRow = await database
+      .prepare("SELECT id, name, email, link_version FROM affiliates WHERE id = ?")
+      .bind(input.affiliateId)
+      .first<Pick<Affiliate, "id" | "name" | "email" | "link_version">>()
+      .catch(() => null);
+    if (affiliateRow?.email) {
+      await sendPartnerPayoutSettledEmail(affiliateRow, {
+        payoutId: batch.payoutId,
+        ridesCount: alloc.settledBookingRefs.length,
+        grossMinor: batch.grossMinor,
+        whtMinor: batch.whtMinor,
+        netMinor: batch.netMinor,
+        transferReference,
+        month,
+      }).catch(() => undefined);
+    }
+  }
+
   return {
     ok: true as const,
     duplicate: batch.duplicate,
@@ -927,8 +1276,9 @@ export async function markPaid(affiliateId: string, month?: string, database: Se
   return r.meta.changes;
 }
 
-// ---- Content kit "from" prices (set in admin; shown in the partners' captions once set) ----
-export async function kitPrices(database: SecurityDatabase = db()): Promise<Record<string, number>> {
+// ---- Content kit "from" prices (defaults synced to Waydidi baseline fares + admin overrides in site_settings) ----
+
+export async function kitPriceOverrides(database: SecurityDatabase = db()): Promise<Record<string, number>> {
   const row = await database
     .prepare("SELECT value FROM site_settings WHERE key='partner_kit_prices'")
     .first<{ value: string }>()
@@ -938,6 +1288,11 @@ export async function kitPrices(database: SecurityDatabase = db()): Promise<Reco
   } catch {
     return {};
   }
+}
+
+export async function kitPrices(database: SecurityDatabase = db()): Promise<Record<string, number>> {
+  const overrides = await kitPriceOverrides(database);
+  return { ...KIT_DEFAULT_PRICES, ...overrides };
 }
 
 export async function saveKitPrices(prices: Record<string, number>, by: string, database: SecurityDatabase = db()) {

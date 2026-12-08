@@ -59,7 +59,28 @@ export type Quote = {
     service_type?: string | null;
     hours?: number | null;
     legs_json?: string | null;
+    ref_slug?: string | null;
+    ref_sub_id?: string | null;
 };
+
+const quoteRefColsReady = new WeakMap<object, Promise<void>>();
+export function ensureQuoteRefColumns() {
+    const key = env.DB as unknown as object;
+    const hit = quoteRefColsReady.get(key);
+    if (hit) return hit;
+    const p = (async () => {
+        await crmDb().prepare("ALTER TABLE crm_quotes ADD COLUMN ref_slug TEXT").run().catch(() => undefined);
+        await crmDb().prepare("ALTER TABLE crm_quotes ADD COLUMN ref_sub_id TEXT").run().catch(() => undefined);
+    })();
+    quoteRefColsReady.set(key, p);
+    return p;
+}
+
+export async function stampQuoteRef(quoteId: string, refSlug: string | null | undefined, refSubId?: string | null) {
+    if (!refSlug) return;
+    await ensureQuoteRefColumns();
+    await crmDb().prepare("UPDATE crm_quotes SET ref_slug=?,ref_sub_id=? WHERE id=?").bind(refSlug, refSubId ?? null, quoteId).run().catch(() => undefined);
+}
 export class CrmError extends Error {
     constructor(message: string, public status = 400) { super(message); }
 }
@@ -349,8 +370,9 @@ export async function publicQuote(token: string) {
     if (!/^[a-f0-9]{48,128}$/.test(token))
         return null;
     await ensureWave2Tables();
-    const q = await first<Quote>("SELECT id,contact_id,lead_id,version,status,title,pickup,dropoff,trip_date,trip_time,vehicle,amount_minor,expires_at,form_token,booking_reference,accepted_at,service_type,hours,legs_json FROM crm_quotes WHERE token_hash=? AND expires_at>? AND julianday(trip_date || 'T' || trip_time || ':00+07:00')>julianday('now') AND status IN ('sent','accepted')", await sha256(token), nowIso());
-    return q ? { ...q, service_type: q.service_type ?? 'transfer', hours: q.hours ?? null, legs_json: q.legs_json ?? null } : null;
+    await ensureQuoteRefColumns();
+    const q = await first<Quote>("SELECT id,contact_id,lead_id,version,status,title,pickup,dropoff,trip_date,trip_time,vehicle,amount_minor,expires_at,form_token,booking_reference,accepted_at,service_type,hours,legs_json,ref_slug,ref_sub_id FROM crm_quotes WHERE token_hash=? AND expires_at>? AND julianday(trip_date || 'T' || trip_time || ':00+07:00')>julianday('now') AND status IN ('sent','accepted')", await sha256(token), nowIso());
+    return q ? { ...q, service_type: q.service_type ?? 'transfer', hours: q.hours ?? null, legs_json: q.legs_json ?? null, ref_slug: q.ref_slug ?? null, ref_sub_id: q.ref_sub_id ?? null } : null;
 }
 export async function acceptQuote(token: string) {
     const q = await publicQuote(token);
@@ -397,7 +419,12 @@ export type QuoteCheckoutResult =
  * Re-reads authoritative server amount_minor from crm_quotes (never trusts client prices),
  * creates the booking atomically with crm_quotes.booking_reference, and launches Stripe or confirms cash.
  */
-export async function checkoutQuote(token: string, rawInput: Record<string, unknown>, origin: string): Promise<QuoteCheckoutResult> {
+export async function checkoutQuote(
+    token: string,
+    rawInput: Record<string, unknown>,
+    origin: string,
+    cookieAttribution?: { refSlug?: string | null; subId?: string | null },
+): Promise<QuoteCheckoutResult> {
     const parsed = quoteCheckoutSchema.safeParse(rawInput);
     if (!parsed.success) {
         throw new CrmError(parsed.error.issues[0]?.message ?? "Check your booking details and try again.", 400);
@@ -550,6 +577,43 @@ export async function checkoutQuote(token: string, rawInput: Record<string, unkn
 
     if (!insertedBooking.meta.changes) {
         throw new CrmError("Quote changed or already checked out. Refresh and try again.", 409);
+    }
+
+    // Attribute quote checkout to active affiliate or approved Partner Hub account (quote -> linked chat -> request cookie).
+    let resolvedRef = q.ref_slug ?? null;
+    let resolvedSubId = q.ref_sub_id ?? null;
+    if (!resolvedRef && q.lead_id && q.lead_id.startsWith("chat:")) {
+        const chatId = q.lead_id.slice(5);
+        const convRef = await first<{ ref_slug: string | null; ref_sub_id: string | null }>(
+            "SELECT ref_slug, ref_sub_id FROM website_conversations WHERE id=?",
+            chatId,
+        ).catch(() => null);
+        if (convRef?.ref_slug) {
+            resolvedRef = convRef.ref_slug;
+            resolvedSubId = convRef.ref_sub_id ?? resolvedSubId;
+        }
+    }
+    if (!resolvedRef && cookieAttribution?.refSlug) {
+        resolvedRef = cookieAttribution.refSlug;
+        resolvedSubId = cookieAttribution.subId ?? resolvedSubId;
+    }
+    if (resolvedRef) {
+        await import("@/lib/affiliates")
+            .then((m) =>
+                m.attributeExternalBooking({
+                    reference,
+                    refSlug: resolvedRef,
+                    subId: resolvedSubId,
+                    via: "chat",
+                    fareThb: totalThb,
+                    customerEmail: p.leadEmail,
+                    customerPhone: p.leadPhone,
+                    pickup: q.pickup,
+                    dropoff: q.dropoff,
+                    pickupDate: q.trip_date,
+                }),
+            )
+            .catch(() => undefined);
     }
 
     if (isCash) {
