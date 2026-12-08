@@ -1,13 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { BadgeCheck, CalendarX2, Clock, ImagePlus, LoaderCircle, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { BadgeCheck, CalendarX2, Clock, Globe, ImagePlus, LoaderCircle, MapPin, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AttractionView, SupplierRow } from "@/lib/attractions";
+import { needsBackfill } from "@/lib/attractions-bulk-rules";
 import { BEST_TIMES, MAX_GALLERY_PHOTOS, MEAL_SLOTS, PLACE_AREAS, PLACE_TYPE_LABEL, PLACE_TYPES, PRICE_LEVEL, VIBES } from "@/lib/place-taxonomy";
 import type { GooglePlaceFacts } from "@/lib/place-autofill";
 import { mergeCredits, type FreePhoto } from "@/lib/place-autofill-rules";
 import { PACKING_TAGS, type Program, type ScheduleException } from "@/lib/trip-plan";
+import { AttractionsBulkModal, type BulkModalTab } from "./attractions-bulk-modal";
 import { PlacePicker } from "./place-picker";
 import { api, selectCls, areaCls, btnPrimary, btnQuiet, DAYS, Field, inputCls, toList, uploadImage } from "./ui";
 import { Modal, ModalTitle } from "@/components/ui/modal";
@@ -37,6 +39,7 @@ export function AttractionsWorkspace() {
   const [hood, setHood] = useState("");
   const [state, setState] = useState("");
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [bulkTab, setBulkTab] = useState<BulkModalTab | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -50,8 +53,11 @@ export function AttractionsWorkspace() {
   // The fixed areas first; any older free-text area still on a place is listed after them until it is saved again.
   const areas = useMemo(() => [...PLACE_AREAS, ...[...new Set((items ?? []).map((i) => i.area).filter((a) => a && !(PLACE_AREAS as readonly string[]).includes(a)))].sort()], [items]);
   const hoods = useMemo(() => [...new Set((items ?? []).filter((i) => !area || i.area === area).map((i) => i.neighbourhood).filter((x): x is string => Boolean(x)))].sort(), [items, area]);
+  const needsBackfillCount = useMemo(() => (items ?? []).filter((i) => i.status === "active" && needsBackfill(i)).length, [items]);
+  const missingLocationCount = useMemo(() => (items ?? []).filter((i) => i.status === "active" && (i.latitude == null || i.longitude == null)).length, [items]);
   const shown = (items ?? []).filter((i) => (!area || i.area === area) && (!type || i.category === type) && (!hood || i.neighbourhood === hood)
-    && (!state || (state === "unverified" ? !i.verifiedAt : state === "published" ? i.published : !i.published)) && `${i.name} ${i.customerName ?? ""} ${i.category} ${i.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase()));
+    && (!state || (state === "unverified" ? !i.verifiedAt : state === "published" ? i.published : state === "draft" ? !i.published : state === "no-location" ? (i.latitude == null || i.longitude == null) : true))
+    && `${i.name} ${i.customerName ?? ""} ${i.category} ${i.tags.join(" ")}`.toLowerCase().includes(query.toLowerCase()));
 
   async function save(d: Draft) {
     setBusy(true); setError("");
@@ -69,8 +75,21 @@ export function AttractionsWorkspace() {
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div><h1 className="sr-only">Attractions</h1>
         <p className="mt-1 max-w-2xl text-[14px] text-slate-500">Places, opening hours, programs with fixed session times, and what customers see. The trip planner uses these; approved trips keep their own copy.</p></div>
-      <div className="flex flex-wrap gap-2"><button type="button" disabled={busy} onClick={async () => { if (!confirm("Add the Bangkok starter list (about 55 places) as unverified drafts? Places already added are skipped.")) return; setBusy(true); try { const r = await api<{ added: number; skipped: number }>("/api/admin/attractions", "POST", { importStarter: "bangkok" }); alert(`Added ${r.added} places${r.skipped ? `, skipped ${r.skipped} already in the library` : ""}.`); await load(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); } }} className={btnQuiet}>Bangkok starter list</button><Link href="/admin/suppliers" className={btnQuiet}>Supplier contacts</Link>
-        <button type="button" onClick={() => { setError(""); setDraft({ ...blank }); }} className={btnPrimary}><Plus size={17} />Add attraction</button></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setBulkTab("backfill")} className={btnQuiet}>
+          <MapPin size={15} className={needsBackfillCount > 0 ? "text-amber-600" : "text-slate-400"} />
+          Fix missing locations
+          {needsBackfillCount > 0 && (
+            <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold leading-none text-amber-800">{needsBackfillCount}</span>
+          )}
+        </button>
+        <button type="button" onClick={() => setBulkTab("starter")} className={btnQuiet}>
+          <Globe size={15} className="text-slate-500" />
+          Bulk import (14 cities)
+        </button>
+        <Link href="/admin/suppliers" className={btnQuiet}>Supplier contacts</Link>
+        <button type="button" onClick={() => { setError(""); setDraft({ ...blank }); }} className={btnPrimary}><Plus size={17} />Add attraction</button>
+      </div>
     </div>
 
     <div className="mt-5 flex flex-wrap gap-2">
@@ -78,8 +97,15 @@ export function AttractionsWorkspace() {
       <select value={area} onChange={(e) => setArea(e.target.value)} className={`${selectCls}`} aria-label="Area"><option value="">All areas</option>{areas.map((a) => <option key={a}>{a}</option>)}</select>
       <select value={type} onChange={(e) => setType(e.target.value)} className={selectCls} aria-label="Type"><option value="">All types</option>{PLACE_TYPES.map((t) => <option key={t} value={t}>{PLACE_TYPE_LABEL[t]}</option>)}</select>
       {hoods.length > 0 && <select value={hood} onChange={(e) => setHood(e.target.value)} className={selectCls} aria-label="Neighbourhood"><option value="">All neighbourhoods</option>{hoods.map((h) => <option key={h}>{h}</option>)}</select>}
-      <select value={state} onChange={(e) => setState(e.target.value)} className={selectCls} aria-label="Status"><option value="">Any status</option><option value="unverified">Not verified</option><option value="draft">Not on website</option><option value="published">On website</option></select>
-      <p className="w-full text-[13px] text-slate-500">{shown.length} of {items?.length ?? 0} places</p>
+      <select value={state} onChange={(e) => setState(e.target.value)} className={selectCls} aria-label="Status"><option value="">Any status</option><option value="unverified">Not verified</option><option value="draft">Not on website</option><option value="published">On website</option><option value="no-location">No map location</option></select>
+      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-slate-500">
+        <span>{shown.length} of {items?.length ?? 0} places</span>
+        {missingLocationCount > 0 && state !== "no-location" && (
+          <button type="button" onClick={() => setState("no-location")} className="font-semibold text-amber-700 hover:underline">
+            {missingLocationCount} missing map location
+          </button>
+        )}
+      </div>
     </div>
 
     <section className="mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
@@ -90,6 +116,7 @@ export function AttractionsWorkspace() {
           {items?.length === 0 && <tr><td colSpan={6} className="py-12 text-center text-slate-500">No attractions yet. Add the places you visit most often.</td></tr>}
           {shown.map((i) => { const days = age(i.verifiedAt); const stale = days === null || days > STALE; return <tr key={i.id} className={i.status === "hidden" ? "opacity-50" : ""}>
             <td className="px-4 py-3"><div className="flex items-center gap-3">
+              {/* eslint-disable-next-line @next/next/no-img-element -- dynamic admin upload thumbnail */}
               {(i.coverImage ?? i.gallery[0]) ? <img src={i.coverImage ?? i.gallery[0]} alt="" className="h-16 w-24 shrink-0 rounded-[10px] object-cover" /> : <span className="grid h-16 w-24 shrink-0 place-items-center rounded-[10px] bg-slate-100 text-slate-400" title="No photo yet"><ImagePlus size={18} /></span>}
               <div><p className="font-semibold text-slate-900">{i.name}{i.status === "hidden" && " (hidden)"}</p><p className="text-[12px] text-slate-500">{PLACE_TYPE_LABEL[i.category as keyof typeof PLACE_TYPE_LABEL] ?? i.category}{i.neighbourhood ? ` · ${i.neighbourhood}` : ""}{i.priceLevel ? ` · ${PRICE_LEVEL[i.priceLevel]}` : ""}{i.published ? " · on website" : ""}{i.latitude == null && " · no map location"}</p></div></div></td>
             <td className="px-4 py-3">{i.area || "—"}</td>
@@ -106,13 +133,14 @@ export function AttractionsWorkspace() {
       </table></div>
     </section>
     {error && !draft && <p role="alert" className="mt-3 text-[13px] font-semibold text-red-600">{error}</p>}
+    {bulkTab && <AttractionsBulkModal initialTab={bulkTab} onClose={() => setBulkTab(null)} onChanged={load} />}
     {draft && <Editor draft={draft} setDraft={setDraft} suppliers={suppliers} hoods={[...new Set((items ?? []).map((i) => i.neighbourhood).filter((x): x is string => Boolean(x)))].sort()} verified={Boolean(items?.find((i) => i.id === draft.id)?.verifiedAt)} busy={busy} error={error} onSave={save} />}
   </main>;
 }
 
 function toDraft(i: Item): Draft {
-  const { usedIn: _u, createdAt: _c, updatedAt: _up, verifiedAt: _v, verifiedBy: _vb, tagsJson: _t, closedDaysJson: _cd, highlightsJson: _h, bringJson: _b, galleryJson: _g, programsJson: _p, exceptionsJson: _e, mealSlotsJson: _m, vibesJson: _vb2, i18nJson: _i, seedKey: _sk, ...rest } = i;
-  return rest;
+  const omit = new Set(["usedIn", "createdAt", "updatedAt", "verifiedAt", "verifiedBy", "tagsJson", "closedDaysJson", "highlightsJson", "bringJson", "galleryJson", "programsJson", "exceptionsJson", "mealSlotsJson", "vibesJson", "i18nJson", "seedKey"]);
+  return Object.fromEntries(Object.entries(i).filter(([k]) => !omit.has(k))) as Draft;
 }
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -284,7 +312,9 @@ function Editor({ draft, setDraft, suppliers, hoods, verified, busy, error, onSa
           <div className="grid gap-2">
             <p className="text-[13px] font-semibold">Cover photo and gallery <span className="font-normal text-slate-500">({draft.gallery.length}/{MAX_GALLERY_PHOTOS} gallery photos)</span> {uploading && <LoaderCircle size={14} className="inline animate-spin" />}</p>
             <div className="flex flex-wrap gap-2">
+              {/* eslint-disable-next-line @next/next/no-img-element -- dynamic admin upload preview */}
               <label className="relative grid size-24 cursor-pointer place-items-center overflow-hidden rounded-xl border border-dashed border-slate-300 text-[12px] text-slate-500">{draft.coverImage ? <img src={draft.coverImage} alt="Cover" className="absolute inset-0 size-full object-cover" /> : <span className="grid place-items-center gap-1"><ImagePlus size={18} />Cover</span>}<input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => void addImages(e.target.files, true)} /></label>
+              {/* eslint-disable-next-line @next/next/no-img-element -- dynamic admin upload preview */}
               {draft.gallery.map((g, i) => <div key={g} className="relative size-24 overflow-hidden rounded-xl"><img src={g} alt={`Gallery ${i + 1}`} className="size-full object-cover" /><button type="button" onClick={() => set({ gallery: draft.gallery.filter((x) => x !== g) })} aria-label="Remove photo" className="absolute right-1 top-1 grid size-6 place-items-center rounded-full bg-black/60 text-white"><X size={13} /></button></div>)}
               {draft.gallery.length < MAX_GALLERY_PHOTOS && <label className="grid size-24 cursor-pointer place-items-center rounded-xl border border-dashed border-slate-300 text-[12px] text-slate-500"><span className="grid place-items-center gap-1"><Plus size={18} />Photos</span><input type="file" accept="image/jpeg,image/png,image/webp" multiple className="sr-only" onChange={(e) => void addImages(e.target.files, false)} /></label>}
             </div>
