@@ -10,25 +10,40 @@ test("footer shows Your Privacy Choices below payment badges with JCB and withou
 
   const terms = footer.getByRole("link", { name: "Terms of Use" });
   const privacyChoices = footer.getByRole("button", { name: "Your Privacy Choices" });
+  const copyrightSection = footer.locator('[data-footer-copyright="true"]');
   const copyright = footer.getByText(/^© Copyright 2026 Waydidi Travel, all rights reserved$/);
+  const dbd = footer.getByText(/^DBD Registration No\.: 16912020130$/);
   const paymentList = footer.getByRole("list", { name: "Accepted payment methods" });
 
   await expect(terms).toBeVisible();
   await expect(privacyChoices).toBeVisible();
+  await expect(copyrightSection).toBeVisible();
   await expect(copyright).toBeVisible();
+  await expect(dbd).toBeVisible();
   await expect(paymentList).toBeVisible();
 
   const termsBox = await terms.boundingBox();
-  const copyrightBox = await copyright.boundingBox();
   const paymentBox = await paymentList.boundingBox();
   const choicesBox = await privacyChoices.boundingBox();
+  const copyrightSectionBox = await copyrightSection.boundingBox();
+  const copyrightBox = await copyright.boundingBox();
+  const dbdBox = await dbd.boundingBox();
 
-  expect(copyrightBox!.y, "Copyright sits under Terms of Use").toBeGreaterThan(termsBox!.y);
-  expect(paymentBox!.y, "Payment badges sit under copyright").toBeGreaterThan(copyrightBox!.y);
+  expect(paymentBox!.y, "Payment badges sit under Terms of Use").toBeGreaterThan(termsBox!.y);
   expect(
     choicesBox!.y,
     "Your Privacy Choices sits below the payment logos",
   ).toBeGreaterThan(paymentBox!.y + paymentBox!.height - 2);
+  expect(
+    copyrightSectionBox!.y,
+    "Bottom copyright section sits below Your Privacy Choices",
+  ).toBeGreaterThan(choicesBox!.y + choicesBox!.height - 2);
+  const dividerWidth = await copyrightSection.evaluate((el) => getComputedStyle(el).borderTopWidth);
+  expect(dividerWidth, "Bottom copyright section has a top divider line").toBe("1px");
+  expect(
+    dbdBox!.y,
+    "DBD Registration No. sits directly below the copyright row",
+  ).toBeGreaterThan(copyrightBox!.y + copyrightBox!.height - 2);
 
   const logos = await paymentList.locator("li").evaluateAll((items) =>
     items.map((li) => {

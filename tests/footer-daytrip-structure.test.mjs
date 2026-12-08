@@ -76,20 +76,32 @@ test("FooterLanguageBar renders dot-separated SITE_LANGS buttons with LocalePick
   assert.match(src, /window\.location\.reload\(\)/);
 });
 
-test("FooterLinkGroup keeps mobile <details>/<summary> with hairline dividers and FooterLegal integrates seamlessly", () => {
+test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline dividers and FooterLegal integrates seamlessly", () => {
   const group = read("components/footer-link-group.tsx");
-  assert.match(group, /<details className="group sm:hidden">/);
+  assert.doesNotMatch(group, /<details\b/, "FooterLinkGroup must not use <details> accordion");
+  assert.doesNotMatch(group, /<summary\b/, "FooterLinkGroup must not use <summary> accordion");
+  assert.doesNotMatch(group, /ChevronDown/, "FooterLinkGroup must not render accordion chevrons");
   assert.match(group, /divide-y divide-white\/15/);
+  assert.match(group, /sm:divide-y-0/);
+
+  const support = read("components/footer-support-row.tsx");
+  assert.match(support, /divide-y divide-white\/15/);
+  assert.match(support, /sm:divide-y-0/);
+  assert.doesNotMatch(support, /divide-white\/15 border-b/, "FooterSupportRow omits trailing bottom hairline");
 
   const legal = read("components/footer-legal.tsx");
   assert.match(legal, /data-end-footer="true"/);
   assert.doesNotMatch(legal, /bg-brand/, "FooterLegal stays transparent inside the darker bottom legal band");
   assert.match(legal, /© Copyright 2026 Waydidi Travel, all rights reserved/);
+  assert.match(legal, /DBD Registration No\.: 16912020130/);
+  assert.match(legal, /data-footer-copyright="true"[\s\S]*border-t border-white\/15/);
   const paymentIdx = legal.indexOf('aria-label="Accepted payment methods"');
   const choicesIdx = legal.indexOf("<PrivacyChoices");
+  const copyrightIdx = legal.indexOf('data-footer-copyright="true"');
+  const dbdIdx = legal.indexOf("DBD Registration No.: 16912020130");
   assert.ok(
-    paymentIdx > -1 && choicesIdx > paymentIdx,
-    "FooterLegal renders Your Privacy Choices below the Accepted payment methods list",
+    paymentIdx > -1 && choicesIdx > paymentIdx && copyrightIdx > choicesIdx && dbdIdx > copyrightIdx,
+    "FooterLegal orders Accepted payment methods -> PrivacyChoices -> bottom Copyright section -> DBD Registration No.",
   );
 });
 
