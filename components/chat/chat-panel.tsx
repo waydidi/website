@@ -89,12 +89,12 @@ export function ChatPanel({ info, messages, loadError, onRetryLoad, onSend, onCl
   <section ref={panel}
     className="fixed inset-0 z-[90] flex flex-col overflow-hidden bg-white text-night sm:inset-auto sm:bottom-[calc(6.5rem+env(safe-area-inset-bottom))] sm:right-6 sm:h-[min(640px,calc(100dvh-8.5rem))] sm:w-[390px] sm:rounded-[22px] sm:border sm:border-slate-200 sm:shadow-[0_24px_60px_rgba(15,23,42,.18)] motion-safe:animate-in motion-safe:fade-in">
     {/* Header */}
-    <header className="flex items-center gap-3 bg-brand px-4 pb-3.5 pt-[max(14px,env(safe-area-inset-top))] text-white">
-      <button type="button" onClick={onClose} aria-label="Close chat" className="-ml-1 grid size-9 place-items-center rounded-full hover:bg-white/15 sm:hidden"><ArrowLeft size={20} /></button>
-      <span className="grid size-10 shrink-0 place-items-center rounded-full bg-white"><WaydidiMark className="size-6 text-brand" /></span>
-      <div className="min-w-0 flex-1"><DialogPrimitive.Title className="text-[16px] font-bold leading-tight">Ask Waydidi</DialogPrimitive.Title><p className="truncate text-[13px] text-white/90">{subtitle}</p></div>
-      <button type="button" onClick={onClose} aria-label="Minimise chat" className="hidden size-9 place-items-center rounded-full hover:bg-white/15 sm:grid"><Minus size={18} /></button>
-      <button type="button" onClick={onClose} aria-label="Close chat" className="hidden size-9 place-items-center rounded-full hover:bg-white/15 sm:grid"><X size={18} /></button>
+    <header className="flex items-center gap-2.5 bg-brand px-4 pb-3.5 pt-[max(14px,env(safe-area-inset-top))] text-ink">
+      <button type="button" onClick={onClose} aria-label="Close chat" className="-ml-1 grid size-9 shrink-0 place-items-center rounded-full hover:bg-ink/10 sm:hidden"><ArrowLeft size={20} /></button>
+      <span className="grid size-9 shrink-0 place-items-center rounded-full bg-white shadow-2xs sm:size-10"><WaydidiMark className="size-5 text-brand sm:size-6" /></span>
+      <div className="min-w-0 flex-1"><DialogPrimitive.Title className="truncate text-[15px] font-bold leading-tight tracking-[-.01em]">How can Waydidi help you?</DialogPrimitive.Title><p className="truncate text-[12.5px] font-medium text-ink/85">{subtitle}</p></div>
+      <button type="button" onClick={onClose} aria-label="Minimise chat" className="hidden size-8 shrink-0 place-items-center rounded-full hover:bg-ink/10 sm:grid"><Minus size={18} /></button>
+      <button type="button" onClick={onClose} aria-label="Close chat" className="hidden size-8 shrink-0 place-items-center rounded-full hover:bg-ink/10 sm:grid"><X size={18} /></button>
     </header>
 
     {/* Step 1: question + email (required). Step 2 (after sending) is the conversation. */}
@@ -110,7 +110,10 @@ export function ChatPanel({ info, messages, loadError, onRetryLoad, onSend, onCl
       {loadError && !started && <div className="mt-4 rounded-xl bg-white p-3 text-[13px] text-slate-600">We&apos;re having trouble loading this conversation. <button type="button" onClick={onRetryLoad} className="font-semibold text-[#B85D00] underline">Retry</button></div>}
       {messages.map((m, i) => {
         const prev = messages[i - 1];
-        const grouped = prev && prev.sender === m.sender && prev.name === m.name;
+        const grouped =
+          prev &&
+          prev.sender === m.sender &&
+          (m.sender === "visitor" ? prev.name === m.name : who(prev) === who(m));
         return m.sender === "visitor"
           ? <div key={m.id} className={`flex flex-col items-end ${grouped ? "mt-1" : "mt-4"}`}>
               <p translate="no" className="max-w-[82%] whitespace-pre-wrap break-words rounded-[18px] rounded-br-md bg-brand px-3.5 py-2.5 text-[14.5px] leading-snug text-white">{m.body}</p>
@@ -123,7 +126,7 @@ export function ChatPanel({ info, messages, loadError, onRetryLoad, onSend, onCl
             : <Bubble key={m.id} side="left" who={grouped ? null : who(m)} at={time(m.createdAt)} tight={Boolean(grouped)}>{m.body}</Bubble>;
       })}
       {info?.typing && <p role="status" className="mt-4 inline-flex items-center gap-2 rounded-[18px] rounded-bl-md bg-white px-3.5 py-2.5 text-[13.5px] text-slate-500 shadow-sm">
-        <span className="inline-flex gap-1" aria-hidden="true">{[0, 150, 300].map((d) => <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${d}ms` }} />)}</span>Waydidi Assistant is typing…</p>}
+        <span className="inline-flex gap-1" aria-hidden="true">{[0, 150, 300].map((d) => <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${d}ms` }} />)}</span>Waydidi is typing…</p>}
     </div>
     </>}
     {newBelow && <button type="button" onClick={() => { list.current!.scrollTop = list.current!.scrollHeight; setNewBelow(false); }} className="absolute bottom-[86px] left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1 rounded-full bg-night px-3 py-1.5 text-[12.5px] font-semibold text-white shadow-lg"><ArrowDown size={14} />New message</button>}
@@ -159,8 +162,8 @@ function Bubble({ side, who, at, tight, children }: { side: "left"; who: string 
 }
 
 const LABEL = ["", "Very poor", "Poor", "Okay", "Good", "Excellent"];
-// The assistant already carries the brand in its name; people are shown as "Name — Waydidi".
-const who = (m: ChatMsg) => (m.bot && m.name ? m.name : `${m.name ?? "Waydidi team"} — Waydidi`);
+// Automated Waydidi replies always display "Waydidi"; human staff show "Name — Waydidi".
+const who = (m: ChatMsg) => (m.bot ? "Waydidi" : `${m.name ?? "Waydidi team"} — Waydidi`);
 const event = (name: string) => fetch("/api/chat/review", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "event", event: name }) }).catch(() => undefined);
 
 /** Waydidi's own support rating. It is never sent to Google; the Google link is a separate, optional step for everyone. */
@@ -232,7 +235,7 @@ function StartForm({ question, setQuestion, email, setEmail, topic, setTopic, bu
   const [why, setWhy] = useState(false);
   const ready = question.trim().length > 0 && /^\S+@\S+\.\S+$/.test(email.trim());
   return <form onSubmit={(e) => { e.preventDefault(); if (ready) onStart(); }} className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-[#F7F8FA] px-4 pb-[max(14px,env(safe-area-inset-bottom))] pt-4">
-    <label htmlFor="ask-waydidi-input" className="text-[15px] font-bold">How can we help with your Thailand journey?</label>
+    <label htmlFor="ask-waydidi-input" className="text-[15px] font-bold">Tell us about your Thailand journey</label>
     <textarea id="ask-waydidi-input" required rows={4} maxLength={2000} value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="e.g. A car from Suvarnabhumi Airport to Pattaya tomorrow for 3 people"
       className="mt-2 w-full resize-none rounded-2xl border border-slate-200 bg-white p-3 text-[15px] outline-none focus:border-brand" />
     <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="Quick topics">
@@ -261,7 +264,7 @@ function StartForm({ question, setQuestion, email, setEmail, topic, setTopic, bu
   </form>;
 }
 
-/** "(Paid)" in Waydidi Assistant's messages shows in green. */
+/** "(Paid)" in Waydidi's messages shows in green. */
 function highlightPaid(text: string) {
   const parts = text.split(/(\(Paid\))/);
   return parts.length === 1 ? text : parts.map((p, i) => p === "(Paid)" ? <span key={i} className="font-semibold text-line-green">(Paid)</span> : p);
