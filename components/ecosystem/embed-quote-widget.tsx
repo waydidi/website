@@ -6,20 +6,130 @@ import {
   WIDGET_HUBS,
   WIDGET_VEHICLES,
   buildBookingHandoffUrl,
+  normalizeWidgetLang,
   normalizeWidgetTheme,
   priceForVehicle,
   resolveOriginHub,
   routesForOrigin,
   sanitizePartnerSlug,
   sanitizeWidgetText,
+  type WidgetLang,
+  type WidgetRouteEstimate,
   type WidgetTheme,
   type WidgetVehicleTier,
 } from "@/components/ecosystem/widget-config";
+
+type LiveQuoteRoute = WidgetRouteEstimate & { source?: "live" | "estimate" };
+
+type LiveQuotePricesResponse = {
+  ok?: boolean;
+  originId?: string;
+  currency?: string;
+  liveCount?: number;
+  routes?: LiveQuoteRoute[];
+};
+
+type WidgetCopy = {
+  eyebrow: string;
+  heading: string;
+  partnerPrefix: string;
+  fixedFareBadge: string;
+  pickupLabel: string;
+  dropoffLabel: string;
+  dateLabel: string;
+  passengersLabel: string;
+  guestSingular: string;
+  guestPlural: string;
+  vehicleNames: Record<WidgetVehicleTier["id"], string>;
+  liveFixedFare: string;
+  estimatedFare: string;
+  minDrive: (mins: number) => string;
+  freeWait: string;
+  cta: string;
+  trustLine: string;
+  poweredBy: string;
+};
+
+const COPY: Record<WidgetLang, WidgetCopy> = {
+  en: {
+    eyebrow: "Private Thailand Transfer",
+    heading: "Instant Airport & Resort Quote",
+    partnerPrefix: "Partner",
+    fixedFareBadge: "Fixed fare",
+    pickupLabel: "Pickup airport or hub",
+    dropoffLabel: "Drop-off destination",
+    dateLabel: "Pickup date",
+    passengersLabel: "Passengers",
+    guestSingular: "guest",
+    guestPlural: "guests",
+    vehicleNames: {
+      economy_sedan: "Private Sedan",
+      comfort_suv: "Family SUV",
+      premium_minivan: "VIP Minivan",
+    },
+    liveFixedFare: "Live fixed fare",
+    estimatedFare: "Estimated fare",
+    minDrive: (m) => `~${m} min drive`,
+    freeWait: "60 min free airport wait",
+    cta: "Book private transfer on Waydidi",
+    trustLine: "Flight tracking & Meet & Greet included",
+    poweredBy: "Powered by Waydidi",
+  },
+  th: {
+    eyebrow: "รถรับส่งส่วนตัวในไทย",
+    heading: "เช็กราคาค่ารถสนามบินและรีสอร์ตทันที",
+    partnerPrefix: "พาร์ตเนอร์",
+    fixedFareBadge: "ราคาเหมาจ่าย",
+    pickupLabel: "สนามบินหรือจุดรับ",
+    dropoffLabel: "ปลายทางที่ต้องการไป",
+    dateLabel: "วันที่เดินทาง",
+    passengersLabel: "จำนวนผู้โดยสาร",
+    guestSingular: "ท่าน",
+    guestPlural: "ท่าน",
+    vehicleNames: {
+      economy_sedan: "รถเก๋งส่วนตัว",
+      comfort_suv: "รถ SUV ครอบครัว",
+      premium_minivan: "รถตู้ VIP",
+    },
+    liveFixedFare: "ราคาคงที่ล่าสุด",
+    estimatedFare: "ราคาประมาณการ",
+    minDrive: (m) => `เดินทาง ~${m} นาที`,
+    freeWait: "รอรับที่สนามบินฟรี 60 นาที",
+    cta: "จองรถส่วนตัวกับ Waydidi",
+    trustLine: "ติดตามไฟลต์บินและป้ายต้อนรับฟรี",
+    poweredBy: "ให้บริการโดย Waydidi",
+  },
+  zh: {
+    eyebrow: "泰国私人专车接送",
+    heading: "机场与度假村专车即时报价",
+    partnerPrefix: "合作伙伴",
+    fixedFareBadge: "一口价",
+    pickupLabel: "接机机场或出发地",
+    dropoffLabel: "送达目的地",
+    dateLabel: "接送日期",
+    passengersLabel: "乘客人数",
+    guestSingular: "位乘客",
+    guestPlural: "位乘客",
+    vehicleNames: {
+      economy_sedan: "私家轿车",
+      comfort_suv: "家庭 SUV",
+      premium_minivan: "VIP 商务车",
+    },
+    liveFixedFare: "实时一口价",
+    estimatedFare: "参考报价",
+    minDrive: (m) => `约 ${m} 分钟车程`,
+    freeWait: "机场免费等待 60 分钟",
+    cta: "前往 Waydidi 预订专车",
+    trustLine: "含航班实时追踪与举牌接机",
+    poweredBy: "由 Waydidi 提供支持",
+  },
+};
 
 type EmbedQuoteWidgetProps = {
   partner?: string;
   origin?: string;
   theme?: WidgetTheme | string;
+  lang?: WidgetLang | string;
   standalone?: boolean;
   defaultDate?: string;
   siteUrl?: string;
@@ -29,34 +139,81 @@ export function EmbedQuoteWidget({
   partner,
   origin,
   theme = "light",
+  lang = "en",
   standalone = false,
   defaultDate = "",
   siteUrl = "https://waydidi.com",
 }: EmbedQuoteWidgetProps) {
   const safeTheme = normalizeWidgetTheme(theme);
+  const safeLang = normalizeWidgetLang(lang);
+  const copy = COPY[safeLang];
   const safePartner = sanitizePartnerSlug(partner);
   const cleanOrigin = sanitizeWidgetText(origin, 120);
   const initialHub = resolveOriginHub(cleanOrigin || "bkk");
 
   const [selectedOriginId, setSelectedOriginId] = useState<string>(initialHub.id);
   const [originLabel, setOriginLabel] = useState<string>(cleanOrigin || initialHub.label);
-  const routes = routesForOrigin(selectedOriginId);
-  const [destination, setDestination] = useState<string>(routes[0]?.destinationLabel ?? "Central Bangkok Hotel");
+  const initialRoutes = routesForOrigin(selectedOriginId);
+  const [destination, setDestination] = useState<string>(
+    initialRoutes[0]?.destinationLabel ?? "Central Bangkok Hotel",
+  );
   const [pickupDate, setPickupDate] = useState<string>(defaultDate);
   const [passengers, setPassengers] = useState<number>(2);
   const [vehicleId, setVehicleId] = useState<WidgetVehicleTier["id"]>("economy_sedan");
+  const [liveByOrigin, setLiveByOrigin] = useState<Record<string, LiveQuoteRoute[]>>({});
 
   // Keep live builder preview synchronized when parent props change.
   const propHub = resolveOriginHub(cleanOrigin || "bkk");
   const effectiveOriginId = standalone ? selectedOriginId : propHub.id;
-  const effectiveRoutes = routesForOrigin(effectiveOriginId);
+  const staticRoutes: LiveQuoteRoute[] = routesForOrigin(effectiveOriginId).map((r) => ({
+    ...r,
+    source: "estimate" as const,
+  }));
+
+  // Fetch live D1 fares whenever effectiveOriginId changes (abort-safe, zero layout shift fallback).
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/embed/quote-prices?origin=${encodeURIComponent(effectiveOriginId)}`, {
+      cache: "no-store",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? (res.json() as Promise<LiveQuotePricesResponse>) : null))
+      .then((data) => {
+        if (controller.signal.aborted || !data?.ok || !Array.isArray(data.routes) || data.routes.length === 0) {
+          return;
+        }
+        const key = data.originId || effectiveOriginId;
+        setLiveByOrigin((prev) => ({
+          ...prev,
+          [key]: data.routes!,
+        }));
+      })
+      .catch(() => undefined);
+
+    return () => controller.abort();
+  }, [effectiveOriginId]);
+
+  const liveRoutes = liveByOrigin[effectiveOriginId];
+  const effectiveRoutes: LiveQuoteRoute[] =
+    liveRoutes && liveRoutes.length > 0
+      ? staticRoutes.map((base) => {
+          const hit = liveRoutes.find((lr) => lr.destinationLabel === base.destinationLabel);
+          return hit ? { ...base, ...hit } : base;
+        })
+      : staticRoutes;
+
   const effectiveOriginLabel = standalone ? originLabel : cleanOrigin || propHub.label;
 
   const matchedRoute =
     effectiveRoutes.find((r) => r.destinationLabel === destination) ?? effectiveRoutes[0];
+  const isLiveFare = matchedRoute?.source === "live";
 
   const effectiveVehicleId: WidgetVehicleTier["id"] =
-    passengers > 4 ? "premium_minivan" : passengers > 2 && vehicleId === "economy_sedan" ? "comfort_suv" : vehicleId;
+    passengers > 4
+      ? "premium_minivan"
+      : passengers > 2 && vehicleId === "economy_sedan"
+        ? "comfort_suv"
+        : vehicleId;
 
   const estimatedThb = matchedRoute ? priceForVehicle(matchedRoute, effectiveVehicleId) : 1250;
 
@@ -109,20 +266,20 @@ export function EmbedQuoteWidget({
 
   const cardContent = (
     <section
-      aria-label="Private transfer instant quote"
+      aria-label={copy.heading}
       data-widget-theme={safeTheme}
+      data-widget-lang={safeLang}
       data-widget-partner={safePartner || "direct"}
+      data-widget-fare-source={isLiveFare ? "live" : "estimate"}
       className={`mx-auto w-full max-w-[520px] rounded-[20px] border p-4 shadow-[0_12px_32px_rgba(15,23,42,0.12)] sm:p-5 ${surfaceCls}`}
     >
       {/* Compact Header */}
       <div className="flex items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className={`text-[11px] font-bold uppercase tracking-[0.08em] ${isDark ? "text-brand" : "text-brand-deep"}`}>
-            Private Thailand Transfer
+            {copy.eyebrow}
           </p>
-          <h1 className="mt-0.5 text-[18px] font-bold leading-tight tracking-[-.02em]">
-            Instant Airport &amp; Resort Quote
-          </h1>
+          <h1 className="mt-0.5 text-[18px] font-bold leading-tight tracking-[-.02em]">{copy.heading}</h1>
         </div>
         {safePartner ? (
           <span
@@ -130,7 +287,7 @@ export function EmbedQuoteWidget({
               isDark ? "bg-brand/20 text-[#FFB55A]" : "bg-brand-soft text-brand-deep"
             }`}
           >
-            Partner · {safePartner}
+            {copy.partnerPrefix} · {safePartner}
           </span>
         ) : (
           <span
@@ -138,7 +295,7 @@ export function EmbedQuoteWidget({
               isDark ? "bg-white/10 text-white/80" : "bg-[#F3F4F6] text-[#4B5563]"
             }`}
           >
-            Fixed fare
+            {copy.fixedFareBadge}
           </span>
         )}
       </div>
@@ -148,7 +305,7 @@ export function EmbedQuoteWidget({
         <label className="grid gap-1 text-[12px] font-semibold">
           <span className={`inline-flex items-center gap-1.5 ${mutedTextCls}`}>
             <MapPin size={13} className="text-brand" aria-hidden="true" />
-            Pickup airport or hub
+            {copy.pickupLabel}
           </span>
           {standalone ? (
             <select
@@ -172,7 +329,7 @@ export function EmbedQuoteWidget({
         <label className="grid gap-1 text-[12px] font-semibold">
           <span className={`inline-flex items-center gap-1.5 ${mutedTextCls}`}>
             <CarFront size={13} className="text-brand" aria-hidden="true" />
-            Drop-off destination
+            {copy.dropoffLabel}
           </span>
           <select
             value={matchedRoute?.destinationLabel ?? destination}
@@ -191,7 +348,7 @@ export function EmbedQuoteWidget({
           <label className="grid gap-1 text-[12px] font-semibold">
             <span className={`inline-flex items-center gap-1.5 ${mutedTextCls}`}>
               <CalendarDays size={13} className="text-brand" aria-hidden="true" />
-              Pickup date
+              {copy.dateLabel}
             </span>
             <input
               type="date"
@@ -204,7 +361,7 @@ export function EmbedQuoteWidget({
           <label className="grid gap-1 text-[12px] font-semibold">
             <span className={`inline-flex items-center gap-1.5 ${mutedTextCls}`}>
               <Users size={13} className="text-brand" aria-hidden="true" />
-              Passengers
+              {copy.passengersLabel}
             </span>
             <select
               value={passengers}
@@ -213,7 +370,7 @@ export function EmbedQuoteWidget({
             >
               {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
                 <option key={n} value={n}>
-                  {n} {n === 1 ? "guest" : "guests"}
+                  {n} {n === 1 ? copy.guestSingular : copy.guestPlural}
                 </option>
               ))}
             </select>
@@ -241,14 +398,18 @@ export function EmbedQuoteWidget({
                     : "border-[#E5E9F0] bg-[#F8FAFC] hover:border-[#CBD5E1]"
               } ${disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"}`}
             >
-              <span className="text-[12px] font-bold leading-tight">{v.label}</span>
+              <span className="text-[12px] font-bold leading-tight">{copy.vehicleNames[v.id]}</span>
               <span className={`mt-0.5 inline-flex items-center gap-1.5 text-[10.5px] ${mutedTextCls}`}>
                 <Users size={10} aria-hidden="true" />
                 {v.seats}
                 <Luggage size={10} aria-hidden="true" />
                 {v.bags}
               </span>
-              <span className={`mt-1.5 text-[13.5px] font-extrabold ${isDark ? "text-[#FFB55A]" : "text-brand-deep"}`}>
+              <span
+                className={`mt-1.5 text-[13.5px] font-extrabold tabular-nums ${
+                  isDark ? "text-[#FFB55A]" : "text-brand-deep"
+                }`}
+              >
                 ฿{fare.toLocaleString("en-US")}
               </span>
             </button>
@@ -256,11 +417,25 @@ export function EmbedQuoteWidget({
         })}
       </div>
 
-      {/* Indicative Price Strip + Book CTA */}
+      {/* Indicative / Live Price Strip + Book CTA */}
       <div className={`mt-3.5 flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 ${subCardCls}`}>
         <div>
-          <p className={`text-[11px] font-semibold ${mutedTextCls}`}>Estimated fixed fare</p>
-          <p className="text-[22px] font-extrabold leading-tight tracking-[-.02em]">
+          {isLiveFare ? (
+            <span
+              data-widget-live-badge="true"
+              className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                isDark
+                  ? "border border-emerald-400/35 bg-emerald-500/20 text-emerald-200"
+                  : "border border-emerald-200 bg-emerald-50 text-emerald-700"
+              }`}
+            >
+              <span className="inline-block size-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+              {copy.liveFixedFare}
+            </span>
+          ) : (
+            <p className={`text-[11px] font-semibold ${mutedTextCls}`}>{copy.estimatedFare}</p>
+          )}
+          <p className="mt-0.5 text-[22px] font-extrabold leading-tight tracking-[-.02em] tabular-nums">
             ฿{estimatedThb.toLocaleString("en-US")}
             <span className={`ml-1 text-[11.5px] font-medium ${mutedTextCls}`}>THB</span>
           </p>
@@ -268,9 +443,9 @@ export function EmbedQuoteWidget({
         <div className={`text-right text-[11px] leading-4 ${mutedTextCls}`}>
           <p className="inline-flex items-center gap-1 font-semibold">
             <Clock3 size={11} className="text-brand" aria-hidden="true" />
-            ~{matchedRoute?.durationMinutes ?? 45} min drive
+            {copy.minDrive(matchedRoute?.durationMinutes ?? 45)}
           </p>
-          <p>60 min free airport wait</p>
+          <p>{copy.freeWait}</p>
         </div>
       </div>
 
@@ -280,7 +455,7 @@ export function EmbedQuoteWidget({
         rel="noopener noreferrer"
         className="mt-3.5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-brand px-5 text-[14.5px] font-bold text-ink shadow-[0_6px_18px_rgba(255,138,5,0.28)] transition hover:bg-brand-hover"
       >
-        Book private transfer on Waydidi
+        {copy.cta}
         <ArrowUpRight size={17} aria-hidden="true" />
       </a>
 
@@ -288,9 +463,9 @@ export function EmbedQuoteWidget({
       <div className={`mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px] ${mutedTextCls}`}>
         <span className="inline-flex items-center gap-1">
           <ShieldCheck size={13} className="text-emerald-600" aria-hidden="true" />
-          Flight tracking &amp; Meet &amp; Greet included
+          {copy.trustLine}
         </span>
-        <span className="font-semibold">Powered by Waydidi</span>
+        <span className="font-semibold">{copy.poweredBy}</span>
       </div>
     </section>
   );

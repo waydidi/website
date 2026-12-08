@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { TIERS, affiliateForDashboard, kitPrices, partnerDashboard } from "@/lib/affiliates";
+import { AnalyticsPanel } from "@/components/partner/analytics-panel";
 import { ContentKit } from "@/components/partner/content-kit";
 import { PayoutProfileCard } from "@/components/partner/payout-profile-card";
 import { CopyRow, LinkBuilder, PartnerQr } from "@/components/partner/tools";
@@ -57,6 +58,9 @@ export default async function PartnerDashboard({
   const meetsThreshold = d.meetsThreshold ?? readyToPay >= minPayoutThb;
   const thresholdProgress = minPayoutThb > 0 ? Math.min(100, Math.round((readyToPay / minPayoutThb) * 100)) : 100;
   const subIds = Array.isArray(d.subIds) ? d.subIds : [];
+  const autoApplyDiscount = Boolean(
+    (a as { auto_apply_discount?: number | boolean }).auto_apply_discount,
+  );
 
   const TIER_ROWS = TIERS.map((t) => [
     t.name,
@@ -206,8 +210,25 @@ export default async function PartnerDashboard({
           </div>
         </section>
 
+        {/* Performance Analytics Funnel & Monthly CSV Statement */}
+        <AnalyticsPanel
+          analyticsEndpoint={`/api/partner/${a.id}/${key}/analytics`}
+          statementEndpoint={`/api/partner/${a.id}/${key}/statement`}
+          theme="light"
+        />
+
         <section className={card}>
-          <h2 className="text-[18px] font-bold">Your link and code</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-[18px] font-bold">Your link and code</h2>
+            {autoApplyDiscount && (
+              <span
+                data-auto-discount-badge="true"
+                className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[12px] font-bold text-emerald-700"
+              >
+                Auto-discount active
+              </span>
+            )}
+          </div>
           <p className="mt-1 text-[14px] text-slate-600">
             You earn <b>{d.rate}%</b>
             {tierBonus > 0 ? ` (base ${a.commission_percent}% + ${tierBonus}% tier bonus)` : ""} of
@@ -215,6 +236,16 @@ export default async function PartnerDashboard({
             <b>{a.discount_percent}% off</b>.
           </p>
           <div className="mt-3 grid gap-2">
+            <CopyRow
+              label=""
+              value={`https://waydidi.com/go/${a.slug}`}
+              shown={
+                <>
+                  <span className="text-slate-500">Short link · waydidi.com/go/</span>
+                  <b className="text-brand-darker">{a.slug}</b>
+                </>
+              }
+            />
             <CopyRow
               label=""
               value={`https://waydidi.com/?ref=${a.slug}`}

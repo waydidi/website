@@ -91,6 +91,7 @@ export function PartnerToolsPanel({ initialPartner }: { initialPartner: PartnerM
   }, [initialPartner.businessName, initialPartner.referralCode]);
 
   const refUrl = `https://waydidi.com/?ref=${refSlug}`;
+  const shortRefUrl = `https://waydidi.com/go/${refSlug}`;
   const iframeSnippet = buildEmbedIframeSnippet({ partner: refSlug, theme: widgetTheme });
   const card =
     "min-w-0 rounded-card border border-[var(--ph-border)] bg-[var(--ph-surface)] p-5 shadow-[var(--ph-shadow)] sm:p-6";
@@ -132,6 +133,17 @@ export function PartnerToolsPanel({ initialPartner }: { initialPartner: PartnerM
         </p>
 
         <div className="mt-4 grid gap-2.5">
+          <CopyRow
+            label=""
+            value={shortRefUrl}
+            theme="partner-hub"
+            shown={
+              <>
+                <span className="text-[var(--ph-text-muted)]">Short link · waydidi.com/go/</span>
+                <b className="text-[var(--ph-nav-active-text)]">{refSlug}</b>
+              </>
+            }
+          />
           <CopyRow
             label=""
             value={refUrl}
@@ -295,11 +307,16 @@ export function PartnerToolsPanel({ initialPartner }: { initialPartner: PartnerM
           <h2 className="text-[17px] font-bold text-[var(--ph-text)]">Content kit (EN / TH / ZH)</h2>
         </div>
         <p className="mb-4 mt-1 text-[13.5px] text-[var(--ph-text-muted)]">
-          Downloadable route photos and ready-made guest captions with your promo code and tracked link filled in.
+          Downloadable mobile JPEG photos, 9:16 Instagram/TikTok Story QR cards, and ready-made guest captions with
+          your promo code and tracked link filled in.
         </p>
-        <div className="rounded-2xl bg-white p-4 text-plum">
-          <ContentKit slug={refSlug} code={referralCode} discount={discountPercent} prices={kitPrices} />
-        </div>
+        <ContentKit
+          slug={refSlug}
+          code={referralCode}
+          discount={discountPercent}
+          prices={kitPrices}
+          theme="partner-hub"
+        />
       </section>
     </div>
   );

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { EmbedQuoteWidget } from "@/components/ecosystem/embed-quote-widget";
 import {
+  normalizeWidgetLang,
   normalizeWidgetTheme,
   sanitizePartnerSlug,
   sanitizeWidgetText,
@@ -24,18 +25,20 @@ function defaultPickupDateBangkok(): string {
 export default async function EmbedQuotePage({
   searchParams,
 }: {
-  searchParams: Promise<{ partner?: string; origin?: string; theme?: string }>;
+  searchParams: Promise<{ partner?: string; origin?: string; theme?: string; lang?: string }>;
 }) {
   const params = await searchParams;
   const partner = sanitizePartnerSlug(params.partner);
   const origin = sanitizeWidgetText(params.origin, 120);
   const theme = normalizeWidgetTheme(params.theme);
+  const lang = normalizeWidgetLang(params.lang);
 
   return (
     <EmbedQuoteWidget
       partner={partner}
       origin={origin}
       theme={theme}
+      lang={lang}
       standalone
       defaultDate={defaultPickupDateBangkok()}
       siteUrl={SITE_URL}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, Copy, KeyRound, Plus, X } from "lucide-react";
+import { Building2, Check, ChevronDown, ChevronUp, Copy, KeyRound, Plus, Send, Webhook, X } from "lucide-react";
 import { Modal, ModalClose, ModalTitle } from "@/components/ui/modal";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { PartnerQr } from "@/components/partner/tools";
@@ -47,6 +47,22 @@ type Row = {
   minPayoutThb?: number;
   meetsThreshold?: boolean;
   payoutSummary?: PayoutSummary | null;
+  autoApplyDiscount?: boolean;
+  postbackUrl?: string | null;
+  hasPostbackSecret?: boolean;
+  postbackSecretLast4?: string | null;
+};
+
+type PostbackDelivery = {
+  id: string;
+  event: string;
+  bookingReference: string | null;
+  url: string;
+  statusCode: number | null;
+  ok: boolean;
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
 };
 
 type Payout = {
@@ -95,6 +111,7 @@ type HubPartner = {
   passwordUpdatedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  autoApplyDiscount?: boolean;
 };
 
 type PayoutTarget = {
@@ -152,6 +169,13 @@ const EMPTY = {
   discountPercent: "5",
   status: "active",
   notes: "",
+  autoApplyDiscount: false,
+  postbackUrl: "",
+  postbackSecret: "",
+  hasPostbackSecret: false,
+  postbackSecretLast4: "",
+  clearPostbackSecret: false,
+  savedPostbackUrl: "",
 };
 const box = "rounded-2xl border border-slate-200 bg-white";
 
@@ -218,8 +242,16 @@ export function AdminAffiliates() {
   const [hubUsername, setHubUsername] = useState("");
   const [hubPassword, setHubPassword] = useState("");
   const [hubStatus, setHubStatus] = useState<HubPartnerStatus>("approved");
+  const [hubAutoApplyDiscount, setHubAutoApplyDiscount] = useState(false);
   const [hubModalBusy, setHubModalBusy] = useState(false);
   const [hubModalError, setHubModalError] = useState("");
+
+  // S2S Postback test ping & delivery logs state
+  const [pingBusy, setPingBusy] = useState(false);
+  const [pingResult, setPingResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [deliveriesOpen, setDeliveriesOpen] = useState(false);
+  const [deliveriesLoading, setDeliveriesLoading] = useState(false);
+  const [deliveries, setDeliveries] = useState<PostbackDelivery[] | null>(null);
 
   useEffect(() => {
     void fetch("/api/admin/affiliates?kit=1", { cache: "no-store" })
@@ -372,15 +404,42 @@ export function AdminAffiliates() {
     a.click();
   }
 
+  function openPartnerForm(next: typeof EMPTY) {
+    setForm(next);
+    setError("");
+    setPingResult(null);
+    setDeliveriesOpen(false);
+    setDeliveries(null);
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
     if (!form) return;
     setBusy(true);
     setError("");
+    const payload: Record<string, unknown> = {
+      id: form.id,
+      name: form.name,
+      slug: form.slug,
+      code: form.code,
+      email: form.email,
+      phone: form.phone,
+      kind: form.kind,
+      commissionPercent: form.commissionPercent,
+      discountPercent: form.discountPercent,
+      status: form.status,
+      notes: form.notes,
+      autoApplyDiscount: form.autoApplyDiscount,
+      postbackUrl: form.postbackUrl.trim(),
+      clearPostbackSecret: form.clearPostbackSecret,
+    };
+    if (form.postbackSecret.trim()) {
+      payload.postbackSecret = form.postbackSecret.trim();
+    }
     const r = await fetch("/api/admin/affiliates", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
+      body: JSON.stringify(payload),
     });
     const d = (await r.json().catch(() => ({}))) as { error?: string };
     setBusy(false);
@@ -390,6 +449,63 @@ export function AdminAffiliates() {
     }
     setForm(null);
     void load();
+  }
+
+  async function loadDeliveries(id: string) {
+    setDeliveriesLoading(true);
+    try {
+      const r = await fetch(`/api/admin/affiliates?deliveries=${encodeURIComponent(id)}`, {
+        cache: "no-store",
+      });
+      const d = (await r.json().catch(() => ({}))) as { deliveries?: PostbackDelivery[] };
+      setDeliveries(r.ok && Array.isArray(d.deliveries) ? d.deliveries : []);
+    } catch {
+      setDeliveries([]);
+    } finally {
+      setDeliveriesLoading(false);
+    }
+  }
+
+  async function toggleDeliveries(id: string) {
+    if (deliveriesOpen) {
+      setDeliveriesOpen(false);
+      return;
+    }
+    setDeliveriesOpen(true);
+    await loadDeliveries(id);
+  }
+
+  async function sendTestPing(id: string) {
+    if (pingBusy) return;
+    setPingBusy(true);
+    setPingResult(null);
+    try {
+      const r = await fetch("/api/admin/affiliates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "test-postback", id }),
+      });
+      const d = (await r.json().catch(() => ({}))) as {
+        ok?: boolean;
+        statusCode?: number | null;
+        durationMs?: number;
+        error?: string;
+      };
+      if (r.ok && d.ok) {
+        const ms = typeof d.durationMs === "number" ? ` · ${d.durationMs}ms` : "";
+        setPingResult({ ok: true, text: `HTTP ${d.statusCode ?? 200}${ms}` });
+      } else {
+        const statusPart = d.statusCode ? `HTTP ${d.statusCode} · ` : "";
+        setPingResult({ ok: false, text: `${statusPart}${d.error ?? "Test ping failed"}` });
+      }
+      if (deliveriesOpen) {
+        await loadDeliveries(id);
+      }
+    } catch {
+      setPingResult({ ok: false, text: "Network error sending test ping." });
+    } finally {
+      setPingBusy(false);
+    }
   }
 
   async function showBookings(id: string) {
@@ -470,6 +586,7 @@ export function AdminAffiliates() {
         ? partner.status
         : "pending";
     setHubStatus(safeStatus);
+    setHubAutoApplyDiscount(Boolean(partner.autoApplyDiscount));
     setHubModalError("");
   }
 
@@ -493,6 +610,7 @@ export function AdminAffiliates() {
       username?: string | null;
       password?: string;
       status?: HubPartnerStatus;
+      autoApplyDiscount?: boolean;
     } = { partnerId: hubLoginTarget.id };
 
     if (cleanUsername && cleanUsername !== (hubLoginTarget.username ?? "")) {
@@ -504,9 +622,17 @@ export function AdminAffiliates() {
     if (hubStatus !== hubLoginTarget.status) {
       payload.status = hubStatus;
     }
+    if (hubAutoApplyDiscount !== Boolean(hubLoginTarget.autoApplyDiscount)) {
+      payload.autoApplyDiscount = hubAutoApplyDiscount;
+    }
 
-    if (payload.username === undefined && payload.password === undefined && payload.status === undefined) {
-      setHubModalError("Enter a Partner ID, a new password, or change the account status.");
+    if (
+      payload.username === undefined &&
+      payload.password === undefined &&
+      payload.status === undefined &&
+      payload.autoApplyDiscount === undefined
+    ) {
+      setHubModalError("Enter a Partner ID, a new password, or change the account status or auto-discount setting.");
       return;
     }
 
@@ -633,7 +759,8 @@ export function AdminAffiliates() {
                   <button
                     type="button"
                     onClick={() => {
-                      setForm({
+                      openPartnerForm({
+                        ...EMPTY,
                         id: a.id,
                         name: a.name,
                         slug: a.slug,
@@ -645,8 +772,12 @@ export function AdminAffiliates() {
                         discountPercent: String(a.discount_percent),
                         status: "applied",
                         notes: a.notes ?? "",
+                        autoApplyDiscount: Boolean(a.autoApplyDiscount),
+                        postbackUrl: a.postbackUrl ?? "",
+                        savedPostbackUrl: a.postbackUrl ?? "",
+                        hasPostbackSecret: Boolean(a.hasPostbackSecret),
+                        postbackSecretLast4: a.postbackSecretLast4 ?? "",
                       });
-                      setError("");
                     }}
                     className="rounded-lg px-3 py-1.5 font-semibold text-slate-600 hover:bg-slate-100"
                   >
@@ -671,10 +802,7 @@ export function AdminAffiliates() {
           <h2 className="text-[15px] font-bold">Affiliate partners</h2>
           <button
             type="button"
-            onClick={() => {
-              setForm({ ...EMPTY });
-              setError("");
-            }}
+            onClick={() => openPartnerForm({ ...EMPTY })}
             className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand px-4 text-[13.5px] font-bold text-ink transition hover:bg-brand-hover"
           >
             <Plus size={16} />
@@ -709,11 +837,28 @@ export function AdminAffiliates() {
                   <Fragment key={a.id}>
                     <tr className="align-middle">
                       <td className="px-4 py-3">
-                        <p className="font-semibold">
-                          {a.name}
+                        <p className="flex flex-wrap items-center gap-1.5 font-semibold">
+                          <span>{a.name}</span>
                           {a.status === "paused" && (
-                            <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
                               Paused
+                            </span>
+                          )}
+                          {a.autoApplyDiscount && (
+                            <span
+                              data-partner-auto-discount-pill="true"
+                              className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700"
+                            >
+                              Auto-discount
+                            </span>
+                          )}
+                          {Boolean(a.postbackUrl) && (
+                            <span
+                              data-partner-webhook-pill="true"
+                              className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700"
+                            >
+                              <Webhook size={11} aria-hidden="true" />
+                              Webhook
                             </span>
                           )}
                         </p>
@@ -783,7 +928,8 @@ export function AdminAffiliates() {
                         <button
                           type="button"
                           onClick={() => {
-                            setForm({
+                            openPartnerForm({
+                              ...EMPTY,
                               id: a.id,
                               name: a.name,
                               slug: a.slug,
@@ -795,8 +941,12 @@ export function AdminAffiliates() {
                               discountPercent: String(a.discount_percent),
                               status: a.status,
                               notes: a.notes ?? "",
+                              autoApplyDiscount: Boolean(a.autoApplyDiscount),
+                              postbackUrl: a.postbackUrl ?? "",
+                              savedPostbackUrl: a.postbackUrl ?? "",
+                              hasPostbackSecret: Boolean(a.hasPostbackSecret),
+                              postbackSecretLast4: a.postbackSecretLast4 ?? "",
                             });
-                            setError("");
                           }}
                           className="rounded-lg px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100"
                         >
@@ -945,11 +1095,16 @@ export function AdminAffiliates() {
                   return (
                     <tr key={p.id} className="align-middle">
                       <td className="px-4 py-3">
-                        <p className="font-semibold text-ink">
-                          {p.businessName}{" "}
-                          <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-600">
+                        <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                          <span>{p.businessName}</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-600">
                             {p.category}
                           </span>
+                          {p.autoApplyDiscount && (
+                            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                              Auto-discount
+                            </span>
+                          )}
                         </p>
                         <p className="text-[12px] text-slate-500">
                           {p.contactName} · {p.email}
@@ -1441,6 +1596,25 @@ export function AdminAffiliates() {
                   <option value="declined">Declined</option>
                 </select>
               </label>
+
+              <label
+                data-hub-auto-discount-toggle="true"
+                className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[13px] font-semibold text-ink"
+              >
+                <input
+                  type="checkbox"
+                  checked={hubAutoApplyDiscount}
+                  onChange={(e) => setHubAutoApplyDiscount(e.target.checked)}
+                  className="mt-0.5 size-4 shrink-0 accent-brand"
+                />
+                <span>
+                  Auto-apply discount on <code className="font-mono">?ref=</code> link
+                  <span className="mt-0.5 block text-[11.5px] font-normal text-slate-600">
+                    Guests clicking this partner&apos;s referral link get their discount automatically at checkout (never
+                    stacks with explicit promo codes).
+                  </span>
+                </span>
+              </label>
             </div>
 
             {hubModalError && (
@@ -1600,6 +1774,180 @@ export function AdminAffiliates() {
                   </select>
                 </label>
               )}
+              <label
+                data-affiliate-auto-discount-toggle="true"
+                className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[13px] font-semibold text-ink sm:col-span-2"
+              >
+                <input
+                  type="checkbox"
+                  checked={form.autoApplyDiscount}
+                  onChange={(e) => setForm({ ...form, autoApplyDiscount: e.target.checked })}
+                  className="mt-0.5 size-4 shrink-0 accent-brand"
+                />
+                <span>
+                  Auto-apply discount on <code className="font-mono">?ref=</code> link
+                  <span className="mt-0.5 block text-[11.5px] font-normal text-slate-600">
+                    Visitors clicking their link receive their customer discount automatically at checkout (never stacks
+                    with explicit promo codes).
+                  </span>
+                </span>
+              </label>
+
+              <div
+                data-affiliate-postback-section="true"
+                className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 sm:col-span-2"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[13px] font-bold text-ink">
+                    <Webhook size={14} className="text-brand-deep" aria-hidden="true" />
+                    S2S Postback Webhook (optional)
+                  </span>
+                  {form.hasPostbackSecret && (
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 font-mono text-[11px] font-bold text-emerald-700">
+                      Secret saved · ••••{form.postbackSecretLast4 || "****"}
+                    </span>
+                  )}
+                </div>
+
+                <label className="grid gap-1 text-[12.5px] font-semibold text-ink">
+                  Postback URL (HTTPS)
+                  <input
+                    type="url"
+                    value={form.postbackUrl}
+                    onChange={(e) => setForm({ ...form, postbackUrl: e.target.value })}
+                    placeholder="https://partner.example.com/webhooks/waydidi"
+                    className={field}
+                  />
+                </label>
+
+                <label className="grid gap-1 text-[12.5px] font-semibold text-ink">
+                  Signing Secret (HMAC-SHA256)
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={form.postbackSecret}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        postbackSecret: e.target.value,
+                        clearPostbackSecret: e.target.value ? false : form.clearPostbackSecret,
+                      })
+                    }
+                    placeholder={
+                      form.hasPostbackSecret
+                        ? "Leave blank to keep saved secret"
+                        : "Optional shared secret for HMAC signature"
+                    }
+                    className={field}
+                  />
+                </label>
+
+                {form.id && form.hasPostbackSecret && (
+                  <label className="flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={form.clearPostbackSecret}
+                      onChange={(e) =>
+                        setForm({
+                          ...form,
+                          clearPostbackSecret: e.target.checked,
+                          postbackSecret: e.target.checked ? "" : form.postbackSecret,
+                        })
+                      }
+                      className="size-3.5 accent-brand"
+                    />
+                    Clear saved signing secret
+                  </label>
+                )}
+
+                {form.id && Boolean(form.savedPostbackUrl) && (
+                  <div className="space-y-2.5 border-t border-slate-200 pt-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={pingBusy}
+                        onClick={() => void sendTestPing(form.id)}
+                        data-postback-test-btn="true"
+                        className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-plum px-3 text-[12.5px] font-semibold text-white transition hover:opacity-90 disabled:opacity-50"
+                      >
+                        <Send size={13} aria-hidden="true" />
+                        {pingBusy ? "Pinging…" : "Send test ping"}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => void toggleDeliveries(form.id)}
+                        data-postback-deliveries-btn="true"
+                        className="inline-flex h-9 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-[12.5px] font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Recent deliveries
+                        {deliveriesOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      </button>
+
+                      {pingResult && (
+                        <span
+                          role="status"
+                          data-postback-ping-result="true"
+                          className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${
+                            pingResult.ok
+                              ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : "border border-red-200 bg-red-50 text-red-700"
+                          }`}
+                        >
+                          {pingResult.text}
+                        </span>
+                      )}
+                    </div>
+
+                    {deliveriesOpen && (
+                      <div
+                        data-postback-deliveries-panel="true"
+                        className="max-h-44 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2.5 text-[12px]"
+                      >
+                        {deliveriesLoading ? (
+                          <p className="text-slate-500">Loading recent deliveries…</p>
+                        ) : !deliveries || deliveries.length === 0 ? (
+                          <p className="text-slate-500">No postback deliveries recorded yet.</p>
+                        ) : (
+                          <ul className="divide-y divide-slate-100">
+                            {deliveries.map((item) => (
+                              <li key={item.id} className="flex flex-wrap items-center justify-between gap-2 py-1.5">
+                                <div className="min-w-0">
+                                  <span className="font-mono font-semibold text-ink">{item.event}</span>
+                                  {item.bookingReference && (
+                                    <span className="ml-1.5 font-mono text-slate-500">{item.bookingReference}</span>
+                                  )}
+                                  {item.error && (
+                                    <span className="block truncate text-[11px] text-red-600">{item.error}</span>
+                                  )}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2 tabular-nums">
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                                      item.ok
+                                        ? "bg-emerald-50 text-emerald-700"
+                                        : "bg-red-50 text-red-700"
+                                    }`}
+                                  >
+                                    {item.statusCode ? `HTTP ${item.statusCode}` : item.ok ? "OK" : "ERR"}
+                                  </span>
+                                  {typeof item.durationMs === "number" && (
+                                    <span className="text-slate-500">{item.durationMs}ms</span>
+                                  )}
+                                  <span className="text-[11px] text-slate-400">
+                                    {item.createdAt.slice(0, 16).replace("T", " ")}
+                                  </span>
+                                </div>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
               <label className="grid gap-1 text-[13px] font-semibold sm:col-span-2">
                 Notes (bank / PromptPay, agreement…)
                 <textarea

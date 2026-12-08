@@ -1,4 +1,5 @@
 export type WidgetTheme = "light" | "dark";
+export type WidgetLang = "en" | "th" | "zh";
 
 export type WidgetHub = {
   id: string;
@@ -83,6 +84,13 @@ export function normalizeWidgetTheme(raw: string | undefined | null): WidgetThem
   return raw?.trim().toLowerCase() === "dark" ? "dark" : "light";
 }
 
+export function normalizeWidgetLang(raw: string | undefined | null): WidgetLang {
+  const lowered = raw?.trim().toLowerCase() ?? "";
+  if (lowered === "th" || lowered.startsWith("th-")) return "th";
+  if (lowered === "zh" || lowered.startsWith("zh-")) return "zh";
+  return "en";
+}
+
 export function resolveOriginHub(originText: string): WidgetHub {
   const lowered = originText.trim().toLowerCase();
   const matched = WIDGET_HUBS.find(
@@ -111,6 +119,7 @@ export function buildEmbedUrl(options: {
   partner?: string;
   origin?: string;
   theme?: WidgetTheme;
+  lang?: WidgetLang;
   baseUrl?: string;
 }): string {
   const base = (options.baseUrl ?? "https://waydidi.com").replace(/\/+$/, "");
@@ -120,6 +129,10 @@ export function buildEmbedUrl(options: {
   const origin = sanitizeWidgetText(options.origin, 100);
   if (origin) params.set("origin", origin);
   params.set("theme", normalizeWidgetTheme(options.theme));
+  if (options.lang) {
+    const safeLang = normalizeWidgetLang(options.lang);
+    if (safeLang !== "en") params.set("lang", safeLang);
+  }
   return `${base}/embed/quote?${params.toString()}`;
 }
 
@@ -135,6 +148,7 @@ export function buildEmbedIframeSnippet(options: {
   partner?: string;
   origin?: string;
   theme?: WidgetTheme;
+  lang?: WidgetLang;
   height?: number;
   baseUrl?: string;
 }): string {
