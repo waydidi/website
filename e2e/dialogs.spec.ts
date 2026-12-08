@@ -45,9 +45,9 @@ test("chat window opens, closes with Esc and returns focus to the chat button", 
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   await closeDevNotice(page);
-  const launcher = page.getByRole("button", { name: "Ask Waydidi" });
+  const launcher = page.getByRole("button", { name: "How can Waydidi help you?" });
   await launcher.click();
-  const chat = page.getByRole("dialog", { name: "Ask Waydidi" });
+  const chat = page.getByRole("dialog", { name: "How can Waydidi help you?" });
   await expect(chat).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(chat).toBeHidden();
@@ -58,5 +58,5 @@ test("no chat button on the sign-in page", async ({ page }) => {
   await page.goto("/account/sign-in");
   await page.waitForLoadState("networkidle");
   await expect(page.getByRole("heading", { name: "Welcome!" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Ask Waydidi" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "How can Waydidi help you?" })).toHaveCount(0);
 });
