@@ -186,7 +186,7 @@ test('LINE: signature check, display name, staff replies pushed to LINE',async()
 });
 test('by default every message uses Haiku 4.5, with no escalation',async()=>{
  const c=scripted(say('Hi, I am Waydidi Assistant!'));await bot.ceeTurn([{sender:'visitor',body:'hello'}],c,{tools});
- assert.equal(c.calls[0].model,'claude-haiku-4-5');assert.ok(!c.calls[0].tools.some((t)=>t.name==='escalate'));assert.match(c.calls[0].system[0].text,/^You are Waydidi Assistant,/);
+ assert.equal(c.calls[0].model,'claude-haiku-4-5');assert.ok(!c.calls[0].tools.some((t)=>t.name==='escalate'));assert.match(c.calls[0].system[0].text,/^You speak as Waydidi,/);
  assert.equal(await bot.modelMode(),'fast');
 });
 
