@@ -1927,22 +1927,6 @@
     "text": "在线",
     "status": "machine"
   },
-  "footer.tripCardTitle": {
-    "text": "随时管理您的行程",
-    "status": "machine"
-  },
-  "footer.tripCardSubtitle": {
-    "text": "全泰即时 WhatsApp 客服支持与实时订单管理。",
-    "status": "machine"
-  },
-  "footer.whatsappSupport": {
-    "text": "WhatsApp 客服",
-    "status": "machine"
-  },
-  "footer.manageBookingCta": {
-    "text": "管理预订",
-    "status": "machine"
-  },
   "footer.safetyStandards": {
     "text": "安全与司机标准",
     "status": "machine"

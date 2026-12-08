@@ -103,10 +103,6 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
             needHelp: t("footer.needHelp"),
             chatWithSupport: t("footer.chatWithSupport"),
             online: t("footer.online"),
-            tripCardTitle: t("footer.tripCardTitle"),
-            tripCardSubtitle: t("footer.tripCardSubtitle"),
-            whatsappSupport: t("footer.whatsappSupport"),
-            manageBookingCta: t("footer.manageBookingCta"),
           }}
         />
 

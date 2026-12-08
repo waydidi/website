@@ -448,24 +448,18 @@ test("constant-time token verification & API route security boundaries are enfor
 test("BookingFlow, /corporate, and /events UI contracts preserve design system and strict boundaries", async () => {
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
   const delegatedSrc = await readFile(`${root}/components/home/delegated-booking-fields.tsx`, "utf8");
-  const prefsSrc = await readFile(`${root}/components/home/chauffeur-preferences-panel.tsx`, "utf8");
   const corporateSrc = await readFile(`${root}/app/corporate/page.tsx`, "utf8");
   const eventsSrc = await readFile(`${root}/app/events/page.tsx`, "utf8");
   const eventsFormSrc = await readFile(`${root}/app/events/events-fleet-form.tsx`, "utf8");
 
   assert.match(flowSrc, /import \{ DelegatedBookingFields \} from "\.\/delegated-booking-fields"/);
-  assert.match(flowSrc, /import \{ ChauffeurPreferencesPanel \} from "\.\/chauffeur-preferences-panel"/);
-  assert.match(flowSrc, /<ChauffeurPreferencesPanel[\s\S]*value=\{chauffeurPreferences\}/);
+  assert.doesNotMatch(flowSrc, /ChauffeurPreferencesPanel/);
+  assert.doesNotMatch(flowSrc, /chauffeur-preferences-panel/);
   assert.doesNotMatch(flowSrc, /Prefer a low-emission EV or Hybrid vehicle\?/);
 
   assert.match(delegatedSrc, /Booking for someone else \(Executive \/ Guest \/ Family\)/);
   assert.match(delegatedSrc, /Hide fare price on passenger tracking link/);
   assert.doesNotMatch(delegatedSrc, /Cost Center \/ PO Reference/);
-
-  assert.match(prefsSrc, /In-Car Chauffeur Preferences/);
-  assert.match(prefsSrc, /EV \/ Hybrid Vehicle Preferred/);
-  assert.match(prefsSrc, /formatChauffeurPreferencesThai/);
-  assert.doesNotMatch(prefsSrc, /dangerouslySetInnerHTML/);
 
   assert.match(corporateSrc, /Waydidi for Business/);
   assert.match(corporateSrc, /Consolidated Monthly Thai VAT Invoices/);
