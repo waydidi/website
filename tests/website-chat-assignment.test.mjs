@@ -461,7 +461,7 @@ test('Affiliates: link click, code discount, commission on completed rides, no s
  globalThis.__chatTest.user={id:'owner',displayName:'Owner',role:'owner'};
  try{
   const api=await vite.ssrLoadModule('/app/api/admin/affiliates/route.ts');
-  const r=await api.POST(new Request('https://example.invalid/api/admin/affiliates',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.invalid'},body:JSON.stringify({action:'pay',id:'a1'})}));
+  const r=await api.POST(new Request('https://example.invalid/api/admin/affiliates',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.invalid'},body:JSON.stringify({action:'pay',id:'a1',includeHeld:true})}));
   assert.equal((await r.json()).paid,1);
  }finally{globalThis.__chatTest.user=prevUser;}
  const [s2]=(await af.affiliateSummaries()).filter((x)=>x.id==='a1');assert.deepEqual([s2.earned,s2.paid,s2.pending],[0,152,80]);
@@ -584,5 +584,8 @@ test('Partner content kit: captions in 3 languages with the partner code/link; p
  }
  assert.match(kit.kitCaption(r,'th',{link:'L',code:'C',discount:5,price:1200}),/เริ่มต้น ฿1,200 ต่อคัน/);
  await af.saveKitPrices({'hkt-patong':1200},'test');
- assert.deepEqual(await af.kitPrices(),{'hkt-patong':1200});
+ const mergedKit=await af.kitPrices();
+ assert.equal(mergedKit['hkt-patong'],1200);
+ assert.equal(mergedKit['bkk-city'],kit.KIT_DEFAULT_PRICES['bkk-city']);
+ assert.deepEqual(await af.kitPriceOverrides(),{'hkt-patong':1200});
 });

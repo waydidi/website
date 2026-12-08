@@ -16,6 +16,7 @@ import {
   isSelfReferralMatch,
   normalizeRefKey,
   normalizeRefParam,
+  normalizeSubId,
   computeRefundClawbackThb,
 } from "@/lib/affiliate-rules";
 import {
@@ -847,6 +848,7 @@ export async function partnerBookingStatement(input: {
   partner: Pick<ApprovedPartnerAttribution, "id" | "commissionPercent">;
   via: "portal" | "qr" | "code" | "admin";
   netVehicleFareThb: number;
+  subId?: string | null;
 }) {
   await ensurePartnerHubTables();
   const netMinor = thbToMinor(Math.max(0, input.netVehicleFareThb));
@@ -854,11 +856,12 @@ export async function partnerBookingStatement(input: {
     Number.isFinite(input.partner.commissionPercent) && input.partner.commissionPercent > 0
       ? Math.max(0, Math.round((netMinor * input.partner.commissionPercent) / 100))
       : 0;
+  const subId = normalizeSubId(input.subId);
   return env.DB
     .prepare(
-      "INSERT INTO partner_bookings(booking_reference, partner_id, attribution_via, commission_minor, original_commission_minor, created_at) VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT(booking_reference) DO NOTHING",
+      "INSERT INTO partner_bookings(booking_reference, partner_id, attribution_via, commission_minor, original_commission_minor, sub_id, created_at) VALUES(?, ?, ?, ?, ?, ?, ?) ON CONFLICT(booking_reference) DO NOTHING",
     )
-    .bind(input.reference, input.partner.id, input.via, commissionMinor, commissionMinor, new Date().toISOString());
+    .bind(input.reference, input.partner.id, input.via, commissionMinor, commissionMinor, subId, new Date().toISOString());
 }
 
 /** Idempotently reduce unpaid Partner Hub commission proportionally from original_commission_minor when a booking is refunded. */

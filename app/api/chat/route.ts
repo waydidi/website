@@ -7,7 +7,8 @@ import { parseCard } from "@/lib/chat-cards";
 import { googleReviewUrl, reviewForConversation } from "@/lib/support-reviews";
 import { scheduleNon } from "@/lib/cee/schedule";
 import { ASSISTANT_NAME } from "@/lib/cee/name";
-import { addVisitorMessage, conversationByTokenHash, createConversation, messagesFor, type Conversation } from "@/lib/website-chat";
+import { addVisitorMessage, conversationByTokenHash, createConversation, messagesFor, setConversationRef, type Conversation } from "@/lib/website-chat";
+import { refFromRequest, subIdFromRequest } from "@/lib/affiliates";
 import { fullName } from "@/lib/person-name";
 
 // Customer side of the chat. The httpOnly cookie token is the only key to a conversation;
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
   // A finished (closed) chat stays as it was rated; a new message starts a fresh conversation.
   const previous = c?.status === "closed" ? c : null;
   if (previous) c = null;
+  const cookieRef = refFromRequest(request);
+  const cookieSubId = subIdFromRequest(request);
   if (!c) {
     token = secureToken();
     const account = signedIn?.customer;
@@ -72,7 +75,11 @@ export async function POST(request: Request) {
       sourceTitle: text(input.sourceTitle, 160), topic: text(input.topic, 60),
       // Set by Cloudflare from the visitor's IP; "XX"/"T1" mean unknown or Tor.
       country: /^[A-Z]{2}$/.test(request.headers.get("cf-ipcountry") ?? "") && !["XX", "T1"].includes(request.headers.get("cf-ipcountry")!) ? request.headers.get("cf-ipcountry") : null,
+      refSlug: cookieRef,
+      refSubId: cookieSubId,
     });
+  } else if (!c.ref_slug && cookieRef) {
+    await setConversationRef(c.id, cookieRef, cookieSubId).catch(() => undefined);
   }
   // Refresh verified identity for every message; a contact email or old chat
   // must not retain account access after sign-out or an account switch.

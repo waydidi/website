@@ -36,7 +36,22 @@ export type LinkInput = {
   leadEmail?: string;
 };
 export type LinkRow = { id: string; conversation_id: string; kind: string; details_json: string; vehicle: string; amount: number; customer_name: string; customer_phone: string; customer_email: string;
-  status: string; booking_reference: string | null; created_at: string; expires_at: string; paid_at: string | null };
+  status: string; booking_reference: string | null; created_at: string; expires_at: string; paid_at: string | null; ref_slug?: string | null; ref_sub_id?: string | null };
+
+const chatPayRefColsReady = new WeakMap<object, Promise<void>>();
+function ensureChatPayRefColumns() {
+  const key = env.DB as unknown as object;
+  const hit = chatPayRefColsReady.get(key);
+  if (hit) return hit;
+  const p = (async () => {
+    await db().prepare("ALTER TABLE chat_payment_links ADD COLUMN ref_slug TEXT").run().catch(() => undefined);
+    await db().prepare("ALTER TABLE chat_payment_links ADD COLUMN ref_sub_id TEXT").run().catch(() => undefined);
+  })();
+  chatPayRefColsReady.set(key, p);
+  return p;
+}
+
+export type ChatAttributionCookie = { refSlug?: string | null; subId?: string | null };
 export type Details = { pickup: string; dropoff: string; date: string; time: string; passengers: number; bags: number; hours: number | null; summary: string };
 
 export const linkUrl = (id: string) => `${SITE_URL}/chat-pay/${id}`;
@@ -72,6 +87,10 @@ export async function createChatPaymentLink(conversationId: string, input: LinkI
     passengers: input.passengers, bags: input.bags, hours: input.kind === "hourly" ? input.hours : null, summary: q.summary };
   await db().prepare(`INSERT INTO chat_payment_links(id,conversation_id,kind,details_json,vehicle,amount,customer_name,customer_phone,customer_email,status,created_at,expires_at)
     VALUES(?,?,?,?,?,?,?,?,?,'pending',?,?)`).bind(id, conversationId, input.kind, JSON.stringify(details), car.vehicle, car.price, name, phone, email, now.toISOString(), expires.toISOString()).run();
+  if (c.ref_slug) {
+    await ensureChatPayRefColumns();
+    await db().prepare("UPDATE chat_payment_links SET ref_slug=?,ref_sub_id=? WHERE id=?").bind(c.ref_slug, c.ref_sub_id ?? null, id).run().catch(() => undefined);
+  }
   const card: PaymentCard = { type: "payment", title: "Booking summary", url: linkUrl(id), amount: car.price, expiresAt: expires.toISOString(), rows: [
     ["From", input.pickup], [details.hours ? "Service" : "To", details.dropoff], ["Date", input.date], ["Pickup time", input.time],
     ["Passengers", `${input.passengers} people, ${input.bags} bags`], ["Car", car.name], ["Lead passenger", `${name} · ${phone}`]] };
@@ -89,7 +108,11 @@ export async function chatPaymentLink(id: string) {
 }
 
 /** Creates or resumes a real Stripe Checkout session for a pending chat payment link. */
-export async function stripeCheckoutForChatLink(link: LinkRow, origin: string): Promise<{ url: string; reference: string } | null> {
+export async function stripeCheckoutForChatLink(
+  link: LinkRow,
+  origin: string,
+  cookieAttribution?: ChatAttributionCookie,
+): Promise<{ url: string; reference: string } | null> {
   if (!stripeConfigured()) return null;
   if (!(link.vehicle in VEHICLES)) return null;
   const d = JSON.parse(link.details_json) as Details;
@@ -127,6 +150,28 @@ export async function stripeCheckoutForChatLink(link: LinkRow, origin: string): 
     }
   }
 
+  const conv = link.ref_slug ? null : await conversationById(link.conversation_id).catch(() => null);
+  const resolvedRef = link.ref_slug ?? conv?.ref_slug ?? cookieAttribution?.refSlug ?? null;
+  const resolvedSubId = link.ref_sub_id ?? conv?.ref_sub_id ?? cookieAttribution?.subId ?? null;
+  if (resolvedRef) {
+    await import("@/lib/affiliates")
+      .then((m) =>
+        m.attributeExternalBooking({
+          reference: reference!,
+          refSlug: resolvedRef,
+          subId: resolvedSubId,
+          via: "chat",
+          fareThb: link.amount,
+          customerEmail: link.customer_email,
+          customerPhone: link.customer_phone,
+          pickup: d.pickup,
+          dropoff: d.dropoff,
+          pickupDate: d.date,
+        }),
+      )
+      .catch(() => undefined);
+  }
+
   const session = await createCheckoutSession({
     reference,
     accessToken,
@@ -150,7 +195,11 @@ export async function paysoCheckoutUrl(link: LinkRow): Promise<string | null> {
  * A confirmed payment (from Pay Solutions' notification, or the test button): creates the
  * booking once, and tells the customer and the team.
  */
-export async function markChatPaymentPaid(id: string, provider: "payso" | "test") {
+export async function markChatPaymentPaid(
+  id: string,
+  provider: "payso" | "test",
+  cookieAttribution?: ChatAttributionCookie,
+) {
   if (provider === "payso" ? !paysoConfigured() : !chatPaymentTestMode()) return { ok: false as const, reason: "Payment provider unavailable." };
   const link = await chatPaymentLink(id);
   if (!link || link.status !== "pending") return { ok: false as const, reason: link?.status === "paid" ? "Already paid." : "This payment link has expired." };
@@ -168,6 +217,27 @@ export async function markChatPaymentPaid(id: string, provider: "payso" | "test"
     db().prepare("UPDATE chat_payment_links SET status='paid',provider=?,paid_at=? WHERE id=? AND status='paying' AND booking_reference=?").bind(provider, now, id, reference),
   ]);
   if (!results[0].meta.changes) return { ok: false as const, reason: "Already paid or expired." };
+  const conv = link.ref_slug ? null : await conversationById(link.conversation_id).catch(() => null);
+  const resolvedRef = link.ref_slug ?? conv?.ref_slug ?? cookieAttribution?.refSlug ?? null;
+  const resolvedSubId = link.ref_sub_id ?? conv?.ref_sub_id ?? cookieAttribution?.subId ?? null;
+  if (resolvedRef) {
+    await import("@/lib/affiliates")
+      .then((m) =>
+        m.attributeExternalBooking({
+          reference: reference!,
+          refSlug: resolvedRef,
+          subId: resolvedSubId,
+          via: "chat",
+          fareThb: link.amount,
+          customerEmail: link.customer_email,
+          customerPhone: link.customer_phone,
+          pickup: d.pickup,
+          dropoff: d.dropoff,
+          pickupDate: d.date,
+        }),
+      )
+      .catch(() => undefined);
+  }
   const car = VEHICLES[link.vehicle as VehicleId]?.name ?? link.vehicle;
   const confirmed: ConfirmedCard = { type: "confirmed", reference: reference!, amount: link.amount, test: provider === "test",
     rows: [["From", d.pickup], [d.hours ? "Service" : "To", d.dropoff], ["Date", d.date], ["Pickup time", d.time], ["Car", car], ["Lead passenger", link.customer_name]] };

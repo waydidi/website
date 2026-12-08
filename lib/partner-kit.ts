@@ -83,6 +83,17 @@ export const KIT_ROUTES: KitRoute[] = [
   },
 ];
 
+export const KIT_DEFAULT_PRICES: Record<string, number> = {
+  "bkk-city": 1250,
+  "bkk-pattaya": 1850,
+  "hkt-patong": 1350,
+  "kbv-aonang": 1250,
+  "bkk-huahin": 2900,
+  "bkk-kohchang": 4500,
+  "bkk-ayutthaya": 2200,
+  "bkk-kanchanaburi": 2900,
+};
+
 const PRICE_LINE: Record<KitLang, (p: number) => string> = {
   en: (p) => ` From ฿${p.toLocaleString("en-US")} per car.`,
   th: (p) => ` เริ่มต้น ฿${p.toLocaleString("en-US")} ต่อคัน`,

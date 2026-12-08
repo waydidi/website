@@ -23,7 +23,7 @@ export function edgeTtl(url: URL) {
   return 0;
 }
 
-const SESSION_COOKIES = ["waydidi_account", "waydidi_admin_session", "wd_store", "wd_ref"];
+const SESSION_COOKIES = ["waydidi_account", "waydidi_admin_session", "wd_store", "wd_ref", "wd_ref_sub"];
 
 /**
  * Only a signed-out request may fill the cache. Cached pages do not depend on sign-in, but

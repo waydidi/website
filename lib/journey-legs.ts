@@ -52,4 +52,10 @@ export async function completeJourney(reference: string, leg: JourneyLeg, status
     statements.push(env.DB.prepare(`UPDATE journey_legs SET status=?,updated_at=? WHERE booking_reference=? AND leg=? AND status IN ('confirmed','pending_payment') AND EXISTS(SELECT 1 FROM bookings WHERE reference=? AND status='confirmed')`).bind(status, now, reference, leg, reference));
     statements.push(env.DB.prepare(`UPDATE bookings SET status=CASE WHEN EXISTS(SELECT 1 FROM journey_legs WHERE booking_reference=? AND status='no_show') THEN 'no_show' ELSE 'completed' END,updated_at=? WHERE reference=? AND status='confirmed' AND NOT EXISTS(SELECT 1 FROM journey_legs WHERE booking_reference=? AND status NOT IN ('completed','no_show'))`).bind(reference, now, reference, reference));
     await env.DB.batch(statements);
+    if (status === "completed") {
+        const updated = (await env.DB.prepare("SELECT status FROM bookings WHERE reference=?").bind(reference).first().catch(() => null)) as { status?: string } | null;
+        if (updated?.status === "completed") {
+            await import("@/lib/affiliates").then((m) => m.checkAndNotifyTierUpgrade(reference)).catch(() => undefined);
+        }
+    }
 }

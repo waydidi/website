@@ -197,7 +197,7 @@ const worker = {
       response = await localizePublicHtml(response, {lang:delivery.lang,path:delivery.path,origin:SITE_URL},
         async (lang,texts) => (await import("../lib/site-translate")).cachedTranslations(lang,texts));
     }
-    // Affiliate or Partner Hub link (?ref=mint / ?ref=WD-HOTEL1): remember for 30 days and count non-bot, non-prefetch, deduplicated clicks asynchronously.
+    // Affiliate or Partner Hub link (?ref=mint&subid=ig-bio): remember partner + SubID for 30 days and count non-bot, non-prefetch, deduplicated clicks asynchronously.
     const rawRef = request.method === "GET" && !accessPath.startsWith("/api/") && !accessPath.startsWith("/admin") ? url.searchParams.get("ref") : null;
     if (rawRef && response.status === 200) {
       const affiliatesMod = await import("../lib/affiliates").catch(() => null);
@@ -211,12 +211,19 @@ const worker = {
         const hubPartner = aff ? null : await import("../lib/partner-hub").then((m) => m.approvedPartnerByRef(normalizedRef)).catch(() => null);
         if (aff || hubPartner) {
           const cookieRef = aff ? aff.slug : normalizedRef;
+          const subId = affiliatesMod!.resolveSubIdFromUrl(url);
           const existingRef = affiliatesMod!.refFromRequest(request);
+          const existingSub = affiliatesMod!.subIdFromRequest(request);
           response = new Response(response.body, response);
           const secureAttr = url.protocol === "https:" ? "; Secure" : "";
           response.headers.append("Set-Cookie", `wd_ref=${cookieRef}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; HttpOnly${secureAttr}`);
-          if (aff && existingRef !== aff.slug) {
-            ctx.waitUntil(affiliatesMod!.countClick(aff.slug).catch(() => undefined));
+          if (subId) {
+            response.headers.append("Set-Cookie", `wd_ref_sub=${subId}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; HttpOnly${secureAttr}`);
+          } else {
+            response.headers.append("Set-Cookie", `wd_ref_sub=; Path=/; Max-Age=0; SameSite=Lax; HttpOnly${secureAttr}`);
+          }
+          if (aff && (existingRef !== aff.slug || (subId && existingSub !== subId))) {
+            ctx.waitUntil(affiliatesMod!.countClick(aff.slug, subId).catch(() => undefined));
           }
         }
       }
