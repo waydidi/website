@@ -164,6 +164,7 @@ export function buildBookingHandoffUrl(options: {
   if (partner) {
     params.set("ref", partner);
   }
+  params.set("rebook", "chat");
   const cleanOrigin = sanitizeWidgetText(options.origin, 120);
   const cleanDestination = sanitizeWidgetText(options.destination, 120);
   if (cleanOrigin) params.set("pickup", cleanOrigin);

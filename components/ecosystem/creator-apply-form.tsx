@@ -2,6 +2,7 @@
 
 import { CheckCircle2, LoaderCircle, Sparkles } from "lucide-react";
 import { useState } from "react";
+import { useTurnstile } from "@/components/use-turnstile";
 
 const PLATFORMS = [
   "YouTube",
@@ -20,6 +21,7 @@ const REACH_TIERS = [
 
 /** Creator onboarding form on /creators -> POST /api/partners/apply (kind = "creator"). */
 export function CreatorApplyForm() {
+  const turnstile = useTurnstile("partner_apply");
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -51,6 +53,7 @@ export function CreatorApplyForm() {
     setBusy(true);
     setError("");
     try {
+      const turnstileToken = await turnstile.getToken();
       const response = await fetch("/api/partners/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -65,6 +68,7 @@ export function CreatorApplyForm() {
           pitch: form.pitch,
           agree: form.agree,
           company: form.company,
+          turnstileToken,
         }),
       });
       const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
@@ -238,6 +242,8 @@ export function CreatorApplyForm() {
           promo code, with no brand-keyword paid search ads or self-bookings.
         </span>
       </label>
+
+      {turnstile.widget}
 
       {error && (
         <p role="alert" className="rounded-xl bg-danger-soft px-4 py-3 text-[13.5px] font-semibold text-danger sm:col-span-2">

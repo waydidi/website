@@ -53,6 +53,10 @@ export async function reconcileStripeFinance(reference: string, intentId: string
     ]);
     if (pstatus === "refunded")
         await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(reference, "refunded", null)).catch(() => undefined);
+    if (pstatus === "refunded" || pstatus === "partially_refunded") {
+        await import("@/lib/affiliates").then((m) => m.clawbackAffiliateOnRefund(reference, charge.amount_refunded, charge.amount, `Stripe ${pstatus}`)).catch(() => undefined);
+        await import("@/lib/partner-hub").then((m) => m.syncPartnerBookingOnRefund(reference, charge.amount_refunded, charge.amount)).catch(() => undefined);
+    }
     if (dispute)
         await getDb().insert(operationsAlerts).values({ id: crypto.randomUUID(), bookingReference: reference, alertType: "payment_disputed", severity: "critical", title: "Stripe dispute needs review", details: "Review the payment and journey evidence in Stripe.", dedupeKey: `payment_disputed:${reference}`, status: "open", detectedAt: now, createdAt: now, updatedAt: now }).onConflictDoUpdate({ target: operationsAlerts.dedupeKey, set: { status: "open", detectedAt: now, updatedAt: now } });
     if (!dispute)

@@ -1,0 +1,305 @@
+// Pure affiliate attribution, fraud prevention, tier, payout allocation, and date rules.
+// Kept free of cloudflare:workers / database imports so unit tests run directly with `node --test`.
+
+export const REF_COOKIE = "wd_ref";
+export const REF_DAYS = 30;
+export const DEFAULT_COMMISSION = 8;
+export const DEFAULT_DISCOUNT = 5;
+
+export const TIERS = [
+  { id: "starter", name: "Starter", rides: 0, bonus: 0 },
+  { id: "silver", name: "Silver", rides: 10, bonus: 2 },
+  { id: "gold", name: "Gold", rides: 30, bonus: 4 },
+] as const;
+
+export function tierFor(completedRides: number) {
+  const rides = Math.max(0, Math.floor(completedRides));
+  const i = TIERS.reduce((best, t, idx) => (rides >= t.rides ? idx : best), 0);
+  return {
+    tier: TIERS[i],
+    next: TIERS[i + 1] ?? null,
+    ridesToNext: TIERS[i + 1] ? TIERS[i + 1].rides - rides : 0,
+  };
+}
+
+export function effectiveRate(a: { commission_percent: number }, completedRides: number) {
+  return a.commission_percent + tierFor(completedRides).tier.bonus;
+}
+
+export const cleanSlug = (v: string) => v.trim().toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 40);
+export const cleanCode = (v: string) => v.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+export const isSlug = (v: string) => /^[a-z0-9][a-z0-9-]{1,39}$/.test(v);
+
+/** Normalize an incoming `?ref=` query value (case-insensitive) into a safe cookie/lookup value, or null. */
+export function normalizeRefParam(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const normalized = raw.trim().toLowerCase();
+  return /^[a-z0-9][a-z0-9-]{1,40}$/.test(normalized) ? normalized : null;
+}
+
+/** Dash-insensitive lowercase key used when matching `?ref=` against Partner Hub referral codes (e.g. WD-ABC123). */
+export function normalizeRefKey(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+const BOT_UA_RE =
+  /(?:facebookexternalhit|facebot|twitterbot|linkedinbot|telegrambot|slackbot|discordbot|line-poker|whatsapp\/|applebot|googlebot|bingbot|bingpreview|duckduckbot|baiduspider|yandex|slurp|petalbot|bytespider|ahrefsbot|semrushbot|mj12bot|dotbot|gptbot|claudebot|anthropic-ai|ccbot|oai-searchbot|perplexitybot|headlesschrome|lighthouse|pagespeed|gtmetrix|pingdom|uptimerobot|statuscake|mediapartners|ia_archiver|exabot|sogou|crawler|spider|scraper|\bbot\b|^curl\/|^wget\/|python-requests|go-http-client|axios\/|node-fetch|undici)/i;
+
+/**
+ * Detect automated crawlers, link-preview fetchers, and headless monitors.
+ * Preserves real in-app human browsers (LINE, Facebook FBAN/FBAV, Instagram).
+ */
+export function isBotUserAgent(userAgent: string | null | undefined): boolean {
+  const ua = (userAgent ?? "").trim();
+  if (!ua) return true;
+  return BOT_UA_RE.test(ua);
+}
+
+/** Detect browser prefetch / prerender requests that should not inflate affiliate clicks or set cookies. */
+export function isPrefetchRequest(headers: Pick<Headers, "get">): boolean {
+  for (const name of ["purpose", "sec-purpose", "x-purpose", "x-moz"]) {
+    const val = headers.get(name);
+    if (val && /\b(prefetch|prerender|preview)\b/i.test(val)) return true;
+  }
+  if (headers.get("next-router-prefetch") === "1") return true;
+  return false;
+}
+
+/**
+ * Canonicalize an email for self-referral checks:
+ * - Lowercase & trim
+ * - Strip `+alias` tags from the local part across all domains
+ * - Normalize `googlemail.com` -> `gmail.com` and strip `.` dots from Gmail local parts
+ */
+export function normalizeEmailForSelfReferral(email: string | null | undefined): string {
+  const trimmed = (email ?? "").trim().toLowerCase();
+  const at = trimmed.lastIndexOf("@");
+  if (at <= 0 || at === trimmed.length - 1) return trimmed;
+  let local = trimmed.slice(0, at);
+  let domain = trimmed.slice(at + 1);
+  if (domain === "googlemail.com") domain = "gmail.com";
+  const plus = local.indexOf("+");
+  if (plus > 0) local = local.slice(0, plus);
+  if (domain === "gmail.com") local = local.replace(/\./g, "");
+  return `${local}@${domain}`;
+}
+
+const phoneTail = (phone: string | null | undefined) => (phone ?? "").replace(/\D/g, "").slice(-9);
+
+/** Prevent partners from earning commissions on their own bookings (including Gmail dot/+alias and signed-in account email). */
+export function isSelfReferralMatch(
+  partner: { email?: string | null; phone?: string | null },
+  customer: { email?: string | null; phone?: string | null; accountEmail?: string | null },
+): boolean {
+  const partnerEmail = normalizeEmailForSelfReferral(partner.email);
+  if (partnerEmail) {
+    const checkoutEmail = normalizeEmailForSelfReferral(customer.email);
+    const signedInEmail = normalizeEmailForSelfReferral(customer.accountEmail);
+    if ((checkoutEmail && checkoutEmail === partnerEmail) || (signedInEmail && signedInEmail === partnerEmail)) {
+      return true;
+    }
+  }
+  const partnerPhone = phoneTail(partner.phone);
+  const customerPhone = phoneTail(customer.phone);
+  if (partnerPhone.length >= 8 && customerPhone.length >= 8 && partnerPhone === customerPhone) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Build candidate slug and promo code for a new affiliate application.
+ * Fixes double-digit suffix bug: if the requested base already ends with a digit (e.g. `ALEXTHAI5`),
+ * attempt 0 keeps `ALEXTHAI5` instead of producing `ALEXTHAI55`.
+ */
+export function buildCandidateSlugAndCode(
+  wanted: string,
+  name: string,
+  attempt: number,
+  defaultDiscount = DEFAULT_DISCOUNT,
+): { slug: string; code: string } {
+  const rawBase = cleanSlug(wanted) || cleanSlug(name.replace(/\s+/g, "-")) || "partner";
+  const base = rawBase.replace(/^-+|-+$/g, "").slice(0, 30) || "partner";
+  const slug = attempt === 0 ? base : `${base}-${attempt + 1}`;
+  const stem = cleanCode(base).slice(0, 14) || "PARTNER";
+  let code: string;
+  if (attempt === 0) {
+    code = /\d$/.test(stem) ? cleanCode(stem) : cleanCode(`${stem.slice(0, 12)}${defaultDiscount}`);
+  } else {
+    code = /\d$/.test(stem)
+      ? cleanCode(`${stem.slice(0, 12)}${attempt + 1}`)
+      : cleanCode(`${stem.slice(0, 11)}${attempt + 1}${defaultDiscount}`);
+  }
+  return { slug, code };
+}
+
+export const affiliateDiscount = (fare: number, percent: number) =>
+  Math.max(0, Math.round((fare * percent) / 100));
+
+export const affiliateCommission = (fareAfterDiscount: number, percent: number) =>
+  Math.max(0, Math.round((fareAfterDiscount * percent) / 100));
+
+const BANGKOK_OFFSET_MS = 7 * 3_600_000;
+
+export function bangkokNowIso(nowMs = Date.now()): string {
+  return new Date(nowMs + BANGKOK_OFFSET_MS).toISOString();
+}
+
+export function bangkokToday(nowMs = Date.now()): string {
+  return bangkokNowIso(nowMs).slice(0, 10);
+}
+
+export function bangkokDaysAgo(days: number, nowMs = Date.now()): string {
+  return new Date(nowMs + BANGKOK_OFFSET_MS - days * 86_400_000).toISOString().slice(0, 10);
+}
+
+export function bangkokMonthStart(nowMs = Date.now()): string {
+  return `${bangkokNowIso(nowMs).slice(0, 7)}-01`;
+}
+
+/** ISO UTC timestamp representing `YYYY-MM-01T00:00:00+07:00` for SQL comparisons against UTC ISO `created_at`. */
+export function bangkokMonthStartUtcIso(nowMs = Date.now()): string {
+  const monthStart = bangkokMonthStart(nowMs);
+  return new Date(`${monthStart}T00:00:00+07:00`).toISOString();
+}
+
+/** Only active and paused partners may view their signed dashboard; applied and declined partners are blocked. */
+export function isDashboardAccessibleStatus(status: string | null | undefined): boolean {
+  return status === "active" || status === "paused";
+}
+
+/** Plain Edit cannot activate an `applied` partner; approval must go through the Approve workflow. */
+export function canAdminEditAffiliateTransition(currentStatus: string, requestedStatus: string): boolean {
+  if (currentStatus === "applied" && requestedStatus === "active") return false;
+  return true;
+}
+
+/** Explicit customer-typed promo/partner code takes precedence over a passive `wd_store` cookie. */
+export function shouldSkipPassiveStorefront(
+  explicitStoreSlug: string | null | undefined,
+  promoCode: string | null | undefined,
+): boolean {
+  return Boolean(!explicitStoreSlug && promoCode && promoCode.trim().length > 0);
+}
+
+/** Prevent passive `?ref=` link attribution from stacking with a member `FRIEND...` referral code. */
+export function shouldDropPassiveLinkForReferral(
+  promoId: string | null | undefined,
+  via: "link" | "code" | null | undefined,
+): boolean {
+  return Boolean(via === "link" && promoId && promoId.startsWith("referral:"));
+}
+
+/** Calculate proportional or full commission clawback (in whole THB, non-negative) when a booking is refunded. */
+export function computeRefundClawbackThb(
+  originalCommissionThb: number,
+  refundedMinor: number,
+  originalMinor: number,
+): number {
+  if (!Number.isFinite(originalCommissionThb) || originalCommissionThb <= 0) return 0;
+  if (!Number.isFinite(refundedMinor) || refundedMinor <= 0) return 0;
+  if (!Number.isFinite(originalMinor) || originalMinor <= 0 || refundedMinor >= originalMinor) {
+    return Math.round(originalCommissionThb);
+  }
+  return Math.min(Math.round(originalCommissionThb), Math.round((originalCommissionThb * refundedMinor) / originalMinor));
+}
+
+export type PayoutAllocationItem = {
+  sourceType: "commission";
+  sourceId: string;
+  bookingReference: string | null;
+  amountMinor: number;
+};
+
+/**
+ * Build strictly positive `payout_items` (required by `payout_items.amount_minor > 0` CHECK constraint)
+ * whose sum equals `rawGrossMinor + adjustmentsMinor`, applying any negative clawback adjustments first.
+ */
+export function allocatePayoutItemsWithClawbacks(
+  rows: ReadonlyArray<{ bookingReference: string; commissionThb: number }>,
+  adjustments: ReadonlyArray<{ id: string; bookingReference: string | null; amountThb: number }>,
+):
+  | {
+      ok: true;
+      grossMinor: number;
+      rawGrossMinor: number;
+      adjustmentsMinor: number;
+      items: PayoutAllocationItem[];
+      settledBookingRefs: string[];
+      settledAdjustmentIds: string[];
+    }
+  | {
+      ok: false;
+      reason: "EMPTY" | "NET_NON_POSITIVE";
+      rawGrossThb: number;
+      adjustmentsThb: number;
+    } {
+  const payableRows = rows.filter((r) => Number.isFinite(r.commissionThb) && r.commissionThb > 0);
+  const rawGrossThb = payableRows.reduce((sum, r) => sum + Math.round(r.commissionThb), 0);
+  const adjustmentsThb = adjustments.reduce((sum, a) => sum + Math.round(a.amountThb), 0);
+
+  if (payableRows.length === 0 && adjustmentsThb <= 0) {
+    return { ok: false, reason: "EMPTY", rawGrossThb, adjustmentsThb };
+  }
+
+  const netGrossThb = rawGrossThb + adjustmentsThb;
+  if (netGrossThb <= 0) {
+    return { ok: false, reason: "NET_NON_POSITIVE", rawGrossThb, adjustmentsThb };
+  }
+
+  let remainingClawbackMinor = adjustments
+    .filter((a) => a.amountThb < 0)
+    .reduce((sum, a) => sum + Math.round(-a.amountThb) * 100, 0);
+
+  const items: PayoutAllocationItem[] = [];
+
+  for (const row of payableRows) {
+    let minor = Math.round(row.commissionThb) * 100;
+    if (remainingClawbackMinor > 0) {
+      const deduct = Math.min(minor, remainingClawbackMinor);
+      minor -= deduct;
+      remainingClawbackMinor -= deduct;
+    }
+    if (minor > 0) {
+      items.push({
+        sourceType: "commission",
+        sourceId: `aff:${row.bookingReference}`,
+        bookingReference: row.bookingReference,
+        amountMinor: minor,
+      });
+    }
+  }
+
+  for (const adj of adjustments) {
+    if (adj.amountThb <= 0) continue;
+    let minor = Math.round(adj.amountThb) * 100;
+    if (remainingClawbackMinor > 0) {
+      const deduct = Math.min(minor, remainingClawbackMinor);
+      minor -= deduct;
+      remainingClawbackMinor -= deduct;
+    }
+    if (minor > 0) {
+      items.push({
+        sourceType: "commission",
+        sourceId: `aff-adj:${adj.id}`,
+        bookingReference: adj.bookingReference,
+        amountMinor: minor,
+      });
+    }
+  }
+
+  const grossMinor = items.reduce((sum, item) => sum + item.amountMinor, 0);
+  if (items.length === 0 || grossMinor <= 0) {
+    return { ok: false, reason: "NET_NON_POSITIVE", rawGrossThb, adjustmentsThb };
+  }
+
+  return {
+    ok: true,
+    grossMinor,
+    rawGrossMinor: rawGrossThb * 100,
+    adjustmentsMinor: adjustmentsThb * 100,
+    items,
+    settledBookingRefs: payableRows.map((r) => r.bookingReference),
+    settledAdjustmentIds: adjustments.map((a) => a.id),
+  };
+}

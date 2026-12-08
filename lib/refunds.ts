@@ -106,6 +106,10 @@ async function syncBookingRefund(reference: string) {
   if (status === "refunded") {
     await import("@/lib/storefront").then((m) => m.syncStorefrontTransactionPayment(reference, "refunded", null)).catch(() => undefined);
   }
+  if (status === "refunded" || status === "partially_refunded") {
+    await import("@/lib/affiliates").then((m) => m.clawbackAffiliateOnRefund(reference, refundedMinor, paid, `Booking ${status}`)).catch(() => undefined);
+    await import("@/lib/partner-hub").then((m) => m.syncPartnerBookingOnRefund(reference, refundedMinor, paid)).catch(() => undefined);
+  }
 }
 
 /** Ask the provider how each in-flight refund is doing (called from webhooks and the admin). */

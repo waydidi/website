@@ -68,6 +68,9 @@ const worker = {
     }
     let accessPath:string;
     try { accessPath=decodeURIComponent(url.pathname).replace(/\/+/g,"/"); } catch { return new Response("Invalid path",{status:400}); }
+    if ((request.method === "GET" || request.method === "HEAD") && /^\/affiliates?\/?$/i.test(accessPath)) {
+      return Response.redirect(new URL(`/partners${url.search}`, SITE_URL).toString(), 301);
+    }
     // Edge-gate staff AI endpoints before Next.js while keeping /api/v1/ai/customer/* public.
     const aiOpsApi = accessPath === "/api/v1/ai/ops" || accessPath.startsWith("/api/v1/ai/ops/");
     const aiKnowledgeSyncApi = accessPath === "/api/v1/ai/knowledge/sync";
@@ -183,8 +186,9 @@ const worker = {
     if (languagesEnabled) cacheUrl.searchParams.set('__wd_language_version', '1');
     if (/^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) cacheUrl.searchParams.set('__wd_transfer_pages', (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === '1' ? '1' : '0');
     const edgeCache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
-    const hasStoreCookie = /(?:^|;\s*)wd_store=[^;]+/.test(request.headers.get("cookie") ?? "");
-    if (ttl && edgeCache && !hasStoreCookie) {
+    const cookieHeader = request.headers.get("cookie") ?? "";
+    const hasPartnerCookie = /(?:^|;\s*)(?:wd_store|wd_ref)=[^;]+/.test(cookieHeader);
+    if (ttl && edgeCache && !hasPartnerCookie) {
       const hit = await edgeCache.match(cacheUrl.toString()).catch(() => undefined);
       if (hit) return withSecurityHeaders(hit, url);
     }
@@ -193,13 +197,28 @@ const worker = {
       response = await localizePublicHtml(response, {lang:delivery.lang,path:delivery.path,origin:SITE_URL},
         async (lang,texts) => (await import("../lib/site-translate")).cachedTranslations(lang,texts));
     }
-    // Affiliate link (?ref=mint): remember the partner for 30 days (the last link clicked wins) and count the click.
-    const ref = request.method === "GET" && !accessPath.startsWith("/api/") && !accessPath.startsWith("/admin") ? url.searchParams.get("ref") : null;
-    if (ref && /^[a-z0-9][a-z0-9-]{1,39}$/.test(ref) && response.status === 200) {
-      const known = await import("../lib/affiliates").then((m) => m.countClick(ref)).catch(() => false);
-      if (known) {
-        response = new Response(response.body, response);
-        response.headers.append("Set-Cookie", `wd_ref=${ref}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; Secure; HttpOnly`);
+    // Affiliate or Partner Hub link (?ref=mint / ?ref=WD-HOTEL1): remember for 30 days and count non-bot, non-prefetch, deduplicated clicks asynchronously.
+    const rawRef = request.method === "GET" && !accessPath.startsWith("/api/") && !accessPath.startsWith("/admin") ? url.searchParams.get("ref") : null;
+    if (rawRef && response.status === 200) {
+      const affiliatesMod = await import("../lib/affiliates").catch(() => null);
+      const normalizedRef = affiliatesMod?.normalizeRefParam?.(rawRef) ?? null;
+      if (
+        normalizedRef &&
+        !affiliatesMod!.isBotUserAgent(request.headers.get("user-agent")) &&
+        !affiliatesMod!.isPrefetchRequest(request.headers)
+      ) {
+        const aff = await affiliatesMod!.affiliateBySlug(normalizedRef).catch(() => null);
+        const hubPartner = aff ? null : await import("../lib/partner-hub").then((m) => m.approvedPartnerByRef(normalizedRef)).catch(() => null);
+        if (aff || hubPartner) {
+          const cookieRef = aff ? aff.slug : normalizedRef;
+          const existingRef = affiliatesMod!.refFromRequest(request);
+          response = new Response(response.body, response);
+          const secureAttr = url.protocol === "https:" ? "; Secure" : "";
+          response.headers.append("Set-Cookie", `wd_ref=${cookieRef}; Path=/; Max-Age=${30 * 86400}; SameSite=Lax; HttpOnly${secureAttr}`);
+          if (aff && existingRef !== aff.slug) {
+            ctx.waitUntil(affiliatesMod!.countClick(aff.slug).catch(() => undefined));
+          }
+        }
       }
     }
     // Co-branded QR storefront link (/s/<slug> or /?store=<slug>): count daily QR scan and remember store for 30 days.
@@ -298,7 +317,10 @@ function withSecurityHeaders(response: Response, url: URL) {
     } else {
       secured.headers.set("X-Frame-Options", "DENY");
     }
-    secured.headers.set("Referrer-Policy", /^\/(trip|driver)(\/|$)/.test(url.pathname) ? "no-referrer" : "strict-origin-when-cross-origin");
+    secured.headers.set("Referrer-Policy", /^\/(trip|driver|partner)(\/|$)/.test(url.pathname) ? "no-referrer" : "strict-origin-when-cross-origin");
+    if (/^\/partner(\/|$)/.test(url.pathname)) {
+      secured.headers.set("Cache-Control", "no-store, private");
+    }
     secured.headers.set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(self)");
     // LINE's LIFF SDK and its API are allowed on /liff and /driver/bind-line pages only.
     const liff = /^\/(liff|driver\/bind-line)(\/|$)/.test(url.pathname);

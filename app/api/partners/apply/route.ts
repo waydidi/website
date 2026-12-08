@@ -5,6 +5,7 @@ import { applyAsAffiliate } from "@/lib/affiliates";
 import { overRateLimit } from "@/lib/customer-auth";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { sendCard, telegramConfigured } from "@/lib/telegram/client";
+import { TURNSTILE_FAILED, verifyTurnstile } from "@/lib/turnstile";
 
 const input = z.object({
   name: z.string().trim().min(2).max(80),
@@ -17,6 +18,7 @@ const input = z.object({
   wanted: z.string().trim().max(40).optional().default(""),
   agree: z.literal(true),
   company: z.string().max(0).optional(), // honeypot: people never fill it
+  turnstileToken: z.string().max(4096).optional(),
 });
 const KIND: Record<string, string> = { creator: "Blogger / creator", hotel: "Hotel / stay", guide: "Guide / tours", business: "Local business", other: "Other" };
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -26,7 +28,11 @@ export async function POST(request: Request) {
   if (!sameOrigin(request) || !isJsonRequest(request)) return NextResponse.json({ error: "Request blocked" }, { status: 403 });
   const salt = (env as unknown as Record<string, string | undefined>).RATE_LIMIT_SALT ?? "waydidi";
   if (await overRateLimit(request, "partner-apply", 5, 60, salt)) return NextResponse.json({ error: "Too many tries. Please wait a while and try again." }, { status: 429 });
-  const parsed = input.safeParse(await request.json().catch(() => null));
+  const rawBody = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!(await verifyTurnstile(request, rawBody?.turnstileToken))) {
+    return NextResponse.json(TURNSTILE_FAILED, { status: 403 });
+  }
+  const parsed = input.safeParse(rawBody);
   if (!parsed.success) {
     const field = parsed.error.issues[0]?.path[0];
     return NextResponse.json({ error: field === "agree" ? "Please accept the partner terms." : field === "email" ? "Enter a valid email." : field === "name" ? "Enter your name or business name." : "Please check the form." }, { status: 400 });

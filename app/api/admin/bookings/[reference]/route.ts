@@ -26,6 +26,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ refe
     getDb().update(bookings).set({ status: "binned", binPreviousStatus: booking.status, binnedAt: now.toISOString(), purgeAfter, binnedBy: admin.email, updatedAt: now.toISOString() }).where(eq(bookings.reference, reference)),
     getDb().update(bookingAssignments).set({ revokedAt: now.toISOString(), updatedAt: now.toISOString() }).where(eq(bookingAssignments.bookingReference, reference)),
   ]);
+  await import("@/lib/affiliates").then((m) => m.syncAffiliateCommissionOnBookingChange(reference, { status: "binned", reason: `Binned by ${admin.email}` })).catch(() => undefined);
   if (booking.status !== "cancelled") await import("@/lib/telegram/booking-changes").then((m) => m.notifyAdminBinned(reference, admin.email)).catch(() => undefined);
   return NextResponse.json({ ok: true, purgeAfter });
 }
@@ -42,8 +43,14 @@ export async function POST(request: Request, context: { params: Promise<{ refere
   const archived=await reliabilityDb().prepare("SELECT 1 x FROM booking_archives WHERE booking_reference=?").bind(reference).first();
   if (archived) return NextResponse.json({error:"This booking has been archived; its financial records are retained."},{status:409});
   if (!booking || booking.status !== "binned") return NextResponse.json({ error: "Booking is not in the bin." }, { status: 404 });
-  await getDb().update(bookings).set({ status: booking.binPreviousStatus || "confirmed", binnedAt: null, purgeAfter: null, binnedBy: null, binPreviousStatus: null, updatedAt: new Date().toISOString() }).where(eq(bookings.reference, reference));
-  if (booking.binPreviousStatus !== "cancelled") await import("@/lib/telegram/booking-changes").then((m) => m.notifyAdminRestored(reference, admin.email)).catch(() => undefined);
+  const restoredStatus = booking.binPreviousStatus || "confirmed";
+  await getDb().update(bookings).set({ status: restoredStatus, binnedAt: null, purgeAfter: null, binnedBy: null, binPreviousStatus: null, updatedAt: new Date().toISOString() }).where(eq(bookings.reference, reference));
+  if (restoredStatus !== "cancelled") {
+    await import("@/lib/affiliates")
+      .then((m) => m.syncAffiliateCommissionOnBookingChange(reference, { status: restoredStatus, restoreUnpaid: true }))
+      .catch(() => undefined);
+    await import("@/lib/telegram/booking-changes").then((m) => m.notifyAdminRestored(reference, admin.email)).catch(() => undefined);
+  }
   return NextResponse.json({ ok: true });
 }
 

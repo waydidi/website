@@ -93,6 +93,7 @@ export async function cancelBookingFromTelegram(reference:string,by:string,reque
     reliabilityDb().prepare("UPDATE dispatch_revision SET version=version+1 WHERE id=1"),
   ]);
   if (!done.meta.changes) return "Already handled.";
+  await import("@/lib/affiliates").then((m) => m.syncAffiliateCommissionOnBookingChange(reference, { status: "cancelled", reason: `Cancelled by ${by}` })).catch(() => undefined);
   if (request) await close(`cancel:${request.id}`,await cancelText(b,`\nยกเลิกแล้ว โดย ${esc(by)}`,request.requested_at));
   await announceCancelled({...b,status:"cancelled"},by);
   await import("./bookings").then(m=>m.refreshBookingCard(reference));
