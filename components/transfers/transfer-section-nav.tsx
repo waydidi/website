@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const SECTIONS = [
   { id: "how-it-works", label: "HOW IT WORKS" },
   { id: "vehicles", label: "VEHICLES" },
   { id: "reviews", label: "REVIEWS" },
+  { id: "faq", label: "Q&A" },
   { id: "good-to-know", label: "GOOD TO KNOW" },
 ] as const;
 
@@ -13,16 +14,35 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 
 export function TransferSectionNav() {
   const [active, setActive] = useState<SectionId>("how-it-works");
+  const [stuck, setStuck] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (typeof IntersectionObserver === "undefined") return;
+
+    const sentinel = sentinelRef.current;
+    let stuckObserver: IntersectionObserver | null = null;
+    if (sentinel) {
+      stuckObserver = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0];
+          if (!entry) return;
+          setStuck(!entry.isIntersecting && entry.boundingClientRect.top < 92);
+        },
+        { rootMargin: "-92px 0px 0px 0px", threshold: 0 },
+      );
+      stuckObserver.observe(sentinel);
+    }
+
     const elements = SECTIONS.map((s) => document.getElementById(s.id)).filter(
       (el): el is HTMLElement => el !== null,
     );
-    if (!elements.length) return;
+    if (!elements.length) {
+      return () => stuckObserver?.disconnect();
+    }
 
     const visible = new Map<SectionId, number>();
-    const observer = new IntersectionObserver(
+    const sectionObserver = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const id = entry.target.id as SectionId;
@@ -37,37 +57,44 @@ export function TransferSectionNav() {
       { rootMargin: "-120px 0px -55% 0px", threshold: [0, 0.25, 0.5] },
     );
 
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    elements.forEach((el) => sectionObserver.observe(el));
+    return () => {
+      stuckObserver?.disconnect();
+      sectionObserver.disconnect();
+    };
   }, []);
 
   return (
-    <nav
-      aria-label="Route page sections"
-      className="sticky top-[88px] z-20 mb-6 hidden items-center gap-6 rounded-2xl border border-[#EAECEF] bg-white/95 px-5 backdrop-blur-xs shadow-[0_2px_12px_rgba(33,20,10,0.05)] lg:flex"
-    >
-      {SECTIONS.map((section) => {
-        const isCurrent = active === section.id;
-        return (
-          <a
-            key={section.id}
-            href={`#${section.id}`}
-            onClick={() => setActive(section.id)}
-            aria-current={isCurrent ? "location" : undefined}
-            className={`relative py-3.5 text-[12.5px] font-semibold tracking-[.06em] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${
-              isCurrent ? "text-ink" : "text-slate-500 hover:text-ink"
-            }`}
-          >
-            {section.label}
-            <span
-              aria-hidden="true"
-              className={`absolute inset-x-0 bottom-0 h-[2.5px] rounded-full bg-brand transition-opacity duration-200 ${
-                isCurrent ? "opacity-100" : "opacity-0"
+    <>
+      <div ref={sentinelRef} aria-hidden="true" className="hidden h-px lg:block" />
+      <nav
+        aria-label="Route page sections"
+        data-section-nav-stuck={stuck ? "true" : "false"}
+        className={`sticky top-[92px] z-20 mb-8 hidden h-[45px] items-center bg-white transition-shadow duration-150 lg:flex ${
+          stuck
+            ? "rounded-[12px] border border-[#DDE1E6] px-1 shadow-[0_4px_16px_rgba(18,22,25,0.1)]"
+            : "border-b border-transparent"
+        }`}
+      >
+        {SECTIONS.map((section) => {
+          const isCurrent = active === section.id;
+          return (
+            <a
+              key={section.id}
+              href={`#${section.id}`}
+              onClick={() => setActive(section.id)}
+              aria-current={isCurrent ? "location" : undefined}
+              className={`inline-flex h-full items-center border-b-[2.5px] px-3 pt-3 pb-2.5 text-[14px] font-medium uppercase leading-[18.6px] tracking-[-0.1px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${
+                isCurrent
+                  ? "border-brand text-brand-deep"
+                  : "border-transparent text-[#171D21] hover:text-brand-deep"
               }`}
-            />
-          </a>
-        );
-      })}
-    </nav>
+            >
+              {section.label}
+            </a>
+          );
+        })}
+      </nav>
+    </>
   );
 }

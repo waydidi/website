@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, ShieldCheck } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { StarRatingDisplay } from "@/components/reviews/star-rating";
 import type { PublicReviewItem } from "@/lib/modules/reviews/shared";
 
@@ -36,66 +36,49 @@ export function RouteReviewsStrip({
   }
 
   return (
-    <div
-      aria-label={`Verified traveler reviews for ${routeTitle}`}
-      className="mb-6 rounded-[24px] border border-[#E5E7EB] bg-white p-6 shadow-ds-card sm:p-7"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F0F1F4] pb-5">
-        <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1 text-[12px] font-semibold text-success">
-            <ShieldCheck size={13} aria-hidden="true" />
-            Verified route reviews
-          </span>
-          <h3 className="mt-2 font-home text-[20px] font-semibold tracking-[-.02em] text-ink sm:text-[22px]">
-            Traveler reviews for {routeTitle}
-          </h3>
-          {averageRating !== null && (
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[14px]">
-              <StarRatingDisplay rating={averageRating} size="sm" />
-              <strong className="font-bold tabular-nums text-ink">
-                {averageRating.toFixed(1)}
-              </strong>
-              <span className="text-slate-600 tabular-nums">
-                ({totalCount} verified {totalCount === 1 ? "ride" : "rides"})
-              </span>
-            </div>
-          )}
+    <div aria-label={`Verified traveler reviews for ${routeTitle}`}>
+      <div className="text-center">
+        <h2 className="font-home text-[24px] font-medium leading-[1.1] tracking-[-0.25px] text-[#171D21] lg:text-[28px]">
+          Verified traveler reviews
+        </h2>
+        <p className="mt-2 text-[14px] leading-[18.6px] tabular-nums text-[#4C5258]">
+          {averageRating !== null ? `${averageRating.toFixed(1)} · ` : ""}
+          {totalCount} verified {totalCount === 1 ? "review" : "reviews"} for {routeTitle}
+        </p>
+        <div className="mt-3 flex justify-center">
+          <Link
+            href={`/reviews?route=${encodeURIComponent(routeSlug)}`}
+            className="inline-flex items-center gap-1 text-[14px] font-medium text-brand-deep transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+          >
+            <span>All verified reviews</span>
+            <ArrowRight size={14} aria-hidden="true" />
+          </Link>
         </div>
-
-        <Link
-          href={`/reviews?route=${encodeURIComponent(routeSlug)}`}
-          className="inline-flex min-h-tap items-center gap-1.5 rounded-full border border-[#D5DAE1] bg-white px-4 text-[13.5px] font-semibold text-ink transition hover:border-brand hover:bg-brand-wash/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
-        >
-          <span>All verified reviews</span>
-          <ArrowRight size={14} aria-hidden="true" />
-        </Link>
       </div>
 
-      <div className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="scrollbar-thin mt-8 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2">
         {reviews.slice(0, 3).map((review) => (
           <article
             key={review.id}
-            className="flex flex-col justify-between rounded-2xl border border-[#EAECEF] bg-[#FAF9F7] p-4"
+            className="flex h-[338px] w-[300px] shrink-0 snap-start flex-col justify-between rounded-[16px] border border-[#DDE1E6] bg-white p-6"
           >
             <div>
               <div className="flex items-center justify-between gap-2">
                 <StarRatingDisplay rating={review.rating} size="sm" />
-                <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-success">
-                  <CheckCircle2 size={12} aria-hidden="true" />
-                  Verified
+                <span className="text-[13px] tabular-nums text-[#697077]">
+                  {formatShortDate(review.createdAt)}
                 </span>
               </div>
-              <p className="mt-2.5 line-clamp-4 text-[13.5px] leading-5 text-ink">
-                {review.comment || "Verified Waydidi transfer rating."}
+              <p className="mt-4 line-clamp-7 text-[15px] leading-[1.45] text-[#171D21]">
+                &ldquo;{review.comment || "Verified Waydidi transfer rating."}&rdquo;
               </p>
             </div>
 
-            <footer className="mt-3.5 border-t border-[#EAECEF] pt-2.5 text-[12px] text-slate-600">
-              <p className="font-semibold text-ink">{review.reviewerName}</p>
-              <p>
-                {review.reviewerCountry ? `${review.reviewerCountry} · ` : ""}
-                {formatShortDate(review.createdAt)}
-              </p>
+            <footer className="mt-4">
+              <p className="text-[15px] font-medium text-[#171D21]">{review.reviewerName}</p>
+              {review.reviewerCountry && (
+                <p className="mt-0.5 text-[13px] text-[#697077]">{review.reviewerCountry}</p>
+              )}
             </footer>
           </article>
         ))}

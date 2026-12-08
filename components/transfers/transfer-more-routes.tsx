@@ -49,12 +49,12 @@ export function TransferMoreRoutes({
   };
 
   return (
-    <section aria-labelledby="more-routes-heading" className="border-t border-[#EAECEF] bg-white py-12">
-      <div className="mx-auto max-w-[1160px] px-4 sm:px-6">
-        <div className="flex flex-wrap items-center gap-3">
+    <section aria-labelledby="more-routes-heading" className="bg-white py-12 lg:pt-5 lg:pb-20">
+      <div className="mx-auto max-w-[1200px] px-4 lg:px-5">
+        <div className="mb-10 flex flex-wrap items-center gap-2 lg:gap-4">
           <h2
             id="more-routes-heading"
-            className="font-home text-[22px] font-semibold tracking-[-.02em] text-ink sm:text-[26px]"
+            className="font-home text-[28px] font-medium leading-[30.8px] tracking-[-0.25px] text-[#171D21] lg:text-[36px] lg:leading-[39.6px]"
           >
             More routes
           </h2>
@@ -70,10 +70,10 @@ export function TransferMoreRoutes({
                 aria-controls="more-routes-panel"
                 onClick={() => setTab("from")}
                 onKeyDown={onKeyDown}
-                className={`min-h-tap cursor-pointer rounded-full px-4 text-[14px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 ${
+                className={`inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[14px] font-normal leading-none transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 ${
                   tab === "from"
                     ? "bg-brand text-white"
-                    : "border border-[#D5DAE1] bg-white text-ink hover:border-brand/60"
+                    : "border border-brand-deep bg-white text-brand-deep hover:bg-brand-wash"
                 }`}
               >
                 From {fromName}
@@ -90,10 +90,10 @@ export function TransferMoreRoutes({
                 aria-controls="more-routes-panel"
                 onClick={() => setTab("to")}
                 onKeyDown={onKeyDown}
-                className={`min-h-tap cursor-pointer rounded-full px-4 text-[14px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 ${
+                className={`inline-flex h-8 cursor-pointer items-center rounded-full px-2.5 text-[14px] font-normal leading-none transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 ${
                   tab === "to"
                     ? "bg-brand text-white"
-                    : "border border-[#D5DAE1] bg-white text-ink hover:border-brand/60"
+                    : "border border-brand-deep bg-white text-brand-deep hover:bg-brand-wash"
                 }`}
               >
                 To {toName}
@@ -106,18 +106,18 @@ export function TransferMoreRoutes({
           id="more-routes-panel"
           role="tabpanel"
           aria-labelledby={tab === "from" ? "more-routes-tab-from" : "more-routes-tab-to"}
-          className="mt-6 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4"
+          className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6"
         >
           {activeList.map((item) => (
             <Link
               key={item.slug}
               href={`/transfers/${item.slug}`}
-              className="group block rounded-xl p-1.5 -m-1.5 transition hover:bg-brand-wash/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+              className="group block rounded-[8px] p-1 -m-1 transition hover:bg-brand-wash/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
             >
-              <span className="block text-[14.5px] font-semibold leading-snug text-brand-deep group-hover:underline">
+              <span className="block text-[14px] font-medium leading-[18.6px] text-brand-deep group-hover:underline">
                 {item.title}
               </span>
-              <span className="mt-0.5 block text-[12.5px] tabular-nums text-slate-500">
+              <span className="mt-0.5 block text-[12px] font-medium leading-[16px] tabular-nums text-[#878D96]">
                 Thailand · {item.distanceKm} km · {item.durationText}
               </span>
             </Link>
