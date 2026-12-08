@@ -6,7 +6,7 @@ import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatCard } from "@/lib/chat-cards";
 
-// Ask Waydidi: a small always-loaded launcher. The full messenger panel is loaded only when opened.
+// Website chat: a small always-loaded launcher. The full messenger panel is loaded only when opened.
 
 export type ChatMsg = { seq?: number; id: string; sender: "visitor" | "staff"; name: string | null; bot?: boolean; body: string; createdAt: string; clientId: string | null; state?: "sending" | "failed"; card?: ChatCard | null };
 export type ChatReview = { submitted: boolean; rating: number | null; googleUrl: string | null } | null;
@@ -75,7 +75,7 @@ export function WebsiteChat() {
     }
   }, []);
 
-  // Right after the visitor sends (and while Waydidi Assistant is typing) check every second, so replies appear at once.
+  // Right after the visitor sends (and while Waydidi is typing) check every second, so replies appear at once.
   const fastUntil = useRef(0);
   const typing = Boolean(info?.typing);
   // The driver launcher steps aside while a popup or sheet (date, passengers, language…) or the site menu
@@ -166,7 +166,7 @@ export function WebsiteChat() {
     {mounted && open && <ChatPanel info={info} messages={messages} loadError={loadError} onRetryLoad={() => void sync().catch(() => setLoadError(true))}
       onSend={send} onClose={() => { setOpen(false); window.setTimeout(() => document.querySelector<HTMLElement>("[data-chat-launcher]")?.focus(), 0); }} onReviewed={() => void sync().catch(() => undefined)}
       onNewConversation={() => { fresh.current = true; setMessages([]); setInfo((i) => (i ? { ...i, status: "new", agent: null, review: null } : i)); }} />}
-    {launcher && <button type="button" data-chat-launcher data-chat-hidden-footer={hideAtFooter ? "true" : "false"} aria-hidden={hideAtFooter || undefined} tabIndex={hideAtFooter ? -1 : undefined} onClick={() => { setMounted(true); setOpen((v) => !v); }} aria-label={open ? "Close chat" : unread ? `Ask Waydidi, ${unread} new ${unread === 1 ? "message" : "messages"}` : "Ask Waydidi"} aria-expanded={open}
+    {launcher && <button type="button" data-chat-launcher data-chat-hidden-footer={hideAtFooter ? "true" : "false"} aria-hidden={hideAtFooter || undefined} tabIndex={hideAtFooter ? -1 : undefined} onClick={() => { setMounted(true); setOpen((v) => !v); }} aria-label={open ? "Close chat" : unread ? `How can Waydidi help you? ${unread} new ${unread === 1 ? "message" : "messages"}` : "How can Waydidi help you?"} aria-expanded={open}
       className={`fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-4 z-[85] grid place-items-center rounded-full text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:right-6 ${open ? "size-14 bg-brand shadow-[0_8px_24px_rgba(254,139,5,.35)] hover:bg-brand-strong max-sm:hidden" : "h-[77px] w-[114px] rounded-2xl hover:scale-105"} ${hideAtFooter ? "pointer-events-none opacity-0" : "opacity-100"}`}>
       {open ? <X size={24} aria-hidden="true" /> : /* eslint-disable-next-line @next/next/no-img-element */
         <img src="/chat-driver.webp" alt="" width={114} height={77} className="relative h-[77px] w-[114px] drop-shadow-[0_6px_14px_rgba(0,0,0,.22)]" />}
