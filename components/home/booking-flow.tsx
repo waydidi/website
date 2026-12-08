@@ -72,14 +72,11 @@ import { cityOfText } from "@/lib/hourly-area-match";
 import { decodePolyline } from "@/lib/polyline";
 import { BookingStepHeader } from "./booking-step-header";
 import { DelegatedBookingFields } from "./delegated-booking-fields";
-import { ChauffeurPreferencesPanel } from "./chauffeur-preferences-panel";
 import {
   DEFAULT_CHAUFFEUR_PREFERENCES,
   DEFAULT_DELEGATED_BOOKING,
   composeSpecialRequestsWithMeta,
-  formatChauffeurPreferencesThai,
   validateDelegatedBooking,
-  type ChauffeurPreferences,
   type DelegatedBookingDetails,
   type DelegatedFieldErrors,
 } from "@/lib/chauffeur-preferences";
@@ -230,7 +227,6 @@ type BookingRecoveryDraft = {
   quoteRequest?: boolean;
   demoRoute?: boolean;
   delegatedBooking?: DelegatedBookingDetails;
-  chauffeurPreferences?: ChauffeurPreferences;
 };
 
 const RECOVERY_DRAFT_KEY = "waydidi-booking-recovery-v1";
@@ -362,9 +358,6 @@ export function BookingFlow({
   });
   const [delegatedBooking, setDelegatedBooking] = useState<DelegatedBookingDetails>(
     DEFAULT_DELEGATED_BOOKING,
-  );
-  const [chauffeurPreferences, setChauffeurPreferences] = useState<ChauffeurPreferences>(
-    DEFAULT_CHAUFFEUR_PREFERENCES,
   );
   const [delegatedErrors, setDelegatedErrors] = useState<DelegatedFieldErrors>({});
   const [vehicle, setVehicle] = useState("economy_sedan");
@@ -510,7 +503,7 @@ export function BookingFlow({
       return;
     }
     checkoutAttemptRef.current = "";
-  }, [booking, delegatedBooking, chauffeurPreferences, vehicle, payment, serviceType, fareQuote?.quoteId, returnFareQuote?.quoteId, hourlyQuote?.quoteId, promo?.code, exchangeStop, ferryHotelPick, stopSelection]);
+  }, [booking, delegatedBooking, vehicle, payment, serviceType, fareQuote?.quoteId, returnFareQuote?.quoteId, hourlyQuote?.quoteId, promo?.code, exchangeStop, ferryHotelPick, stopSelection]);
 
   useEffect(() => {
     // Browser connectivity is only available after hydration.
@@ -592,7 +585,6 @@ export function BookingFlow({
         setQuoteRequest(Boolean(draft.quoteRequest));
         setDemoRoute(Boolean(draft.demoRoute));
         if (draft.delegatedBooking) setDelegatedBooking({ ...DEFAULT_DELEGATED_BOOKING, ...draft.delegatedBooking });
-        if (draft.chauffeurPreferences) setChauffeurPreferences({ ...DEFAULT_CHAUFFEUR_PREFERENCES, ...draft.chauffeurPreferences });
         checkoutAttemptRef.current = draft.checkoutAttemptId;
         rideRef.current = draft.ride ?? null;
       } else if (raw) {
@@ -858,7 +850,6 @@ export function BookingFlow({
       quoteRequest,
       demoRoute,
       delegatedBooking,
-      chauffeurPreferences,
     };
     try {
       sessionStorage.setItem(RECOVERY_DRAFT_KEY, JSON.stringify(draft));
@@ -871,7 +862,6 @@ export function BookingFlow({
     serviceType,
     booking,
     delegatedBooking,
-    chauffeurPreferences,
     vehicle,
     payment,
     routeInfo,
@@ -1201,7 +1191,7 @@ export function BookingFlow({
       const mergedHourlyNote = composeSpecialRequestsWithMeta({
         baseNotes: [hourlyRequestNote, booking.specialRequests],
         delegated: delegatedBooking,
-        preferences: chauffeurPreferences,
+        preferences: DEFAULT_CHAUFFEUR_PREFERENCES,
         maxLength: 500,
       });
       const response = await fetch("/api/hourly-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: hourlyRequestId.current, areaSlug: hourlyArea, note: mergedHourlyNote, answers: {
@@ -1604,7 +1594,7 @@ export function BookingFlow({
           customerEmail: booking.email,
           customerPhone: booking.phone,
           flightNumber: booking.flightNumber,
-          pickupSign: chauffeurPreferences.airportNameSign.trim() || booking.pickupSign,
+          pickupSign: booking.pickupSign,
           pickupInstructions: booking.pickupInstructions,
           childSeats: booking.childSeats,
           exchangeStop,
@@ -1623,7 +1613,7 @@ export function BookingFlow({
               booking.specialRequests,
             ],
             delegated: delegatedBooking,
-            preferences: chauffeurPreferences,
+            preferences: DEFAULT_CHAUFFEUR_PREFERENCES,
             maxLength: 500,
           }),
           termsAccepted: booking.termsAccepted,
@@ -2773,16 +2763,6 @@ export function BookingFlow({
                   setDelegatedErrors({});
                 }}
               />
-              <ChauffeurPreferencesPanel
-                value={chauffeurPreferences}
-                pickupSign={booking.pickupSign}
-                onChange={(next) => {
-                  setChauffeurPreferences(next);
-                  if (next.airportNameSign !== chauffeurPreferences.airportNameSign) {
-                    change("pickupSign", next.airportNameSign);
-                  }
-                }}
-              />
               {!quoteRequest ? (
                 <RouteStopChoice
                   offers={routeStopOffers}
@@ -2999,8 +2979,8 @@ export function BookingFlow({
                 <ReviewDetail label="Email" value={booking.email} />
                 <ReviewDetail label="Phone / WhatsApp" value={booking.phone} />
                 {booking.flightNumber && <ReviewDetail label="Flight" value={booking.flightNumber.toUpperCase()} />}
-                {(chauffeurPreferences.airportNameSign || booking.pickupSign) && (
-                  <ReviewDetail label="Pickup sign" value={chauffeurPreferences.airportNameSign || booking.pickupSign} />
+                {booking.pickupSign && (
+                  <ReviewDetail label="Pickup sign" value={booking.pickupSign} />
                 )}
                 {delegatedBooking.bookedForOther && (
                   <ReviewDetail
@@ -3010,12 +2990,6 @@ export function BookingFlow({
                 )}
                 {delegatedBooking.costCenterCode && (
                   <ReviewDetail label="Cost Center / PO" value={delegatedBooking.costCenterCode} />
-                )}
-                {formatChauffeurPreferencesThai(chauffeurPreferences) && (
-                  <ReviewDetail
-                    label="Chauffeur preferences (TH)"
-                    value={formatChauffeurPreferencesThai(chauffeurPreferences)}
-                  />
                 )}
                 {booking.oversizedLuggage && <ReviewDetail label="Oversized luggage" value="Declared" />}
                 {exchangeStop && <ReviewDetail label="Currency exchange stop" value="Requested" />}

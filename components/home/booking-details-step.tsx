@@ -5,14 +5,12 @@ import { type ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import {
-  AlertTriangle,
   ArrowLeft,
   CarFront,
   Check,
   ChevronDown,
   CircleHelp,
   Info,
-  MapPin,
   MessageSquareText,
   Minus,
   Plus,
@@ -35,7 +33,7 @@ import {
   type CancellationOption,
 } from "@/lib/cancellation-options";
 import { BookingStepHeader } from "./booking-step-header";
-import { RouteMapPanel, shortMapPlace, type CleanMapArea, type CleanMapQuote } from "./route-map-panel";
+import type { CleanMapArea, CleanMapQuote } from "./route-map-panel";
 import type { Vehicle } from "@/components/booking-results-map";
 
 type Traveller = { id: string; name: string; surname: string; email: string | null; phone: string | null; notes: string | null };
@@ -685,58 +683,6 @@ export function BookingDetailsStep({
             <p className="mt-3 text-xs text-slate-500">{t("cancellation.fareNote")}</p>
           </fieldset>
         )}
-
-        {/* Pickup and drop-off location section (matching screenshots 7 & 8) */}
-        <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
-          <h2 className="text-[19px] font-black tracking-[-.02em] text-ink">Pickup and drop-off location</h2>
-          <div className="mt-3 flex items-start gap-2.5 rounded-xl bg-brand-soft/65 px-3.5 py-3 text-[13px] text-ink">
-            <Info size={16} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-            <span>You can add or change these up to 24 hours before departure.</span>
-          </div>
-
-          <div className="mt-3.5 flex items-center gap-2.5 rounded-xl bg-[#F4F4F2] px-4 py-3.5 text-[14px] font-medium text-ink">
-            <span className="size-3 shrink-0 rounded-full border-[3px] border-ink bg-white" aria-hidden="true" />
-            <span className="min-w-0 truncate">{booking.pickup}</span>
-          </div>
-
-          {airport && (
-            <div className="mt-3 overflow-hidden rounded-2xl border border-amber-200 bg-warning-soft/80">
-              <div className="flex items-center justify-between gap-2 bg-amber-100/70 px-4 py-2.5">
-                <span className="flex items-center gap-2 text-[13px] font-bold text-[#7A4A00]">
-                  <AlertTriangle size={15} aria-hidden="true" />
-                  Airport meeting point
-                </span>
-                <span className="rounded-full bg-ink px-3 py-1 text-[11px] font-bold text-white">
-                  Meet &amp; Greet included
-                </span>
-              </div>
-              <div className="p-4">
-                <p className="text-[13px] leading-5 text-slate-700">
-                  Heads up: meeting point instructions are available for <strong>{shortMapPlace(booking.pickup)}</strong>. You&apos;ll receive your exact gate and driver details before your transfer.
-                </p>
-                {quote?.pickup && (
-                  <div className="mt-3">
-                    <RouteMapPanel
-                      pickup={booking.pickup}
-                      dropoff={booking.dropoff}
-                      quote={quote}
-                      mode="meeting_point"
-                      meetingPointLabel="Meeting point"
-                      className="h-[175px] w-full border border-amber-200/80"
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {booking.dropoff && (
-            <div className="mt-3 flex items-center gap-2.5 rounded-xl bg-[#F4F4F2] px-4 py-3.5 text-[14px] font-medium text-ink">
-              <MapPin size={16} className="shrink-0 text-brand-deep" aria-hidden="true" />
-              <span className="min-w-0 truncate">{booking.dropoff}</span>
-            </div>
-          )}
-        </div>
 
         {/* Upgrade your ride card (matching screenshot 8) */}
         {upgradeVehicle && upgradeDelta > 0 && onUpgradeVehicle && !quoteRequired && (
