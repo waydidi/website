@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeftRight, Clock3 } from "lucide-react";
+import { ArrowLeftRight } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { RouteMapPanel, type CleanMapQuote } from "@/components/home/route-map-panel";
 
@@ -95,30 +95,29 @@ export function TransferRouteMapCard({
   return (
     <div
       ref={containerRef}
-      className="mt-6 overflow-hidden rounded-2xl border border-[#E5E7EB] bg-white shadow-xs"
+      className="mt-8 overflow-hidden rounded-[16px] bg-[#F2F4F8]"
     >
       <RouteMapPanel
         pickup={pickupName}
         dropoff={dropoffName}
         quote={quote}
-        className="h-[260px] w-full rounded-none sm:h-[310px]"
+        className="h-[293px] w-full rounded-none lg:h-[353px]"
       />
-      <div className="grid grid-cols-2 divide-x divide-white/15 bg-ink px-5 py-4 text-white">
-        <div className="pr-4">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.08em] text-white/65">
-            <ArrowLeftRight size={13} aria-hidden="true" />
-            <span>Total distance</span>
+      <div className="flex items-center gap-6 bg-[#171D21] px-6 py-4 text-white">
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/65">
+            Total distance
           </p>
-          <p className="mt-1 text-[17px] font-bold tabular-nums text-white sm:text-[18px]">
-            {distanceKm} km
+          <p className="mt-0.5 flex items-center gap-1.5 text-[15px] font-semibold tabular-nums text-white">
+            <ArrowLeftRight size={14} aria-hidden="true" />
+            <span>{distanceKm} km</span>
           </p>
         </div>
-        <div className="pl-5">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[.08em] text-white/65">
-            <Clock3 size={13} aria-hidden="true" />
-            <span>Estimated time</span>
+        <div>
+          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-white/65">
+            Estimated time
           </p>
-          <p className="mt-1 text-[17px] font-bold tabular-nums text-white sm:text-[18px]">
+          <p className="mt-0.5 text-[15px] font-semibold tabular-nums text-white">
             {durationText}
           </p>
         </div>

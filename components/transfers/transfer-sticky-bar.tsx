@@ -96,22 +96,23 @@ export function TransferStickyBar({
   return (
     <div
       data-transfer-sticky-bar="visible"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EAECEF] bg-white/95 px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_20px_rgba(33,20,10,0.08)] backdrop-blur-xs"
+      aria-label={`Private transfer ${routeSummary}`}
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 flex justify-center"
     >
-      <div className="mx-auto flex max-w-[1160px] items-center justify-between gap-4">
+      <div className="pointer-events-auto flex h-[80px] w-full max-w-[1176px] items-center justify-between gap-2 rounded-t-[16px] bg-white px-6 py-4 shadow-[0_4px_16px_rgba(18,22,25,0.25)]">
         <div className="min-w-0">
-          <p className="truncate text-[15px] font-bold leading-tight text-ink">
+          <p className="truncate text-[20px] font-medium leading-[23px] tracking-[-0.25px] text-[#171D21]">
             Private transfer
           </p>
-          <p className="mt-0.5 truncate text-[12.5px] tabular-nums text-slate-600">
-            {routeSummary} · {durationText}
+          <p className="truncate text-[12px] leading-[16px] tabular-nums text-[#697077]">
+            {durationText}
             {minPriceThb !== null ? ` · From ฿${minPriceThb.toLocaleString("en-US")}` : ""}
           </p>
         </div>
         <button
           type="button"
           onClick={scrollToTransferBookingCard}
-          className="min-h-tap shrink-0 cursor-pointer rounded-full bg-brand px-6 text-[14px] font-bold text-white shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
+          className="inline-flex h-12 shrink-0 cursor-pointer items-center justify-center rounded-full bg-brand px-5 text-[18px] font-medium leading-[24px] tracking-[-0.1px] text-white transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
         >
           View options
         </button>
