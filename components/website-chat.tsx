@@ -1,7 +1,7 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { X } from "lucide-react";
+import { MessageCircleMore, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatCard } from "@/lib/chat-cards";
@@ -78,7 +78,7 @@ export function WebsiteChat() {
   // Right after the visitor sends (and while Waydidi is typing) check every second, so replies appear at once.
   const fastUntil = useRef(0);
   const typing = Boolean(info?.typing);
-  // The driver launcher steps aside while a popup or sheet (date, passengers, language…) or the site menu
+  // The floating chat launcher steps aside while a popup or sheet (date, passengers, language…) or the site menu
   // is open, so it never covers their buttons.
   const [covered, setCovered] = useState(false);
   const [atEndFooter, setAtEndFooter] = useState(false);
@@ -159,7 +159,7 @@ export function WebsiteChat() {
   }
 
   if (HIDDEN.test(path ?? "") || booking) return null;
-  // The driver launcher shows only on the homepage, city pages and account; elsewhere the chat opens from "Ask Waydidi" links.
+  // The floating chat launcher shows only on the homepage, city pages and account; elsewhere the chat opens from chat links.
   const launcher = open || !covered && /^\/((th|zh)\/?)?$|^\/(th\/|zh\/)?(destinations\/[^/]+|account)(\/|$)/.test(path ?? "/");
   const hideAtFooter = !open && atEndFooter;
   return <>
@@ -167,10 +167,9 @@ export function WebsiteChat() {
       onSend={send} onClose={() => { setOpen(false); window.setTimeout(() => document.querySelector<HTMLElement>("[data-chat-launcher]")?.focus(), 0); }} onReviewed={() => void sync().catch(() => undefined)}
       onNewConversation={() => { fresh.current = true; setMessages([]); setInfo((i) => (i ? { ...i, status: "new", agent: null, review: null } : i)); }} />}
     {launcher && <button type="button" data-chat-launcher data-chat-hidden-footer={hideAtFooter ? "true" : "false"} aria-hidden={hideAtFooter || undefined} tabIndex={hideAtFooter ? -1 : undefined} onClick={() => { setMounted(true); setOpen((v) => !v); }} aria-label={open ? "Close chat" : unread ? `How can Waydidi help you? ${unread} new ${unread === 1 ? "message" : "messages"}` : "How can Waydidi help you?"} aria-expanded={open}
-      className={`fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-4 z-[85] grid place-items-center rounded-full text-white transition-[opacity,transform] duration-200 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:right-6 ${open ? "size-14 bg-brand shadow-[0_8px_24px_rgba(254,139,5,.35)] hover:bg-brand-strong max-sm:hidden" : "h-[77px] w-[114px] rounded-2xl hover:scale-105"} ${hideAtFooter ? "pointer-events-none opacity-0" : "opacity-100"}`}>
-      {open ? <X size={24} aria-hidden="true" /> : /* eslint-disable-next-line @next/next/no-img-element */
-        <img src="/chat-driver.webp" alt="" width={114} height={77} className="relative h-[77px] w-[114px] drop-shadow-[0_6px_14px_rgba(0,0,0,.22)]" />}
-      {!open && unread > 0 && <span className="absolute -right-1 -top-1 grid min-w-6 place-items-center rounded-full border-2 border-white bg-[#D32F2F] px-1 text-[12px] font-bold">{unread > 9 ? "9+" : unread}</span>}
+      className={`fixed bottom-[calc(1.5rem+env(safe-area-inset-bottom))] right-4 z-[85] grid size-14 cursor-pointer place-items-center rounded-full bg-gradient-to-br from-[#FFA834] via-[#FE8B05] to-[#DF6E00] text-ink ring-1 ring-white/40 shadow-[0_12px_28px_rgba(254,139,5,0.40),0_3px_10px_rgba(26,18,22,0.20)] transition-[opacity,transform,box-shadow,filter] duration-200 hover:scale-105 hover:brightness-[1.03] hover:shadow-[0_14px_32px_rgba(254,139,5,0.48),0_4px_12px_rgba(26,18,22,0.24)] active:scale-95 motion-reduce:transition-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:right-6 sm:size-[58px] ${open ? "max-sm:hidden" : ""} ${hideAtFooter ? "pointer-events-none opacity-0" : "opacity-100"}`}>
+      {open ? <X size={24} strokeWidth={2.3} aria-hidden="true" /> : <MessageCircleMore size={26} strokeWidth={2.2} aria-hidden="true" />}
+      {!open && unread > 0 && <span className="absolute -right-1 -top-1 grid min-w-6 place-items-center rounded-full border-2 border-white bg-[#D32F2F] px-1 text-[12px] font-bold text-white shadow-sm">{unread > 9 ? "9+" : unread}</span>}
     </button>}
   </>;
 }
