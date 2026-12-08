@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { PayoutProfileCard } from "@/components/partner/payout-profile-card";
 import type { PartnerMeDto } from "@/lib/partner-hub";
 import type { PartnerCategory } from "@/lib/partner-hub-rules";
 
@@ -213,6 +214,9 @@ export function PartnerSettingsPanel({ initialPartner }: { initialPartner: Partn
           </span>
         </div>
       </section>
+
+      {/* Self-serve Payout & Tax Profile */}
+      <PayoutProfileCard endpoint="/api/partner-hub/payout-profile" theme="partner-hub" />
 
       {/* Reset password dialog */}
       {resetOpen && (

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { TIERS, affiliateForDashboard, kitPrices, partnerDashboard } from "@/lib/affiliates";
 import { ContentKit } from "@/components/partner/content-kit";
+import { PayoutProfileCard } from "@/components/partner/payout-profile-card";
 import { CopyRow, LinkBuilder, PartnerQr } from "@/components/partner/tools";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { WHATSAPP } from "@/lib/contact";
@@ -10,6 +11,21 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
   title: "Partner dashboard · Waydidi",
   robots: { index: false, follow: false },
+};
+
+type SubIdRow = {
+  subId: string;
+  clicks: number;
+  bookings: number;
+  commission: number;
+};
+
+type ExtendedPartnerDashboard = Awaited<ReturnType<typeof partnerDashboard>> & {
+  readyToPay?: number;
+  inHold?: number;
+  minPayoutThb?: number;
+  meetsThreshold?: boolean;
+  subIds?: SubIdRow[];
 };
 
 const thb = (n: number) => `฿${n.toLocaleString("en-US")}`;
@@ -31,8 +47,17 @@ export default async function PartnerDashboard({
   const { id, key } = await params;
   const a = await affiliateForDashboard(id, key);
   if (!a) notFound();
-  const [d, prices] = await Promise.all([partnerDashboard(a), kitPrices()]);
+  const [rawDashboard, prices] = await Promise.all([partnerDashboard(a), kitPrices()]);
+  const d = rawDashboard as ExtendedPartnerDashboard;
   const tierBonus = Math.max(0, d.rate - a.commission_percent);
+  const hasHoldDetails = typeof d.readyToPay === "number" || typeof d.inHold === "number";
+  const readyToPay = d.readyToPay ?? 0;
+  const inHold = d.inHold ?? 0;
+  const minPayoutThb = d.minPayoutThb ?? 1000;
+  const meetsThreshold = d.meetsThreshold ?? readyToPay >= minPayoutThb;
+  const thresholdProgress = minPayoutThb > 0 ? Math.min(100, Math.round((readyToPay / minPayoutThb) * 100)) : 100;
+  const subIds = Array.isArray(d.subIds) ? d.subIds : [];
+
   const TIER_ROWS = TIERS.map((t) => [
     t.name,
     t.rides ? `${t.rides}+ rides · ${a.commission_percent + t.bonus}%` : `0–9 rides · ${a.commission_percent}%`,
@@ -98,6 +123,49 @@ export default async function PartnerDashboard({
                 </div>
               ))}
             </div>
+
+            {hasHoldDetails && (
+              <div
+                data-partner-hold-breakdown="true"
+                className="mt-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5"
+              >
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-[13px] shadow-2xs">
+                    <span className="text-slate-600">Ready to pay (past 14d hold)</span>
+                    <span className="font-bold text-emerald-700">{thb(readyToPay)}</span>
+                  </div>
+                  <div className="flex items-center justify-between rounded-lg bg-white px-3 py-2 text-[13px] shadow-2xs">
+                    <span className="text-slate-600">In 14-day refund hold</span>
+                    <span className="font-bold text-amber-800">{thb(inHold)}</span>
+                  </div>
+                </div>
+
+                <div className="mt-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                    <span className="font-semibold text-slate-700">
+                      Minimum payout threshold ({thb(minPayoutThb)})
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        meetsThreshold ? "text-emerald-700" : "text-slate-600"
+                      }`}
+                    >
+                      {meetsThreshold
+                        ? "Threshold met — ready for monthly payout"
+                        : `${thb(Math.max(0, minPayoutThb - readyToPay))} more ready to reach minimum`}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 h-2 rounded-full bg-slate-200">
+                    <div
+                      className={`h-2 rounded-full transition-all ${
+                        meetsThreshold ? "bg-emerald-600" : "bg-brand"
+                      }`}
+                      style={{ width: `${Math.max(readyToPay > 0 ? 6 : 0, thresholdProgress)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
@@ -177,13 +245,51 @@ export default async function PartnerDashboard({
               discount={a.discount_percent}
             />
           </div>
-          <h3 className="mt-5 text-[15px] font-bold">Link builder</h3>
-          <p className="mb-2 text-[13px] text-slate-500">
-            Make a link with the route already filled in, e.g. for a post about Phuket airport to
-            Patong.
+          <h3 className="mt-5 text-[15px] font-bold">Universal deep-link builder</h3>
+          <p className="mb-3 text-[13px] text-slate-500">
+            Pre-fill a route or link to any Waydidi page, and optionally tag your video or blog post
+            with a Campaign / SubID.
           </p>
           <LinkBuilder slug={a.slug} />
         </section>
+
+        {subIds.length > 0 && (
+          <section className={card} data-creator-subid-card="true">
+            <h2 className="text-[18px] font-bold">Campaigns (SubID)</h2>
+            <p className="mt-1 text-[13.5px] text-slate-600">
+              Performance by <code className="font-mono">subid</code> tag across your tracked links.
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[420px] text-left text-[13.5px]">
+                <thead className="border-b border-slate-100 text-[12px] text-slate-500">
+                  <tr>
+                    <th className="py-2 pr-3">Campaign (SubID)</th>
+                    <th className="px-2 py-2">Clicks</th>
+                    <th className="px-2 py-2">Bookings</th>
+                    <th className="py-2 pl-2 text-right">Commission</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {subIds.map((row) => (
+                    <tr key={row.subId}>
+                      <td className="py-2.5 pr-3 font-mono text-[13px] font-semibold text-plum">
+                        {row.subId}
+                      </td>
+                      <td className="px-2 py-2.5 tabular-nums text-slate-700">{row.clicks}</td>
+                      <td className="px-2 py-2.5 tabular-nums text-slate-700">{row.bookings}</td>
+                      <td className="py-2.5 pl-2 text-right font-bold tabular-nums text-[#1E6A5C]">
+                        {thb(row.commission)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        {/* Self-Serve Payout & Tax Profile */}
+        <PayoutProfileCard endpoint={`/api/partner/${a.id}/${key}/payout-profile`} theme="light" />
 
         <section className={card}>
           <h2 className="text-[18px] font-bold">Content kit</h2>

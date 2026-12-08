@@ -6,6 +6,16 @@ import { Fragment, useCallback, useEffect, useState } from "react";
 import { PartnerQr } from "@/components/partner/tools";
 import { KIT_ROUTES } from "@/lib/partner-kit";
 
+type PayoutSummary = {
+  configured: boolean;
+  method: string;
+  accountName: string;
+  bankName: string | null;
+  accountNumberMasked: string;
+  whtEntityType: string;
+  defaultWhtBps: number;
+};
+
 type Row = {
   id: string;
   slug: string;
@@ -32,6 +42,11 @@ type Row = {
   completed: number;
   tier: string;
   rate: number;
+  readyToPay?: number;
+  inHold?: number;
+  minPayoutThb?: number;
+  meetsThreshold?: boolean;
+  payoutSummary?: PayoutSummary | null;
 };
 
 type Payout = {
@@ -44,6 +59,11 @@ type Payout = {
   amount: number;
   unpaid: number;
   paid_at: string | null;
+  readyToPay?: number;
+  inHold?: number;
+  minPayoutThb?: number;
+  meetsThreshold?: boolean;
+  payoutSummary?: PayoutSummary | null;
 };
 
 type Booking = {
@@ -82,7 +102,22 @@ type PayoutTarget = {
   name: string;
   gross: number;
   month?: string;
+  readyToPay?: number;
+  inHold?: number;
+  payoutSummary?: PayoutSummary | null;
 };
+
+function normalizeWhtBps(bps: number | undefined): 0 | 300 | 500 {
+  if (bps === 500) return 500;
+  if (bps === 300) return 300;
+  return 0;
+}
+
+function formatPayoutMethodLabel(summary: PayoutSummary): string {
+  if (summary.method === "thai_bank") return summary.bankName?.trim() || "Thai Bank";
+  if (summary.method === "wise") return "Wise";
+  return "PromptPay";
+}
 
 const WHT_OPTIONS: readonly { bps: 0 | 300 | 500; label: string; hint: string }[] = [
   { bps: 0, label: "0%", hint: "No WHT" },
@@ -168,6 +203,7 @@ export function AdminAffiliates() {
   // V2 Payout modal state
   const [payoutTarget, setPayoutTarget] = useState<PayoutTarget | null>(null);
   const [whtBps, setWhtBps] = useState<0 | 300 | 500>(0);
+  const [includeHeld, setIncludeHeld] = useState(false);
   const [transferReference, setTransferReference] = useState("");
   const [payoutBusy, setPayoutBusy] = useState(false);
   const [payoutError, setPayoutError] = useState("");
@@ -255,14 +291,34 @@ export function AdminAffiliates() {
 
   function openPayoutModal(target: PayoutTarget) {
     setPayoutTarget(target);
-    setWhtBps(0);
+    setWhtBps(normalizeWhtBps(target.payoutSummary?.defaultWhtBps));
+    setIncludeHeld(false);
     setTransferReference("");
     setPayoutError("");
   }
 
+  const hasHoldSplit =
+    payoutTarget !== null &&
+    typeof payoutTarget.readyToPay === "number" &&
+    typeof payoutTarget.inHold === "number" &&
+    payoutTarget.inHold > 0;
+  const effectiveGross = payoutTarget
+    ? hasHoldSplit
+      ? includeHeld
+        ? payoutTarget.gross
+        : payoutTarget.readyToPay!
+      : payoutTarget.gross
+    : 0;
+  const heldBonusAmount =
+    payoutTarget && hasHoldSplit ? Math.max(0, payoutTarget.gross - payoutTarget.readyToPay!) : 0;
+
   async function submitPayout(e: React.FormEvent) {
     e.preventDefault();
     if (!payoutTarget || payoutBusy) return;
+    if (effectiveGross <= 0) {
+      setPayoutError("No rides are past the 14-day hold yet. Check 'Include completed rides still in 14-day refund hold' to pay early.");
+      return;
+    }
     setPayoutBusy(true);
     setPayoutError("");
     try {
@@ -272,6 +328,7 @@ export function AdminAffiliates() {
         id: payoutTarget.id,
         whtBps,
         ...(payoutTarget.month ? { month: payoutTarget.month } : {}),
+        ...(includeHeld ? { includeHeld: true } : {}),
         ...(ref ? { transferReference: ref } : {}),
       };
       const r = await fetch("/api/admin/affiliates", {
@@ -286,8 +343,8 @@ export function AdminAffiliates() {
       }
       const paidName = payoutTarget.name;
       const paidId = payoutTarget.id;
-      const whtAmt = Math.round((payoutTarget.gross * whtBps) / 10000);
-      const netAmt = Math.max(0, payoutTarget.gross - whtAmt);
+      const whtAmt = Math.round((effectiveGross * whtBps) / 10000);
+      const netAmt = Math.max(0, effectiveGross - whtAmt);
       setPayoutTarget(null);
       setPayoutNotice(`Marked ${thb(netAmt)} net paid to ${paidName}${whtBps ? ` (after ${whtBps / 100}% WHT)` : ""}.`);
       if (open === paidId) setOpen(null);
@@ -492,8 +549,8 @@ export function AdminAffiliates() {
   const pendingHubCount = (hubPartners ?? []).filter((p) => p.status === "pending").length;
   const field = "h-10 w-full rounded-lg border border-slate-300 px-3 text-[14px] outline-none focus:border-brand";
 
-  const modalWhtAmount = payoutTarget ? Math.round((payoutTarget.gross * whtBps) / 10000) : 0;
-  const modalNetPayout = payoutTarget ? Math.max(0, payoutTarget.gross - modalWhtAmount) : 0;
+  const modalWhtAmount = payoutTarget ? Math.round((effectiveGross * whtBps) / 10000) : 0;
+  const modalNetPayout = payoutTarget ? Math.max(0, effectiveGross - modalWhtAmount) : 0;
 
   return (
     <div className="grid gap-4">
@@ -699,7 +756,14 @@ export function AdminAffiliates() {
                       <td className="px-2 py-3">{a.clicks30}</td>
                       <td className="px-2 py-3">{a.bookings}</td>
                       <td className="whitespace-nowrap px-2 py-3">{thb(a.sales)}</td>
-                      <td className="whitespace-nowrap px-2 py-3 font-semibold text-emerald-700">{thb(a.earned)}</td>
+                      <td className="whitespace-nowrap px-2 py-3 font-semibold text-emerald-700">
+                        <span>{thb(a.earned)}</span>
+                        {typeof a.readyToPay === "number" && typeof a.inHold === "number" && a.inHold > 0 && (
+                          <span className="mt-0.5 block text-[11px] font-medium text-slate-500">
+                            Ready {thb(a.readyToPay)} · 14d hold {thb(a.inHold)}
+                          </span>
+                        )}
+                      </td>
                       <td className="whitespace-nowrap px-2 py-3 text-amber-700">{thb(a.pending)}</td>
                       <td className="whitespace-nowrap pl-2 pr-4 text-right">
                         <button
@@ -741,7 +805,16 @@ export function AdminAffiliates() {
                         {a.earned > 0 && (
                           <button
                             type="button"
-                            onClick={() => openPayoutModal({ id: a.id, name: a.name, gross: a.earned })}
+                            onClick={() =>
+                              openPayoutModal({
+                                id: a.id,
+                                name: a.name,
+                                gross: a.earned,
+                                readyToPay: a.readyToPay,
+                                inHold: a.inHold,
+                                payoutSummary: a.payoutSummary,
+                              })
+                            }
                             className="ml-1 rounded-lg bg-plum px-2.5 py-1 font-semibold text-white hover:opacity-90"
                           >
                             Mark paid
@@ -995,48 +1068,95 @@ export function AdminAffiliates() {
           <p className="p-4 text-[14px] text-slate-500">No completed partner rides in this month.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-[13.5px]">
+            <table className="w-full min-w-[760px] text-left text-[13.5px]">
               <thead className="text-[12px] text-slate-500">
                 <tr>
                   <th className="px-4 py-2">Partner</th>
-                  <th>Pay to (notes)</th>
-                  <th>Rides</th>
-                  <th>Commission</th>
-                  <th>Unpaid</th>
-                  <th className="pr-4" />
+                  <th className="px-2 py-2">Pay to</th>
+                  <th className="px-2 py-2">Rides</th>
+                  <th className="px-2 py-2">Commission</th>
+                  <th className="px-2 py-2">Unpaid</th>
+                  <th className="pl-2 pr-4" />
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {payouts.map((p) => (
-                  <tr key={p.id}>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold">{p.name}</p>
-                      <p className="text-[12px] text-slate-500">
-                        {p.email ?? ""}
-                        {p.phone ? ` · ${p.phone}` : ""}
-                      </p>
-                    </td>
-                    <td className="max-w-[260px] whitespace-pre-line text-[12.5px] text-slate-600">
-                      {p.notes || <span className="text-slate-400">No bank details yet (add with Edit)</span>}
-                    </td>
-                    <td>{p.rides}</td>
-                    <td>{thb(p.amount)}</td>
-                    <td className={p.unpaid ? "font-semibold text-emerald-700" : "text-slate-400"}>
-                      {p.unpaid ? thb(p.unpaid) : "Paid"}
-                    </td>
-                    <td className="pr-4 text-right">
-                      {p.unpaid > 0 && (
-                        <button
-                          type="button"
-                          onClick={() => openPayoutModal({ id: p.id, name: p.name, gross: p.unpaid, month })}
-                          className="rounded-lg bg-plum px-3 py-1.5 font-semibold text-white hover:opacity-90"
-                        >
-                          Mark paid
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {payouts.map((p) => {
+                  const summary = p.payoutSummary;
+                  const minThb = p.minPayoutThb ?? 1000;
+                  return (
+                    <tr key={p.id} className="align-middle">
+                      <td className="px-4 py-3">
+                        <p className="font-semibold">{p.name}</p>
+                        <p className="text-[12px] text-slate-500">
+                          {p.email ?? ""}
+                          {p.phone ? ` · ${p.phone}` : ""}
+                        </p>
+                      </td>
+                      <td className="max-w-[290px] px-2 py-3 text-[12.5px] text-slate-600">
+                        {summary?.configured ? (
+                          <div
+                            data-admin-payout-profile-badge="true"
+                            className="inline-flex flex-col gap-0.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[12px] text-slate-800"
+                          >
+                            <span className="font-semibold text-ink">
+                              {formatPayoutMethodLabel(summary)} · {summary.accountName}
+                            </span>
+                            <span className="font-mono text-[11.5px] text-slate-600">
+                              {summary.accountNumberMasked} · {summary.defaultWhtBps / 100}% WHT
+                            </span>
+                          </div>
+                        ) : p.notes ? (
+                          <span className="whitespace-pre-line">{p.notes}</span>
+                        ) : (
+                          <span className="text-slate-400">No bank details yet (add with Edit)</span>
+                        )}
+                      </td>
+                      <td className="px-2 py-3">{p.rides}</td>
+                      <td className="whitespace-nowrap px-2 py-3">{thb(p.amount)}</td>
+                      <td className="whitespace-nowrap px-2 py-3">
+                        <span className={p.unpaid ? "font-semibold text-emerald-700" : "text-slate-400"}>
+                          {p.unpaid ? thb(p.unpaid) : "Paid"}
+                        </span>
+                        {p.unpaid > 0 && (typeof p.readyToPay === "number" || typeof p.inHold === "number") && (
+                          <span className="mt-0.5 block text-[11.5px] text-slate-600">
+                            Ready: <strong className="text-emerald-700">{thb(p.readyToPay ?? 0)}</strong>
+                            {(p.inHold ?? 0) > 0 && (
+                              <>
+                                {" "}· 14d hold: <strong className="text-amber-800">{thb(p.inHold ?? 0)}</strong>
+                              </>
+                            )}
+                          </span>
+                        )}
+                        {p.unpaid > 0 && p.meetsThreshold === false && (
+                          <span className="mt-1 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            Below {thb(minThb)} min
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap pl-2 pr-4 text-right">
+                        {p.unpaid > 0 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openPayoutModal({
+                                id: p.id,
+                                name: p.name,
+                                gross: p.unpaid,
+                                month,
+                                readyToPay: p.readyToPay,
+                                inHold: p.inHold,
+                                payoutSummary: p.payoutSummary,
+                              })
+                            }
+                            className="rounded-lg bg-plum px-3 py-1.5 font-semibold text-white hover:opacity-90"
+                          >
+                            Mark paid
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
@@ -1135,6 +1255,38 @@ export function AdminAffiliates() {
             </p>
 
             <div className="mt-4 space-y-4">
+              {payoutTarget.payoutSummary?.configured && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3.5 py-2.5 text-[12.5px] text-slate-800">
+                  <p className="font-bold text-ink">
+                    {formatPayoutMethodLabel(payoutTarget.payoutSummary)} · {payoutTarget.payoutSummary.accountName}
+                  </p>
+                  <p className="mt-0.5 font-mono text-[12px] text-slate-600">
+                    {payoutTarget.payoutSummary.accountNumberMasked} · Default WHT{" "}
+                    {payoutTarget.payoutSummary.defaultWhtBps / 100}%
+                  </p>
+                </div>
+              )}
+
+              {hasHoldSplit && (
+                <label
+                  data-include-held-checkbox="true"
+                  className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[12.5px] font-semibold text-amber-950"
+                >
+                  <input
+                    type="checkbox"
+                    checked={includeHeld}
+                    onChange={(e) => {
+                      setIncludeHeld(e.target.checked);
+                      setPayoutError("");
+                    }}
+                    className="mt-0.5 size-4 shrink-0 accent-brand"
+                  />
+                  <span>
+                    Include completed rides still in 14-day refund hold (+{thb(heldBonusAmount)})
+                  </span>
+                </label>
+              )}
+
               <fieldset>
                 <legend className="text-[13px] font-semibold text-ink">Withholding Tax (WHT)</legend>
                 <div className="mt-2 grid grid-cols-3 gap-2">
@@ -1175,8 +1327,12 @@ export function AdminAffiliates() {
 
               <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-[13.5px]">
                 <div className="flex items-center justify-between text-slate-600">
-                  <span>Gross unpaid commission</span>
-                  <span className="font-semibold text-ink">{thb(payoutTarget.gross)}</span>
+                  <span>
+                    {hasHoldSplit && !includeHeld
+                      ? "Gross ready commission (past 14d hold)"
+                      : "Gross unpaid commission"}
+                  </span>
+                  <span className="font-semibold text-ink">{thb(effectiveGross)}</span>
                 </div>
                 <div className="mt-1.5 flex items-center justify-between text-slate-600">
                   <span>Withholding tax ({whtBps / 100}%)</span>
@@ -1206,7 +1362,7 @@ export function AdminAffiliates() {
               </button>
               <button
                 type="submit"
-                disabled={payoutBusy}
+                disabled={payoutBusy || effectiveGross <= 0}
                 className="h-11 flex-1 rounded-xl bg-brand font-bold text-ink transition hover:bg-brand-hover disabled:opacity-60"
               >
                 {payoutBusy ? "Recording payout…" : `Confirm payout (${thb(modalNetPayout)})`}
