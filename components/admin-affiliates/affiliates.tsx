@@ -305,10 +305,12 @@ export function AdminAffiliates() {
   const effectiveGross = payoutTarget
     ? hasHoldSplit
       ? includeHeld
-        ? payoutTarget.readyToPay! + payoutTarget.inHold!
+        ? payoutTarget.gross
         : payoutTarget.readyToPay!
       : payoutTarget.gross
     : 0;
+  const heldBonusAmount =
+    payoutTarget && hasHoldSplit ? Math.max(0, payoutTarget.gross - payoutTarget.readyToPay!) : 0;
 
   async function submitPayout(e: React.FormEvent) {
     e.preventDefault();
@@ -1265,7 +1267,7 @@ export function AdminAffiliates() {
                 </div>
               )}
 
-              {(payoutTarget.inHold ?? 0) > 0 && (
+              {hasHoldSplit && (
                 <label
                   data-include-held-checkbox="true"
                   className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50/80 px-3.5 py-2.5 text-[12.5px] font-semibold text-amber-950"
@@ -1280,7 +1282,7 @@ export function AdminAffiliates() {
                     className="mt-0.5 size-4 shrink-0 accent-brand"
                   />
                   <span>
-                    Include completed rides still in 14-day refund hold (+{thb(payoutTarget.inHold ?? 0)})
+                    Include completed rides still in 14-day refund hold (+{thb(heldBonusAmount)})
                   </span>
                 </label>
               )}

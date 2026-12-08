@@ -23,8 +23,9 @@ export function sanitizeSubId(raw: string): string {
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 48);
+    .replace(/^[^a-z0-9]+/, "")
+    .slice(0, 40)
+    .replace(/[-_]+$/, "");
 }
 
 export function buildDeepLink(options: {
