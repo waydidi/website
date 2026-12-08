@@ -6,7 +6,6 @@ import { isJsonRequest, sameOrigin, secureToken, sha256 } from "@/lib/security";
 import { parseCard } from "@/lib/chat-cards";
 import { googleReviewUrl, reviewForConversation } from "@/lib/support-reviews";
 import { scheduleNon } from "@/lib/cee/schedule";
-import { ASSISTANT_NAME } from "@/lib/cee/name";
 import { addVisitorMessage, conversationByTokenHash, createConversation, messagesFor, setConversationRef, type Conversation } from "@/lib/website-chat";
 import { refFromRequest, subIdFromRequest } from "@/lib/affiliates";
 import { fullName } from "@/lib/person-name";
@@ -36,8 +35,8 @@ export async function GET(request: Request) {
   const c = await current(request);
   if (!c) return NextResponse.json({ conversation: null, messages: [] }, { headers });
   const after = Math.max(0, Number(new URL(request.url).searchParams.get("after")) || 0);
-  // Visitors see staff by their display name only, never staff ids or Telegram details.
-  const messages = (await messagesFor(c.id, after)).map((m) => ({ seq: m.seq, id: m.id, sender: m.sender, name: m.sender === "staff" ? (m.is_bot ? ASSISTANT_NAME : m.sender_name) : null, bot: Boolean(m.is_bot), body: m.body, createdAt: m.created_at, clientId: m.client_id, card: parseCard(m.card_json) }));
+  // Visitors see staff by their display name only, never staff ids or Telegram details; automated website replies appear simply as Waydidi.
+  const messages = (await messagesFor(c.id, after)).map((m) => ({ seq: m.seq, id: m.id, sender: m.sender, name: m.sender === "staff" ? (m.is_bot ? "Waydidi" : m.sender_name) : null, bot: Boolean(m.is_bot), body: m.body, createdAt: m.created_at, clientId: m.client_id, card: parseCard(m.card_json) }));
   return NextResponse.json({ conversation: { ...view(c), review: await reviewState(c) }, messages }, { headers });
 }
 
