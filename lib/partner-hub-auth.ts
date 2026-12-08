@@ -46,6 +46,7 @@ type JoinedPartnerSessionRow = {
   status: string;
   commission_percent: number;
   discount_percent: number;
+  auto_apply_discount?: number | null;
   referral_code: string;
   storefront_id: string | null;
   decided_at: string | null;
@@ -67,6 +68,7 @@ function mapJoinedPartnerRow(row: JoinedPartnerSessionRow): PartnerProfileRow {
     status: row.status,
     commissionPercent: row.commission_percent,
     discountPercent: row.discount_percent,
+    autoApplyDiscount: Number(row.auto_apply_discount ?? 0),
     referralCode: row.referral_code,
     storefrontId: row.storefront_id,
     decidedAt: row.decided_at,
@@ -102,6 +104,7 @@ export async function partnerForSessionToken(token: string): Promise<PartnerSess
          p.status,
          p.commission_percent,
          p.discount_percent,
+         p.auto_apply_discount,
          p.referral_code,
          p.storefront_id,
          p.decided_at,
@@ -173,6 +176,7 @@ type CredentialLookupRow = {
   status: string;
   commission_percent: number;
   discount_percent: number;
+  auto_apply_discount?: number | null;
   referral_code: string;
   storefront_id: string | null;
   decided_at: string | null;
@@ -209,6 +213,7 @@ export async function authenticatePartnerCredentials(
          p.status,
          p.commission_percent,
          p.discount_percent,
+         p.auto_apply_discount,
          p.referral_code,
          p.storefront_id,
          p.decided_at,
@@ -251,6 +256,7 @@ export async function authenticatePartnerCredentials(
       status: row.status,
       commissionPercent: row.commission_percent,
       discountPercent: row.discount_percent,
+      autoApplyDiscount: Number(row.auto_apply_discount ?? 0),
       referralCode: row.referral_code,
       storefrontId: row.storefront_id,
       decidedAt: row.decided_at,
@@ -349,6 +355,7 @@ export type AdminPartnerSummary = {
   category: string;
   status: string;
   referralCode: string;
+  autoApplyDiscount: boolean;
   username: string | null;
   hasPassword: boolean;
   passwordUpdatedAt: string | null;
@@ -366,6 +373,7 @@ export async function listAdminPartnersWithCredentials(): Promise<AdminPartnerSu
     category: string;
     status: string;
     referral_code: string;
+    auto_apply_discount?: number | null;
     username: string | null;
     has_password: number;
     password_updated_at: string | null;
@@ -382,6 +390,7 @@ export async function listAdminPartnersWithCredentials(): Promise<AdminPartnerSu
          p.category,
          p.status,
          p.referral_code,
+         p.auto_apply_discount,
          c.username,
          CASE WHEN c.password_hash IS NOT NULL AND c.password_hash != '' THEN 1 ELSE 0 END AS has_password,
          c.password_updated_at,
@@ -402,6 +411,7 @@ export async function listAdminPartnersWithCredentials(): Promise<AdminPartnerSu
     category: row.category,
     status: row.status,
     referralCode: row.referral_code,
+    autoApplyDiscount: Boolean(row.auto_apply_discount),
     username: row.username ?? null,
     hasPassword: row.has_password === 1,
     passwordUpdatedAt: row.password_updated_at ?? null,
@@ -413,7 +423,10 @@ export async function listAdminPartnersWithCredentials(): Promise<AdminPartnerSu
 export async function adminSetPartnerCredentials(
   staffId: string,
   input: AdminSetPartnerCredentialsInput,
-): Promise<{ ok: true; partnerId: string; status: string; username: string | null } | { ok: false; error: string; status: 400 | 404 | 409 }> {
+): Promise<
+  | { ok: true; partnerId: string; status: string; username: string | null; autoApplyDiscount: boolean }
+  | { ok: false; error: string; status: 400 | 404 | 409 }
+> {
   await ensurePartnerHubTables();
   const [partner] = await getDb()
     .select()
@@ -501,6 +514,17 @@ export async function adminSetPartnerCredentials(
     }
   }
 
+  const currentAutoApply = Boolean(partner.autoApplyDiscount);
+  const nextAutoApply = input.autoApplyDiscount !== undefined ? input.autoApplyDiscount : currentAutoApply;
+  if (input.autoApplyDiscount !== undefined && nextAutoApply !== currentAutoApply) {
+    statements.push(
+      env.DB
+        .prepare("UPDATE partner_profiles SET auto_apply_discount = ?, updated_at = ? WHERE id = ?")
+        .bind(nextAutoApply ? 1 : 0, now, partner.id),
+    );
+    auditChanges.autoApplyDiscount = { before: currentAutoApply, after: nextAutoApply };
+  }
+
   if (revokeSessions) {
     statements.push(
       env.DB
@@ -520,5 +544,11 @@ export async function adminSetPartnerCredentials(
     await env.DB.batch(statements);
   }
 
-  return { ok: true, partnerId: partner.id, status: nextStatus, username: nextUsername };
+  return {
+    ok: true,
+    partnerId: partner.id,
+    status: nextStatus,
+    username: nextUsername,
+    autoApplyDiscount: nextAutoApply,
+  };
 }

@@ -1712,6 +1712,7 @@ export const partnerProfiles = sqliteTable(
     commissionPercent: real("commission_percent").notNull().default(8),
     discountPercent: real("discount_percent").notNull().default(5),
     referralCode: text("referral_code").notNull().unique(),
+    autoApplyDiscount: integer("auto_apply_discount").notNull().default(0),
     storefrontId: text("storefront_id"),
     decidedAt: text("decided_at"),
     decidedBy: text("decided_by"),

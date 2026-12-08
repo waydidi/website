@@ -145,11 +145,16 @@ export const adminSetPartnerCredentialsSchema = z
     username: partnerUsernameSchema.nullable().optional(),
     password: partnerPasswordSchema.optional(),
     status: z.enum(["pending", "approved", "paused", "declined"]).optional(),
+    autoApplyDiscount: z.boolean().optional(),
   })
   .strict()
   .refine(
-    (data) => data.username !== undefined || data.password !== undefined || data.status !== undefined,
-    { message: "Provide username, password, or status to update." },
+    (data) =>
+      data.username !== undefined ||
+      data.password !== undefined ||
+      data.status !== undefined ||
+      data.autoApplyDiscount !== undefined,
+    { message: "Provide username, password, status, or autoApplyDiscount to update." },
   );
 
 export type AdminSetPartnerCredentialsInput = z.infer<typeof adminSetPartnerCredentialsSchema>;
