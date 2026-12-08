@@ -14,7 +14,24 @@ import { payPageUrl } from "@/lib/stripe";
 import { NextResponse } from "next/server";
 import { storeCommission, storeDiscount, storefrontBySlug, storeFromRequest, storeSource, storefrontTransactionStatement } from "@/lib/storefront";
 import { referralUseStatement } from "@/lib/referrals";
-import { affiliateByCode, affiliateBySlug, affiliateDiscount, affiliateLinkStatement, isSelfReferral, refFromRequest, type Affiliate } from "@/lib/affiliates";
+import {
+  affiliateByCode,
+  affiliateBySlug,
+  affiliateDiscount,
+  affiliateLinkStatement,
+  isSelfReferral,
+  refFromRequest,
+  shouldDropPassiveLinkForReferral,
+  shouldSkipPassiveStorefront,
+  type Affiliate,
+} from "@/lib/affiliates";
+import {
+  approvedPartnerByRef,
+  approvedPartnerByReferralCode,
+  isPartnerSelfReferral,
+  partnerBookingStatement,
+  type ApprovedPartnerAttribution,
+} from "@/lib/partner-hub";
 import { customerFromRequest } from "@/lib/customer-auth";
 import { bookingContacts, bookingFreeAddons, bookingMemberDiscounts, bookingSources, bookingStorefronts, bookingTaxInvoices, customerBillingProfiles, customerBookingLinks } from "@/db/schema";
 import { normalizeCode } from "@/lib/promo";
@@ -384,9 +401,10 @@ export async function POST(request: Request) {
     // preview is never trusted.
     const account = await customerFromRequest(request);
     // Storefront QR booking: attribute via explicit store:<slug> source OR 30-day wd_store cookie.
-    // The store's special price replaces promo codes and member discounts.
+    // An explicit user-entered promo/partner code overrides a passive wd_store cookie; explicit storefront links always keep storefront pricing.
     const explicitStoreSlug = input.source?.startsWith("store:") ? input.source.slice(6) : null;
-    const resolvedStoreSlug = explicitStoreSlug ?? storeFromRequest(request);
+    const skipPassiveStorefront = shouldSkipPassiveStorefront(explicitStoreSlug, input.promoCode);
+    const resolvedStoreSlug = explicitStoreSlug ?? (skipPassiveStorefront ? null : storeFromRequest(request));
     const storefront = resolvedStoreSlug ? await storefrontBySlug(resolvedStoreSlug) : null;
     if (explicitStoreSlug && !storefront) input.source = undefined;
     if (storefront) {
@@ -399,18 +417,55 @@ export async function POST(request: Request) {
       storeApplied = { fare: total, percent: storefront.discountPercent, discount };
       total -= discount;
     }
-    // Affiliate partner: their code (in the promo box) gives the customer their discount; their link
-    // (?ref=…, remembered 30 days) only credits them. Store bookings and self-referrals don't count.
-    let affiliate: Affiliate | null = null, affiliateVia: "link" | "code" = "link", affiliateDiscountThb = 0;
+    // Affiliate or Partner Hub attribution: explicit code gives the partner's discount; passive ?ref= cookie
+    // credits the partner without stacking onto storefront bookings or self-referrals.
+    let affiliate: Affiliate | null = null;
+    let affiliateVia: "link" | "code" = "link";
+    let affiliateDiscountThb = 0;
+    let hubPartner: ApprovedPartnerAttribution | null = null;
+    let hubPartnerVia: "portal" | "code" = "portal";
+    let hubPartnerDiscountThb = 0;
+    const accountEmail = account?.customer.email ?? null;
     if (!storefront) {
-      const byCode = input.promoCode ? await affiliateByCode(input.promoCode) : null;
-      if (byCode) { affiliate = byCode; affiliateVia = "code"; input.promoCode = undefined; }
-      else { const slug = refFromRequest(request); affiliate = slug ? await affiliateBySlug(slug) : null; }
-      if (affiliate && isSelfReferral(affiliate, input.customerEmail, input.customerPhone)) {
-        if (affiliateVia === "code") return NextResponse.json({ code: "PROMO_INVALID", error: "Partner codes can't be used on your own bookings.", field: "promoCode" }, { status: 409 });
+      const byAffiliateCode = input.promoCode ? await affiliateByCode(input.promoCode) : null;
+      const byHubCode = !byAffiliateCode && input.promoCode ? await approvedPartnerByReferralCode(input.promoCode) : null;
+      if (byAffiliateCode) {
+        affiliate = byAffiliateCode;
+        affiliateVia = "code";
+        input.promoCode = undefined;
+      } else if (byHubCode) {
+        hubPartner = byHubCode;
+        hubPartnerVia = "code";
+        input.promoCode = undefined;
+      } else {
+        const refSlug = refFromRequest(request);
+        if (refSlug) {
+          affiliate = await affiliateBySlug(refSlug);
+          if (!affiliate) {
+            hubPartner = await approvedPartnerByRef(refSlug);
+            hubPartnerVia = "portal";
+          }
+        }
+      }
+      if (affiliate && isSelfReferral(affiliate, input.customerEmail, input.customerPhone, accountEmail)) {
+        if (affiliateVia === "code") {
+          return NextResponse.json({ code: "PROMO_INVALID", error: "Partner codes can't be used on your own bookings.", field: "promoCode" }, { status: 409 });
+        }
         affiliate = null;
       }
-      if (affiliate && affiliateVia === "code") { affiliateDiscountThb = affiliateDiscount(total, affiliate.discount_percent); total -= affiliateDiscountThb; }
+      if (hubPartner && isPartnerSelfReferral(hubPartner, input.customerEmail, input.customerPhone, accountEmail)) {
+        if (hubPartnerVia === "code") {
+          return NextResponse.json({ code: "PROMO_INVALID", error: "Partner codes can't be used on your own bookings.", field: "promoCode" }, { status: 409 });
+        }
+        hubPartner = null;
+      }
+      if (affiliate && affiliateVia === "code") {
+        affiliateDiscountThb = affiliateDiscount(total, affiliate.discount_percent);
+        total -= affiliateDiscountThb;
+      } else if (hubPartner && hubPartnerVia === "code") {
+        hubPartnerDiscountThb = affiliateDiscount(total, hubPartner.discountPercent);
+        total -= hubPartnerDiscountThb;
+      }
     }
     let promoApplied: { promoId: string; code: string; originalTotal: number; discount: number } | null = null;
     if (input.promoCode) {
@@ -432,6 +487,13 @@ export async function POST(request: Request) {
         );
       promoApplied = { promoId: result.promo.id, code: result.promo.code, originalTotal: total, discount: result.discount };
       total = result.finalTotal;
+      // Do not stack a passive ?ref= link commission with a FRIEND... member referral reward.
+      if (shouldDropPassiveLinkForReferral(promoApplied.promoId, affiliate ? affiliateVia : null)) {
+        affiliate = null;
+      }
+      if (shouldDropPassiveLinkForReferral(promoApplied.promoId, hubPartner && hubPartnerVia === "portal" ? "link" : null)) {
+        hubPartner = null;
+      }
     }
     // Member tier discount: automatic for signed-in members, taken from the fare
     // left after any promo code (so both apply).
@@ -458,6 +520,8 @@ export async function POST(request: Request) {
       if (!offered) return NextResponse.json({ code: "ADDON_UNAVAILABLE", error: "Ferry & Hotel transfer is only available to Koh Kood and Koh Mak.", field: "ferryHotel", retryable: false }, { status: 409 });
       ferryPeople = Math.min(input.ferryHotelPeople, input.passengers);
     }
+    // Net vehicle fare after all discounts, strictly excluding add-ons, ferry pass-throughs, and route stops.
+    const netVehicleFare = Math.max(0, total);
     total = (toSatang(total) + toSatang(addonsTotal(input.childSeats, input.exchangeStop, freeAddons, ferryPeople)) + stopTotalMinor(routeStops)) / 100;
     // Nothing to pay (e.g. a free transfer gift with no add-ons): no card payment needed.
     if (total <= 0) { total = 0; input.paymentMethod = "cash"; }
@@ -596,12 +660,20 @@ export async function POST(request: Request) {
     // Friend invite: remembered so the member gets their thank-you coupon once this ride is completed.
     if (promoApplied?.promoId.startsWith("referral:")) related.push(await referralUseStatement(reference, promoApplied.promoId.slice(9), input.customerEmail, input.customerPhone));
     if (affiliate) {
-      // Commission on what the customer finally pays.
-      related.push(await affiliateLinkStatement({ reference, affiliate, via: affiliateVia, fare: total + affiliateDiscountThb, discount: affiliateDiscountThb }));
+      // Commission strictly on net vehicle fare (after discounts, excluding add-ons, ferry pass-throughs, and route stops).
+      related.push(await affiliateLinkStatement({ reference, affiliate, via: affiliateVia, fare: netVehicleFare + affiliateDiscountThb, discount: affiliateDiscountThb }));
       related.push(statement(getDb().insert(bookingSources).values({ bookingReference: reference, source: `aff:${affiliate.slug}`, createdAt: now }).onConflictDoNothing()));
       if (affiliateDiscountThb > 0) related.push(promoRedemptionStatement({
         promoId: "affiliate", code: affiliate.code, bookingReference: reference, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
-        originalTotal: total + affiliateDiscountThb, discount: affiliateDiscountThb, finalTotal: total, createdAt: now,
+        originalTotal: netVehicleFare + affiliateDiscountThb, discount: affiliateDiscountThb, finalTotal: netVehicleFare, createdAt: now,
+      }));
+    } else if (hubPartner) {
+      // Approved Partner Hub attribution (code or passive ?ref=), persisted atomically into partner_bookings on net vehicle fare.
+      related.push(await partnerBookingStatement({ reference, partner: hubPartner, via: hubPartnerVia, netVehicleFareThb: netVehicleFare }));
+      related.push(statement(getDb().insert(bookingSources).values({ bookingReference: reference, source: `partner:${hubPartner.id}`, createdAt: now }).onConflictDoNothing()));
+      if (hubPartnerDiscountThb > 0) related.push(promoRedemptionStatement({
+        promoId: "partner_hub", code: hubPartner.referralCode, bookingReference: reference, customerEmail: input.customerEmail, customerPhone: input.customerPhone,
+        originalTotal: netVehicleFare + hubPartnerDiscountThb, discount: hubPartnerDiscountThb, finalTotal: netVehicleFare, createdAt: now,
       }));
     }
     try { await insertBookingWithRouteStops(bookingInsert, reference, routeStops, related as SecurityStatement[]); }

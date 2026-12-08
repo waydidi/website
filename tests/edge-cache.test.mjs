@@ -23,14 +23,15 @@ test("public marketing pages are cached; tour packages refresh sooner", () => {
 });
 
 test("personal, signed-in and live pages are never cached", () => {
-  for (const path of ["/help", "/account", "/account/trips", "/booking/manage", "/trip/ABC", "/pay/ABC", "/liff", "/liff/trips", "/admin", "/driver", "/api/account/session", "/destinations/phuket/extra", "/index.rsc", "/destinations.rsc"])
+  for (const path of ["/help", "/account", "/account/trips", "/booking/manage", "/trip/ABC", "/pay/ABC", "/liff", "/liff/trips", "/admin", "/driver", "/api/account/session", "/destinations/phuket/extra", "/index.rsc", "/destinations.rsc", "/?ref=mint", "/destinations/phuket?ref=Mint"])
     assert.equal(ttl(path), 0, path);
 });
 
 test("only signed-out requests fill the cache", () => {
   const req = (cookie) => new Request("https://waydidi.com/", { headers: cookie ? { cookie } : {} });
   assert.equal(mayFillEdgeCache(req()), true);
-  assert.equal(mayFillEdgeCache(req("waydidi-lang=th; wd_ref=mint")), true);
+  assert.equal(mayFillEdgeCache(req("waydidi-lang=th")), true);
+  assert.equal(mayFillEdgeCache(req("waydidi-lang=th; wd_ref=mint")), false);
   assert.equal(mayFillEdgeCache(req("waydidi-lang=th; waydidi_account=abc")), false);
   assert.equal(mayFillEdgeCache(req("waydidi_admin_session=xyz")), false);
   assert.equal(mayFillEdgeCache(req("waydidi_account=")), true, "an empty (signed-out) cookie is not a session");

@@ -85,7 +85,10 @@ export async function applyBookingChange(id: string, at: string) {
     db.prepare("UPDATE booking_change_requests SET status='approved',resolved_at=? WHERE id=? AND status=?").bind(at, id, claim),
   ];
   const results = await db.batch(statements);
-  if (results[0].meta.changes) return "applied";
+  if (results[0].meta.changes) {
+    await import("@/lib/affiliates").then((m) => m.syncAffiliateCommissionOnBookingChange(c.booking_reference, { newNetFareThb: c.revised_total })).catch(() => undefined);
+    return "applied";
+  }
   const current = await db.prepare("SELECT status FROM booking_change_requests WHERE id=?").bind(id).first<{ status: string }>();
   return current?.status !== "pending" ? "handled" : "stale";
 }

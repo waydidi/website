@@ -26,6 +26,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ refe
     getDb().update(bookings).set({ status: "binned", binPreviousStatus: booking.status, binnedAt: now.toISOString(), purgeAfter, binnedBy: admin.email, updatedAt: now.toISOString() }).where(eq(bookings.reference, reference)),
     getDb().update(bookingAssignments).set({ revokedAt: now.toISOString(), updatedAt: now.toISOString() }).where(eq(bookingAssignments.bookingReference, reference)),
   ]);
+  await import("@/lib/affiliates").then((m) => m.syncAffiliateCommissionOnBookingChange(reference, { status: "binned", reason: `Binned by ${admin.email}` })).catch(() => undefined);
   if (booking.status !== "cancelled") await import("@/lib/telegram/booking-changes").then((m) => m.notifyAdminBinned(reference, admin.email)).catch(() => undefined);
   return NextResponse.json({ ok: true, purgeAfter });
 }

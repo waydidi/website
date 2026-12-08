@@ -456,10 +456,14 @@ test('Affiliates: link click, code discount, commission on completed rides, no s
  assert.deepEqual([s.clicks30,s.bookings,s.sales,s.earned,s.pending,s.paid],[2,2,2900,152,80,0],'cancelled ride earns nothing; 8% of what was paid');
  const list=await af.affiliateBookings('a1');
  assert.deepEqual(list.map((b)=>[b.booking_reference,b.state]).sort(),[['AF1','earned'],['AF2','pending'],['AF3','cancelled']]);
- // Admin "Mark paid" pays only completed rides.
- const api=await vite.ssrLoadModule('/app/api/admin/affiliates/route.ts');
- const r=await api.POST(new Request('https://example.invalid/api/admin/affiliates',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.invalid'},body:JSON.stringify({action:'pay',id:'a1'})}));
- assert.equal((await r.json()).paid,1);
+ // Admin "Mark paid" pays only completed rides (owner-only endpoint).
+ const prevUser=globalThis.__chatTest.user;
+ globalThis.__chatTest.user={id:'owner',displayName:'Owner',role:'owner'};
+ try{
+  const api=await vite.ssrLoadModule('/app/api/admin/affiliates/route.ts');
+  const r=await api.POST(new Request('https://example.invalid/api/admin/affiliates',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.invalid'},body:JSON.stringify({action:'pay',id:'a1'})}));
+  assert.equal((await r.json()).paid,1);
+ }finally{globalThis.__chatTest.user=prevUser;}
  const [s2]=(await af.affiliateSummaries()).filter((x)=>x.id==='a1');assert.deepEqual([s2.earned,s2.paid,s2.pending],[0,152,80]);
 });
 test('Partner dashboard: signed private link, New link revokes the old one, numbers without customer names',async()=>{
@@ -499,15 +503,19 @@ test('Partner applications: apply (free link/code, no duplicates), approve sends
   const r2=await af.applyAsAffiliate(app);assert.equal(r2.ok,false,'same email can only apply once');
   const r3=await af.applyAsAffiliate({...app,email:'new@kc.co',wanted:'',name:'Sea Breeze Hotel'});assert.equal(r3.slug,'sea-breeze-hotel');
   assert.equal(await af.affiliateBySlug('mint-2'),null,'applied partners have no working link yet');
-  const api=await vite.ssrLoadModule('/app/api/admin/affiliates/route.ts');
-  const post=(body)=>api.POST(new Request('https://example.invalid/api/admin/affiliates',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.invalid'},body:JSON.stringify(body)}));
-  const ok=await (await post({action:'approve',id:r1.id})).json();
-  assert.equal(ok.ok,true);
-  assert.equal((await af.affiliateBySlug('mint-2')).status,'active');
-  assert.equal(mails.length,1);assert.equal(mails[0].to[0],'guide@kc.co');assert.match(mails[0].text,/ref=mint-2/);assert.match(mails[0].text,/\/partner\/[0-9a-f-]{36}\/[0-9a-f]{32}/);
-  assert.equal((await post({action:'approve',id:r1.id})).status,409,'only once');
-  await post({action:'decline',id:r3.id});
-  assert.equal((await db.prepare("SELECT status FROM affiliates WHERE id=?").bind(r3.id).first()).status,'declined');
+  const prevUser=globalThis.__chatTest.user;
+  globalThis.__chatTest.user={id:'owner',displayName:'Owner',role:'owner'};
+  try{
+   const api=await vite.ssrLoadModule('/app/api/admin/affiliates/route.ts');
+   const post=(body)=>api.POST(new Request('https://example.invalid/api/admin/affiliates',{method:'POST',headers:{'content-type':'application/json',origin:'https://example.invalid'},body:JSON.stringify(body)}));
+   const ok=await (await post({action:'approve',id:r1.id})).json();
+   assert.equal(ok.ok,true);
+   assert.equal((await af.affiliateBySlug('mint-2')).status,'active');
+   assert.equal(mails.length,1);assert.equal(mails[0].to[0],'guide@kc.co');assert.match(mails[0].text,/ref=mint-2/);assert.match(mails[0].text,/\/partner\/[0-9a-f-]{36}\/[0-9a-f]{32}/);
+   assert.equal((await post({action:'approve',id:r1.id})).status,409,'only once');
+   await post({action:'decline',id:r3.id});
+   assert.equal((await db.prepare("SELECT status FROM affiliates WHERE id=?").bind(r3.id).first()).status,'declined');
+  }finally{globalThis.__chatTest.user=prevUser;}
  }finally{globalThis.fetch=real;delete env.WAYDIDI_ADMIN_SESSION_SECRET;delete env.RESEND_API_KEY;delete env.BOOKING_FROM_EMAIL;}
 });
 test('Affiliate tiers and monthly payouts',async()=>{

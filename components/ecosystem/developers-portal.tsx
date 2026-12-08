@@ -2,6 +2,7 @@
 
 import { Check, CheckCircle2, Code2, Copy, KeyRound, LoaderCircle, ShieldCheck, Terminal, Webhook } from "lucide-react";
 import { useState } from "react";
+import { useTurnstile } from "@/components/use-turnstile";
 
 type EndpointDoc = {
   id: string;
@@ -263,7 +264,8 @@ export function DevelopersPortal() {
   const [webhookLang, setWebhookLang] = useState<"typescript" | "python">("typescript");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // API Key Request form -> POST /api/partners/apply (kind = "business")
+  // API Key Request form -> POST /api/developers/apply (stored in developer_inquiries, separate from affiliates)
+  const turnstile = useTurnstile("developer_apply");
   const [keyForm, setKeyForm] = useState({
     name: "",
     email: "",
@@ -294,18 +296,19 @@ export function DevelopersPortal() {
     setKeyBusy(true);
     setKeyError("");
     try {
-      const response = await fetch("/api/partners/apply", {
+      const turnstileToken = await turnstile.getToken();
+      const response = await fetch("/api/developers/apply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: keyForm.name,
           email: keyForm.email,
-          kind: "business",
           website: keyForm.website,
           audience: `API Integration · ${keyForm.useCase}`,
           pitch: `[B2B API Key Request] ${keyForm.pitch || keyForm.useCase}`,
           agree: keyForm.agree,
           company: keyForm.company,
+          turnstileToken,
         }),
       });
       const data = (await response.json().catch(() => ({}))) as { ok?: boolean; error?: string };
@@ -670,6 +673,8 @@ export function DevelopersPortal() {
                   tokens server-side.
                 </span>
               </label>
+
+              {turnstile.widget}
 
               {keyError && (
                 <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[13px] font-semibold text-danger sm:col-span-2">

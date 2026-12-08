@@ -12,6 +12,13 @@ import {
 import { hashPartnerPassword, partnerSignInUrl } from "@/lib/partner-hub-auth-rules";
 import { ensurePartnerHubTables } from "@/lib/partner-hub-db";
 import {
+  cleanCode,
+  isSelfReferralMatch,
+  normalizeRefKey,
+  normalizeRefParam,
+  computeRefundClawbackThb,
+} from "@/lib/affiliate-rules";
+import {
   NO_STORE_HEADERS,
   PARTNER_DEFAULT_COMMISSION_PERCENT,
   PARTNER_DEFAULT_DISCOUNT_PERCENT,
@@ -207,11 +214,13 @@ async function generateUniqueReferralCode(businessName: string): Promise<string>
   for (let i = 0; i < 12; i += 1) {
     const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 4).toUpperCase();
     const candidate = `${prefix}${suffix}`;
-    const existing = await env.DB
-      .prepare("SELECT 1 FROM partner_profiles WHERE referral_code = ?")
-      .bind(candidate)
-      .first();
-    if (!existing) return candidate;
+    const [existingPartner, existingAffiliate, existingPromo, existingReferral] = await Promise.all([
+      env.DB.prepare("SELECT 1 FROM partner_profiles WHERE UPPER(referral_code) = ?").bind(candidate).first(),
+      env.DB.prepare("SELECT 1 FROM affiliates WHERE UPPER(code) = ?").bind(candidate).first().catch(() => null),
+      env.DB.prepare("SELECT 1 FROM promo_codes WHERE UPPER(code) = ?").bind(candidate).first().catch(() => null),
+      env.DB.prepare("SELECT 1 FROM referral_codes WHERE UPPER(code) = ?").bind(candidate).first().catch(() => null),
+    ]);
+    if (!existingPartner && !existingAffiliate && !existingPromo && !existingReferral) return candidate;
   }
   return `WD${crypto.randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase()}`;
 }
@@ -741,4 +750,133 @@ export async function updatePartnerSettings(
     updatedAt: now,
     mutableFields: [...PARTNER_MUTABLE_SETTINGS_FIELDS],
   };
+}
+
+// ---- Partner Hub checkout & `?ref=` attribution bridge ----
+
+export type ApprovedPartnerAttribution = {
+  id: string;
+  businessName: string;
+  email: string;
+  phone: string;
+  commissionPercent: number;
+  discountPercent: number;
+  referralCode: string;
+};
+
+type RawApprovedPartnerRow = {
+  id: string;
+  business_name: string;
+  email: string;
+  phone: string;
+  commission_percent: number;
+  discount_percent: number;
+  referral_code: string;
+};
+
+function mapApprovedPartner(row: RawApprovedPartnerRow | null): ApprovedPartnerAttribution | null {
+  if (!row) return null;
+  return {
+    id: row.id,
+    businessName: row.business_name,
+    email: row.email,
+    phone: row.phone,
+    commissionPercent: Number(row.commission_percent ?? PARTNER_DEFAULT_COMMISSION_PERCENT),
+    discountPercent: Number(row.discount_percent ?? PARTNER_DEFAULT_DISCOUNT_PERCENT),
+    referralCode: row.referral_code,
+  };
+}
+
+/** Look up an approved Partner Hub hotel/store by their referral code (exact or dash-insensitive). */
+export async function approvedPartnerByReferralCode(code: string): Promise<ApprovedPartnerAttribution | null> {
+  if (!env?.DB) return null;
+  const cleaned = cleanCode(code);
+  const rawUpper = code.trim().toUpperCase();
+  if (cleaned.length < 3) return null;
+  await ensurePartnerHubTables().catch(() => undefined);
+  const row = (await env.DB
+    .prepare(
+      `SELECT id, business_name, email, phone, commission_percent, discount_percent, referral_code
+       FROM partner_profiles
+       WHERE status = 'approved' AND (UPPER(referral_code) = ? OR REPLACE(UPPER(referral_code), '-', '') = ?)
+       LIMIT 1`,
+    )
+    .bind(rawUpper, cleaned)
+    .first()
+    .catch(() => null)) as RawApprovedPartnerRow | null;
+  return mapApprovedPartner(row);
+}
+
+/** Look up an approved Partner Hub hotel/store from a `?ref=` query parameter or `wd_ref` cookie. */
+export async function approvedPartnerByRef(ref: string): Promise<ApprovedPartnerAttribution | null> {
+  if (!env?.DB) return null;
+  const normalized = normalizeRefParam(ref);
+  if (!normalized) return null;
+  const key = normalizeRefKey(normalized);
+  if (key.length < 2) return null;
+  await ensurePartnerHubTables().catch(() => undefined);
+  const row = (await env.DB
+    .prepare(
+      `SELECT id, business_name, email, phone, commission_percent, discount_percent, referral_code
+       FROM partner_profiles
+       WHERE status = 'approved' AND (LOWER(referral_code) = ? OR REPLACE(LOWER(referral_code), '-', '') = ?)
+       LIMIT 1`,
+    )
+    .bind(normalized, key)
+    .first()
+    .catch(() => null)) as RawApprovedPartnerRow | null;
+  return mapApprovedPartner(row);
+}
+
+/** Self-referral check for Partner Hub partners (Gmail dots/+alias, phone tail, and signed-in account email). */
+export function isPartnerSelfReferral(
+  partner: Pick<ApprovedPartnerAttribution, "email" | "phone">,
+  email?: string | null,
+  phone?: string | null,
+  accountEmail?: string | null,
+): boolean {
+  return isSelfReferralMatch(partner, { email, phone, accountEmail });
+}
+
+/**
+ * Prepare a `partner_bookings` row to execute atomically in the checkout D1 batch.
+ * Commission is calculated strictly on net vehicle fare (after discount, excluding add-ons/stops).
+ */
+export async function partnerBookingStatement(input: {
+  reference: string;
+  partner: Pick<ApprovedPartnerAttribution, "id" | "commissionPercent">;
+  via: "portal" | "qr" | "code" | "admin";
+  netVehicleFareThb: number;
+}) {
+  await ensurePartnerHubTables();
+  const netMinor = thbToMinor(Math.max(0, input.netVehicleFareThb));
+  const commissionMinor =
+    Number.isFinite(input.partner.commissionPercent) && input.partner.commissionPercent > 0
+      ? Math.max(0, Math.round((netMinor * input.partner.commissionPercent) / 100))
+      : 0;
+  return env.DB
+    .prepare(
+      "INSERT INTO partner_bookings(booking_reference, partner_id, attribution_via, commission_minor, created_at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(booking_reference) DO NOTHING",
+    )
+    .bind(input.reference, input.partner.id, input.via, commissionMinor, new Date().toISOString());
+}
+
+/** Proportionally reduce unpaid Partner Hub commission when a booking is refunded. */
+export async function syncPartnerBookingOnRefund(reference: string, refundedMinor: number, originalMinor: number) {
+  await ensurePartnerHubTables().catch(() => undefined);
+  const row = (await env.DB
+    .prepare("SELECT booking_reference, commission_minor, settled_at FROM partner_bookings WHERE booking_reference = ?")
+    .bind(reference)
+    .first()
+    .catch(() => null)) as { booking_reference: string; commission_minor: number; settled_at: string | null } | null;
+  if (!row || row.settled_at || row.commission_minor <= 0) return;
+  const clawbackMinor = computeRefundClawbackThb(row.commission_minor, refundedMinor, originalMinor);
+  const nextMinor = Math.max(0, row.commission_minor - clawbackMinor);
+  if (nextMinor !== row.commission_minor) {
+    await env.DB
+      .prepare("UPDATE partner_bookings SET commission_minor = ? WHERE booking_reference = ? AND settled_at IS NULL")
+      .bind(nextMinor, reference)
+      .run()
+      .catch(() => undefined);
+  }
 }
