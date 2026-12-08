@@ -1,12 +1,22 @@
 // Turning a customer's chat into a draft trip. Pure (no runtime imports): the model's answer is untrusted
 // text, so it is read once here into a checked draft the planner can use (tests/trip-chat-rules.test.mjs).
+import { BEST_TIMES, PLACE_TYPES, VIBES, type PlaceType } from "@/lib/place-taxonomy";
 
 export type PlaceOption = { id: string; name: string; area: string; durationMin: number; lat: number | null; lng: number | null; usedIn: number };
+export type StopAiHints = {
+  category?: PlaceType;
+  durationMin?: number;
+  bestTime?: (typeof BEST_TIMES)[number];
+  vibes?: (typeof VIBES)[number][];
+  shortLine?: string;
+};
 export type DraftStop = {
   id: string; kind: "attraction" | "custom"; name: string; attractionId?: string; lat?: number | null; lng?: number | null;
   durationMin: number; priority: "must" | "nice"; note?: string;
   /** The day of a multi-day trip the customer wants this place on (1 is the first day). */
   day?: number;
+  /** Optional validated non-coordinate metadata inferred by the model (never coordinates). */
+  aiHints?: StopAiHints;
 };
 export type ChatDraft = {
   title: string; area: string; tripDate: string | null; startTime: string; durationHours: number;
@@ -39,14 +49,20 @@ export const placeKey = (name: string) => name.toLowerCase().replace(/\([^)]*\)/
  * list's own name with a placeId that is slightly off; trusting the id alone sent staff "not in the list" for places
  * that were. Two places with the same name stay unmatched rather than guessed.
  */
-export function listedPlace(placeId: unknown, name: string, places: PlaceOption[]): PlaceOption | undefined {
+export function listedPlace(placeId: unknown, name: string, places: PlaceOption[], preferredArea?: string): PlaceOption | undefined {
   const byId = typeof placeId === "string" ? places.find((p) => p.id === placeId) : undefined;
   if (byId) return byId;
   const key = placeKey(name);
   if (!key) return undefined;
   const exact = places.filter((p) => p.name.trim().toLowerCase() === name.trim().toLowerCase());
   const same = exact.length ? exact : places.filter((p) => placeKey(p.name) === key);
-  return same.length === 1 ? same[0] : undefined;
+  if (same.length === 1) return same[0];
+  if (same.length > 1 && preferredArea) {
+    const areaLower = preferredArea.trim().toLowerCase();
+    const inArea = same.filter((p) => p.area.trim().toLowerCase() === areaLower);
+    if (inArea.length === 1) return inArea[0];
+  }
+  return undefined;
 }
 const MAX_PLACES_SENT = 150;
 
@@ -62,10 +78,11 @@ Reply with ONLY one JSON object, no other text:
  "adults": number or null, "children": number or null, "bags": number or null, "pickup": string or null, "dropoff": string or null, "customerName": string or null,
  "language": "en"|"th"|"zh", "notes": string, "suggested": boolean,
  "days": number or null,
- "stops": [{"placeId": string or null, "name": string, "priority": "must"|"nice", "note": string or null, "day": number or null}]}
+ "stops": [{"placeId": string or null, "name": string, "priority": "must"|"nice", "note": string or null, "day": number or null, "durationMin": number or null, "category": string or null, "bestTime": string or null, "vibes": string[] or null, "shortLine": string or null}]}
 
 Rules:
-- placeId must be copied exactly from the places list when the customer's place is in it; otherwise null and put the customer's own name for it in "name".
+- placeId must be copied exactly from the places list when the customer's place is in it (prefer the place in the trip's area when multiple cities share a name); otherwise null and put the customer's own name for it in "name".
+- For each stop you may optionally suggest sensible metadata when known: "durationMin" (typical visit minutes, 15–480), "category" (one of: ${PLACE_TYPES.join(", ")}), "bestTime" (one of: ${BEST_TIMES.join(", ")}), "vibes" (subset of: ${VIBES.join(", ")}), and "shortLine" (one short English customer-friendly sentence, <=140 chars). Never invent GPS coordinates.
 - "must" for places the customer asked for, "nice" for places you add. Do not repeat a place.
 - The text may be staff's own words about the request, like "recommendation tour package for two people as they requested as A, B, C. Date 20 Dec 2026. Make me a link". Words such as "recommendation", "tour package", "as requested" or "make me a link" only describe the trip: the named places (A, B, C) are the stops, in that order, all "must", and "suggested" is false. "Tour package" there is the whole trip, not a ticket package of a place.
 - If the customer named no places (or only a mood, like "temples and food"), choose 3 to 5 fitting places from the list in the same area, put them in "stops" as "nice", and set "suggested": true. Otherwise "suggested": false.
@@ -84,11 +101,34 @@ export const userPrompt = (chat: string, places: PlaceOption[], today: string) =
 const int = (v: unknown, min: number, max: number, fallback: number) => { const n = typeof v === "number" ? v : Number(v); return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback; };
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
+const parseAiHints = (s: Record<string, unknown>): StopAiHints | undefined => {
+  const out: StopAiHints = {};
+  if (typeof s.category === "string" && (PLACE_TYPES as readonly string[]).includes(s.category.trim().toLowerCase())) {
+    out.category = s.category.trim().toLowerCase() as PlaceType;
+  }
+  if (s.durationMin != null && Number.isFinite(Number(s.durationMin))) {
+    const mins = Math.round(Number(s.durationMin));
+    if (mins >= 15 && mins <= 480) out.durationMin = mins;
+  }
+  if (typeof s.bestTime === "string" && (BEST_TIMES as readonly string[]).includes(s.bestTime.trim().toLowerCase())) {
+    out.bestTime = s.bestTime.trim().toLowerCase() as (typeof BEST_TIMES)[number];
+  }
+  if (Array.isArray(s.vibes)) {
+    const valid = [...new Set(s.vibes.filter((v): v is string => typeof v === "string").map((v) => v.trim().toLowerCase()).filter((v) => (VIBES as readonly string[]).includes(v)))] as (typeof VIBES)[number][];
+    if (valid.length) out.vibes = valid.slice(0, 5);
+  }
+  const shortLine = str(s.shortLine, 160);
+  if (shortLine.length >= 8) out.shortLine = shortLine;
+  return Object.keys(out).length ? out : undefined;
+};
+
 /** Reads the model's reply into a checked draft; null when it is not usable JSON. */
 export function parseChatPlan(raw: string, places: PlaceOption[], today: string, uid: () => string): ChatDraft | null {
   let obj: Record<string, unknown>;
   try { obj = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); } catch { return null; }
   if (!obj || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const areas = new Map(places.map((p) => [p.area.toLowerCase(), p.area]));
+  const area = areas.get(str(obj.area, 60).toLowerCase()) ?? "";
   const stops: DraftStop[] = [], unmatched: string[] = [], seen = new Set<string>();
   for (const item of Array.isArray(obj.stops) ? obj.stops.slice(0, 20) : []) {
     if (!item || typeof item !== "object") continue;
@@ -96,20 +136,19 @@ export function parseChatPlan(raw: string, places: PlaceOption[], today: string,
     const priority = s.priority === "nice" ? "nice" : "must";
     const note = str(s.note, 300) || undefined;
     const day = s.day == null ? undefined : int(s.day, 1, 15, 1);
-    const place = listedPlace(s.placeId, str(s.name, 120), places);
+    const aiHints = parseAiHints(s);
+    const place = listedPlace(s.placeId, str(s.name, 120), places, area);
     if (place) {
       if (seen.has(place.id)) continue;
       seen.add(place.id);
-      stops.push({ id: uid(), kind: "attraction", name: place.name, attractionId: place.id, lat: place.lat, lng: place.lng, durationMin: place.durationMin, priority, ...(note ? { note } : {}), ...(day ? { day } : {}) });
+      stops.push({ id: uid(), kind: "attraction", name: place.name, attractionId: place.id, lat: place.lat, lng: place.lng, durationMin: place.durationMin, priority, ...(note ? { note } : {}), ...(day ? { day } : {}), ...(aiHints ? { aiHints } : {}) });
     } else {
       const name = str(s.name, 120);
       if (!name || stops.length >= 12) continue;
       unmatched.push(name);
-      stops.push({ id: uid(), kind: "custom", name, durationMin: 45, priority, ...(note ? { note } : {}), ...(day ? { day } : {}) });
+      stops.push({ id: uid(), kind: "custom", name, durationMin: aiHints?.durationMin ?? 45, priority, ...(note ? { note } : {}), ...(day ? { day } : {}), ...(aiHints ? { aiHints } : {}) });
     }
   }
-  const areas = new Map(places.map((p) => [p.area.toLowerCase(), p.area]));
-  const area = areas.get(str(obj.area, 60).toLowerCase()) ?? "";
   const date = typeof obj.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(obj.date) && obj.date >= today ? obj.date : null;
   const startTime = typeof obj.startTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(obj.startTime) ? obj.startTime : "08:00";
   const customerName = str(obj.customerName, 100) || null;

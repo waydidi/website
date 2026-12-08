@@ -540,3 +540,187 @@ test('out of AI credit: staff are told, and the Admin group gets one top-up aler
   assert.equal(text.filter((t) => /เครดิต AI หมด จึงอ่าน \/add_trip ไม่ได้/.test(t)).length, 2, 'each asker is told');
   assert.equal(summary(), undefined, 'no summary, nothing built');
 });
+
+test('existing Attractions missing map coords/hours are auto-enriched via Google Places using pickup-inferred area, drive times are counted, and DB updates only on confirm without clobbering staff fields', async () => {
+  // Clean up any leftover Phuket rows from earlier tests so matching is deterministic.
+  await d1.prepare("DELETE FROM attractions WHERE id LIKE 'pk%' OR id LIKE 'af-%'").run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,category,internal_notes,status,created_at,updated_at) VALUES('af-bb','Big Buddha','',NULL,NULL,60,NULL,NULL,'sight',NULL,'active',?,?)",
+  ).bind(now, now).run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,category,internal_notes,status,created_at,updated_at) VALUES('af-wc','Wat Chalong','Phuket',NULL,NULL,75,'08:00','17:00','temple','Staff tip: dress modestly','active',?,?)",
+  ).bind(now, now).run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,category,internal_notes,status,created_at,updated_at) VALUES('af-ot','Phuket Old Town','Phuket',NULL,NULL,60,NULL,NULL,'sight',NULL,'active',?,?)",
+  ).bind(now, now).run();
+
+  const lookups = [];
+  const phuketPlaces = {
+    'Big Buddha, Phuket': {
+      lat: 7.8276, lng: 98.3128,
+      hours: { openTime: '06:30', closeTime: '18:30', closedDays: [], varies: false },
+      primaryType: 'buddhist_temple', types: ['tourist_attraction'],
+      address: 'Karon, Mueang Phuket, Chang Wat Phuket 83100, Thailand', placeId: 'ChIJ_bb_phuket',
+    },
+    'Wat Chalong, Phuket': {
+      lat: 7.8467, lng: 98.3369,
+      hours: { openTime: '07:00', closeTime: '17:00', closedDays: [], varies: false },
+      primaryType: 'museum', types: ['tourist_attraction'],
+      address: 'Chalong, Mueang Phuket, Chang Wat Phuket 83130, Thailand', placeId: 'ChIJ_wc_phuket',
+    },
+    'Phuket Old Town, Phuket': {
+      lat: 7.8845, lng: 98.3894,
+      hours: { openTime: '09:00', closeTime: '22:00', closedDays: [], varies: false },
+      primaryType: 'historical_landmark', types: ['tourist_attraction'],
+      address: 'Talat Yai, Mueang Phuket, Chang Wat Phuket 83000, Thailand', placeId: 'ChIJ_ot_phuket',
+    },
+  };
+  const phuketDeps = (m) => ({
+    call: m.call,
+    locate: async () => ({
+      lat: 7.9016, lng: 98.2974,
+      name: 'Phuket Graceland Resort & Spa',
+      address: '190 Thaweewong Rd, Tambon Patong, Amphoe Kathu, Chang Wat Phuket 83150',
+    }),
+    place: async (q) => { lookups.push(q); return phuketPlaces[q] ?? null; },
+    rate: async () => 2800,
+    today,
+  });
+
+  // Intentionally omit `area` from the AI output so area MUST be inferred from the Patong, Phuket pickup!
+  const aiResp = plan({
+    title: 'Phuket Highlights',
+    area: '',
+    date: '2026-12-20',
+    startTime: '09:00',
+    hours: 8,
+    adults: 4,
+    pickup: 'graceland resort patong',
+    stops: [
+      { placeId: 'af-bb', name: 'Big Buddha', priority: 'must', bestTime: 'sunset', vibes: ['instagram'], shortLine: 'Hilltop marble Buddha overlooking Phuket.' },
+      { placeId: 'af-wc', name: 'Wat Chalong', priority: 'must', durationMin: 45, category: 'sight' },
+      { placeId: 'af-ot', name: 'Phuket Old Town', priority: 'must', category: 'hidden-gem' },
+    ],
+  });
+  const m = model(aiResp, aiResp);
+  await tb.handleTripBuilder(
+    message('/add_trip 4 people, pickup graceland resort patong, big buddha, wat chalong, phuket old town, pickup 9:00 am, 20/12/2026, trip 8 hours'),
+    anna,
+    phuketDeps(m),
+  );
+  let s = summary();
+  assert.ok(s, 'summary is posted');
+  assert.deepEqual(
+    lookups,
+    ['Big Buddha, Phuket', 'Wat Chalong, Phuket', 'Phuket Old Town, Phuket'],
+    'all three missing-coord attractions are queried with Phuket inferred from pickup',
+  );
+  assert.doesNotMatch(s.body.text, /no map location, so drive time is not counted/, 'drive time is now counted for all 3 stops');
+  assert.doesNotMatch(s.body.text, /1\. 09:00–/, 'first stop starts after drive time from Patong pickup');
+  assert.match(s.body.text, /Big Buddha 📍/);
+  assert.match(s.body.text, /📍 เติมพิกัด\/ข้อมูลที่ขาดจาก Google Maps อัตโนมัติ \(จะอัปเดตลงรายการสถานที่ตอนสร้างทริป\)/);
+  assert.ok(button(s), 'ready to build');
+
+  // Check-first contract: NOTHING persisted to DB before tapping สร้างทริป!
+  assert.equal((await d1.prepare("SELECT latitude FROM attractions WHERE id='af-bb'").first()).latitude, null);
+  assert.equal((await d1.prepare("SELECT latitude FROM attractions WHERE id='af-wc'").first()).latitude, null);
+
+  // Follow-up correction reply reuses cached enrichment and does NOT query Google Places again.
+  await tb.handleTripBuilder(replyTo(s, 'THB 3,500'), anna, phuketDeps(m));
+  s = summary();
+  assert.equal(lookups.length, 3, 'cached enrichment avoids duplicate Google Places calls on correction reply');
+  assert.match(s.body.text, /THB 3,500 \(ราคาที่พิมพ์\)/);
+
+  // Tap สร้างทริป -> persists ONLY missing fields to attractions without clobbering staff values.
+  await tap(s, phuketDeps(m));
+  const bb = await d1.prepare("SELECT * FROM attractions WHERE id='af-bb'").first();
+  assert.deepEqual([bb.latitude, bb.longitude, bb.open_time, bb.close_time, bb.area, bb.category, bb.best_time], [7.8276, 98.3128, '06:30', '18:30', 'Phuket', 'temple', 'sunset']);
+  assert.equal(bb.google_place_id, 'ChIJ_bb_phuket');
+  assert.match(bb.address, /Chang Wat Phuket/);
+  assert.equal(bb.vibes_json, '["instagram"]');
+  assert.equal(bb.short_line, 'Hilltop marble Buddha overlooking Phuket.');
+
+  const wc = await d1.prepare("SELECT * FROM attractions WHERE id='af-wc'").first();
+  assert.deepEqual([wc.latitude, wc.longitude], [7.8467, 98.3369], 'missing coordinates filled');
+  assert.deepEqual([wc.open_time, wc.close_time, wc.duration_min, wc.category], ['08:00', '17:00', 75, 'temple'], 'existing staff hours, duration and category are NEVER overwritten');
+  assert.match(wc.internal_notes, /^Staff tip: dress modestly;/, 'existing internal notes are preserved');
+
+  const builtReply = replies().join('\n');
+  assert.match(builtReply, /อัปเดตพิกัด\/ข้อมูลที่ขาดในรายการสถานที่แล้ว:.*Big Buddha/);
+  assert.doesNotMatch(builtReply, /no map location, so drive time is not counted/);
+});
+
+test('existing Attraction that already has coords, opening hours, and area skips Google Places completely', async () => {
+  const lookups = [];
+  const d = deps(model(), async (q) => { lookups.push(q); return { lat: 1, lng: 1, hours: null }; });
+  await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, Hilton Sukhumvit 08:00, Grand Palace, Wat Pho, THB 3,000'), anna, d);
+  assert.deepEqual(lookups, [], 'no Google Places calls for complete existing attractions');
+  assert.doesNotMatch(summary().body.text, /📍 เติมพิกัด/);
+});
+
+test('ambiguous stop name ("Big Buddha") in multiple cities picks the Phuket Attraction when pickup is in Patong, Phuket', async () => {
+  await d1.prepare("DELETE FROM attractions WHERE id IN ('amb-samui','amb-phuket','af-bb')").run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,status,created_at,updated_at) VALUES('amb-samui','Big Buddha','Koh Samui',9.571,100.06,60,'07:00','18:00','active','2024-01-01T00:00:00Z',?)",
+  ).bind(now).run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,status,created_at,updated_at) VALUES('amb-phuket','Big Buddha','Phuket',NULL,NULL,60,'06:30','18:30','active','2026-01-01T00:00:00Z',?)",
+  ).bind(now).run();
+
+  const lookups = [];
+  const d = {
+    call: model(plan({ area: '', date: '2026-12-20', startTime: '09:00', hours: 6, adults: 2, pickup: 'Graceland Patong', stops: [{ placeId: null, name: 'Big Buddha', priority: 'must' }] })).call,
+    locate: async () => ({ lat: 7.9016, lng: 98.2974, name: 'Graceland Patong', address: 'Patong, Phuket 83150' }),
+    place: async (q) => { lookups.push(q); return { lat: 7.8276, lng: 98.3128, hours: null, address: 'Karon, Phuket' }; },
+    rate: async () => 2400,
+    today,
+  };
+  await tb.handleTripBuilder(message('/add_trip 20/12/2026, 2 people, pickup Graceland Patong 09:00, Big Buddha, 6 hours'), anna, d);
+  const s = summary();
+  assert.deepEqual(lookups, ['Big Buddha, Phuket']);
+  assert.doesNotMatch(s.body.text, /ห่างกันประมาณ/, 'did NOT pick Koh Samui Big Buddha');
+  await tap(s, d);
+  const t = (await trips()).at(-1);
+  assert.equal(JSON.parse(t.stops_json)[0].attractionId, 'amb-phuket');
+  assert.equal((await d1.prepare("SELECT latitude FROM attractions WHERE id='amb-phuket'").first()).latitude, 7.8276);
+  await d1.prepare("DELETE FROM attractions WHERE id IN ('amb-samui','amb-phuket')").run();
+});
+
+test('missing-coord existing Attraction degrades gracefully when Google Maps key is off or lookup returns null', async () => {
+  await d1.prepare("DELETE FROM attractions WHERE id='graceful-spot'").run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,status,created_at,updated_at) VALUES('graceful-spot','Hidden Viewpoint','Phuket',NULL,NULL,45,NULL,NULL,'active',?,?)",
+  ).bind(now, now).run();
+
+  // Case 1: Google Maps returns null
+  const m1 = model(plan({ area: 'Phuket', date: '2026-12-20', startTime: '09:00', hours: 6, adults: 2, pickup: 'Patong Hotel', stops: [{ placeId: 'graceful-spot', name: 'Hidden Viewpoint', priority: 'must' }] }));
+  await tb.handleTripBuilder(
+    message('/add_trip 20/12/2026, 2 people, Patong Hotel 09:00, Hidden Viewpoint, THB 2,500'),
+    anna,
+    { call: m1.call, locate: async () => ({ lat: 7.9, lng: 98.3, name: 'Patong Hotel', address: 'Phuket' }), place: async () => null, rate: async () => null, today },
+  );
+  let s = summary();
+  assert.ok(s, 'still builds summary cleanly without crashing');
+  assert.match(s.body.text, /Hidden Viewpoint: no map location, so drive time is not counted\./);
+  assert.doesNotMatch(s.body.text, /📍 เติมพิกัด/);
+  assert.ok(button(s), 'existing attraction still allowed to build with warning');
+
+  // Case 2: GOOGLE_MAPS_SERVER_KEY is absent
+  const savedKey = globalThis.__tbEnv.GOOGLE_MAPS_SERVER_KEY;
+  delete globalThis.__tbEnv.GOOGLE_MAPS_SERVER_KEY;
+  try {
+    const lookups = [];
+    const m2 = model(plan({ area: 'Phuket', date: '2026-12-20', startTime: '09:00', hours: 6, adults: 2, pickup: 'Patong Hotel', stops: [{ placeId: 'graceful-spot', name: 'Hidden Viewpoint', priority: 'must' }] }));
+    await tb.handleTripBuilder(
+      message('/add_trip 20/12/2026, 2 people, Patong Hotel 09:00, Hidden Viewpoint, THB 2,500'),
+      anna,
+      { call: m2.call, locate: async () => null, place: async (q) => { lookups.push(q); return { lat: 7.8, lng: 98.3, hours: null }; }, rate: async () => null, today },
+    );
+    s = summary();
+    assert.deepEqual(lookups, [], 'never calls Google Places when key is absent');
+    assert.match(s.body.text, /Hidden Viewpoint: no map location, so drive time is not counted\./);
+  } finally {
+    globalThis.__tbEnv.GOOGLE_MAPS_SERVER_KEY = savedKey;
+  }
+  await d1.prepare("DELETE FROM attractions WHERE id='graceful-spot'").run();
+});

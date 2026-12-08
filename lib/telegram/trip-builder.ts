@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { attractions } from "@/db/schema";
-import { attractionSchema, attractionsById, listAttractions, saveAttraction } from "@/lib/attractions";
+import { attractionSchema, attractionsById, attractionView, listAttractions, saveAttraction } from "@/lib/attractions";
 import { findPlace } from "@/lib/cee/quotes";
 import { MAX_GALLERY_PHOTOS } from "@/lib/place-taxonomy";
 import { putFile } from "@/lib/file-store";
@@ -15,7 +15,7 @@ import { itineraryPdf } from "@/lib/trip-itinerary-file";
 import { MAX_DAY_HOURS } from "@/lib/trip-split";
 import { esc } from "./cards";
 import { downloadFile, sendDocument, sendTo, tg, telegramChatId, type InlineKeyboard, type TelegramMessage } from "./client";
-import { FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh, TRIP_HELP, farApartTh, farthestPair, hoursFromGoogle, namedVehicle, parseTypedTrip, packageOptions, tripMultidayOn, matchPlace, parsePlaceCommand, parsePlaceDetails, parseStaffPrice, parseTripCommand, pickVehicle, tripBuilderOn, tripChargeHours, tripText, wantsTripGuide, placeHoursLineTh, type GooglePeriod, type PlaceHours } from "./trip-builder-rules";
+import { FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh, TRIP_HELP, attractionNeedsGoogleEnrichment, buildAttractionEnrichment, farApartTh, farthestPair, hoursFromGoogle, namedVehicle, parseTypedTrip, packageOptions, tripMultidayOn, matchPlace, parsePlaceCommand, parsePlaceDetails, parseStaffPrice, parseTripCommand, pickVehicle, tripBuilderOn, tripChargeHours, tripText, wantsTripGuide, placeHoursLineTh, type GooglePeriod, type PlaceHours } from "./trip-builder-rules";
 import { MAX_TRIP_LINE, TRIP_DRAFT_HOURS, crossCheck, isCancelTrip, latestPrice, tripDraftReady, tripDraftSummary, type DraftPlace, type Located, type TripDraftState } from "./trip-draft-rules";
 import { alertAiOutOfCredit } from "./ai-credit-alert";
 import { areaOf, categoryFromGoogle } from "@/lib/place-words";
@@ -32,7 +32,7 @@ type Db = { prepare: (sql: string) => { bind: (...v: unknown[]) => Stmt }; batch
 const db = () => env.DB as unknown as Db;
 const vars = () => env as unknown as Record<string, string | undefined>;
 /** A place on Google Maps: where it is, its opening hours and (for its category and area) its types and address. */
-export type PlaceInfo = { lat: number; lng: number; hours: PlaceHours | null; primaryType?: string | null; types?: string[]; address?: string | null };
+export type PlaceInfo = { lat: number; lng: number; hours: PlaceHours | null; primaryType?: string | null; types?: string[]; address?: string | null; placeId?: string | null };
 export type BuilderDeps = { call?: ModelCall; locate?: (text: string) => Promise<{ lat: number; lng: number; name?: string; address?: string } | null>; place?: (text: string) => Promise<PlaceInfo | null>;
   /** The hourly-rate price of a day (city text, hours, car); null when the area has no rate. */
   rate?: (city: string, hours: number, vehicle: string) => Promise<number | null>; today?: string };
@@ -60,13 +60,13 @@ async function defaultPlaceInfo(text: string): Promise<PlaceInfo | null> {
   if (!key) return null;
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST", signal: AbortSignal.timeout(8000),
-    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.location,places.regularOpeningHours.periods,places.primaryType,places.types,places.formattedAddress" },
+    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.id,places.location,places.regularOpeningHours.periods,places.primaryType,places.types,places.formattedAddress" },
     body: JSON.stringify({ textQuery: text.slice(0, 200), regionCode: "TH", languageCode: "en", pageSize: 1, locationRestriction: { rectangle: { low: { latitude: 5.5, longitude: 97.3 }, high: { latitude: 20.5, longitude: 105.7 } } } }),
   }).catch(() => null);
   if (!res?.ok) return null;
-  const data = await res.json().catch(() => ({})) as { places?: { location?: { latitude?: number; longitude?: number }; regularOpeningHours?: { periods?: GooglePeriod[] }; primaryType?: string; types?: string[]; formattedAddress?: string }[] };
+  const data = await res.json().catch(() => ({})) as { places?: { id?: string; location?: { latitude?: number; longitude?: number }; regularOpeningHours?: { periods?: GooglePeriod[] }; primaryType?: string; types?: string[]; formattedAddress?: string }[] };
   const p = data.places?.[0], lat = p?.location?.latitude, lng = p?.location?.longitude;
-  return typeof lat === "number" && typeof lng === "number" ? { lat, lng, hours: hoursFromGoogle(p?.regularOpeningHours?.periods), primaryType: p?.primaryType ?? null, types: p?.types ?? [], address: p?.formattedAddress ?? null } : null;
+  return typeof lat === "number" && typeof lng === "number" ? { lat, lng, hours: hoursFromGoogle(p?.regularOpeningHours?.periods), primaryType: p?.primaryType ?? null, types: p?.types ?? [], address: p?.formattedAddress ?? null, placeId: p?.id ?? null } : null;
 }
 const bangkokToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const thaiDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "-");
@@ -192,29 +192,93 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
   const typed = !replied && lines.length === 1 ? parseTypedTrip(lines[0], today) : null;
   const unsure = crossCheck({ tripDate: d.tripDate, people, peopleGiven: d.given.people }, typed?.ok ? { tripDate: typed.trip.tripDate, people: typed.trip.adults + typed.trip.children } : null);
 
+  // Resolve pickup/dropoff first so their area gives accurate city context (e.g. Patong -> Phuket) for ambiguous stops like "Big Buddha".
+  const pickup = d.pickupText ? await locate(d.pickupText, previous?.pickup ?? null, deps) : null;
+  const dropoff = d.dropoffText ? await locate(d.dropoffText, previous?.dropoff ?? null, deps) : null;
+  const resolvedArea =
+    areaOf(d.area) ??
+    (pickup?.found ? areaOf(pickup.address) ?? areaOf(pickup.name) : null) ??
+    areaOf(d.pickupText) ??
+    (dropoff?.found ? areaOf(dropoff.address) ?? areaOf(dropoff.name) : null) ??
+    areaOf(d.dropoffText) ??
+    "";
+
+  const byId = new Map(list.map((a) => [a.id, a]));
   const places: DraftPlace[] = [];
   for (const s of d.stops) {
     const base = { stopId: s.id, name: s.name, durationMin: s.durationMin, priority: s.priority, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}) };
-    if (s.kind === "attraction" && s.attractionId) { places.push({ ...base, attractionId: s.attractionId, lat: s.lat ?? null, lng: s.lng ?? null }); continue; }
-    const row = await findByName(s.name);
-    if (row) { places.push({ ...base, name: row.customerName || row.name, attractionId: row.id, lat: row.latitude, lng: row.longitude, durationMin: row.durationMin }); continue; }
+    const matched =
+      (s.kind === "attraction" && s.attractionId ? byId.get(s.attractionId) : undefined) ??
+      (await findByName(s.name, resolvedArea).then((r) => (r ? attractionView(r) : null)));
+    if (matched) {
+      const prevEnriched = previous?.places.find((p) => p.attractionId === matched.id && p.enriched !== undefined);
+      if (prevEnriched) {
+        places.push({
+          ...base,
+          name: matched.customerName || matched.name,
+          attractionId: matched.id,
+          lat: prevEnriched.lat,
+          lng: prevEnriched.lng,
+          durationMin: matched.durationMin > 0 ? matched.durationMin : prevEnriched.durationMin,
+          enriched: prevEnriched.enriched,
+        });
+        continue;
+      }
+      const needsGoogle = attractionNeedsGoogleEnrichment(matched);
+      const info =
+        needsGoogle && mapsOn()
+          ? await (deps.place ?? defaultPlaceInfo)([matched.name, areaOf(matched.area) ?? resolvedArea].filter(Boolean).join(", ")).catch(() => null)
+          : null;
+      const enriched = needsGoogle ? buildAttractionEnrichment(matched, info, resolvedArea, s.aiHints) : null;
+      const lat = matched.latitude ?? info?.lat ?? null;
+      const lng = matched.longitude ?? info?.lng ?? null;
+      const durationMin = matched.durationMin > 0 ? matched.durationMin : (s.aiHints?.durationMin ?? 60);
+      places.push({
+        ...base,
+        name: matched.customerName || matched.name,
+        attractionId: matched.id,
+        lat,
+        lng,
+        durationMin,
+        ...(enriched ? { enriched } : {}),
+      });
+      continue;
+    }
     const before = previous?.places.find((p) => p.fromGoogle !== undefined && p.name.toLowerCase() === s.name.toLowerCase());
-    if (before) { places.push({ ...before, stopId: s.id }); continue; }
+    if (before) { places.push({ ...before, stopId: s.id, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}) }); continue; }
     if (!mapsOn()) { places.push({ ...base, attractionId: null, lat: null, lng: null, notFound: true, notInList: true }); continue; }
-    const info = await (deps.place ?? defaultPlaceInfo)([s.name, d.area].filter(Boolean).join(", ")).catch(() => null);
-    places.push(info ? { ...base, attractionId: null, lat: info.lat, lng: info.lng, durationMin: 60, fromGoogle: { openTime: info.hours?.openTime ?? null, closeTime: info.hours?.closeTime ?? null,
-      closedDays: info.hours?.closedDays ?? [], category: categoryFromGoogle(info.primaryType, info.types), area: areaOf(info.address) } }
-      : { ...base, attractionId: null, lat: null, lng: null, notFound: true });
+    const info = await (deps.place ?? defaultPlaceInfo)([s.name, resolvedArea].filter(Boolean).join(", ")).catch(() => null);
+    places.push(
+      info
+        ? {
+            ...base,
+            attractionId: null,
+            lat: info.lat,
+            lng: info.lng,
+            durationMin: s.aiHints?.durationMin ?? 60,
+            fromGoogle: {
+              openTime: info.hours?.openTime ?? null,
+              closeTime: info.hours?.closeTime ?? null,
+              closedDays: info.hours?.closedDays ?? [],
+              category: categoryFromGoogle(info.primaryType, info.types) ?? s.aiHints?.category ?? null,
+              area: areaOf(info.address) ?? (areaOf(resolvedArea) ?? null),
+              address: info.address ? info.address.slice(0, 300) : null,
+              googlePlaceId: info.placeId ? info.placeId.slice(0, 200) : null,
+              bestTime: s.aiHints?.bestTime ?? null,
+              vibes: s.aiHints?.vibes ?? [],
+              shortLine: s.aiHints?.shortLine ?? null,
+            },
+          }
+        : { ...base, attractionId: null, lat: null, lng: null, notFound: true },
+    );
   }
-  const pickup = d.pickupText ? await locate(d.pickupText, previous?.pickup ?? null, deps) : null;
-  const dropoff = d.dropoffText ? await locate(d.dropoffText, previous?.dropoff ?? null, deps) : null;
   const car = carFrom(lines, people);
   const { price, ambiguous } = latestPrice(lines, parseStaffPrice);
   const multiday = tripMultidayOn(vars()) && (d.days ?? 1) > 1 ? { days: d.days } : null;
   const usable = places.filter((p) => !p.notFound);
   const far = multiday ? null : farthestPair(usable.map((p) => ({ name: p.name, lat: p.lat, lng: p.lng })));
   const state: TripDraftState = {
-    title: d.title, area: d.area, language: d.language, notes: d.notes, tripDate: d.tripDate, startTime: d.given.startTime ? d.startTime : null,
+    title: d.title, area: d.area || resolvedArea, language: d.language, notes: d.notes, tripDate: d.tripDate, startTime: d.given.startTime ? d.startTime : null,
     hours: d.durationHours, hoursGiven: d.hoursGiven, adults: d.adults, children: d.children, peopleGiven: d.given.people, bags: d.bags,
     pickup, dropoff, car, price, priceAmbiguous: ambiguous, rate: null, places, times: [], endAt: null, moved: [], warnings: [], unsure,
     farApart: far && far.km > FAR_APART_KM ? farApartTh(far).replace(/^⚠️ ยังไม่ได้สร้างทริป: /, "") : null, multiday, suggested: d.suggested,
@@ -238,6 +302,20 @@ async function planTripDraft(state: TripDraftState, deps: BuilderDeps): Promise<
   for (const p of usable.filter((x) => x.fromGoogle !== undefined)) planInput.attractions[`google:${p.stopId}`] = {
     id: `google:${p.stopId}`, name: p.name, latitude: p.lat, longitude: p.lng, openTime: p.fromGoogle?.openTime ?? null, closeTime: p.fromGoogle?.closeTime ?? null,
     lastEntry: null, closedDays: p.fromGoogle?.closedDays ?? [], durationMin: p.durationMin, arrivalBufferMin: 0, programs: [], exceptions: [], tags: [] };
+  // Inject enriched coordinates/hours for existing Attractions into the draft planner without mutating DB before confirm.
+  for (const p of usable.filter((x) => x.attractionId && x.enriched !== undefined)) {
+    const existing = planInput.attractions[p.attractionId!];
+    if (!existing) continue;
+    planInput.attractions[p.attractionId!] = {
+      ...existing,
+      latitude: existing.latitude ?? p.lat,
+      longitude: existing.longitude ?? p.lng,
+      openTime: existing.openTime ?? p.enriched?.openTime ?? null,
+      closeTime: existing.closeTime ?? p.enriched?.closeTime ?? null,
+      closedDays: existing.openTime ? existing.closedDays : (p.enriched?.closedDays ?? existing.closedDays),
+      durationMin: existing.durationMin || p.durationMin,
+    };
+  }
   const ordered = nearestFirst(stops as TripStop[], planInput);
   let plan = schedule(ordered.stops, planInput);
   let hours = state.hours;
@@ -330,19 +408,28 @@ export async function handleTripDraftCallback(action: string, id: string, versio
   }
 }
 
-/** The confirmed summary → the trip: new places from Google are saved now, then packages are asked or the trip is built. */
+/** The confirmed summary → the trip: new places from Google are saved now and missing fields on existing Attractions are persisted, then packages are asked or the trip is built. */
 async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { display_name: string }, deps: BuilderDeps) {
   if (!s.car.ok) return;
   const list = await listAttractions();
   const added: string[] = [];
+  const enriched: string[] = [];
   const stops: TripInput["stops"] = [];
   for (const p of s.places.filter((x) => !x.notFound)) {
     let attractionId = p.attractionId, name = p.name, lat = p.lat, lng = p.lng, durationMin = p.durationMin;
     if (!attractionId) {
-      const row = await findByName(p.name) ?? await saveGooglePlace(p, s.area);
+      const row = await findByName(p.name, s.area) ?? await saveGooglePlace(p, s.area);
       if (!row) continue;
       if (!list.some((a) => a.id === row.id)) added.push(row.name);
       attractionId = row.id; name = row.customerName || row.name; lat = row.latitude; lng = row.longitude; durationMin = row.durationMin;
+    } else if (p.enriched) {
+      const updated = await persistAttractionEnrichment(attractionId, p);
+      if (updated) {
+        if (updated.changed) enriched.push(updated.row.customerName || updated.row.name);
+        lat = updated.row.latitude ?? lat;
+        lng = updated.row.longitude ?? lng;
+        durationMin = updated.row.durationMin || durationMin;
+      }
     }
     stops.push({ id: p.stopId, kind: "attraction", name, attractionId, lat, lng, durationMin, priority: p.priority, ...(p.note ? { note: p.note } : {}) });
   }
@@ -351,7 +438,7 @@ async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { disp
     chatId: draft.chat_id, messageId: draft.request_message_id, by: `Telegram · ${member.display_name}`.slice(0, 80), member: member.display_name, price: s.price,
     days: s.multiday ? s.multiday.days : null, pinned: s.multiday ? Object.fromEntries(s.places.flatMap((p) => (p.day && stops.some((x) => x.id === p.stopId) ? [[p.stopId, p.day - 1]] : []))) : {},
     // Single day: the summary already settled the hours (typed, or by the places), so they are charged as shown.
-    hoursGiven: s.multiday ? s.hoursGiven : true, multiday: Boolean(s.multiday), added, notFound: [], cityHint: s.area || "",
+    hoursGiven: s.multiday ? s.hoursGiven : true, multiday: Boolean(s.multiday), added, enriched, notFound: [], cityHint: s.area || "",
     input: { title: s.title, area: s.area, tripDate: s.tripDate, startTime: s.startTime ?? "08:00", pickupText: pickup ? pickup.name : s.pickup?.text ?? "",
       pickupLat: pickup?.lat ?? null, pickupLng: pickup?.lng ?? null, endText: dropoff ? dropoff.name : "", endLat: dropoff?.lat ?? null, endLng: dropoff?.lng ?? null,
       durationHours: s.multiday && !s.hoursGiven ? MAX_DAY_HOURS : s.hours, adults: s.adults, children: s.children, bags: s.bags, vehicle: s.car.vehicle,
@@ -378,17 +465,74 @@ async function saveGooglePlace(p: DraftPlace, tripArea: string) {
   if (p.lat == null || p.lng == null) return null;
   const g = p.fromGoogle;
   const hours = Boolean(g?.openTime);
-  const id = await saveAttraction(attractionSchema.parse({ name: p.name, area: g?.area ?? areaOf(tripArea) ?? "", category: g?.category ?? "sight",
-    openTime: g?.openTime ?? null, closeTime: g?.closeTime ?? null, closedDays: g?.closedDays ?? [], durationMin: 60, latitude: p.lat, longitude: p.lng,
-    internalNotes: `Added from Telegram (/add_trip)${hours ? "; opening hours from Google Maps" : ""}${g?.category ? "; category from Google Maps" : ""}` }));
+  const id = await saveAttraction(attractionSchema.parse({
+    name: p.name,
+    area: g?.area ?? areaOf(tripArea) ?? "",
+    address: g?.address ?? null,
+    googlePlaceId: g?.googlePlaceId ?? null,
+    category: g?.category ?? "sight",
+    bestTime: g?.bestTime ?? null,
+    vibes: g?.vibes ?? [],
+    shortLine: g?.shortLine ?? null,
+    openTime: g?.openTime ?? null,
+    closeTime: g?.closeTime ?? null,
+    closedDays: g?.closedDays ?? [],
+    durationMin: p.durationMin >= 5 ? p.durationMin : 60,
+    latitude: p.lat,
+    longitude: p.lng,
+    internalNotes: `Added from Telegram (/add_trip)${hours ? "; opening hours from Google Maps" : ""}${g?.category ? "; category from Google Maps" : ""}`,
+  }));
   const [row] = await getDb().select().from(attractions).where(eq(attractions.id, id)).limit(1);
   return row ?? null;
+}
+
+/**
+ * Persist auto-filled missing fields back to an existing Attraction row ONLY after staff taps สร้างทริป.
+ * Strictly fills null/empty fields on the fresh DB row — never overwrites existing non-empty staff values.
+ */
+async function persistAttractionEnrichment(attractionId: string, p: DraftPlace): Promise<{ row: AttractionRow; changed: boolean } | null> {
+  const [row] = await getDb().select().from(attractions).where(eq(attractions.id, attractionId)).limit(1);
+  if (!row || !p.enriched) return row ? { row, changed: false } : null;
+  const e = p.enriched;
+  const existingVibes = (() => { try { return JSON.parse(row.vibesJson) as string[]; } catch { return []; } })();
+  const existingClosed = (() => { try { return JSON.parse(row.closedDaysJson) as number[]; } catch { return []; } })();
+  const changes: Partial<typeof attractions.$inferInsert> = {};
+
+  if ((row.latitude == null || row.longitude == null) && p.lat != null && p.lng != null) {
+    changes.latitude = p.lat;
+    changes.longitude = p.lng;
+  }
+  if ((!row.openTime || !row.closeTime) && e.openTime && e.closeTime) {
+    changes.openTime = e.openTime;
+    changes.closeTime = e.closeTime;
+    if (!existingClosed.length && e.closedDays.length) changes.closedDaysJson = JSON.stringify(e.closedDays);
+  }
+  const canonicalArea = e.area ? areaOf(e.area) : null;
+  if (!areaOf(row.area) && canonicalArea) changes.area = canonicalArea;
+  if (!row.address && e.address) changes.address = e.address.slice(0, 300);
+  if (!row.googlePlaceId && e.googlePlaceId) changes.googlePlaceId = e.googlePlaceId.slice(0, 200);
+  if ((!row.category || row.category === "sight") && e.category && e.category !== "sight") changes.category = e.category;
+  if (!row.bestTime && e.bestTime) changes.bestTime = e.bestTime;
+  if (!existingVibes.length && e.vibes?.length) changes.vibesJson = JSON.stringify(e.vibes);
+  if (!row.shortLine && e.shortLine) changes.shortLine = e.shortLine.slice(0, 160);
+  if ((!row.durationMin || row.durationMin <= 0) && p.durationMin >= 5) changes.durationMin = p.durationMin;
+
+  if (!Object.keys(changes).length) return { row, changed: false };
+  const noteTag = "Auto-filled missing details from Google Maps (/add_trip)";
+  const prevNote = (row.internalNotes ?? "").trim();
+  if (!prevNote.includes(noteTag)) {
+    changes.internalNotes = (prevNote ? `${prevNote}; ${noteTag}` : noteTag).slice(0, 1500);
+  }
+  changes.updatedAt = new Date().toISOString();
+  await getDb().update(attractions).set(changes).where(eq(attractions.id, row.id));
+  const [freshRow] = await getDb().select().from(attractions).where(eq(attractions.id, row.id)).limit(1);
+  return { row: freshRow ?? row, changed: true };
 }
 
 /** A /add_trip waiting for package choices (telegram_trip_pending.payload_json). */
 type Pending = {
   chatId: string; messageId: number; by: string; member: string; price: number | null; days: number | null; pinned: Record<string, number>;
-  hoursGiven: boolean; multiday: boolean; added: string[]; notFound: string[]; cityHint: string; queue: string[];
+  hoursGiven: boolean; multiday: boolean; added: string[]; enriched?: string[]; notFound: string[]; cityHint: string; queue: string[];
   input: Omit<TripInput, "pickupLat" | "pickupLng" | "endText" | "endLat" | "endLng" | "transportPrice" | "discount" | "holdDays" | "isTemplate" | "templateName" | "customerEmail" | "customerPhone"> & { customerPhone?: null }
     // The pickup and drop-off found on Google Maps in the summary (a drop-off left empty is the pickup).
     & { pickupLat?: number | null; pickupLng?: number | null; endText?: string; endLat?: number | null; endLng?: number | null };
@@ -517,6 +661,7 @@ async function finishTrip(p: Pending, deps: BuilderDeps) {
     `🚗 ${esc(first.vehicleName)} · ${people}`,
     `💰 ${thb(total)}${tickets ? ` (รถ ${thb(transport)} + แพ็กเกจ/ตั๋ว ${thb(tickets)})` : ""}${p.price == null ? ` · ราคารถตามเรทรายชั่วโมง (${charged.join(" + ")} ชม.) แก้ได้ที่ Admin` : ""}${onSite ? ` · ค่าเข้าชมจ่ายหน้างานประมาณ ${thb(onSite)}` : ""}`,
     ...(p.added.length ? [`➕ เพิ่มสถานที่ใหม่จาก Google Maps: ${p.added.map(esc).join(", ")}`] : []),
+    ...(p.enriched?.length ? [`📍 อัปเดตพิกัด/ข้อมูลที่ขาดในรายการสถานที่แล้ว: ${p.enriched.map(esc).join(", ")}`] : []),
     ...(p.notFound.length ? [`⚠️ ไม่พบใน Google Maps (ไม่ได้ใส่ในทริป): ${p.notFound.map(esc).join(", ")} เพิ่มได้ด้วย /add_attraction`] : []),
     ...(warnings.length ? [`⚠️ ตรวจก่อนส่งลูกค้า:\n${warnings.map((w) => `• ${esc(w)}`).join("\n")}`] : []),
     `🔗 ${esc(link)}`,
@@ -532,10 +677,10 @@ const defaultRate = async (city: string, hours: number, vehicle: string) => (awa
 
 
 type AttractionRow = typeof attractions.$inferSelect;
-const findByName = async (name: string) => {
+const findByName = async (name: string, preferredArea?: string | null) => {
   // A visible place first: a hidden duplicate is never the one staff mean while the original is shown.
-  const rows = await getDb().select({ id: attractions.id, name: attractions.name, customerName: attractions.customerName, createdAt: attractions.createdAt, status: attractions.status }).from(attractions);
-  const match = matchPlace(name, rows.filter((r) => r.status === "active")) ?? matchPlace(name, rows);
+  const rows = await getDb().select({ id: attractions.id, name: attractions.name, customerName: attractions.customerName, area: attractions.area, createdAt: attractions.createdAt, status: attractions.status }).from(attractions);
+  const match = matchPlace(name, rows.filter((r) => r.status === "active"), preferredArea) ?? matchPlace(name, rows, preferredArea);
   if (!match) return null;
   const [row] = await getDb().select().from(attractions).where(eq(attractions.id, match.id)).limit(1);
   return row ?? null;
@@ -568,10 +713,10 @@ async function addPlace(details: string, m: TelegramMessage, reply: (t: string) 
   const place = parsePlaceDetails(details);
   if (!place) { await reply(PLACE_HELP); return; }
   if (!(await claim(chatId, m.message_id, "place"))) return;
-  let row = await findByName(place.name);
+  let row = await findByName(place.name, place.area);
   const created = !row;
   const typed = place.openTime ? { openTime: place.openTime, closeTime: place.closeTime } : null;
-  const lookup = () => (deps.place ?? defaultPlaceInfo)([place.name, place.area].filter(Boolean).join(", ")).catch(() => null);
+  const lookup = () => (deps.place ?? defaultPlaceInfo)([place.name, place.area || areaOf(row?.area)].filter(Boolean).join(", ")).catch(() => null);
   let fromGoogle: PlaceHours | null = null;
   // Where the category and the area came from, for the reply.
   let categoryFrom: "typed" | "google" | "kept" | "default" = place.category ? "typed" : "kept";
@@ -580,18 +725,26 @@ async function addPlace(details: string, m: TelegramMessage, reply: (t: string) 
     // Google only fills what nobody has entered: staff hours, typed now or before, always win. It is asked only when
     // something is still missing (hours, location or area).
     const savedArea = areaOf(row.area);
-    const info = (!typed && !row.openTime) || row.latitude == null || (!place.area && !savedArea) ? await lookup() : null;
-    fromGoogle = !typed && !row.openTime ? info?.hours ?? null : null;
-    const googleArea = !place.area && !savedArea ? areaOf(info?.address) : null;
+    const missingCoords = row.latitude == null || row.longitude == null;
+    const missingHours = !typed && (!row.openTime || !row.closeTime);
+    const missingArea = !place.area && !savedArea;
+    const info = missingHours || missingCoords || missingArea ? await lookup() : null;
+    fromGoogle = missingHours ? info?.hours ?? null : null;
+    const googleArea = missingArea ? areaOf(info?.address) : null;
     if (googleArea) areaFrom = "google";
+    const googleCategory = !place.category && (!row.category || row.category === "sight") ? categoryFromGoogle(info?.primaryType, info?.types) : null;
+    if (googleCategory && googleCategory !== row.category) categoryFrom = "google";
     const saved = (() => { try { return JSON.parse(row.vibesJson) as string[]; } catch { return []; } })();
     const vibes = place.vibes.length ? [...new Set([...saved, ...place.vibes])] : null;
     // A typed area always wins; an old free-text area ("patong") is saved as its fixed area ("Phuket").
     const area = place.area || googleArea || (savedArea && savedArea !== row.area ? savedArea : null);
     const changes = { ...(typed ?? {}), ...(fromGoogle ? { openTime: fromGoogle.openTime, closeTime: fromGoogle.closeTime, closedDaysJson: JSON.stringify(fromGoogle.closedDays) } : {}),
-      ...(info && row.latitude == null ? { latitude: info.lat, longitude: info.lng } : {}),
+      ...(info && missingCoords ? { latitude: info.lat, longitude: info.lng } : {}),
+      ...(info?.address && !row.address ? { address: info.address.slice(0, 300) } : {}),
+      ...(info?.placeId && !row.googlePlaceId ? { googlePlaceId: info.placeId.slice(0, 200) } : {}),
       ...(place.durationMin ? { durationMin: place.durationMin } : {}), ...(area ? { area } : {}), ...(place.neighbourhood ? { neighbourhood: place.neighbourhood } : {}),
-      ...(place.category ? { category: place.category } : {}), ...(place.bestTime ? { bestTime: place.bestTime } : {}), ...(vibes ? { vibesJson: JSON.stringify(vibes) } : {}) };
+      ...(place.category ? { category: place.category } : googleCategory && googleCategory !== row.category ? { category: googleCategory } : {}),
+      ...(place.bestTime ? { bestTime: place.bestTime } : {}), ...(vibes ? { vibesJson: JSON.stringify(vibes) } : {}) };
     if (Object.keys(changes).length) await getDb().update(attractions).set({ ...changes, updatedAt: new Date().toISOString() }).where(eq(attractions.id, row.id));
   } else {
     const info = await lookup();
@@ -601,6 +754,7 @@ async function addPlace(details: string, m: TelegramMessage, reply: (t: string) 
     const googleArea = place.area ? null : areaOf(info?.address);
     areaFrom = place.area ? "typed" : googleArea ? "google" : "kept";
     const id = await saveAttraction(attractionSchema.parse({ name: place.name, area: place.area || googleArea || "", neighbourhood: place.neighbourhood,
+      address: info?.address ? info.address.slice(0, 300) : null, googlePlaceId: info?.placeId ? info.placeId.slice(0, 200) : null,
       category: place.category ?? googleCategory ?? "sight", bestTime: place.bestTime, vibes: place.vibes,
       openTime: typed?.openTime ?? fromGoogle?.openTime ?? null, closeTime: typed?.closeTime ?? fromGoogle?.closeTime ?? null,
       closedDays: fromGoogle?.closedDays ?? [], durationMin: place.durationMin ?? 60, latitude: info?.lat ?? null, longitude: info?.lng ?? null,
