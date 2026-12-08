@@ -9,11 +9,26 @@ import { VEHICLES } from "@/lib/vehicles";
 
 /** `noMaps`: Google Maps is not set up (no GOOGLE_MAPS_SERVER_KEY), so the place is kept as typed, without a map location. */
 export type Located = { text: string; found: true; name: string; address: string; lat: number; lng: number } | { text: string; found: false; noMaps?: true };
+export type PlaceAutofill = {
+  openTime: string | null;
+  closeTime: string | null;
+  closedDays: number[];
+  category?: string | null;
+  area?: string | null;
+  address?: string | null;
+  googlePlaceId?: string | null;
+  bestTime?: string | null;
+  vibes?: string[];
+  shortLine?: string | null;
+  filledFields?: ("location" | "hours" | "area" | "address" | "category" | "details")[];
+};
 export type DraftPlace = {
   stopId: string; name: string; attractionId: string | null; lat: number | null; lng: number | null; durationMin: number;
   priority: "must" | "nice"; note?: string; day?: number;
   /** Not in Admin → Attractions: found on Google Maps and added only when the trip is built. */
-  fromGoogle?: { openTime: string | null; closeTime: string | null; closedDays: number[]; category?: string | null; area?: string | null };
+  fromGoogle?: PlaceAutofill;
+  /** Existing Attraction whose missing location/hours/details were auto-filled from Google Maps (+ AI hints) and will be updated when the trip is built. */
+  enriched?: PlaceAutofill;
   /** Not in Attractions and Google Maps could not find it. */
   notFound?: boolean;
   /** With notFound: Google Maps is not set up, so only places in Admin → Attractions can be used. */
@@ -88,15 +103,17 @@ export function tripDraftSummary(s: TripDraftState): string {
     `🏁 ส่ง: ${s.dropoff ? place(s.dropoff) : s.pickup ? "❔ ที่เดียวกับจุดรับ (ถ้าส่งที่อื่น ตอบกลับ เช่น drop off Phuket Airport)" : "❓"}`,
   ];
   if (s.places.length) {
+    const marker = (p: DraftPlace) => (p.fromGoogle ? " ➕" : p.enriched ? " 📍" : "");
     if (s.multiday || !s.times.length) {
-      lines.push(`🗺 ${s.multiday ? "สถานที่ (ระบบแบ่งวันตอนสร้าง)" : "สถานที่"}:`, ...s.places.map((p, i) => `${i + 1}. ${esc(p.name)}${p.fromGoogle ? " ➕" : ""}`));
+      lines.push(`🗺 ${s.multiday ? "สถานที่ (ระบบแบ่งวันตอนสร้าง)" : "สถานที่"}:`, ...s.places.map((p, i) => `${i + 1}. ${esc(p.name)}${marker(p)}`));
     } else {
       const at = new Map(s.times.map((t) => [t.stopId, t]));
       lines.push("🗺 <b>เส้นทาง (ใกล้ที่สุดก่อน)</b>", `${s.startTime ?? "--:--"} รับที่จุดรับ`,
-        ...s.places.map((p, i) => { const t = at.get(p.stopId); return `${i + 1}. ${t ? `${t.arrival}–${t.end} ` : ""}${esc(p.name)}${p.fromGoogle ? " ➕" : ""}`; }),
+        ...s.places.map((p, i) => { const t = at.get(p.stopId); return `${i + 1}. ${t ? `${t.arrival}–${t.end} ` : ""}${esc(p.name)}${marker(p)}`; }),
         ...(s.endAt ? [`${s.endAt} ถึงจุดส่ง`] : []));
     }
     if (s.places.some((p) => p.fromGoogle)) lines.push("➕ ยังไม่มีในรายการสถานที่: จะเพิ่มจาก Google Maps ตอนสร้างทริป");
+    if (s.places.some((p) => p.enriched)) lines.push("📍 เติมพิกัด/ข้อมูลที่ขาดจาก Google Maps อัตโนมัติ (จะอัปเดตลงรายการสถานที่ตอนสร้างทริป)");
   }
   for (const m of s.moved) lines.push(`↪️ ย้าย ${esc(m.name)} ${m.reason === "closed_by_then" ? "เพราะถ้าไปตามระยะทางจะถึงหลังปิด" : "เพราะถ้าไปตามระยะทางจะถึงก่อนเปิดนาน"}`);
   if (s.price != null) lines.push(`💰 ${thb(s.price)} (ราคาที่พิมพ์)`);

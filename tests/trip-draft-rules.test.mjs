@@ -10,6 +10,7 @@ const vite = await createServer({ root, configFile: false, appType: 'custom', lo
 after(() => vite.close());
 const plan = await vite.ssrLoadModule('/lib/trip-plan.ts');
 const rules = await vite.ssrLoadModule('/lib/telegram/trip-draft-rules.ts');
+const builderRules = await vite.ssrLoadModule('/lib/telegram/trip-builder-rules.ts');
 const chat = await vite.ssrLoadModule('/lib/trip-chat-rules.ts');
 
 // Points on a line: 1 unit of latitude = 20 minutes' drive, so the times are easy to work out.
@@ -105,4 +106,126 @@ test('the AI reader keeps a drop-off only when it is another place, and says whi
   assert.deepEqual(read({}).given, { startTime: false, people: false });
   assert.equal(read({}).startTime, '08:00', 'the default is kept for Admin → Trip from chat, but marked as not given');
   assert.deepEqual(read({ startTime: '25:99' }).given, { startTime: false, people: false });
+});
+
+test('enriched existing attractions show the 📍 summary note, stay ready, and never invent coordinates from AI hints', () => {
+  const enrichedState = ready({
+    places: [
+      {
+        stopId: 's1',
+        name: 'Big Buddha',
+        attractionId: 'bb',
+        lat: 7.828,
+        lng: 98.313,
+        durationMin: 60,
+        priority: 'must',
+        enriched: {
+          openTime: '06:30',
+          closeTime: '18:30',
+          closedDays: [],
+          area: 'Phuket',
+          category: 'temple',
+          filledFields: ['location', 'hours', 'area', 'category'],
+        },
+      },
+    ],
+  });
+  assert.equal(rules.tripDraftReady(enrichedState), true);
+  const text = rules.tripDraftSummary(enrichedState);
+  assert.match(text, /1\. 09:40–10:40 Big Buddha 📍/);
+  assert.match(text, /📍 เติมพิกัด\/ข้อมูลที่ขาดจาก Google Maps อัตโนมัติ \(จะอัปเดตลงรายการสถานที่ตอนสร้างทริป\)/);
+
+  // Area-aware matching: prefers Phuket over older Koh Samui row with the same name.
+  const rows = [
+    { id: 'bb-samui', name: 'Big Buddha', customerName: null, area: 'Koh Samui', createdAt: '2025-01-01T00:00:00Z' },
+    { id: 'bb-phuket', name: 'Big Buddha', customerName: null, area: 'Phuket', createdAt: '2026-01-01T00:00:00Z' },
+  ];
+  assert.equal(builderRules.matchPlace('Big Buddha', rows, 'Phuket')?.id, 'bb-phuket');
+  assert.equal(builderRules.matchPlace('Big Buddha', rows, 'Patong')?.id, 'bb-phuket');
+  assert.equal(builderRules.matchPlace('Big Buddha', rows, 'Koh Samui')?.id, 'bb-samui');
+  assert.equal(builderRules.matchPlace('Big Buddha', rows)?.id, 'bb-samui', 'without preferredArea, oldest wins as before');
+
+  // listedPlace & parseChatPlan: area-aware disambiguation + validated AI hints (and never trusting AI coordinates).
+  const listed = [
+    { id: 'bb-samui', name: 'Big Buddha', area: 'Koh Samui', durationMin: 60, lat: 9.57, lng: 100.06, usedIn: 1 },
+    { id: 'bb-phuket', name: 'Big Buddha', area: 'Phuket', durationMin: 60, lat: null, lng: null, usedIn: 2 },
+  ];
+  const parsed = chat.parseChatPlan(
+    JSON.stringify({
+      title: 'Phuket day',
+      area: 'Phuket',
+      date: '2026-12-20',
+      pickup: 'Graceland Patong',
+      stops: [
+        {
+          placeId: null,
+          name: 'Big Buddha',
+          lat: 1.23,
+          lng: 4.56,
+          category: 'temple',
+          durationMin: 75,
+          bestTime: 'sunset',
+          vibes: ['instagram', 'invalid-vibe'],
+          shortLine: 'Hilltop marble Buddha with panoramic island views.',
+        },
+      ],
+    }),
+    listed,
+    '2026-11-16',
+    () => 's1',
+  );
+  assert.equal(parsed.stops[0].attractionId, 'bb-phuket');
+  assert.equal(parsed.stops[0].lat, null, 'model-supplied lat/lng are never trusted');
+  assert.equal(parsed.stops[0].lng, null);
+  assert.deepEqual(parsed.stops[0].aiHints, {
+    category: 'temple',
+    durationMin: 75,
+    bestTime: 'sunset',
+    vibes: ['instagram'],
+    shortLine: 'Hilltop marble Buddha with panoramic island views.',
+  });
+
+  // Pure enrichment checks: complete rows need nothing; partial rows only fill missing fields.
+  assert.equal(
+    builderRules.attractionNeedsGoogleEnrichment({ latitude: 7.8, longitude: 98.3, openTime: '08:00', closeTime: '17:00', area: 'Phuket' }),
+    false,
+  );
+  assert.equal(
+    builderRules.attractionNeedsGoogleEnrichment({ latitude: null, longitude: null, openTime: '08:00', closeTime: '17:00', area: 'Phuket' }),
+    true,
+  );
+  const enriched = builderRules.buildAttractionEnrichment(
+    {
+      latitude: null,
+      longitude: null,
+      openTime: '08:00',
+      closeTime: '17:00',
+      area: 'Phuket',
+      address: null,
+      googlePlaceId: null,
+      category: 'temple',
+      bestTime: null,
+      vibes: [],
+      shortLine: null,
+    },
+    {
+      lat: 7.828,
+      lng: 98.313,
+      hours: { openTime: '06:00', closeTime: '19:00', closedDays: [1], varies: false },
+      primaryType: 'museum',
+      types: ['tourist_attraction'],
+      address: 'Karon, Phuket 83100, Thailand',
+      placeId: 'ChIJ_big_buddha',
+    },
+    'Phuket',
+    { category: 'viewpoint', bestTime: 'sunset', vibes: ['instagram'], shortLine: 'Great hilltop views.' },
+  );
+  assert.ok(enriched);
+  assert.equal(enriched.openTime, null, 'existing staff hours are preserved');
+  assert.equal(enriched.category, null, 'existing non-default staff category is preserved');
+  assert.equal(enriched.area, null, 'existing valid area is preserved');
+  assert.equal(enriched.address, 'Karon, Phuket 83100, Thailand');
+  assert.equal(enriched.googlePlaceId, 'ChIJ_big_buddha');
+  assert.equal(enriched.bestTime, 'sunset');
+  assert.deepEqual(enriched.vibes, ['instagram']);
 });

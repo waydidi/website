@@ -5,7 +5,9 @@ import type { PlaceHours } from "@/lib/google-hours";
 import { placeKey } from "@/lib/trip-chat-rules";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import { BEST_TIMES, PLACE_AREAS, PLACE_TYPES, PLACE_TYPE_LABEL, VIBES, type PlaceType } from "@/lib/place-taxonomy";
-import { areaOf, categoryOfWord, readTags, type PlaceTags } from "@/lib/place-words";
+import { areaOf, categoryFromGoogle, categoryOfWord, readTags, type PlaceTags } from "@/lib/place-words";
+import type { StopAiHints } from "@/lib/trip-chat-rules";
+import type { PlaceAutofill } from "./trip-draft-rules";
 
 /** `/add_trip <details>` (also `/add_trip@BotName`): the details, "" when only the command was sent, null when it is not /add_trip. */
 export function parseTripCommand(message: string): string | null {
@@ -150,16 +152,116 @@ export function parsePlaceDetails(details: string): PlaceDetails | null {
 export { placeKey }; // shared with the chat-to-trip reader (lib/trip-chat-rules.ts)
 
 /**
- * The existing attraction a /add_attraction name means, so photos and hours go to the place trips already use instead of a
- * duplicate: the same name (any case) first, else the same once brackets and "The" are dropped ("Wat Pho" is
- * "Wat Pho (Reclining Buddha)"), the oldest when several fit. Null when none does.
+ * The existing attraction a /add_attraction or /add_trip name means, so photos, hours and trips use the existing row
+ * instead of a duplicate: prefers matches in `preferredArea` when provided (e.g. Big Buddha in Phuket vs Koh Samui),
+ * checking exact name (any case) first, then the normalized key (dropping brackets and leading "The"), oldest first.
  */
-export function matchPlace<T extends { name: string; customerName: string | null; createdAt: string }>(name: string, rows: T[]): T | null {
+export function matchPlace<T extends { name: string; customerName: string | null; createdAt: string; area?: string | null }>(
+  name: string,
+  rows: T[],
+  preferredArea?: string | null,
+): T | null {
   const names = (r: T) => [r.name, r.customerName ?? ""].filter(Boolean);
   const oldest = (xs: T[]) => [...xs].sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0] ?? null;
   const lower = name.trim().toLowerCase(), key = placeKey(name);
-  return oldest(rows.filter((r) => names(r).some((n) => n.trim().toLowerCase() === lower)))
-    ?? (key ? oldest(rows.filter((r) => names(r).some((n) => placeKey(n) === key))) : null);
+  const matchIn = (pool: T[]) =>
+    oldest(pool.filter((r) => names(r).some((n) => n.trim().toLowerCase() === lower)))
+    ?? (key ? oldest(pool.filter((r) => names(r).some((n) => placeKey(n) === key))) : null);
+  const normArea = (a: string | null | undefined) => (areaOf(a) ?? (a ?? "").trim()).toLowerCase();
+  const targetArea = normArea(preferredArea);
+  if (targetArea) {
+    const inArea = matchIn(rows.filter((r) => normArea(r.area) === targetArea));
+    if (inArea) return inArea;
+  }
+  return matchIn(rows);
+}
+
+/** True when an existing Attraction is missing map coordinates, opening hours, or a valid area and should be enriched via Google Places. */
+export function attractionNeedsGoogleEnrichment(row: {
+  latitude: number | null;
+  longitude: number | null;
+  openTime: string | null;
+  closeTime: string | null;
+  area: string | null;
+}): boolean {
+  return row.latitude == null || row.longitude == null || !row.openTime || !row.closeTime || !areaOf(row.area);
+}
+
+/**
+ * Compute missing-only enrichment fields for an existing Attraction from a Google Places result (and optional validated AI hints).
+ * Never overwrites non-empty staff values and never invents coordinates without Google Places.
+ */
+export function buildAttractionEnrichment(
+  row: {
+    latitude: number | null;
+    longitude: number | null;
+    openTime: string | null;
+    closeTime: string | null;
+    area: string | null;
+    address: string | null;
+    googlePlaceId: string | null;
+    category: string | null;
+    bestTime: string | null;
+    vibes: string[];
+    shortLine: string | null;
+  },
+  info: {
+    lat: number;
+    lng: number;
+    hours: PlaceHours | null;
+    primaryType?: string | null;
+    types?: string[];
+    address?: string | null;
+    placeId?: string | null;
+  } | null,
+  resolvedArea: string,
+  aiHints?: StopAiHints,
+): PlaceAutofill | null {
+  if (!info) return null;
+  const filledFields: NonNullable<PlaceAutofill["filledFields"]> = [];
+
+  const gotLocation = row.latitude == null || row.longitude == null;
+  if (gotLocation) filledFields.push("location");
+
+  const missingHours = !row.openTime || !row.closeTime;
+  const openTime = missingHours && info.hours?.openTime && info.hours?.closeTime ? info.hours.openTime : null;
+  const closeTime = missingHours && info.hours?.openTime && info.hours?.closeTime ? info.hours.closeTime : null;
+  const closedDays = openTime ? (info.hours?.closedDays ?? []) : [];
+  if (openTime && closeTime) filledFields.push("hours");
+
+  const area = !areaOf(row.area) ? (areaOf(info.address) ?? areaOf(resolvedArea) ?? null) : null;
+  if (area) filledFields.push("area");
+
+  const address = !row.address && info.address ? info.address.slice(0, 300) : null;
+  if (address) filledFields.push("address");
+
+  const googlePlaceId = !row.googlePlaceId && info.placeId ? info.placeId.slice(0, 200) : null;
+
+  const rawCategory = (!row.category || row.category === "sight")
+    ? (categoryFromGoogle(info.primaryType, info.types) ?? aiHints?.category ?? null)
+    : null;
+  const category = rawCategory && rawCategory !== row.category ? rawCategory : null;
+  if (category) filledFields.push("category");
+
+  const bestTime = !row.bestTime && aiHints?.bestTime ? aiHints.bestTime : null;
+  const vibes = row.vibes.length === 0 && aiHints?.vibes?.length ? aiHints.vibes : [];
+  const shortLine = !row.shortLine && aiHints?.shortLine ? aiHints.shortLine.slice(0, 160) : null;
+  if (bestTime || vibes.length || shortLine || googlePlaceId) filledFields.push("details");
+
+  if (!filledFields.length) return null;
+  return {
+    openTime,
+    closeTime,
+    closedDays,
+    category,
+    area,
+    address,
+    googlePlaceId,
+    bestTime,
+    vibes,
+    shortLine,
+    filledFields,
+  };
 }
 
 export const tripBuilderOn = (vars: Record<string, string | undefined>) => vars.TELEGRAM_TRIP_BUILDER === "1";
