@@ -37,6 +37,18 @@ export type PostbackDeliveryRow = {
   created_at: string;
 };
 
+export type PostbackDeliveryDto = {
+  id: string;
+  event: string;
+  bookingReference: string | null;
+  url: string;
+  statusCode: number | null;
+  ok: boolean;
+  error: string | null;
+  durationMs: number | null;
+  createdAt: string;
+};
+
 export type PostbackDispatchResult = {
   ok: boolean;
   deliveryId: string;
@@ -355,12 +367,12 @@ export async function sendTestPostback(
   );
 }
 
-/** Fetch the latest postback delivery attempts for one affiliate. */
+/** Fetch the latest postback delivery attempts for one affiliate as camelCase DTOs. */
 export async function listPostbackDeliveries(
   affiliateId: string,
   limit = 20,
   database: SecurityDatabase = db(),
-): Promise<PostbackDeliveryRow[]> {
+): Promise<PostbackDeliveryDto[]> {
   await ensureAffiliateTables(database).catch(() => undefined);
   const safeLimit = Math.max(1, Math.min(50, Math.round(limit)));
   const { results } = await database
@@ -374,5 +386,15 @@ export async function listPostbackDeliveries(
     .bind(affiliateId, safeLimit)
     .all<PostbackDeliveryRow>()
     .catch(() => ({ results: [] as PostbackDeliveryRow[] }));
-  return results;
+  return results.map((row) => ({
+    id: row.id,
+    event: row.event,
+    bookingReference: row.booking_reference ?? null,
+    url: row.url,
+    statusCode: row.status_code ?? null,
+    ok: Boolean(row.ok),
+    error: row.error ?? null,
+    durationMs: row.duration_ms ?? null,
+    createdAt: row.created_at,
+  }));
 }

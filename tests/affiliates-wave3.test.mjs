@@ -734,17 +734,33 @@ test("P2.4: S2S Postbacks — SSRF guard, HMAC-SHA256 signing, 3xx rejection, ad
     globalThis.fetch = origFetch;
   }
 
-  // Admin GET ?deliveries=<id> returns persisted delivery audit log
+  // Admin GET ?deliveries=<id> returns persisted delivery audit log in exact camelCase Admin UI DTO shape
   const delivRes = await adminAffiliatesRoute.GET(
     new Request(`https://waydidi.com/api/admin/affiliates?deliveries=${pbId}`),
   );
   assert.equal(delivRes.status, 200);
   const delivJson = await delivRes.json();
   assert.ok(delivJson.deliveries.length >= 5);
-  assert.ok(delivJson.deliveries.some((d) => d.event === "booking_created" && d.ok === 1));
-  assert.ok(delivJson.deliveries.some((d) => d.event === "booking_completed" && d.ok === 1));
-  assert.ok(delivJson.deliveries.some((d) => d.event === "booking_cancelled" && d.ok === 1));
-  assert.ok(delivJson.deliveries.some((d) => d.status_code === 302 && d.ok === 0));
+  assert.ok(
+    delivJson.deliveries.some(
+      (d) =>
+        d.event === "booking_created" &&
+        d.bookingReference === "WD-W3-PB1" &&
+        d.statusCode === 200 &&
+        d.ok === true &&
+        typeof d.durationMs === "number" &&
+        typeof d.createdAt === "string",
+    ),
+  );
+  assert.ok(delivJson.deliveries.some((d) => d.event === "booking_completed" && d.ok === true));
+  assert.ok(delivJson.deliveries.some((d) => d.event === "booking_cancelled" && d.ok === true));
+  assert.ok(delivJson.deliveries.some((d) => d.statusCode === 302 && d.ok === false));
+  const sampleDelivery = delivJson.deliveries[0];
+  assert.deepEqual(
+    Object.keys(sampleDelivery).sort(),
+    ["bookingReference", "createdAt", "durationMs", "error", "event", "id", "ok", "statusCode", "url"],
+    "delivery DTO exposes exact camelCase keys with no raw snake_case columns",
+  );
 
   // Clear postback secret via Admin Edit
   const clearRes = await adminAffiliatesRoute.POST(
