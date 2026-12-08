@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   }
   const rawBody = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!(await verifyTurnstile(request, rawBody?.turnstileToken))) {
-    return NextResponse.json(TURNSTILE_FAILED, { status: 400 });
+    return NextResponse.json(TURNSTILE_FAILED, { status: 403 });
   }
   const parsed = input.safeParse(rawBody);
   if (!parsed.success) {

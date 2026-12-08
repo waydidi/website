@@ -29,3 +29,5 @@ CREATE TABLE IF NOT EXISTS developer_inquiries (
 CREATE INDEX IF NOT EXISTS idx_developer_inquiries_created ON developer_inquiries(created_at DESC);
 --> statement-breakpoint
 ALTER TABLE booking_affiliates ADD COLUMN payout_id TEXT;
+--> statement-breakpoint
+ALTER TABLE partner_bookings ADD COLUMN original_commission_minor INTEGER;

@@ -102,6 +102,7 @@ const widgetConfigMod = await vite.ssrLoadModule("/components/ecosystem/widget-c
 const vehiclesMod = await vite.ssrLoadModule("/lib/vehicles.ts");
 const adminAffiliatesRoute = await vite.ssrLoadModule("/app/api/admin/affiliates/route.ts");
 const devApplyRoute = await vite.ssrLoadModule("/app/api/developers/apply/route.ts");
+const partnersApplyRoute = await vite.ssrLoadModule("/app/api/partners/apply/route.ts");
 const promoCheckRoute = await vite.ssrLoadModule("/app/api/promo/check/route.ts");
 
 async function seedBooking(ref, { status = "completed", total = 2000, pickupDate = "2026-06-15", customerEmail = "guest@example.com" } = {}) {
@@ -358,10 +359,40 @@ test("Partner Hub bridge attributes approved partner_profiles into partner_booki
   await stmt.run();
 
   const row = await db
-    .prepare("SELECT partner_id, attribution_via, commission_minor FROM partner_bookings WHERE booking_reference = ?")
+    .prepare("SELECT partner_id, attribution_via, commission_minor, original_commission_minor FROM partner_bookings WHERE booking_reference = ?")
     .bind("WD-HUB-1001")
     .first();
-  assert.deepEqual(row, { partner_id: "hub-1", attribution_via: "portal", commission_minor: 16000 });
+  assert.deepEqual(row, {
+    partner_id: "hub-1",
+    attribution_via: "portal",
+    commission_minor: 16000,
+    original_commission_minor: 16000,
+  });
+
+  // Idempotent 50% partial refund: calling twice must keep commission_minor at 8000 (NOT shrink 16000 -> 8000 -> 4000)
+  await partnerHubMod.syncPartnerBookingOnRefund("WD-HUB-1001", 125000, 250000);
+  await partnerHubMod.syncPartnerBookingOnRefund("WD-HUB-1001", 125000, 250000);
+  const afterPartial = await db
+    .prepare("SELECT commission_minor, original_commission_minor FROM partner_bookings WHERE booking_reference = ?")
+    .bind("WD-HUB-1001")
+    .first();
+  assert.deepEqual(afterPartial, { commission_minor: 8000, original_commission_minor: 16000 });
+
+  // Legacy row (original_commission_minor IS NULL): first refund backfills original_commission_minor so repeat call stays idempotent
+  await seedBooking("WD-HUB-LEGACY", { status: "confirmed", total: 2000 });
+  const now = new Date().toISOString();
+  await db
+    .prepare(
+      "INSERT INTO partner_bookings(booking_reference, partner_id, attribution_via, commission_minor, created_at) VALUES('WD-HUB-LEGACY', 'hub-1', 'code', 20000, ?)",
+    )
+    .bind(now)
+    .run();
+  await partnerHubMod.syncPartnerBookingOnRefund("WD-HUB-LEGACY", 100000, 200000);
+  await partnerHubMod.syncPartnerBookingOnRefund("WD-HUB-LEGACY", 100000, 200000);
+  const legacyAfter = await db
+    .prepare("SELECT commission_minor, original_commission_minor FROM partner_bookings WHERE booking_reference = 'WD-HUB-LEGACY'")
+    .first();
+  assert.deepEqual(legacyAfter, { commission_minor: 10000, original_commission_minor: 20000 });
 });
 
 test("/api/developers/apply writes to developer_inquiries and never inserts into affiliates", async () => {
@@ -594,6 +625,62 @@ test("refund clawbacks, fare-change sync, and V2 Finance Ledger affiliate payout
     }),
   );
   assert.equal(blockedPayRes.status, 409);
+
+  // Bin -> restore recovers unpaid affiliate commission cleanly
+  await seedBooking("WD-BIN-RESTORE", { status: "confirmed", total: 2500, pickupDate: "2026-08-10" });
+  await db
+    .prepare(
+      `INSERT INTO booking_affiliates(booking_reference, affiliate_id, via, fare_before_discount, discount, commission_percent, commission, created_at)
+       VALUES('WD-BIN-RESTORE', ?, 'code', 2500, 125, 10, 238, ?)`,
+    )
+    .bind(affId, now)
+    .run();
+  const binned = await affiliatesMod.syncAffiliateCommissionOnBookingChange("WD-BIN-RESTORE", { status: "binned" }, db);
+  assert.equal(binned.action, "zeroed_unpaid");
+  assert.equal((await db.prepare("SELECT commission FROM booking_affiliates WHERE booking_reference = 'WD-BIN-RESTORE'").first()).commission, 0);
+
+  const restored = await affiliatesMod.syncAffiliateCommissionOnBookingChange(
+    "WD-BIN-RESTORE",
+    { status: "confirmed", restoreUnpaid: true },
+    db,
+  );
+  assert.equal(restored.action, "restored_unpaid");
+  assert.equal(restored.commission, 238);
+  assert.equal((await db.prepare("SELECT commission FROM booking_affiliates WHERE booking_reference = 'WD-BIN-RESTORE'").first()).commission, 238);
+});
+
+test("Turnstile failures return 403 consistently across /api/partners/apply and /api/developers/apply", async () => {
+  globalThis.__affTestEnv.TURNSTILE_SECRET_KEY = "test-turnstile-secret";
+  try {
+    const partnerRes = await partnersApplyRoute.POST(
+      new Request("https://waydidi.com/api/partners/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "https://waydidi.com" },
+        body: JSON.stringify({
+          name: "Bot Partner",
+          email: "bot@partner.test",
+          kind: "creator",
+          agree: true,
+        }),
+      }),
+    );
+    assert.equal(partnerRes.status, 403, "/api/partners/apply must return 403 on Turnstile failure");
+
+    const devRes = await devApplyRoute.POST(
+      new Request("https://waydidi.com/api/developers/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", origin: "https://waydidi.com" },
+        body: JSON.stringify({
+          name: "Bot Dev",
+          email: "bot@dev.test",
+          agree: true,
+        }),
+      }),
+    );
+    assert.equal(devRes.status, 403, "/api/developers/apply must return 403 on Turnstile failure");
+  } finally {
+    delete globalThis.__affTestEnv.TURNSTILE_SECRET_KEY;
+  }
 });
 
 test("/api/admin/affiliates enforces owner-only RBAC, blocks applied->active edit, and uses canonical SITE_URL", async () => {

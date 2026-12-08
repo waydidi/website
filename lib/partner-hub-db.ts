@@ -30,6 +30,7 @@ const BOOTSTRAP_STATEMENTS = [
     partner_id TEXT NOT NULL REFERENCES partner_profiles(id),
     attribution_via TEXT NOT NULL CHECK (attribution_via IN ('portal', 'qr', 'code', 'admin')),
     commission_minor INTEGER NOT NULL DEFAULT 0 CHECK (commission_minor >= 0),
+    original_commission_minor INTEGER,
     settled_at TEXT,
     created_at TEXT NOT NULL
   )`,
@@ -79,6 +80,7 @@ let bootstrapPromise: Promise<void> | null = null;
 export function ensurePartnerHubTables(): Promise<void> {
   bootstrapPromise ??= (async () => {
     await env.DB.batch(BOOTSTRAP_STATEMENTS.map((sql) => env.DB.prepare(sql)));
+    await env.DB.prepare("ALTER TABLE partner_bookings ADD COLUMN original_commission_minor INTEGER").run().catch(() => undefined);
   })().catch((err) => {
     bootstrapPromise = null;
     throw err;

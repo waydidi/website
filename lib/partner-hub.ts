@@ -856,26 +856,38 @@ export async function partnerBookingStatement(input: {
       : 0;
   return env.DB
     .prepare(
-      "INSERT INTO partner_bookings(booking_reference, partner_id, attribution_via, commission_minor, created_at) VALUES(?, ?, ?, ?, ?) ON CONFLICT(booking_reference) DO NOTHING",
+      "INSERT INTO partner_bookings(booking_reference, partner_id, attribution_via, commission_minor, original_commission_minor, created_at) VALUES(?, ?, ?, ?, ?, ?) ON CONFLICT(booking_reference) DO NOTHING",
     )
-    .bind(input.reference, input.partner.id, input.via, commissionMinor, new Date().toISOString());
+    .bind(input.reference, input.partner.id, input.via, commissionMinor, commissionMinor, new Date().toISOString());
 }
 
-/** Proportionally reduce unpaid Partner Hub commission when a booking is refunded. */
+/** Idempotently reduce unpaid Partner Hub commission proportionally from original_commission_minor when a booking is refunded. */
 export async function syncPartnerBookingOnRefund(reference: string, refundedMinor: number, originalMinor: number) {
+  if (!env?.DB) return;
   await ensurePartnerHubTables().catch(() => undefined);
   const row = (await env.DB
-    .prepare("SELECT booking_reference, commission_minor, settled_at FROM partner_bookings WHERE booking_reference = ?")
+    .prepare(
+      "SELECT booking_reference, commission_minor, original_commission_minor, settled_at FROM partner_bookings WHERE booking_reference = ?",
+    )
     .bind(reference)
     .first()
-    .catch(() => null)) as { booking_reference: string; commission_minor: number; settled_at: string | null } | null;
-  if (!row || row.settled_at || row.commission_minor <= 0) return;
-  const clawbackMinor = computeRefundClawbackThb(row.commission_minor, refundedMinor, originalMinor);
-  const nextMinor = Math.max(0, row.commission_minor - clawbackMinor);
-  if (nextMinor !== row.commission_minor) {
+    .catch(() => null)) as {
+    booking_reference: string;
+    commission_minor: number;
+    original_commission_minor: number | null;
+    settled_at: string | null;
+  } | null;
+  if (!row || row.settled_at) return;
+  const baseMinor = row.original_commission_minor ?? row.commission_minor;
+  if (!Number.isFinite(baseMinor) || baseMinor <= 0) return;
+  const clawbackMinor = computeRefundClawbackThb(baseMinor, refundedMinor, originalMinor);
+  const nextMinor = Math.max(0, baseMinor - clawbackMinor);
+  if (nextMinor !== row.commission_minor || row.original_commission_minor == null) {
     await env.DB
-      .prepare("UPDATE partner_bookings SET commission_minor = ? WHERE booking_reference = ? AND settled_at IS NULL")
-      .bind(nextMinor, reference)
+      .prepare(
+        "UPDATE partner_bookings SET commission_minor = ?, original_commission_minor = COALESCE(original_commission_minor, ?) WHERE booking_reference = ? AND settled_at IS NULL",
+      )
+      .bind(nextMinor, baseMinor, reference)
       .run()
       .catch(() => undefined);
   }

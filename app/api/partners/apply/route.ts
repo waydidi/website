@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   if (await overRateLimit(request, "partner-apply", 5, 60, salt)) return NextResponse.json({ error: "Too many tries. Please wait a while and try again." }, { status: 429 });
   const rawBody = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   if (!(await verifyTurnstile(request, rawBody?.turnstileToken))) {
-    return NextResponse.json(TURNSTILE_FAILED, { status: 400 });
+    return NextResponse.json(TURNSTILE_FAILED, { status: 403 });
   }
   const parsed = input.safeParse(rawBody);
   if (!parsed.success) {

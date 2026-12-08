@@ -568,14 +568,15 @@ export async function applyAsAffiliate(a: Application, database: SecurityDatabas
 // ---- Commission sync on booking edits, cancellations, and refunds ----
 
 /**
- * Reconcile affiliate commission when a booking is cancelled/binned or its vehicle fare changes.
+ * Reconcile affiliate commission when a booking is cancelled/binned, restored from bin, or its vehicle fare changes.
  * - Unpaid + cancelled/binned: zeroes unpaid `booking_affiliates.commission`.
  * - Paid + cancelled/binned: idempotently creates a negative clawback row in `affiliate_adjustments`.
+ * - Unpaid + restoreUnpaid (unbinned to active/completed): recalculates `commission` from original fare/discount/rate.
  * - Unpaid + fare changed: recalculates `commission` on the revised net vehicle fare.
  */
 export async function syncAffiliateCommissionOnBookingChange(
   reference: string,
-  options: { newNetFareThb?: number; status?: string; reason?: string } = {},
+  options: { newNetFareThb?: number; status?: string; reason?: string; restoreUnpaid?: boolean } = {},
   database: SecurityDatabase = db(),
 ) {
   await ensureAffiliateTables(database);
@@ -650,6 +651,20 @@ export async function syncAffiliateCommissionOnBookingChange(
       .bind(netFare + ba.discount, newCommission, reference)
       .run();
     return { ok: true as const, action: "recalculated_unpaid" as const, commission: newCommission };
+  }
+
+  if (options.restoreUnpaid && !ba.paid_at) {
+    const restoredCommission = affiliateCommission(
+      Math.max(0, ba.fare_before_discount - ba.discount),
+      ba.commission_percent,
+    );
+    if (restoredCommission !== ba.commission) {
+      await database
+        .prepare("UPDATE booking_affiliates SET commission = ? WHERE booking_reference = ? AND paid_at IS NULL")
+        .bind(restoredCommission, reference)
+        .run();
+    }
+    return { ok: true as const, action: "restored_unpaid" as const, commission: restoredCommission };
   }
 
   return { ok: true as const, action: "none" as const };
