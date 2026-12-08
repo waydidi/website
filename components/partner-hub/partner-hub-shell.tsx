@@ -4,6 +4,7 @@ import {
   Building2,
   CalendarClock,
   History,
+  Link2,
   Menu,
   Moon,
   Settings,
@@ -21,10 +22,11 @@ import type { PartnerMeDto } from "@/lib/partner-hub";
 import { usePartnerTheme } from "./partner-theme-provider";
 
 const NAV_ITEMS = [
-  { href: "/partner/hub/bookings", label: "My bookings", Icon: CalendarClock },
-  { href: "/partner/hub/commission", label: "Commission", Icon: Wallet },
-  { href: "/partner/hub/history", label: "History", Icon: History },
-  { href: "/partner/hub/settings", label: "Setting", Icon: Settings },
+  { href: "/partner/hub/bookings", label: "My bookings", mobileLabel: "Bookings", Icon: CalendarClock },
+  { href: "/partner/hub/commission", label: "Commission", mobileLabel: "Earned", Icon: Wallet },
+  { href: "/partner/hub/tools", label: "Tools & Kit", mobileLabel: "Tools", Icon: Link2 },
+  { href: "/partner/hub/history", label: "History", mobileLabel: "History", Icon: History },
+  { href: "/partner/hub/settings", label: "Setting", mobileLabel: "Settings", Icon: Settings },
 ] as const;
 
 export function PartnerHubShell({
@@ -189,21 +191,22 @@ export function PartnerHubShell({
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="Partner Hub mobile tabs"
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t border-[var(--ph-border)] bg-[var(--ph-sidebar)] pb-[env(safe-area-inset-bottom)] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--ph-border)] bg-[var(--ph-sidebar)] pb-[env(safe-area-inset-bottom)] lg:hidden"
       >
-        {NAV_ITEMS.map(({ href, label, Icon }) => {
+        {NAV_ITEMS.map(({ href, label, mobileLabel, Icon }) => {
           const active = pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link
               key={href}
               href={href}
+              aria-label={label}
               aria-current={active ? "page" : undefined}
-              className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-bold transition ${
+              className={`flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 text-[10.5px] font-bold transition ${
                 active ? "text-[var(--ph-nav-active-text)]" : "text-[var(--ph-text-muted)]"
               }`}
             >
-              <Icon size={19} aria-hidden="true" />
-              <span>{label}</span>
+              <Icon size={18} aria-hidden="true" />
+              <span className="truncate">{mobileLabel}</span>
             </Link>
           );
         })}
