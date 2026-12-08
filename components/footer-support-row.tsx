@@ -25,11 +25,11 @@ export function FooterSupportRow({
       className="mt-9 sm:mt-12 sm:border-t sm:border-white/15 sm:pt-10"
     >
       <div className="max-w-lg">
-        <h3 className="text-[20px] font-bold tracking-[-0.01em] text-white">
+        <h3 className="text-[20px] font-bold leading-[1.15] tracking-[-0.01em] text-white">
           {copy.needHelp}
         </h3>
-        <div className="mt-3 divide-y divide-white/15 border-b border-white/15">
-          <OpenWebsiteChat className="flex min-h-[52px] w-full cursor-pointer items-center gap-3.5 py-3 text-left text-[15.5px] font-medium text-white/95 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80">
+        <div className="mt-2 divide-y divide-white/15 sm:mt-4 sm:divide-y-0 sm:space-y-3">
+          <OpenWebsiteChat className="flex min-h-[50px] w-full cursor-pointer items-center gap-3.5 py-3.5 text-left text-[16px] font-normal leading-[1.15] tracking-[-0.015em] text-white/95 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-0 sm:py-0 sm:text-[15px] sm:leading-6">
             <Headphones
               size={19}
               strokeWidth={2}
@@ -45,7 +45,7 @@ export function FooterSupportRow({
             href={WHATSAPP_URL}
             target="_blank"
             rel="noopener noreferrer"
-            className="flex min-h-[52px] items-center gap-3.5 py-3 text-[15.5px] font-medium text-white/95 transition hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            className="flex min-h-[50px] items-center gap-3.5 py-3.5 text-[16px] font-normal leading-[1.15] tracking-[-0.015em] text-white/95 transition-colors hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-0 sm:py-0 sm:text-[15px] sm:leading-6"
           >
             <Phone
               size={19}
@@ -57,7 +57,7 @@ export function FooterSupportRow({
           </a>
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            className="flex min-h-[52px] items-center gap-3.5 py-3 text-[15.5px] font-medium text-white/95 transition hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
+            className="flex min-h-[50px] items-center gap-3.5 py-3.5 text-[16px] font-normal leading-[1.15] tracking-[-0.015em] text-white/95 transition-colors hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 sm:min-h-0 sm:py-0 sm:text-[15px] sm:leading-6"
           >
             <Mail
               size={19}

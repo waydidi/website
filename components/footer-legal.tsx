@@ -84,14 +84,10 @@ export function FooterLegal(props: { locale?: Locale }) {
       data-end-footer="true"
       className="mt-7 border-t border-white/15 pt-6 text-center text-white"
     >
-      <p className="text-[14px] leading-6 text-white/95 sm:text-[15px]">
-        {legalLine}
-      </p>
-
       {/* Max-width keeps Row 1 to 5 badges (Visa–Stripe) and places Wise on Row 2 directly left of Revolut across desktop & mobile. */}
       <ul
         aria-label="Accepted payment methods"
-        className="mx-auto mt-5 flex max-w-[335px] flex-wrap items-center justify-center gap-2.5 sm:max-w-[355px] sm:gap-3"
+        className="mx-auto flex max-w-[335px] flex-wrap items-center justify-center gap-2.5 sm:max-w-[355px] sm:gap-3"
       >
         {PAYMENT_LOGOS.map((logo) => (
           <li
@@ -112,6 +108,18 @@ export function FooterLegal(props: { locale?: Locale }) {
 
       <div className="mt-5 flex justify-center text-sm text-white/95">
         <PrivacyChoices />
+      </div>
+
+      <div
+        data-footer-copyright="true"
+        className="mt-6 border-t border-white/15 pt-5 text-center"
+      >
+        <p className="text-[14px] leading-6 text-white/95 sm:text-[15px]">
+          {legalLine}
+        </p>
+        <p className="mt-1 text-[13px] leading-5 text-white/80 sm:text-[14px]">
+          DBD Registration No.: 16912020130
+        </p>
       </div>
     </div>
   );

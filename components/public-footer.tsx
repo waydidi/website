@@ -80,7 +80,7 @@ export function PublicFooter() {
           </div>
         </div>
 
-        <div className="grid border-b border-white/15 sm:grid-cols-2 sm:gap-8 sm:border-0 lg:grid-cols-4">
+        <div className="grid gap-y-8 sm:grid-cols-2 sm:gap-8 lg:grid-cols-4">
           {columns.map((c) => (
             <FooterLinkGroup
               key={c.title}
