@@ -13,6 +13,7 @@ export const PII_COLUMNS = {
   receiptTaxId: "booking_receipt_documents.customer.tax_id",
   partnerPayoutAccount: "partner_payout_profiles.account_number",
   partnerTaxId: "partner_payout_profiles.tax_id",
+  affiliatePostbackSecret: "affiliates.postback_secret",
 } as const;
 export type PiiColumn = (typeof PII_COLUMNS)[keyof typeof PII_COLUMNS];
 

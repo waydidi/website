@@ -58,6 +58,7 @@ export type PartnerMeDto = {
   status: PartnerStatus;
   commissionPercent: number;
   discountPercent: number;
+  autoApplyDiscount: boolean;
   referralCode: string;
   updatedAt: string;
 };
@@ -150,6 +151,7 @@ export function toPartnerMeDto(partner: PartnerProfileRow, username: string | nu
     status: partner.status as PartnerStatus,
     commissionPercent: partner.commissionPercent,
     discountPercent: partner.discountPercent,
+    autoApplyDiscount: Boolean(partner.autoApplyDiscount),
     referralCode: partner.referralCode,
     updatedAt: partner.updatedAt,
   };
@@ -763,6 +765,7 @@ export type ApprovedPartnerAttribution = {
   commissionPercent: number;
   discountPercent: number;
   referralCode: string;
+  autoApplyDiscount: boolean;
 };
 
 type RawApprovedPartnerRow = {
@@ -773,6 +776,7 @@ type RawApprovedPartnerRow = {
   commission_percent: number;
   discount_percent: number;
   referral_code: string;
+  auto_apply_discount?: number | null;
 };
 
 function mapApprovedPartner(row: RawApprovedPartnerRow | null): ApprovedPartnerAttribution | null {
@@ -785,6 +789,7 @@ function mapApprovedPartner(row: RawApprovedPartnerRow | null): ApprovedPartnerA
     commissionPercent: Number(row.commission_percent ?? PARTNER_DEFAULT_COMMISSION_PERCENT),
     discountPercent: Number(row.discount_percent ?? PARTNER_DEFAULT_DISCOUNT_PERCENT),
     referralCode: row.referral_code,
+    autoApplyDiscount: Boolean(row.auto_apply_discount),
   };
 }
 
@@ -797,7 +802,7 @@ export async function approvedPartnerByReferralCode(code: string): Promise<Appro
   await ensurePartnerHubTables().catch(() => undefined);
   const row = (await env.DB
     .prepare(
-      `SELECT id, business_name, email, phone, commission_percent, discount_percent, referral_code
+      `SELECT id, business_name, email, phone, commission_percent, discount_percent, referral_code, auto_apply_discount
        FROM partner_profiles
        WHERE status = 'approved' AND (UPPER(referral_code) = ? OR REPLACE(UPPER(referral_code), '-', '') = ?)
        LIMIT 1`,
@@ -818,7 +823,7 @@ export async function approvedPartnerByRef(ref: string): Promise<ApprovedPartner
   await ensurePartnerHubTables().catch(() => undefined);
   const row = (await env.DB
     .prepare(
-      `SELECT id, business_name, email, phone, commission_percent, discount_percent, referral_code
+      `SELECT id, business_name, email, phone, commission_percent, discount_percent, referral_code, auto_apply_discount
        FROM partner_profiles
        WHERE status = 'approved' AND (LOWER(referral_code) = ? OR REPLACE(LOWER(referral_code), '-', '') = ?)
        LIMIT 1`,

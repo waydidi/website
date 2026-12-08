@@ -71,6 +71,22 @@ const worker = {
     if ((request.method === "GET" || request.method === "HEAD") && /^\/affiliates?\/?$/i.test(accessPath)) {
       return Response.redirect(new URL(`/partners${url.search}`, SITE_URL).toString(), 301);
     }
+    const shortLinkMatch =
+      request.method === "GET" || request.method === "HEAD"
+        ? accessPath.match(/^\/(?:go|p)\/([A-Za-z0-9-]{2,41})\/?$/i)
+        : null;
+    if (shortLinkMatch) {
+      const target = new URL("/", SITE_URL);
+      target.searchParams.set("ref", shortLinkMatch[1].toLowerCase());
+      for (const key of ["subid", "sub_id", "utm_source", "utm_medium", "utm_campaign", "pickup", "dropoff", "rebook"]) {
+        const val = url.searchParams.get(key);
+        if (val !== null) target.searchParams.set(key, val);
+      }
+      return new Response(null, {
+        status: 302,
+        headers: { Location: target.toString(), "Cache-Control": "no-store" },
+      });
+    }
     // Edge-gate staff AI endpoints before Next.js while keeping /api/v1/ai/customer/* public.
     const aiOpsApi = accessPath === "/api/v1/ai/ops" || accessPath.startsWith("/api/v1/ai/ops/");
     const aiKnowledgeSyncApi = accessPath === "/api/v1/ai/knowledge/sync";
@@ -224,6 +240,12 @@ const worker = {
           }
           if (aff && (existingRef !== aff.slug || (subId && existingSub !== subId))) {
             ctx.waitUntil(affiliatesMod!.countClick(aff.slug, subId).catch(() => undefined));
+          } else if (hubPartner && (existingRef !== cookieRef || (subId && existingSub !== subId))) {
+            ctx.waitUntil(
+              import("../lib/affiliate-analytics")
+                .then((m) => m.countPartnerHubClick(hubPartner.id, subId))
+                .catch(() => undefined),
+            );
           }
         }
       }

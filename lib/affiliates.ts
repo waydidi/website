@@ -11,6 +11,7 @@ import {
 } from "@/lib/affiliate-emails";
 import type { SecurityDatabase } from "@/lib/worker-db";
 import {
+  ANALYTICS_RANGES,
   DEFAULT_COMMISSION,
   DEFAULT_DISCOUNT,
   DEFAULT_MIN_PAYOUT_THB,
@@ -26,6 +27,7 @@ import {
   affiliateCommission,
   affiliateDiscount,
   allocatePayoutItemsWithClawbacks,
+  analyticsRangeDays,
   bangkokDaysAgo,
   bangkokMonthStart,
   bangkokMonthStartUtcIso,
@@ -35,7 +37,9 @@ import {
   canAdminEditAffiliateTransition,
   cleanCode,
   cleanSlug,
+  computeAnalyticsKpis,
   computeRefundClawbackThb,
+  csvEscapeCell,
   defaultWhtBpsForEntity,
   effectiveRate,
   extractRefFromText,
@@ -51,17 +55,25 @@ import {
   normalizeRefParam,
   normalizeSubId,
   normalizeThaiTaxId,
+  parseAnalyticsRange,
+  parseStatementMonth,
   payoutHoldCutoffDate,
   resolveSubIdFromUrl,
+  shortPlaceLabel,
+  shouldAutoApplyLinkDiscount,
   shouldDropPassiveLinkForReferral,
   shouldSkipPassiveStorefront,
   subIdFromRequest,
   tierFor,
+  validatePostbackUrl,
+  type AnalyticsKpis,
+  type AnalyticsRange,
   type PayoutMethod,
   type WhtEntityType,
 } from "@/lib/affiliate-rules";
 
 export {
+  ANALYTICS_RANGES,
   DEFAULT_COMMISSION,
   DEFAULT_DISCOUNT,
   DEFAULT_MIN_PAYOUT_THB,
@@ -77,6 +89,7 @@ export {
   affiliateCommission,
   affiliateDiscount,
   allocatePayoutItemsWithClawbacks,
+  analyticsRangeDays,
   bangkokDaysAgo,
   bangkokMonthStart,
   bangkokMonthStartUtcIso,
@@ -86,7 +99,9 @@ export {
   canAdminEditAffiliateTransition,
   cleanCode,
   cleanSlug,
+  computeAnalyticsKpis,
   computeRefundClawbackThb,
+  csvEscapeCell,
   defaultWhtBpsForEntity,
   effectiveRate,
   extractRefFromText,
@@ -102,12 +117,19 @@ export {
   normalizeRefParam,
   normalizeSubId,
   normalizeThaiTaxId,
+  parseAnalyticsRange,
+  parseStatementMonth,
   payoutHoldCutoffDate,
   resolveSubIdFromUrl,
+  shortPlaceLabel,
+  shouldAutoApplyLinkDiscount,
   shouldDropPassiveLinkForReferral,
   shouldSkipPassiveStorefront,
   subIdFromRequest,
   tierFor,
+  validatePostbackUrl,
+  type AnalyticsKpis,
+  type AnalyticsRange,
   type PayoutMethod,
   type WhtEntityType,
 };
@@ -137,6 +159,10 @@ export type Affiliate = {
   decided_at?: string | null;
   decided_by?: string | null;
   tier_notified?: string | null;
+  auto_apply_discount?: number;
+  postback_url?: string | null;
+  postback_secret_enc?: string | null;
+  postback_secret_last4?: string | null;
 };
 
 export type AffiliateAdjustment = {
@@ -182,10 +208,23 @@ export function ensureAffiliateTables(database: SecurityDatabase = db()) {
         created_at TEXT NOT NULL
       )`,
       "CREATE INDEX IF NOT EXISTS idx_affiliate_adjustments_aff ON affiliate_adjustments(affiliate_id, settled_payout_id)",
+      `CREATE TABLE IF NOT EXISTS affiliate_postback_deliveries (
+        id TEXT PRIMARY KEY,
+        affiliate_id TEXT NOT NULL,
+        event TEXT NOT NULL,
+        booking_reference TEXT,
+        url TEXT NOT NULL,
+        status_code INTEGER,
+        ok INTEGER NOT NULL DEFAULT 0,
+        error TEXT,
+        duration_ms INTEGER,
+        created_at TEXT NOT NULL
+      )`,
+      "CREATE INDEX IF NOT EXISTS idx_affiliate_postback_deliveries_aff ON affiliate_postback_deliveries(affiliate_id, created_at)",
     ]) {
       await database.prepare(sql).run();
     }
-    // Safe idempotent column additions across 0096 -> 0149 -> 0150.
+    // Safe idempotent column additions across 0096 -> 0149 -> 0150 -> 0151.
     for (const col of [
       "link_version INTEGER NOT NULL DEFAULT 0",
       "website TEXT",
@@ -194,6 +233,10 @@ export function ensureAffiliateTables(database: SecurityDatabase = db()) {
       "decided_at TEXT",
       "decided_by TEXT",
       "tier_notified TEXT",
+      "auto_apply_discount INTEGER NOT NULL DEFAULT 0",
+      "postback_url TEXT",
+      "postback_secret_enc TEXT",
+      "postback_secret_last4 TEXT",
     ]) {
       await database.prepare(`ALTER TABLE affiliates ADD COLUMN ${col}`).run().catch(() => undefined);
     }
@@ -373,6 +416,9 @@ export async function attributeExternalBooking(
         via,
         subId,
       }).catch(() => undefined);
+      await import("@/lib/affiliate-postbacks")
+        .then((m) => m.notifyAffiliatePostbackForBooking(input.reference, "booking_created", { database }))
+        .catch(() => undefined);
     }
     return { attributed: true, target: "affiliate", partnerId: aff.id, commissionThb };
   }
@@ -893,6 +939,15 @@ export async function syncAffiliateCommissionOnBookingChange(
           .prepare("UPDATE booking_affiliates SET commission = 0 WHERE booking_reference = ? AND paid_at IS NULL")
           .bind(reference)
           .run();
+        await import("@/lib/affiliate-postbacks")
+          .then((m) =>
+            m.notifyAffiliatePostbackForBooking(reference, "booking_cancelled", {
+              statusOverride: status || "cancelled",
+              commissionOverrideThb: 0,
+              database,
+            }),
+          )
+          .catch(() => undefined);
       }
       return { ok: true as const, action: "zeroed_unpaid" as const };
     }
@@ -919,6 +974,15 @@ export async function syncAffiliateCommissionOnBookingChange(
             now,
           )
           .run();
+        await import("@/lib/affiliate-postbacks")
+          .then((m) =>
+            m.notifyAffiliatePostbackForBooking(reference, "booking_cancelled", {
+              statusOverride: status || "cancelled",
+              commissionOverrideThb: 0,
+              database,
+            }),
+          )
+          .catch(() => undefined);
         return { ok: true as const, action: "clawback_recorded" as const, clawbackThb: delta };
       }
     }
@@ -985,6 +1049,17 @@ export async function clawbackAffiliateOnRefund(
         .prepare("UPDATE booking_affiliates SET commission = ? WHERE booking_reference = ? AND paid_at IS NULL")
         .bind(targetCommission, reference)
         .run();
+      if (targetCommission === 0 && (originalMinor <= 0 || refundedMinor >= originalMinor)) {
+        await import("@/lib/affiliate-postbacks")
+          .then((m) =>
+            m.notifyAffiliatePostbackForBooking(reference, "booking_cancelled", {
+              statusOverride: "refunded",
+              commissionOverrideThb: 0,
+              database,
+            }),
+          )
+          .catch(() => undefined);
+      }
     }
     return { ok: true as const, action: "reduced_unpaid" as const, clawbackThb, commission: targetCommission };
   }
@@ -1015,6 +1090,18 @@ export async function clawbackAffiliateOnRefund(
       now,
     )
     .run();
+
+  if (originalMinor <= 0 || refundedMinor >= originalMinor) {
+    await import("@/lib/affiliate-postbacks")
+      .then((m) =>
+        m.notifyAffiliatePostbackForBooking(reference, "booking_cancelled", {
+          statusOverride: "refunded",
+          commissionOverrideThb: 0,
+          database,
+        }),
+      )
+      .catch(() => undefined);
+  }
 
   return { ok: true as const, action: "clawback_recorded" as const, clawbackThb: delta };
 }

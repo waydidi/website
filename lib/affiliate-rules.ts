@@ -281,6 +281,20 @@ export function shouldDropPassiveLinkForReferral(
   return Boolean(via === "link" && promoId && promoId.startsWith("referral:"));
 }
 
+/**
+ * Determine whether a passive `?ref=` link should automatically apply the partner's discount.
+ * Strict anti-stacking: never triggers when the customer explicitly supplied any promo/referral code.
+ */
+export function shouldAutoApplyLinkDiscount(input: {
+  hasExplicitPromoCode: boolean;
+  autoApplyDiscount: boolean | number | null | undefined;
+  discountPercent: number | null | undefined;
+}): boolean {
+  if (input.hasExplicitPromoCode) return false;
+  if (!input.autoApplyDiscount) return false;
+  return Number(input.discountPercent ?? 0) > 0;
+}
+
 /** Calculate proportional or full commission clawback (in whole THB, non-negative) when a booking is refunded. */
 export function computeRefundClawbackThb(
   originalCommissionThb: number,
@@ -393,4 +407,175 @@ export function allocatePayoutItemsWithClawbacks(
     settledBookingRefs: payableRows.map((r) => r.bookingReference),
     settledAdjustmentIds: adjustments.map((a) => a.id),
   };
+}
+
+// ---- Wave 3 (P2): Performance Analytics, Zero-PII CSV Statements & S2S Postback SSRF Guard ----
+
+export const ANALYTICS_RANGES = ["7d", "30d", "90d", "all"] as const;
+export type AnalyticsRange = (typeof ANALYTICS_RANGES)[number];
+
+export function parseAnalyticsRange(raw: string | null | undefined): AnalyticsRange {
+  const v = (raw ?? "").trim().toLowerCase();
+  if (v === "7d" || v === "30d" || v === "90d" || v === "all") return v;
+  return "30d";
+}
+
+export function analyticsRangeDays(range: AnalyticsRange): number | null {
+  if (range === "7d") return 7;
+  if (range === "30d") return 30;
+  if (range === "90d") return 90;
+  return null;
+}
+
+export type AnalyticsKpis = {
+  clicks: number;
+  bookings: number;
+  completedBookings: number;
+  conversionRatePct: number;
+  epcThb: number;
+  aovThb: number;
+  grossSalesThb: number;
+  commissionThb: number;
+};
+
+export function computeAnalyticsKpis(input: {
+  clicks: number;
+  bookings: number;
+  completedBookings: number;
+  grossSalesThb: number;
+  commissionThb: number;
+}): AnalyticsKpis {
+  const clicks = Math.max(0, Math.round(Number(input.clicks) || 0));
+  const bookings = Math.max(0, Math.round(Number(input.bookings) || 0));
+  const completedBookings = Math.max(0, Math.round(Number(input.completedBookings) || 0));
+  const grossSalesThb = Math.max(0, Math.round(Number(input.grossSalesThb) || 0));
+  const commissionThb = Math.max(0, Math.round(Number(input.commissionThb) || 0));
+
+  const conversionRatePct = clicks > 0 ? Math.round((bookings / clicks) * 1000) / 10 : 0;
+  const epcThb = clicks > 0 ? Math.round((commissionThb / clicks) * 100) / 100 : 0;
+  const aovThb = bookings > 0 ? Math.round(grossSalesThb / bookings) : 0;
+
+  return {
+    clicks,
+    bookings,
+    completedBookings,
+    conversionRatePct,
+    epcThb,
+    aovThb,
+    grossSalesThb,
+    commissionThb,
+  };
+}
+
+/**
+ * Neutralize spreadsheet formula injection (`=`, `+`, `-`, `@`, tab, CR even after leading whitespace)
+ * and escape per RFC-4180 for safe CSV download in Excel/Sheets.
+ */
+export function csvEscapeCell(value: unknown): string {
+  if (value === null || value === undefined) return "";
+  let s = String(value);
+  if (/^\s*[=+\-@\t\r]/.test(s)) {
+    s = `'${s}`;
+  }
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+/** Short privacy-safe place label for partner statements (keeps first segment, strips long street details). */
+export function shortPlaceLabel(raw: string | null | undefined): string {
+  const cleaned = (raw ?? "").replace(/[\r\n\t]+/g, " ").trim();
+  if (!cleaned) return "Thailand";
+  const firstSegment = cleaned.split(",")[0]?.trim() || cleaned;
+  return firstSegment.slice(0, 60);
+}
+
+/** Validate `month` param (`YYYY-MM`) for statements; empty defaults to current Bangkok month, invalid -> null. */
+export function parseStatementMonth(raw: string | null | undefined, nowMs = Date.now()): string | null {
+  if (raw === null || raw === undefined || raw.trim() === "") {
+    return bangkokNowIso(nowMs).slice(0, 7);
+  }
+  const trimmed = raw.trim();
+  return /^\d{4}-(0[1-9]|1[0-2])$/.test(trimmed) ? trimmed : null;
+}
+
+const POSTBACK_BLOCKED_EXACT_HOSTS = new Set([
+  "localhost",
+  "metadata",
+  "metadata.google.internal",
+  "instance-data",
+]);
+
+const POSTBACK_BLOCKED_SUFFIXES = [
+  ".localhost",
+  ".local",
+  ".internal",
+  ".home.arpa",
+  ".arpa",
+];
+
+/**
+ * Strict SSRF validator for partner S2S postback webhook URLs:
+ * - Strictly `https:`, max 500 chars, no embedded credentials, default/443 port only
+ * - Blocks localhost, `.local`/`.internal`/`.home.arpa`, cloud metadata hosts,
+ *   and ALL raw IPv4 (decimal/octal/hex/int) and IPv6 literals.
+ */
+export function validatePostbackUrl(
+  raw: string | null | undefined,
+): { ok: true; url: string } | { ok: false; error: string } {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return { ok: false, error: "Postback URL is required." };
+  if (trimmed.length > 500) return { ok: false, error: "Postback URL must be at most 500 characters." };
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { ok: false, error: "Enter a valid HTTPS postback URL." };
+  }
+
+  if (parsed.protocol !== "https:") {
+    return { ok: false, error: "Postback URL must use HTTPS." };
+  }
+  if (parsed.username || parsed.password) {
+    return { ok: false, error: "Postback URL must not contain credentials." };
+  }
+  if (parsed.port !== "" && parsed.port !== "443") {
+    return { ok: false, error: "Postback URL must use the default HTTPS port (443)." };
+  }
+
+  const rawHost = parsed.hostname.toLowerCase();
+  if (!rawHost || rawHost.endsWith(".")) {
+    return { ok: false, error: "Enter a valid public hostname." };
+  }
+  if (rawHost.startsWith("[") || rawHost.includes(":")) {
+    return { ok: false, error: "IPv6 literals are not allowed for postback URLs." };
+  }
+  if (
+    POSTBACK_BLOCKED_EXACT_HOSTS.has(rawHost) ||
+    POSTBACK_BLOCKED_SUFFIXES.some((suffix) => rawHost.endsWith(suffix))
+  ) {
+    return { ok: false, error: "Private or local hostnames are not allowed for postback URLs." };
+  }
+
+  const labels = rawHost.split(".");
+  if (labels.length < 2) {
+    return { ok: false, error: "Postback URL must use a public domain name." };
+  }
+  // Reject IPv4 literals (standard dotted decimal, octal, hex, or integer encodings)
+  const lastLabel = labels[labels.length - 1];
+  if (/^\d+$/.test(lastLabel) || /^0x[0-9a-f]+$/i.test(lastLabel)) {
+    return { ok: false, error: "Raw IP addresses are not allowed for postback URLs." };
+  }
+  if (!/^[a-z]{2,63}$/.test(lastLabel)) {
+    return { ok: false, error: "Postback URL must end with a valid public domain TLD." };
+  }
+  for (const label of labels) {
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) {
+      return { ok: false, error: "Postback URL contains an invalid hostname." };
+    }
+  }
+
+  return { ok: true, url: parsed.toString() };
 }

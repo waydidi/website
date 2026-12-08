@@ -56,6 +56,7 @@ export async function completeJourney(reference: string, leg: JourneyLeg, status
         const updated = (await env.DB.prepare("SELECT status FROM bookings WHERE reference=?").bind(reference).first().catch(() => null)) as { status?: string } | null;
         if (updated?.status === "completed") {
             await import("@/lib/affiliates").then((m) => m.checkAndNotifyTierUpgrade(reference)).catch(() => undefined);
+            await import("@/lib/affiliate-postbacks").then((m) => m.notifyAffiliatePostbackForBooking(reference, "booking_completed")).catch(() => undefined);
         }
     }
 }

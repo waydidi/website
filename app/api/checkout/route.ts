@@ -25,12 +25,15 @@ import {
   isSelfReferral,
   normalizeRefKey,
   refFromRequest,
+  shouldAutoApplyLinkDiscount,
   shouldDropPassiveLinkForReferral,
   shouldSkipPassiveStorefront,
   subIdFromRequest,
   type Affiliate,
 } from "@/lib/affiliates";
 import { sendPartnerBookingAttributedEmail } from "@/lib/affiliate-emails";
+import { notifyAffiliatePostbackForBooking } from "@/lib/affiliate-postbacks";
+import { getRequestExecutionContext } from "vinext/shims/request-context";
 import {
   approvedPartnerByRef,
   approvedPartnerByReferralCode,
@@ -424,7 +427,8 @@ export async function POST(request: Request) {
       total -= discount;
     }
     // Affiliate or Partner Hub attribution: explicit code gives the partner's discount; passive ?ref= cookie
-    // credits the partner without stacking onto storefront bookings or self-referrals.
+    // credits the partner without stacking onto storefront bookings, explicit promo codes, or self-referrals.
+    // Partners with `auto_apply_discount` enabled also auto-apply their discount on passive ?ref= links when no explicit promo code is present.
     let affiliate: Affiliate | null = null;
     let affiliateVia: "link" | "code" = "link";
     let affiliateDiscountThb = 0;
@@ -433,6 +437,7 @@ export async function POST(request: Request) {
     let hubPartnerDiscountThb = 0;
     const accountEmail = account?.customer.email ?? null;
     if (!storefront) {
+      const hasExplicitPromoCode = Boolean(input.promoCode?.trim());
       const byAffiliateCode = input.promoCode ? await affiliateByCode(input.promoCode) : null;
       const byHubCode = !byAffiliateCode && input.promoCode ? await approvedPartnerByReferralCode(input.promoCode) : null;
       if (byAffiliateCode) {
@@ -465,10 +470,26 @@ export async function POST(request: Request) {
         }
         hubPartner = null;
       }
-      if (affiliate && affiliateVia === "code") {
+      if (
+        affiliate &&
+        (affiliateVia === "code" ||
+          shouldAutoApplyLinkDiscount({
+            hasExplicitPromoCode,
+            autoApplyDiscount: affiliate.auto_apply_discount,
+            discountPercent: affiliate.discount_percent,
+          }))
+      ) {
         affiliateDiscountThb = affiliateDiscount(total, affiliate.discount_percent);
         total -= affiliateDiscountThb;
-      } else if (hubPartner && hubPartnerVia === "code") {
+      } else if (
+        hubPartner &&
+        (hubPartnerVia === "code" ||
+          shouldAutoApplyLinkDiscount({
+            hasExplicitPromoCode,
+            autoApplyDiscount: hubPartner.autoApplyDiscount,
+            discountPercent: hubPartner.discountPercent,
+          }))
+      ) {
         hubPartnerDiscountThb = affiliateDiscount(total, hubPartner.discountPercent);
         total -= hubPartnerDiscountThb;
       }
@@ -719,6 +740,10 @@ export async function POST(request: Request) {
         via: affiliateVia,
         subId: affiliateSubId,
       }).catch(() => undefined);
+      const postbackJob = notifyAffiliatePostbackForBooking(reference, "booking_created").catch(() => undefined);
+      const ctx = getRequestExecutionContext();
+      if (ctx) ctx.waitUntil(postbackJob);
+      else await postbackJob;
     } else if (hubPartner) {
       await sendPartnerBookingAttributedEmail({
         email: hubPartner.email,

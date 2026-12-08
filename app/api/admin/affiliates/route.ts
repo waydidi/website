@@ -16,6 +16,7 @@ import {
   kitPrices,
   payoutList,
   saveKitPrices,
+  validatePostbackUrl,
   type Affiliate,
 } from "@/lib/affiliates";
 import {
@@ -23,8 +24,10 @@ import {
   sendPartnerLinkRotatedEmail,
   sendPartnerWelcomeEmail,
 } from "@/lib/affiliate-emails";
+import { listPostbackDeliveries, sendTestPostback } from "@/lib/affiliate-postbacks";
 import { KIT_DEFAULT_PRICES, KIT_ROUTES } from "@/lib/partner-kit";
 import { getPayoutProfile } from "@/lib/payout-profiles";
+import { PII_COLUMNS, sealPii } from "@/lib/pii";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { SITE_URL } from "@/lib/site";
 
@@ -40,7 +43,7 @@ function collisionErrorMessage(source: "affiliate" | "promo" | "referral" | "par
   return "That link name or code is already used by another partner.";
 }
 
-/** Admin → Partners → Affiliates: list (with clicks, bookings, commission) or one partner's bookings (?id=). Owner-only. */
+/** Admin → Partners → Affiliates: list (with clicks, bookings, commission, postback metadata) or one partner's bookings/deliveries. Owner-only. */
 export async function GET(request: Request) {
   const staff = await getWaydidiAdmin();
   if (!staff) return reply("Staff access required.", 403);
@@ -52,17 +55,29 @@ export async function GET(request: Request) {
   }
   const payouts = params.get("payouts");
   if (payouts) return NextResponse.json({ payouts: await payoutList(payouts) }, { headers });
+  const deliveriesFor = params.get("deliveries");
+  if (deliveriesFor) return NextResponse.json({ deliveries: await listPostbackDeliveries(deliveriesFor, 20) }, { headers });
   const id = params.get("id");
   if (id) return NextResponse.json({ bookings: await affiliateBookings(id) }, { headers });
   const list = await affiliateSummaries().catch(() => []);
-  // Each partner's private dashboard link uses the canonical live origin (never preview/workers.dev host).
+  // Each partner's private dashboard link uses the canonical live origin; never expose encrypted postback secrets.
   const affiliates = await Promise.all(
-    list.map(async (a) => ({ ...a, dashboardUrl: `${SITE_URL}${await dashboardPath(a).catch(() => "")}` })),
+    list.map(async (a) => {
+      const { postback_secret_enc, postback_secret_last4, postback_url, auto_apply_discount, ...safe } = a;
+      return {
+        ...safe,
+        autoApplyDiscount: Boolean(auto_apply_discount),
+        postbackUrl: postback_url ?? null,
+        hasPostbackSecret: Boolean(postback_secret_enc),
+        postbackSecretLast4: postback_secret_last4 ?? null,
+        dashboardUrl: `${SITE_URL}${await dashboardPath(a).catch(() => "")}`,
+      };
+    }),
   );
   return NextResponse.json({ affiliates }, { headers });
 }
 
-/** Create or update a partner; or settle their earned commission via the V2 Finance Ledger. Owner-only. */
+/** Create or update a partner; test postback; or settle earned commission via the V2 Finance Ledger. Owner-only. */
 export async function POST(request: Request) {
   if (!sameOrigin(request) || !isJsonRequest(request)) return reply("Request blocked", 403);
   const staff = await getWaydidiAdmin();
@@ -100,6 +115,19 @@ export async function POST(request: Request) {
     await db().prepare("UPDATE affiliates SET link_version=?,updated_at=? WHERE id=?").bind(nextVersion, now, b.id).run();
     const emailed = existing.email ? await sendPartnerLinkRotatedEmail(existing, nextVersion).catch(() => false) : false;
     return NextResponse.json({ ok: true, emailed, linkVersion: nextVersion }, { headers });
+  }
+
+  if (b.action === "test-postback" && typeof b.id === "string") {
+    const result = await sendTestPostback(b.id);
+    return NextResponse.json(
+      {
+        ok: result.ok,
+        statusCode: result.statusCode,
+        durationMs: result.durationMs,
+        error: result.error,
+      },
+      { headers },
+    );
   }
 
   if (b.action === "kit-prices" && b.prices && typeof b.prices === "object") {
@@ -178,12 +206,54 @@ export async function POST(request: Request) {
   const notes = String(b.notes ?? "").trim().slice(0, 500) || null;
 
   const editId = typeof b.id === "string" && b.id ? b.id : undefined;
+  let existingRow:
+    | Pick<Affiliate, "id" | "status" | "auto_apply_discount" | "postback_url" | "postback_secret_enc" | "postback_secret_last4">
+    | null = null;
   if (editId) {
-    const existing = await db().prepare("SELECT id, status FROM affiliates WHERE id=?").bind(editId).first<{ id: string; status: string }>();
-    if (!existing) return reply("Partner not found.", 404);
-    if (!canAdminEditAffiliateTransition(existing.status, status)) {
+    existingRow = await db()
+      .prepare("SELECT id, status, auto_apply_discount, postback_url, postback_secret_enc, postback_secret_last4 FROM affiliates WHERE id=?")
+      .bind(editId)
+      .first<Pick<Affiliate, "id" | "status" | "auto_apply_discount" | "postback_url" | "postback_secret_enc" | "postback_secret_last4">>();
+    if (!existingRow) return reply("Partner not found.", 404);
+    if (!canAdminEditAffiliateTransition(existingRow.status, status)) {
       return reply("Pending applications must be approved via the Approve action so welcome links and audit fields are recorded.", 400);
     }
+  }
+
+  // Auto-apply link discount flag (defaults to existing value on edit when omitted, 0 on create).
+  const autoApplyDiscount =
+    b.autoApplyDiscount === undefined
+      ? Number(existingRow?.auto_apply_discount ?? 0)
+      : b.autoApplyDiscount
+        ? 1
+        : 0;
+
+  // Postback URL validation (empty string clears; omitted on edit preserves existing).
+  let nextPostbackUrl: string | null = existingRow?.postback_url ?? null;
+  if (b.postbackUrl !== undefined) {
+    const rawUrl = b.postbackUrl === null ? "" : String(b.postbackUrl).trim();
+    if (!rawUrl) {
+      nextPostbackUrl = null;
+    } else {
+      const checked = validatePostbackUrl(rawUrl);
+      if (!checked.ok) return reply(checked.error, 400);
+      nextPostbackUrl = checked.url;
+    }
+  }
+
+  // Postback HMAC signing secret (sealed via PII_COLUMNS.affiliatePostbackSecret; never returned in plaintext).
+  let nextSecretEnc: string | null = existingRow?.postback_secret_enc ?? null;
+  let nextSecretLast4: string | null = existingRow?.postback_secret_last4 ?? null;
+  if (b.clearPostbackSecret === true) {
+    nextSecretEnc = null;
+    nextSecretLast4 = null;
+  } else if (typeof b.postbackSecret === "string" && b.postbackSecret.trim().length > 0) {
+    const rawSecret = b.postbackSecret.trim();
+    if (rawSecret.length < 16 || rawSecret.length > 256) {
+      return reply("Postback signing secret must be 16–256 characters.", 400);
+    }
+    nextSecretEnc = await sealPii(rawSecret, PII_COLUMNS.affiliatePostbackSecret);
+    nextSecretLast4 = rawSecret.slice(-4);
   }
 
   const clash = await findCodeCollision(code, { slug, excludeAffiliateId: editId });
@@ -192,15 +262,60 @@ export async function POST(request: Request) {
   try {
     if (editId) {
       await db()
-        .prepare("UPDATE affiliates SET name=?,slug=?,code=?,email=?,phone=?,kind=?,commission_percent=?,discount_percent=?,status=?,notes=?,updated_at=? WHERE id=?")
-        .bind(name, slug, code, email, phone, kind, commission, discount, status, notes, now, editId)
+        .prepare(
+          `UPDATE affiliates
+           SET name=?,slug=?,code=?,email=?,phone=?,kind=?,commission_percent=?,discount_percent=?,status=?,notes=?,
+               auto_apply_discount=?,postback_url=?,postback_secret_enc=?,postback_secret_last4=?,updated_at=?
+           WHERE id=?`,
+        )
+        .bind(
+          name,
+          slug,
+          code,
+          email,
+          phone,
+          kind,
+          commission,
+          discount,
+          status,
+          notes,
+          autoApplyDiscount,
+          nextPostbackUrl,
+          nextSecretEnc,
+          nextSecretLast4,
+          now,
+          editId,
+        )
         .run();
       return NextResponse.json({ ok: true, id: editId }, { headers });
     }
     const id = crypto.randomUUID();
     await db()
-      .prepare("INSERT INTO affiliates(id,slug,code,name,email,phone,kind,commission_percent,discount_percent,status,notes,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")
-      .bind(id, slug, code, name, email, phone, kind, commission, discount, status, notes, now, now)
+      .prepare(
+        `INSERT INTO affiliates(
+          id,slug,code,name,email,phone,kind,commission_percent,discount_percent,status,notes,
+          auto_apply_discount,postback_url,postback_secret_enc,postback_secret_last4,created_at,updated_at
+        ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      )
+      .bind(
+        id,
+        slug,
+        code,
+        name,
+        email,
+        phone,
+        kind,
+        commission,
+        discount,
+        status,
+        notes,
+        autoApplyDiscount,
+        nextPostbackUrl,
+        nextSecretEnc,
+        nextSecretLast4,
+        now,
+        now,
+      )
       .run();
     const emailed =
       status === "active" && email

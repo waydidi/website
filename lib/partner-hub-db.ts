@@ -14,6 +14,7 @@ const BOOTSTRAP_STATEMENTS = [
     commission_percent REAL NOT NULL DEFAULT 8 CHECK (commission_percent >= 0 AND commission_percent <= 50),
     discount_percent REAL NOT NULL DEFAULT 5 CHECK (discount_percent >= 0 AND discount_percent <= 50),
     referral_code TEXT NOT NULL UNIQUE,
+    auto_apply_discount INTEGER NOT NULL DEFAULT 0,
     storefront_id TEXT,
     decided_at TEXT,
     decided_by TEXT,
@@ -70,6 +71,21 @@ const BOOTSTRAP_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_partner_sessions_partner
     ON partner_sessions(partner_id, expires_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS partner_hub_clicks (
+    partner_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    clicks INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (partner_id, day)
+  )`,
+  `CREATE TABLE IF NOT EXISTS partner_hub_subid_clicks (
+    partner_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    sub_id TEXT NOT NULL,
+    clicks INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (partner_id, day, sub_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_partner_hub_subid_clicks_p
+    ON partner_hub_subid_clicks(partner_id, day)`,
 ] as const;
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -83,6 +99,7 @@ export function ensurePartnerHubTables(): Promise<void> {
     await env.DB.batch(BOOTSTRAP_STATEMENTS.map((sql) => env.DB.prepare(sql)));
     await env.DB.prepare("ALTER TABLE partner_bookings ADD COLUMN original_commission_minor INTEGER").run().catch(() => undefined);
     await env.DB.prepare("ALTER TABLE partner_bookings ADD COLUMN sub_id TEXT").run().catch(() => undefined);
+    await env.DB.prepare("ALTER TABLE partner_profiles ADD COLUMN auto_apply_discount INTEGER NOT NULL DEFAULT 0").run().catch(() => undefined);
   })().catch((err) => {
     bootstrapPromise = null;
     throw err;
