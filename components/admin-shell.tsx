@@ -160,6 +160,7 @@ const FEATURES: { href: string; label: string; keywords: string }[] = [
   { href: "/admin/drivers", label: "Add or manage drivers", keywords: "driver add new assign outsource" },
   { href: "/admin/storefronts", label: "Partners · Stores", keywords: "partners stores storefront commission" },
   { href: "/admin/agencies", label: "Partners · Agencies", keywords: "partners agency agencies hotels" },
+  { href: "/admin/affiliates", label: "Partners · Affiliates & Partner Hub", keywords: "partners affiliate affiliates partner hub hotels stores creators referral payout commission" },
   { href: "/admin/promotions", label: "Create a promo code", keywords: "promo coupon discount code voucher" },
   { href: "/admin/hourly", label: "Hourly prices", keywords: "hour hourly rate price city-to-city" },
   { href: "/admin/pricing", label: "Transfer prices & areas", keywords: "fare price area route zone toll" },

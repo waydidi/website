@@ -22,7 +22,7 @@ export function ContentKit({ slug, code, discount, prices }: { slug: string; cod
           <p className="font-bold">{r.title[lang]}</p>
           <p className="mt-2 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-[13.5px] leading-6 text-slate-700">{text}</p>
           <div className="mt-3 flex gap-2">
-            <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(r.id); window.setTimeout(() => setCopied(null), 1500); })} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-brand text-[13px] font-semibold text-white hover:bg-brand-strong">{copied === r.id ? <><Check size={15} />Copied</> : <><Copy size={15} />Copy caption</>}</button>
+            <button type="button" onClick={() => void navigator.clipboard.writeText(text).then(() => { setCopied(r.id); window.setTimeout(() => setCopied(null), 1500); })} className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-brand text-[13px] font-bold text-ink transition hover:bg-brand-hover">{copied === r.id ? <><Check size={15} />Copied</> : <><Copy size={15} />Copy caption</>}</button>
             <a href={r.image} download={`waydidi-${r.id}.webp`} className="inline-flex h-9 items-center justify-center gap-1.5 rounded-full bg-brand-tint px-4 text-[13px] font-semibold text-brand-darker"><Download size={15} />Photo</a>
           </div>
         </div>
