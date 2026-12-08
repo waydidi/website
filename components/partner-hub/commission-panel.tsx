@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { AnalyticsPanel } from "@/components/partner/analytics-panel";
 import { PartnerListSkeleton, SkeletonReveal } from "@/components/ui/skeleton-reveal";
 import type { PartnerCommissionEntryDto } from "@/lib/partner-hub";
 import type {
@@ -280,6 +281,13 @@ export function PartnerCommissionPanel() {
           </div>
         )}
       </section>
+
+      {/* Performance Analytics & Monthly Statement CSV */}
+      <AnalyticsPanel
+        analyticsEndpoint="/api/partner-hub/analytics"
+        statementEndpoint="/api/partner-hub/statement"
+        theme="partner-hub"
+      />
 
       {/* Search & Status Filter Controls */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

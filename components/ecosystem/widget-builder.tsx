@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Code2, Copy, ExternalLink, Moon, SlidersHorizontal, Sun } from "lucide-react";
+import { Check, Code2, Copy, ExternalLink, Globe, Moon, SlidersHorizontal, Sun } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { EmbedQuoteWidget } from "@/components/ecosystem/embed-quote-widget";
@@ -9,8 +9,15 @@ import {
   buildEmbedIframeSnippet,
   buildEmbedUrl,
   sanitizePartnerSlug,
+  type WidgetLang,
   type WidgetTheme,
 } from "@/components/ecosystem/widget-config";
+
+const LANG_OPTIONS: readonly { id: WidgetLang; label: string }[] = [
+  { id: "en", label: "English" },
+  { id: "th", label: "ไทย" },
+  { id: "zh", label: "中文" },
+];
 
 type WidgetBuilderProps = {
   defaultPartner?: string;
@@ -30,6 +37,7 @@ export function WidgetBuilder({
   const [partnerInput, setPartnerInput] = useState(defaultPartner);
   const [origin, setOrigin] = useState(defaultOrigin);
   const [theme, setTheme] = useState<WidgetTheme>(defaultTheme);
+  const [lang, setLang] = useState<WidgetLang>("en");
   const [height, setHeight] = useState<number>(500);
   const [copied, setCopied] = useState(false);
 
@@ -38,12 +46,14 @@ export function WidgetBuilder({
     partner: safePartner || "YOUR_CODE",
     origin,
     theme,
+    lang,
     height,
   });
   const previewPath = buildEmbedUrl({
     partner: safePartner || "YOUR_CODE",
     origin,
     theme,
+    lang,
     baseUrl: "",
   });
 
@@ -171,6 +181,37 @@ export function WidgetBuilder({
                 </div>
               </div>
             </div>
+
+            <div className="mt-4">
+              <span className="flex items-center gap-1.5 text-[13.5px] font-bold text-[#15161C]">
+                <Globe size={14} className="text-brand-deep" aria-hidden="true" />
+                Widget language
+              </span>
+              <div
+                role="group"
+                aria-label="Widget language"
+                className="mt-1.5 grid grid-cols-3 gap-2"
+              >
+                {LANG_OPTIONS.map((opt) => {
+                  const active = lang === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setLang(opt.id)}
+                      className={`min-h-[40px] cursor-pointer rounded-xl border px-3 text-[13px] font-bold transition ${
+                        active
+                          ? "border-brand bg-brand text-ink shadow-2xs"
+                          : "border-[#DCE1EA] bg-white text-[#4B5563] hover:border-slate-300"
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
 
           {/* Generated Embed Code */}
@@ -220,6 +261,7 @@ export function WidgetBuilder({
               <span className="size-2.5 rounded-full bg-[#34D399]" aria-hidden="true" />
               <span className="ml-2 truncate font-mono text-[11.5px] text-[#5B616E]">
                 /embed/quote?partner={safePartner || "YOUR_CODE"}&amp;theme={theme}
+                {lang !== "en" ? `&lang=${lang}` : ""}
               </span>
             </div>
             <span className="shrink-0 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
@@ -236,6 +278,7 @@ export function WidgetBuilder({
               partner={safePartner || "YOUR_CODE"}
               origin={origin}
               theme={theme}
+              lang={lang}
               standalone={false}
             />
           </div>

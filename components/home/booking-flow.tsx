@@ -114,6 +114,7 @@ const FlightDetailsStep = dynamic(
   () => import("./flight-details-step").then((mod) => mod.FlightDetailsStep),
 );
 import { SiteHeader } from "@/components/site-header";
+import { PartnerLandingBanner, type ActivePartnerInfo } from "@/components/partner-landing-banner";
 import { StorefrontCobrandLockup, storeSource } from "@/components/storefront-cobrand-lockup";
 import type { PublicStorefrontBranding } from "@/lib/storefront";
 import { useCurrency } from "@/components/use-currency";
@@ -488,6 +489,7 @@ export function BookingFlow({
   const [requoteDeparture, setRequoteDeparture] = useState(false);
   // Promo code applied at the Payment step (amount set by the server).
   const [promo, setPromo] = useState<{ code: string; title: string; discount: number } | null>(null);
+  const [activePartner, setActivePartner] = useState<ActivePartnerInfo | null>(null);
   const [promoInput, setPromoInput] = useState("");
   const [promoError, setPromoError] = useState("");
   const [promoChecking, setPromoChecking] = useState(false);
@@ -933,7 +935,17 @@ export function BookingFlow({
   const chosenBasePrice = chosenVehicle.price ?? 0;
   const optionFare = cancellationSettings.enabled ? cancellationFareMinor(Math.round(chosenBasePrice*100),effectiveCancellationOption,cancellationSettings)/100 : chosenBasePrice;
   const recommendations = recommendVehicles(booking.passengers,booking.luggage,vehicle,pricedVehicles.map(v=>v.id));
-  const discount = promo?.discount ?? 0;
+  const passiveAffiliateDiscount =
+    !storefront &&
+    !promo &&
+    !promoInput.trim() &&
+    !quoteRequest &&
+    activePartner?.autoApplyDiscount &&
+    activePartner.discountPercent > 0 &&
+    optionFare > 0
+      ? Math.round((optionFare * activePartner.discountPercent) / 100)
+      : 0;
+  const discount = promo ? promo.discount : passiveAffiliateDiscount;
   const tierFree = tierFreeAddons(quoteRequest ? null : memberTier, booking.childSeats, exchangeStop);
   const freeAddons = freeAddonsWithGifts(tierFree, booking.childSeats, exchangeStop, quoteRequest ? { childSeat: false, exchangeStop: false } : vouchers);
   const airportTrip = isAirportPickup(booking.pickup) || isAirportPickup(booking.dropoff);
@@ -2136,6 +2148,12 @@ export function BookingFlow({
           </header>
         )}
 
+        <PartnerLandingBanner
+          hasStorefront={Boolean(storefront)}
+          onPartnerLoaded={setActivePartner}
+          variant={stage === "search" ? "hero-pill" : "bar"}
+        />
+
         {stage === "search" && (
           <div
             aria-hidden="true"
@@ -2885,6 +2903,19 @@ export function BookingFlow({
                     </div>
                   ) : (
                     <>
+                      {passiveAffiliateDiscount > 0 && activePartner && (
+                        <div
+                          data-auto-affiliate-discount-pill="true"
+                          className="mt-4 flex items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-[13px] font-semibold text-emerald-900"
+                        >
+                          <span>
+                            Auto-applied via <strong>{activePartner.name}</strong> link ({activePartner.discountPercent}% off)
+                          </span>
+                          <span className="shrink-0 font-bold tabular-nums text-emerald-800">
+                            −{money(passiveAffiliateDiscount)}
+                          </span>
+                        </div>
+                      )}
                       <div className={`mt-4 flex items-center rounded-xl border bg-white p-1 pl-4 focus-within:border-brand ${promoError ? "border-red-400" : "border-slate-200"}`}>
                         <label className="sr-only" htmlFor="promo-code">Promo code</label>
                         <input
@@ -2915,6 +2946,12 @@ export function BookingFlow({
                     <div className="flex justify-between"><span>Return fare</span><span className="tabular-nums text-ink">{money(quoteSummary.prices[vehicle].return)}</span></div>
                   </> : !quoteRequest && <div className="flex justify-between"><span>Fare</span><span className="tabular-nums text-ink">{money(optionFare)}</span></div>}
                   {promo && !quoteRequest && <div className="flex justify-between"><span>Discount ({promo.code})</span><span className="tabular-nums text-emerald-700">−{money(promo.discount)}</span></div>}
+                  {!promo && passiveAffiliateDiscount > 0 && activePartner && !quoteRequest && (
+                    <div className="flex justify-between">
+                      <span>Partner link ({activePartner.name} · {activePartner.discountPercent}% off)</span>
+                      <span className="tabular-nums text-emerald-700">−{money(passiveAffiliateDiscount)}</span>
+                    </div>
+                  )}
                   {memberDiscount > 0 && memberTier && <div className="flex justify-between"><span>{memberTier.name} member ({memberTier.percent}%)</span><span className="tabular-nums text-emerald-700">−{money(memberDiscount)}</span></div>}
                   {booking.childSeats > 0 && !quoteRequest && <div className="flex justify-between"><span>Child seat × {booking.childSeats}</span><span className="tabular-nums text-ink">{freeLabel((booking.childSeats - freeAddons.childSeats) * CHILD_SEAT_THB, tierFree.childSeats >= booking.childSeats)}</span></div>}
                   {ferryHotel > 0 && <div className="flex justify-between"><span>Ferry &amp; hotel transfer × {ferryHotel}</span><span className="tabular-nums text-ink">+{money(FERRY_HOTEL_THB * ferryHotel)}</span></div>}
