@@ -167,11 +167,47 @@ export function screenPost(text: string): { queue: true } | { queue: false; reas
  * Strong leads are drafted first (the order changes, not whether a post is collected): travel dates +2, a clear
  * from–to route +2, a number of people +1, a transport or tour word +1. 0 to 6.
  */
-const DATES = /\b(?:\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*\d{1,2})\b|\b\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?\b|\b(?:tomorrow|tonight|next (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this (?:weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|พรุ่งนี้|มะรืน|วันที่\s*\d|\d{1,2}\s*(?:ม\.ค|ก\.พ|มี\.ค|เม\.ย|พ\.ค|มิ\.ย|ก\.ค|ส\.ค|ก\.ย|ต\.ค|พ\.ย|ธ\.ค)|明天|后天|\d{1,2}月\d{1,2}[日号]|завтра|내일|\d{1,2}월\s*\d{1,2}일/i;
+const DATES = /\b(?:\d{1,2}(?:st|nd|rd|th)?\s*(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\s*\d{1,2})\b|\b\d{1,2}[/.]\d{1,2}(?:[/.]\d{2,4})?\b|\b(?:today|tomorrow|tonight|next (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|this (?:weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday))\b|วันนี้|พรุ่งนี้|มะรืน|วันที่\s*\d|\d{1,2}\s*(?:ม\.ค|ก\.พ|มี\.ค|เม\.ย|พ\.ค|มิ\.ย|ก\.ค|ส\.ค|ก\.ย|ต\.ค|พ\.ย|ธ\.ค)|今天|明天|后天|\d{1,2}月\d{1,2}[日号]|сегодня|завтра|오늘|내일|\d{1,2}월\s*\d{1,2}일/i;
+const URGENT = /\b(?:today|tonight|tomorrow|urgent(?:ly)?|asap|last[- ]?minute|right now|this (?:morning|afternoon|evening)|(?:landing|arriving)\s+(?:today|tomorrow|soon|in \d))\b|วันนี้|คืนนี้|พรุ่งนี้|ด่วน|เร่งด่วน|ตอนนี้|今天|今晚|明天|紧急|急需|马上|сегодня|завтра|срочно|오늘|내일|급하게|긴급/i;
+const AIRPORT = /\b(?:bkk|dmk|hkt|cnx|usm|kbv|utp|tdx|suvarnabhumi|don\s*mueang|airport)\b|สนามบิน|สุวรรณภูมิ|ดอนเมือง|机场|接机|送机|аэропорт|공항|픽업|샌딩/i;
+const MULTI_DAY = /\b(?:[2-9]|1\d)\s*days?\b|multi[- ]?day|full[- ]?day|several days|whole day|[2-9]\s*วัน|หลายวัน|เหมา(?:วัน|ทั้งวัน|รถ)|包车|多日|전일|일일투어/i;
+const VAN_VEHICLE = /\b(?:private\s+van|minivan|minibus|commuter|alphard|majesty|hiace|van)\b|รถตู้|商务车|保姆车|минивэн|밴|승합차/i;
 const ROUTE = /\bfrom\s+\S.{1,40}?\s+to\s+\S|→|->|จาก\S.{0,30}?ไป\S|从.{1,15}?到|из\s+\S.{1,30}?\s+в\s+\S|에서\s*\S{1,15}\s*까지/i;
 const PEOPLE = /\b\d{1,2}\s*(?:people|pax|persons?|adults?|kids?|children|of us|guests?|travell?ers)\b|family of \d|\d{1,2}\s*คน|\d{1,2}\s*(?:位|人)|\d{1,2}\s*человек|\d{1,2}\s*명/i;
-export function leadPriority(text: string) {
-  return (DATES.test(text) ? 2 : 0) + (ROUTE.test(text) ? 2 : 0) + (PEOPLE.test(text) ? 1 : 0) + (TRANSPORT_WORDS.test(text) ? 1 : 0);
+export const HOT_LEAD_PRIORITY = 5;
+
+export function leadPriority(text: string): number {
+  const hasTransport = TRANSPORT_WORDS.test(text);
+  const hasRoute = ROUTE.test(text);
+  const raw =
+    (DATES.test(text) ? 2 : 0) +
+    (hasTransport && URGENT.test(text) ? 2 : 0) +
+    (hasRoute ? 2 : hasTransport && AIRPORT.test(text) ? 1 : 0) +
+    (PEOPLE.test(text) ? 1 : 0) +
+    (hasTransport ? 1 : 0) +
+    (hasTransport && MULTI_DAY.test(text) ? 2 : 0) +
+    (hasTransport && VAN_VEHICLE.test(text) ? 1 : 0);
+  return Math.min(6, raw);
+}
+
+export function isHotLead(lead: {
+  priority?: number | null;
+  replyType?: string | null;
+  postText?: string | null;
+  skipReason?: string | null;
+}): boolean {
+  if ((lead.priority ?? 0) < HOT_LEAD_PRIORITY) return false;
+  if (lead.replyType !== "sales" && lead.replyType !== "adjacent") return false;
+  if (lead.skipReason) return false;
+  if (lead.postText && noSalesPitch(lead.postText)) return false;
+  return true;
+}
+
+export function hotLeadTag(text: string): "Urgent transfer" | "Multi-day / Van" | "High-intent booking" {
+  const hasTransport = TRANSPORT_WORDS.test(text);
+  if (hasTransport && URGENT.test(text)) return "Urgent transfer";
+  if (hasTransport && (MULTI_DAY.test(text) || VAN_VEHICLE.test(text))) return "Multi-day / Van";
+  return "High-intent booking";
 }
 
 /** Same post text in another group (people copy one question into several groups): normalised for comparison. */
@@ -240,18 +276,66 @@ export function autoPostEnabled(vars: Parameters<typeof replyQueueEnabled>[0] & 
   return replyQueueEnabled(vars) && String(vars.FB_LEADS_AUTO_POST_ENABLED ?? "").trim().toLowerCase() === "true";
 }
 
-export type ReplyAction = "next" | "groups" | "ready" | "status" | "posted" | "skipped" | "release" | "auto_failed" | "needs_hand";
+/** Mute Telegram notifications for normal (non-hot) lead link messages when FB_LEADS_SILENT_NORMAL=true. */
+export function silentNormalLeads(vars: { FB_LEADS_SILENT_NORMAL?: string }) {
+  return String(vars.FB_LEADS_SILENT_NORMAL ?? "").trim().toLowerCase() === "true";
+}
+
+/** Follow-up monitor (v2.0): on by default once reply queue is on; off switch via FB_LEADS_FOLLOWUP_ENABLED=false. */
+export function followupMonitorEnabled(vars: Parameters<typeof replyQueueEnabled>[0] & { FB_LEADS_FOLLOWUP_ENABLED?: string }) {
+  return replyQueueEnabled(vars) && String(vars.FB_LEADS_FOLLOWUP_ENABLED ?? "true").trim().toLowerCase() !== "false";
+}
+
+export const FOLLOWUP_WINDOW_DAYS = 7;
+export const FOLLOWUP_ACCEPT_DAYS = 14;
+export const MAX_FOLLOWUP_LIST = 25;
+export const DEFAULT_FOLLOWUP_LIST = 15;
+export const MIN_FOLLOWUP_SNIPPET = 2;
+export const MAX_FOLLOWUP_SNIPPET = 400;
+export const MAX_FOLLOWUPS_PER_LEAD = 10;
+
+export type FollowupLead = {
+  id: string;
+  url: string;
+  groupName: string;
+  postedAt: string;
+  commentPrefix: string;
+};
+
+const FB_URL_RE = /https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/\S+/gi;
+function stripControlChars(s: string): string {
+  let out = "";
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if ((c >= 32 && c !== 127) || c === 9 || c === 10 || c === 13) out += s[i];
+  }
+  return out;
+}
+
+/** Clean a traveler reply snippet: strip control chars & Facebook URLs, collapse whitespace, cap at 400 chars. */
+export function sanitizeFollowupSnippet(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  return stripControlChars(raw).replace(FB_URL_RE, " ").replace(/\s+/g, " ").trim().slice(0, MAX_FOLLOWUP_SNIPPET).trim();
+}
+
+export type ReplyAction = "next" | "groups" | "ready" | "status" | "posted" | "skipped" | "release" | "auto_failed" | "needs_hand" | "followups" | "followup_hit";
 /** Why Chrome cannot send a comment by itself and a person must finish it: the QR picture could not be added. */
 export type HandReason = "qr";
-export type ReplyRequest = { action: "next"; id?: string; groups?: string[] } | { action: "groups" } | { action: "needs_hand"; id: string; reason: HandReason } | { action: Exclude<ReplyAction, "next" | "groups" | "needs_hand">; id: string };
+export type ReplyRequest =
+  | { action: "next"; id?: string; groups?: string[] }
+  | { action: "groups" }
+  | { action: "followups"; limit: number }
+  | { action: "followup_hit"; id: string; snippet: string }
+  | { action: "needs_hand"; id: string; reason: HandReason }
+  | { action: Exclude<ReplyAction, "next" | "groups" | "needs_hand" | "followups" | "followup_hit">; id: string };
 const LEAD_ID = /^[a-f0-9]{16}$/;
 const MAX_GROUP_KEYS = 10;
 
 /**
  * The extension's request to the reply queue: {"action":"next"} (optionally with "id", or with "groups": the addresses
  * of one Facebook group, for its next lead; "group" with one address is read the same way), {"action":"groups"} (the
- * groups with comments waiting), or a lead id with ready / status (send from Telegram) or posted / skipped / release /
- * auto_failed.
+ * groups with comments waiting), {"action":"followups","limit":15}, {"action":"followup_hit","id":"...","snippet":"..."},
+ * or a lead id with ready / status (send from Telegram) or posted / skipped / release / auto_failed.
  */
 export function readReplyRequest(body: unknown): ReplyRequest | { error: string } {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Expected a JSON object." };
@@ -263,6 +347,18 @@ export function readReplyRequest(body: unknown): ReplyRequest | { error: string 
     if (bad || action !== "next" || id !== undefined || !Array.isArray(asked) || !asked.length || asked.length > MAX_GROUP_KEYS || !asked.every((g) => typeof g === "string" && GROUP.test(g))) return { error: "Unknown group." };
   }
   if (action === "groups") return { action };
+  if (action === "followups") {
+    const rawLimit = (body as { limit?: unknown }).limit;
+    if (rawLimit === undefined) return { action, limit: DEFAULT_FOLLOWUP_LIST };
+    if (typeof rawLimit !== "number" || !Number.isInteger(rawLimit)) return { error: "Invalid limit." };
+    return { action, limit: Math.min(MAX_FOLLOWUP_LIST, Math.max(1, rawLimit)) };
+  }
+  if (action === "followup_hit") {
+    if (!id) return { error: "A lead id is needed." };
+    const snippet = sanitizeFollowupSnippet((body as { snippet?: unknown }).snippet);
+    if (snippet.length < MIN_FOLLOWUP_SNIPPET) return { error: "Reply snippet is too short." };
+    return { action, id, snippet };
+  }
   if (action === "next") return id ? { action, id } : asked ? { action, groups: [...new Set(asked as string[])] } : { action };
   if (action === "needs_hand") {
     const reason = (body as { reason?: unknown }).reason;
@@ -279,14 +375,15 @@ export function readReplyRequest(body: unknown): ReplyRequest | { error: string 
  * added and all its addresses are kept, so the queue takes posts from each. The word address is the group's key (it
  * is stable); a group known only by number keeps its number. Busiest first.
  */
-export type ReplyGroup = { key: string; name: string; waiting: number; keys: string[] };
-export function mergeReplyGroups(rows: readonly { key: string; name: string | null; waiting: number }[]): ReplyGroup[] {
+export type ReplyGroup = { key: string; name: string; waiting: number; hot: number; keys: string[] };
+export function mergeReplyGroups(rows: readonly { key: string; name: string | null; waiting: number; hot?: number }[]): ReplyGroup[] {
   const byName = new Map<string, ReplyGroup>();
   for (const r of rows) {
     const name = (r.name || r.key).replace(/\s+/g, " ").trim(), id = name.toLowerCase();
     const g = byName.get(id);
-    if (!g) { byName.set(id, { key: r.key, name, waiting: Number(r.waiting) || 0, keys: [r.key] }); continue; }
+    if (!g) { byName.set(id, { key: r.key, name, waiting: Number(r.waiting) || 0, hot: Number(r.hot) || 0, keys: [r.key] }); continue; }
     g.waiting += Number(r.waiting) || 0;
+    g.hot += Number(r.hot) || 0;
     if (!g.keys.includes(r.key)) g.keys.push(r.key);
   }
   const numeric = (k: string) => /^\d+$/.test(k);

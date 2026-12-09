@@ -418,5 +418,246 @@
     }, null, 1).slice(0, 15000);
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, attachPicture: attachPicture, likePost: likePost, details: details });
+  // ---- Follow-up reply detection (v2.0, strict zero-PII, read-only except single View replies toggle) ----
+  var FB_PROFILE_URL = /https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/\S+/gi;
+  var COMMENT_OR_REPLY_LABEL = /comment|reply|ความคิดเห็น|การตอบกลับ|ตอบกลับ|评论|回复|回覆|комментар|ответ|댓글|답글/i;
+  var REPLY_LABEL_RE = /reply|การตอบกลับ|ตอบกลับ|回复|回覆|ответ|답글/i;
+  var REPLY_TO_EN = /reply\s+by\s+(.+?)\s+to\s+(.+)/i;
+  var REPLY_TO_TH = /(?:การตอบกลับ|ตอบกลับ)(?:ของ|โดย)\s*(.+?)\s*(?:ถึง|ต่อ)\s*(.+)/i;
+  var AUTHOR_BY_EN = /^(?:comment|reply)\s+by\s+(.+?)(?:\s+(?:\d+\s*(?:s|m|h|d|w|y|min|hr|hour|day|week|month|year|sec)|just now|yesterday|about|a\s+minute|an\s+hour)\b|$)/i;
+  var AUTHOR_BY_TH = /^(?:ความคิดเห็น|การตอบกลับ|ตอบกลับ)(?:ของ|โดย)\s*(.+)/i;
+  var VIEW_REPLIES_RE = /^(?:view\s+(?:all\s+|more\s+|\d+\s+)?repl(?:y|ies)|show\s+(?:all\s+|more\s+|\d+\s+)?repl(?:y|ies)|\d+\s+repl(?:y|ies)|ดูการตอบกลับ(?:\s*(?:ทั้งหมด|เพิ่มเติม|\d+))?|ดู\s*\d+\s*(?:การตอบกลับ|คำตอบ)|查看.*?(?:回复|回覆)|показать\s+ответ|답글\s*(?:\d+개\s*)?보기)/i;
+  var expandedReplyToggles = typeof WeakSet === "function" ? new WeakSet() : null;
+
+  function cleanSnippet(raw) {
+    var s = String(raw || ""), stripped = "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if ((c >= 32 && c !== 127) || c === 9 || c === 10 || c === 13) stripped += s[i];
+    }
+    return stripped.replace(FB_PROFILE_URL, " ").replace(/\s+/g, " ").trim().slice(0, 400).trim();
+  }
+
+  function hasOwnComposer(el) {
+    var boxes = el.querySelectorAll('[contenteditable="true"]');
+    for (var i = 0; i < boxes.length; i++) {
+      if (boxes[i].closest('[role="article"]') === el) return true;
+    }
+    return false;
+  }
+
+  function isPostArticle(el) {
+    if (el.parentElement && el.parentElement.closest('[role="article"]')) return false;
+    var label = norm(el.getAttribute("aria-label"));
+    if (COMMENT_OR_REPLY_LABEL.test(label)) return false;
+    if (el.querySelector('[data-ad-rendering-role="story_message"]') || /^post\b/.test(label)) return true;
+    return Boolean(el.querySelector('[role="article"]'));
+  }
+
+  /** PDPA-safe body text: only div[dir="auto"] directly owned by this comment article, never aria-label or author links. */
+  function extractReplyBody(article) {
+    var nodes = article.querySelectorAll('div[dir="auto"]'), parts = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var d = nodes[i];
+      if (d.closest('[role="article"]') !== article) continue;
+      if (d.closest('a, [role="button"], [role="toolbar"], [role="navigation"]')) continue;
+      if (d.querySelector('div[dir="auto"]')) continue;
+      var t = (d.textContent || "").trim();
+      if (t) parts.push(t);
+    }
+    return cleanSnippet(parts.join(" "));
+  }
+
+  function labelParts(el) {
+    var raw = String(el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+    var m = REPLY_TO_EN.exec(raw) || REPLY_TO_TH.exec(raw);
+    if (m) return { author: norm(m[1]), target: norm(m[2]), raw: norm(raw) };
+    m = AUTHOR_BY_EN.exec(raw) || AUTHOR_BY_TH.exec(raw);
+    if (m) return { author: norm(m[1]), target: "", raw: norm(raw) };
+    return { author: "", target: "", raw: norm(raw) };
+  }
+
+  function matchesAnyName(haystack, wantNames) {
+    if (!haystack || !wantNames.length) return false;
+    for (var i = 0; i < wantNames.length; i++) {
+      if (haystack.indexOf(wantNames[i]) !== -1) return true;
+    }
+    return false;
+  }
+
+  function isAuthoredByWaydidi(el, wantNames) {
+    if (!wantNames.length) return false;
+    var lp = labelParts(el);
+    if (lp.author) {
+      if (matchesAnyName(lp.author, wantNames)) return true;
+    } else if (!lp.target && lp.raw) {
+      for (var i = 0; i < wantNames.length; i++) {
+        var n = wantNames[i];
+        if (lp.raw === n || lp.raw.indexOf(n + " ") === 0 || lp.raw.indexOf("by " + n) !== -1) return true;
+      }
+    }
+    var links = el.querySelectorAll("a");
+    for (var j = 0; j < links.length; j++) {
+      var a = links[j];
+      if (a.closest('[role="article"]') !== el) continue;
+      if (a.closest('div[dir="auto"]')) continue;
+      if (wantNames.indexOf(norm(a.textContent)) !== -1) return true;
+    }
+    return false;
+  }
+
+  function isReplyToWaydidi(el, wantNames) {
+    if (!wantNames.length) return false;
+    var lp = labelParts(el);
+    return Boolean(lp.target && matchesAnyName(lp.target, wantNames));
+  }
+
+  function mentionsWaydidiInBody(el, wantNames) {
+    if (!wantNames.length) return false;
+    var links = el.querySelectorAll('div[dir="auto"] a[href]');
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      if (a.closest('[role="article"]') !== el) continue;
+      var txt = norm((a.textContent || "").replace(/^@+/, ""));
+      if (wantNames.indexOf(txt) !== -1) return true;
+    }
+    return false;
+  }
+
+  function commentArticles(doc) {
+    var list = doc.querySelectorAll('[role="article"]'), out = [];
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      if (hasOwnComposer(el) || isPostArticle(el)) continue;
+      out.push(el);
+    }
+    return out;
+  }
+
+  function findWaydidiArticles(articles, wantNames, prefixLetters) {
+    var mine = [];
+    for (var i = 0; i < articles.length; i++) {
+      var el = articles[i];
+      if (isAuthoredByWaydidi(el, wantNames)) { mine.push(el); continue; }
+      if (prefixLetters.length >= 20 && letters(extractReplyBody(el)).indexOf(prefixLetters) !== -1) mine.push(el);
+    }
+    return mine;
+  }
+
+  function threadScopeFor(w, doc) {
+    var li = w.closest && w.closest("li");
+    if (li && li !== doc.body) {
+      var up = w, steps = 0;
+      while (up && up !== li && steps <= 2) { up = up.parentElement; steps++; }
+      if (up === li) return li;
+    }
+    var scope = w, cur = w.parentElement;
+    for (var depth = 0; depth < 2 && cur && cur !== doc.body && cur !== doc.documentElement; depth++, cur = cur.parentElement) {
+      if (cur.getAttribute && cur.getAttribute("role") === "article") break;
+      var inside = cur.querySelectorAll('[role="article"]');
+      var hasPrior = false;
+      for (var i = 0; i < inside.length; i++) {
+        if (inside[i] !== w && (inside[i].compareDocumentPosition(w) & 4)) { hasPrior = true; break; }
+      }
+      if (hasPrior) break;
+      scope = cur;
+    }
+    return scope;
+  }
+
+  /**
+   * Pure PDPA-safe follow-up reply reader: finds traveler replies to Waydidi's own comment(s) on the post.
+   * Never returns commenter names, profile URLs, or aria-labels; self-excludes Waydidi's own comments and replies.
+   */
+  function findFollowupReplies(doc, opts) {
+    opts = opts || {};
+    var wantNames = (opts.names || []).map(function (n) { return norm(n); }).filter(Boolean);
+    var prefixLetters = letters(opts.commentPrefix || "");
+    var articles = commentArticles(doc);
+    var waydidiNodes = findWaydidiArticles(articles, wantNames, prefixLetters);
+    var candidates = [];
+    function addCand(node) {
+      if (candidates.indexOf(node) === -1) candidates.push(node);
+    }
+
+    for (var i = 0; i < waydidiNodes.length; i++) {
+      var w = waydidiNodes[i];
+      // 1. Nested [role="article"] directly inside Waydidi's comment node.
+      var nested = w.querySelectorAll('[role="article"]');
+      for (var j = 0; j < nested.length; j++) addCand(nested[j]);
+
+      // 2. Scoped thread wrapper (up to 2 ancestor levels / enclosing <li>, stopping before unrelated prior comments).
+      var scope = threadScopeFor(w, doc);
+      if (scope && scope !== w) {
+        var inScope = scope.querySelectorAll('[role="article"]');
+        var isLiScope = scope.tagName === "LI";
+        for (var k = 0; k < inScope.length; k++) {
+          var n = inScope[k];
+          if (n === w || !(w.compareDocumentPosition(n) & 4)) continue;
+          var deeper = n.parentElement !== w.parentElement;
+          var isReplyLabel = REPLY_LABEL_RE.test(n.getAttribute("aria-label") || "");
+          if (isLiScope || deeper || isReplyLabel) addCand(n);
+        }
+      }
+
+      // 3. Flat immediately-following sibling comment that explicitly @mentions a Waydidi name in its body.
+      var idx = articles.indexOf(w);
+      if (idx !== -1 && idx + 1 < articles.length) {
+        var next = articles[idx + 1];
+        if (mentionsWaydidiInBody(next, wantNames)) addCand(next);
+      }
+    }
+
+    // 4. Explicit "Reply by <traveler> to <Waydidi>" aria-label anywhere among comment articles.
+    for (var a = 0; a < articles.length; a++) {
+      if (isReplyToWaydidi(articles[a], wantNames)) addCand(articles[a]);
+    }
+
+    var out = [], seenText = {};
+    for (var c = 0; c < candidates.length; c++) {
+      var cand = candidates[c];
+      if (cand.querySelector('[contenteditable="true"]')) continue;
+      if (isPostArticle(cand)) continue;
+      if (isAuthoredByWaydidi(cand, wantNames)) continue;
+      var body = extractReplyBody(cand);
+      if (body.length < 2) continue;
+      if (prefixLetters.length >= 20 && letters(body).indexOf(prefixLetters) !== -1) continue;
+      var dedupKey = body.toLowerCase();
+      if (seenText[dedupKey]) continue;
+      seenText[dedupKey] = true;
+      out.push(body);
+    }
+    return out;
+  }
+
+  /**
+   * Expands at most one collapsed "View replies" toggle strictly inside each Waydidi comment's thread container.
+   * Uses normal .click() (zero isTrusted bypass), never clicks links or Like/Reply/Post buttons.
+   */
+  function expandWaydidiReplies(doc, opts) {
+    opts = opts || {};
+    var wantNames = (opts.names || []).map(function (n) { return norm(n); }).filter(Boolean);
+    var prefixLetters = letters(opts.commentPrefix || "");
+    var articles = commentArticles(doc);
+    var waydidiNodes = findWaydidiArticles(articles, wantNames, prefixLetters);
+    var clicked = 0;
+    for (var i = 0; i < waydidiNodes.length; i++) {
+      var scope = threadScopeFor(waydidiNodes[i], doc) || waydidiNodes[i];
+      var buttons = scope.querySelectorAll('[role="button"], button');
+      for (var j = 0; j < buttons.length; j++) {
+        var b = buttons[j];
+        if (b.tagName === "A" || b.closest("a")) continue;
+        if (expandedReplyToggles && expandedReplyToggles.has(b)) continue;
+        var label = (b.textContent || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+        if (!VIEW_REPLIES_RE.test(label)) continue;
+        if (expandedReplyToggles) expandedReplyToggles.add(b);
+        b.click();
+        clicked++;
+        break; // max 1 toggle click per Waydidi comment
+      }
+    }
+    return clicked;
+  }
+
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -56,8 +56,9 @@ export async function tg<T = unknown>(method: string, payload: Record<string, un
 const replyParameters = (replyTo: number, quote?: string) => ({ message_id: replyTo, allow_sending_without_reply: true, ...(quote ? { quote } : {}) });
 
 /** A message to a given chat (the team group, the driver group or a person). */
-export const sendTo = (chatId: string, text: string, keyboard?: InlineKeyboard, replyTo?: number, quote?: string) =>
+export const sendTo = (chatId: string, text: string, keyboard?: InlineKeyboard, replyTo?: number, quote?: string, opts?: { silent?: boolean }) =>
   tg<TelegramMessage>("sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true,
+    ...(opts?.silent ? { disable_notification: true } : {}),
     ...(keyboard ? { reply_markup: { inline_keyboard: keyboard } } : {}),
     ...(replyTo ? { reply_parameters: replyParameters(replyTo, quote) } : {}) });
 

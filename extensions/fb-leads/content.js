@@ -35,15 +35,41 @@
   // A tab the reply queue opened (or the Telegram "Open in Chrome" button) is for commenting on one post: posts seen
   // there (Facebook shows other posts around it) are not collected, or they come back to Telegram as new leads.
   var READ_AT_START = /#waydidi-reply=/.test(location.hash || ""), replyTab = READ_AT_START;
+  var FOLLOWUP_AT_START = /#waydidi-followup=/.test(location.hash || ""), followupTab = FOLLOWUP_AT_START;
   async function isReplyTab() {
     if (replyTab) return true;
     try { replyTab = Boolean((await chrome.runtime.sendMessage({ type: "is-reply-tab" }) || {}).reply); } catch { /* ask again next scan */ }
     return replyTab;
   }
+  async function isFollowupTab() {
+    if (followupTab) return true;
+    try { followupTab = Boolean((await chrome.runtime.sendMessage({ type: "is-followup-tab" }) || {}).followup); } catch { /* ask again next scan */ }
+    return followupTab;
+  }
+  function currentGroupKey() {
+    if (window.WaydidiCollectPlan && typeof window.WaydidiCollectPlan.extractGroupKeyFromUrl === "function") {
+      return window.WaydidiCollectPlan.extractGroupKeyFromUrl(location.href);
+    }
+    var m = /^\/groups\/([A-Za-z0-9._-]+)\/?/.exec(location.pathname || "");
+    return m && !/^(?:feed|discover|joins|search|create|notifications|requests|settings|about)$/i.test(m[1]) ? m[1] : "";
+  }
+  function currentGroupName(fallback) {
+    if (fallback && String(fallback).trim()) return String(fallback).trim();
+    var t = String(document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*[|\-–]\s*Facebook\s*$/i, "").trim();
+    return /^facebook$/i.test(t) ? "" : t;
+  }
+  function touchCollectGroup(mode, leads, fallbackName) {
+    var gKey = currentGroupKey();
+    if (!gKey) return;
+    try {
+      var r = chrome.runtime.sendMessage({ type: "collect-touch", mode: mode, key: gKey, name: currentGroupName(fallbackName), leads: leads || 0 });
+      if (r && typeof r.catch === "function") r.catch(function () {});
+    } catch { /* ignore */ }
+  }
 
   async function doScan(expand) {
     if (!loaded || location.pathname.indexOf("/groups/") !== 0) return { posts: 0, leads: 0, visible: 0 };
-    if (await isReplyTab()) return { posts: 0, leads: 0, visible: 0 };
+    if (await isReplyTab() || await isFollowupTab()) return { posts: 0, leads: 0, visible: 0 };
     // Facebook fills in a post's hidden link when a mouse moves over its time: hover those once, give it a moment.
     // During a Collect run (only), "See more" is tapped too, so the whole post is read before it is judged.
     var waited = window.WaydidiLeads.revealLinks(document) + (expand === true ? window.WaydidiLeads.expandPosts(document) : 0);
@@ -69,6 +95,7 @@
       retryAt = Date.now() + RETRY_MS; // the extension was reloaded or the network is down: try again in a minute
       return posts ? { posts: posts, leads: leads, visible: visible } : null;
     }
+    if (posts > 0 && !runAbort) touchCollectGroup("browse", leads, all[0] && all[0].groupName);
     return { posts: posts, leads: leads, visible: visible };
   }
 
@@ -94,6 +121,7 @@
 
   async function startRun() {
     if (runAbort) return;
+    if (await isFollowupTab()) return;
     if (location.pathname.indexOf("/groups/") !== 0) return setRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
     // The target is lead posts: posts the website's free filter keeps (adverts, long stays and chat do not count).
     var stored = await chrome.storage.local.get({ runs: {}, target: 50 });
@@ -121,6 +149,7 @@
       });
       read = Boolean(result.read);
       setRun({ state: "done", reason: result.reason, posts: result.posts, leads: result.leads, target: target, diag: window.WaydidiLeads.diagnose(document), free: !read });
+      if (result.read === true && result.reason !== "problem" && result.reason !== "notgroup") touchCollectGroup("run", result.leads || 0, "");
     } catch {
       setRun({ state: "done", reason: "problem", posts: 0, leads: 0, free: true });
     } finally {
