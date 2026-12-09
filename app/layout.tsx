@@ -54,7 +54,6 @@ export default function RootLayout({
         <link rel="icon" href="/favicon.png" type="image/png" sizes="256x256" />
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="preload" href="/fonts/figtree-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
-        <link rel="preload" href="/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
         {/* Visitors who chose another language: hide the English for a moment while it is translated. */}
         <script dangerouslySetInnerHTML={{ __html: PRE_HIDE }} />
       </head>

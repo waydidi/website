@@ -1,6 +1,6 @@
 @import "tailwindcss";
-/* Inter (SIL OFL) for the homepage search form (.font-search) and Figtree (SIL OFL) for the whole homepage
-   (.font-home; closest free match to Daytrip's Matter). Self-hosted from public/fonts via app/fonts.css. */
+/* Figtree (SIL OFL) + Noto Sans Thai (SIL OFL) across the entire website, with Inter (SIL OFL)
+   strictly as a fallback for Cyrillic, Greek, and Vietnamese glyphs. Self-hosted from public/fonts via app/fonts.css. */
 @import "./fonts.css";
 
 @import "tw-animate-css";
@@ -224,9 +224,9 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
-  --font-display: "Figtree Variable", "Noto Sans Thai Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
-  --font-ui: "Inter Variable", "Noto Sans Thai Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
-  --font-sans: "Inter Variable", "Noto Sans Thai Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-display: "Figtree Variable", "Noto Sans Thai Variable", "Inter Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-ui: "Figtree Variable", "Noto Sans Thai Variable", "Inter Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
+  --font-sans: "Figtree Variable", "Noto Sans Thai Variable", "Inter Variable", "Helvetica Neue", Helvetica, "Segoe UI", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
     "Liberation Mono", "Courier New", monospace;
 }
@@ -238,13 +238,12 @@ body {
   overflow-x: hidden;
 }
 
-/* The booking search form uses Inter + Noto Sans Thai. */
+/* Search form and homepage share the unified Figtree + Noto Sans Thai stack. */
 .font-search {
   font-family: var(--font-ui);
-  font-feature-settings: "cv11";
+  font-feature-settings: normal;
 }
 
-/* Homepage uses Figtree + Noto Sans Thai everywhere, including the search form. */
 .font-home,
 .font-home .font-search {
   font-family: var(--font-display);

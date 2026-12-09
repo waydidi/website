@@ -7,10 +7,10 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (rel) => readFileSync(path.join(root, rel), "utf8");
 
-test("RootLayout preloads primary variable fonts and uses AA-compliant skip link contrast", () => {
+test("RootLayout preloads primary variable font and uses AA-compliant skip link contrast", () => {
   const source = read("app/layout.tsx");
   assert.match(source, /rel="preload"[^>]*figtree-latin-wght-normal\.woff2/);
-  assert.match(source, /rel="preload"[^>]*inter-latin-wght-normal\.woff2/);
+  assert.doesNotMatch(source, /rel="preload"[^>]*inter-latin-wght-normal\.woff2/);
   assert.match(source, /focus:text-brand-deep/);
   assert.doesNotMatch(source, /focus:text-brand-text/);
 });
