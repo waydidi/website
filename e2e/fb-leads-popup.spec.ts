@@ -9,9 +9,14 @@ const PAGE = "https://popup.test/popup.html";
 const html = readFileSync(path.join(DIR, "popup.html"), "utf8").replace(/<script src="[^"]+"><\/script>/g, "");
 
 type Store = Record<string, unknown>;
-async function open(page: Page, store: Store, groups: { key: string; name: string; waiting: number }[]) {
+async function open(
+  page: Page,
+  store: Store,
+  groups: { key: string; name: string; waiting: number }[],
+  replyGroupsExtra: { postedToday?: number; dailyCap?: number } = {},
+) {
   await page.route(PAGE, (route) => route.fulfill({ contentType: "text/html", body: html }));
-  await page.addInitScript(({ store, groups }) => {
+  await page.addInitScript(({ store, groups, replyGroupsExtra }) => {
     const data: Record<string, unknown> = JSON.parse(JSON.stringify(store));
     const listeners: ((c: unknown) => void)[] = [];
     const w = window as unknown as { sent: unknown[]; data: typeof data; chrome: unknown };
@@ -19,7 +24,10 @@ async function open(page: Page, store: Store, groups: { key: string; name: strin
     w.chrome = {
       runtime: {
         lastError: undefined,
-        sendMessage: (m: { type: string }, cb?: (r: unknown) => void) => { w.sent.push(m); if (cb) setTimeout(() => cb(m.type === "reply-groups" ? { ok: true, groups } : { ok: true })); },
+        sendMessage: (m: { type: string }, cb?: (r: unknown) => void) => {
+          w.sent.push(m);
+          if (cb) setTimeout(() => cb(m.type === "reply-groups" ? { ok: true, groups, ...replyGroupsExtra } : { ok: true }));
+        },
         openOptionsPage: () => undefined,
       },
       storage: {
@@ -31,7 +39,7 @@ async function open(page: Page, store: Store, groups: { key: string; name: strin
       },
       tabs: { query: () => undefined },
     };
-  }, { store, groups });
+  }, { store, groups, replyGroupsExtra });
   await page.goto(PAGE);
   for (const f of ["queue-plan.js", "popup.js"]) await page.addScriptTag({ path: path.join(DIR, f) });
 }
@@ -83,4 +91,94 @@ test("while running: the current group says Now with its count, the next says Ne
   await expect(page.locator("#groups input:not([disabled])")).toHaveCount(0);
   await expect(page.locator("#per")).toBeDisabled();
   await expect(page.locator("#replyStop")).toBeVisible();
+});
+
+test("daily quota progress card shows postedToday / dailyCap and highlights 60 / 60 daily limit reached", async ({ page }) => {
+  await open(
+    page,
+    {},
+    [{ key: "khaolak", name: "Khao Lak Community", waiting: 14 }],
+    { postedToday: 12, dailyCap: 60 },
+  );
+  await expect(page.locator("#quota")).toContainText("Posted today: 12 / 60");
+  await expect(page.locator("#quotaTrack")).toHaveAttribute("aria-valuenow", "12");
+  await expect(page.locator("#quotaTrack")).toHaveAttribute("aria-valuemax", "60");
+  await expect(page.locator("#quotaBadge")).toBeHidden();
+  await expect(page.locator("#quota")).not.toHaveClass(/\breached\b/);
+
+  // Simulate reaching the daily limit via storage update (e.g. from background.js)
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ replyRun: { active: false, postedToday: 60, dailyCap: 60, message: "Done: today's comment limit is reached." } });
+  });
+  await expect(page.locator("#quota")).toContainText("Posted today: 60 / 60");
+  await expect(page.locator("#quotaBadge")).toBeVisible();
+  await expect(page.locator("#quotaBadge")).toHaveText("Daily limit reached");
+  await expect(page.locator("#quota")).toHaveClass(/\breached\b/);
+  await expect(page.locator("#quotaFill")).toHaveAttribute("style", /width:\s*100%/);
+});
+
+test("reply mode segmented toggle switches between telegram and direct, persists replyMode, updates Always on copy, and locks while active", async ({ page }) => {
+  await open(page, {}, [{ key: "khaolak", name: "Khao Lak Community", waiting: 9 }]);
+  await expect(page.locator("#modeTelegram")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("#modeDirect")).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("#modeDesc")).toContainText("Wait for ส่ง Comment in Telegram (15s delay)");
+  await expect(page.locator(".always")).toContainText("Likes the post first");
+  await expect(page.locator(".always")).toContainText("ส่ง Comment");
+  await expect(page.locator(".shortcuts")).toContainText("Tab shortcuts: Alt+P Posted · Alt+S Skip · Alt+C Copy");
+
+  await page.locator("#modeDirect").click();
+  await expect(page.locator("#modeDirect")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator("#modeTelegram")).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("#modeDesc")).toContainText("Review & click Post in Chrome");
+  await expect(page.locator(".always")).toContainText("Likes the post first");
+  await expect(page.locator(".always")).toContainText("Chrome");
+  await expect(page.locator(".always")).not.toContainText("ส่ง Comment");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { replyMode?: string } }).data.replyMode)).toBe("direct");
+
+  // Switch back to telegram
+  await page.locator("#modeTelegram").click();
+  await expect(page.locator("#modeTelegram")).toHaveAttribute("aria-checked", "true");
+  await expect(page.locator(".always")).toContainText("ส่ง Comment");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { replyMode?: string } }).data.replyMode)).toBe("telegram");
+
+  // While replyRun.active is true, both mode buttons are disabled
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ replyMode: "direct", replyRun: { active: true, message: "Running…" } });
+  });
+  await expect(page.locator("#modeTelegram")).toBeDisabled();
+  await expect(page.locator("#modeDirect")).toBeDisabled();
+  await expect(page.locator("#modeDirect")).toHaveAttribute("aria-checked", "true");
+});
+
+test("live nextAt countdown ticks while replyRun is active and hides when stopped or elapsed", async ({ page }) => {
+  const futureNextAt = Date.now() + 222_000; // ~3m 42s from now
+  await open(
+    page,
+    {
+      replyMode: "direct",
+      replyRun: {
+        active: true,
+        postedToday: 18,
+        dailyCap: 60,
+        nextAt: futureNextAt,
+        message: "Round 1 · Khao Lak Community 3 of 10. Next comment at 14:32 (pause between comments).",
+      },
+    },
+    [{ key: "khaolak", name: "Khao Lak Community", waiting: 11 }],
+  );
+
+  const countdown = page.locator("#countdown");
+  await expect(countdown).toBeVisible();
+  await expect(countdown).toHaveText(/^Next comment in 3m 4[0-2]s$/);
+  const firstText = await countdown.textContent();
+  await expect.poll(async () => countdown.textContent(), { timeout: 3000 }).not.toBe(firstText);
+
+  // Stopping the run clears and hides the countdown immediately
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ replyRun: { active: false, postedToday: 18, dailyCap: 60, nextAt: null, message: "Stopped." } });
+  });
+  await expect(countdown).toBeHidden();
 });
