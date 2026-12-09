@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -277,4 +279,88 @@ test("homepage hero uses mobile -45px / md+ -35px full-viewport height, high-res
     const { width } = await readWebpDimensions(mobileAsset);
     assert.ok(width >= 1200, `Expected ${mobileAsset} width >= 1200px, got ${width}`);
   }
+});
+
+test("BookingStepHeader renders Distance and Approx. Driving time cleanly below the A → B timeline", async () => {
+  const { BookingStepHeader } = await vite.ssrLoadModule("/components/home/booking-step-header.tsx");
+  const baseProps = {
+    title: "Select your ride",
+    nextLabel: "Add flight details",
+    stepNumber: 1,
+    totalSteps: 4,
+    onBack: () => {},
+    pickup: "Suvarnabhumi Airport (BKK), Samut Prakan",
+    dropoff: "Hilton Pattaya, Chon Buri",
+    date: "2026-12-15",
+    time: "10:00",
+    passengers: 2,
+    luggage: 2,
+    returnTrip: true,
+    returnDate: "2026-12-18",
+    returnTime: "14:00",
+    defaultExpanded: true,
+  };
+
+  // Both distance & duration (> 1 hr)
+  const bothHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, {
+      ...baseProps,
+      quote: { distanceMeters: 124000, durationSeconds: 5700 },
+    }),
+  );
+  const timelineStart = bothHtml.indexOf('data-testid="itinerary-route-timeline"');
+  const metricsStart = bothHtml.indexOf('data-testid="itinerary-route-metrics"');
+  const returnStart = bothHtml.indexOf("Return transfer:");
+  const passengersStart = bothHtml.indexOf("2 adults");
+  assert.ok(timelineStart > 0 && metricsStart > timelineStart, "metrics must appear after A → B timeline");
+  assert.ok(returnStart > metricsStart && passengersStart > returnStart, "metrics must appear before return transfer & passengers");
+
+  const timelineSlice = bothHtml.slice(timelineStart, metricsStart);
+  assert.match(timelineSlice, /Suvarnabhumi Airport \(BKK\)/);
+  assert.match(timelineSlice, /Hilton Pattaya/);
+  assert.doesNotMatch(timelineSlice, /124\.0 km/);
+  assert.doesNotMatch(timelineSlice, /1 hr 35 min/);
+  assert.doesNotMatch(timelineSlice, /rounded-full bg-brand-soft/);
+
+  const metricsSlice = bothHtml.slice(metricsStart, returnStart);
+  assert.match(metricsSlice, /Distance:\s*<span[^>]*>124\.0 km<\/span>/);
+  assert.match(metricsSlice, /Approx\. Driving time:\s*<span[^>]*>~1 hr 35 min<\/span>/);
+
+  // Sub-hour duration
+  const shortHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, {
+      ...baseProps,
+      quote: { distanceMeters: 18500, durationSeconds: 2700 },
+    }),
+  );
+  assert.match(shortHtml, /Distance:\s*<span[^>]*>18\.5 km<\/span>/);
+  assert.match(shortHtml, /Approx\. Driving time:\s*<span[^>]*>~45 min<\/span>/);
+
+  // Distance only
+  const kmOnlyHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, {
+      ...baseProps,
+      quote: { distanceMeters: 52300, durationSeconds: 0 },
+    }),
+  );
+  assert.match(kmOnlyHtml, /data-testid="itinerary-route-metrics"/);
+  assert.match(kmOnlyHtml, /Distance:\s*<span[^>]*>52\.3 km<\/span>/);
+  assert.doesNotMatch(kmOnlyHtml, /Approx\. Driving time:/);
+
+  // Duration only (exact hour)
+  const timeOnlyHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, {
+      ...baseProps,
+      quote: { distanceMeters: 0, durationSeconds: 3600 },
+    }),
+  );
+  assert.match(timeOnlyHtml, /data-testid="itinerary-route-metrics"/);
+  assert.doesNotMatch(timeOnlyHtml, /Distance:/);
+  assert.match(timeOnlyHtml, /Approx\. Driving time:\s*<span[^>]*>~1 hr<\/span>/);
+
+  // No quote
+  const noQuoteHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, { ...baseProps, quote: null }),
+  );
+  assert.doesNotMatch(noQuoteHtml, /data-testid="itinerary-route-metrics"/);
 });
