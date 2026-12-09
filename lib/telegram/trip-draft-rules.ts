@@ -3,7 +3,7 @@
 // whose opening hours do not fit) and posts this summary. Nothing is built until a team member taps สร้างทริป; anything
 // missing or unsure is asked first and the button only appears when nothing is. Pure, so it is unit tested directly.
 
-import type { HoursMove } from "@/lib/trip-plan";
+import type { BestTime, HoursMove } from "@/lib/trip-plan";
 import type { VehicleId } from "@/lib/vehicles";
 import { VEHICLES } from "@/lib/vehicles";
 
@@ -25,6 +25,9 @@ export type PlaceAutofill = {
 export type DraftPlace = {
   stopId: string; name: string; attractionId: string | null; lat: number | null; lng: number | null; durationMin: number;
   priority: "must" | "nice"; note?: string; day?: number;
+  /** AI-inferred timing/category hints kept on the draft for ordering even when the Attraction needs no Google enrichment. */
+  aiBestTime?: BestTime | null;
+  aiCategory?: string | null;
   /** Not in Admin → Attractions: found on Google Maps and added only when the trip is built. */
   fromGoogle?: PlaceAutofill;
   /** Existing Attraction whose missing location/hours/details were auto-filled from Google Maps (+ AI hints) and will be updated when the trip is built. */

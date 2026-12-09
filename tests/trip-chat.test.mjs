@@ -97,3 +97,31 @@ test('"suggested" only stands when no place was asked for: named places are neve
   const picked = rules.parseChatPlan(JSON.stringify({ date: '2026-12-20', suggested: true, stops: [{ placeId: null, name: 'Big Buddha', priority: 'nice' }] }), places, today, uid);
   assert.equal(picked.suggested, true);
 });
+
+test('SYSTEM_PROMPT asks for bestTime on every stop and parseChatPlan preserves bestTime on both listed and custom stops', () => {
+  assert.match(rules.SYSTEM_PROMPT, /EVERY stop.*bestTime/i);
+  assert.match(rules.SYSTEM_PROMPT, /Phuket Old Town/);
+  assert.match(rules.SYSTEM_PROMPT, /Wat Chalong/);
+  assert.match(rules.SYSTEM_PROMPT, /Promthep Cape/);
+
+  const raw = JSON.stringify({
+    title: 'Phuket highlights',
+    area: 'Phuket',
+    date: '2026-12-20',
+    startTime: '09:00',
+    hours: 8,
+    adults: 4,
+    pickup: 'Phuket Graceland Resort & Spa',
+    stops: [
+      { placeId: 'p2', name: 'Old Town', priority: 'must', bestTime: 'night', category: 'sight' },
+      { placeId: 'p1', name: 'Big Buddha', priority: 'must', bestTime: 'sunset', category: 'viewpoint' },
+      { placeId: null, name: 'Wat Chalong', priority: 'must', bestTime: 'morning', category: 'temple' },
+      { placeId: null, name: 'Random Cafe', priority: 'must', bestTime: 'invalid-slot' },
+    ],
+  });
+  const d = rules.parseChatPlan(raw, places, today, uid);
+  assert.equal(d.stops[0].aiHints?.bestTime, 'night', 'listed stop keeps AI bestTime hint');
+  assert.equal(d.stops[1].aiHints?.bestTime, 'sunset', 'listed stop keeps AI bestTime hint');
+  assert.equal(d.stops[2].aiHints?.bestTime, 'morning', 'custom stop keeps AI bestTime hint');
+  assert.equal(d.stops[3].aiHints?.bestTime, undefined, 'invalid bestTime is dropped');
+});
