@@ -121,7 +121,11 @@ test("breadcrumbs, the trip's photos and section tabs that jump to each part", a
     await expect(header.getByRole("button", { name: /menu/i })).toBeVisible();
     await expect(header.locator('a[href^="/account"]:visible')).toHaveCount(0);
   }
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText(snapshot.title);
+  const h1 = page.getByRole("heading", { level: 1 });
+  await expect(h1).toHaveText(snapshot.title);
+  const h1Style = await h1.evaluate((el) => ({ fontFamily: getComputedStyle(el).fontFamily, fontWeight: getComputedStyle(el).fontWeight }));
+  expect(h1Style.fontFamily).toMatch(/Figtree/i);
+  expect(h1Style.fontWeight).toBe("600");
   await expect(page.getByText("Departing from Kata Beach Resort")).toBeVisible();
   for (const chip of ["Private car", "Hotel pickup", "3 travellers", "8hr duration", "2 stops"]) await expect(page.getByRole("listitem").filter({ hasText: new RegExp(`^${chip}$`) })).toBeVisible();
 
@@ -213,26 +217,27 @@ test("breadcrumbs, the trip's photos and section tabs that jump to each part", a
   await expect(steps).toHaveCount(4);
   await expect(steps.first()).toContainText("08:30 · Departure");
   await expect(steps.nth(1).getByRole("heading", { name: "Elephant Jungle Sanctuary" })).toBeVisible();
-  const scheduleDetails = steps.nth(1).locator("details");
-  await expect(scheduleDetails.locator("p").first()).toBeHidden();
-  await scheduleDetails.locator("summary").click();
-  await expect(scheduleDetails.locator("p").first()).toContainText("09:30–11:30");
-  await expect(scheduleDetails).toContainText("120 min");
-  await scheduleDetails.locator("summary").click();
-  await expect(steps.nth(1).getByRole("img", { name: "Elephant Jungle Sanctuary" })).toBeVisible();
-  await expect(steps.nth(1).getByText("+1", { exact: true })).toBeVisible(); // one more gallery photo
+  await expect(steps.nth(1).locator("details")).toHaveCount(0);
+  await expect(timeline.getByText("See more")).toHaveCount(0);
+  await expect(steps.nth(1).getByRole("img", { name: "Elephant Jungle Sanctuary" })).toHaveCount(2);
+  await expect(steps.nth(1).getByText("+1", { exact: true })).toHaveCount(0);
+  const elephantStrip = steps.nth(1).getByTestId("stop-photo-strip");
+  const stripDims = await elephantStrip.evaluate((el) => ({ scrollWidth: el.scrollWidth, clientWidth: el.clientWidth }));
+  expect(stripDims.scrollWidth, "stop photo strip scrolls horizontally").toBeGreaterThan(stripDims.clientWidth);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "no page horizontal overflow").toBe(true);
   await expect(steps.nth(2).getByRole("heading", { name: "Big Buddha" })).toBeVisible();
   await expect(steps.last()).toContainText("17:00 · Return");
-  // Tapping a place's photo opens only that place's own photos full screen, from its first one.
-  await steps.nth(2).getByRole("button", { name: "Big Buddha" }).click();
+  // Tapping a place's photo opens only that place's own photos full screen, starting at the tapped photo.
+  await steps.nth(2).getByRole("button", { name: /Big Buddha/ }).first().click();
   const placeViewer = page.getByRole("dialog", { name: "Big Buddha" });
   expect(await placeViewer.getByRole("img").evaluateAll((els) => els.map((e) => e.getAttribute("src")))).toEqual(["/destinations/bangkok.webp", "/destinations/ayutthaya.webp"]);
   await expect(placeViewer.getByText(/^\d \/ \d$/)).toHaveText("1 / 2");
   await placeViewer.getByRole("button", { name: "Close" }).click();
   await expect(placeViewer).toHaveCount(0);
-  await steps.nth(1).getByRole("button", { name: "Elephant Jungle Sanctuary" }).click();
+  await steps.nth(1).getByRole("button", { name: /Elephant Jungle Sanctuary/ }).nth(1).click();
   const elephantViewer = page.getByRole("dialog", { name: "Elephant Jungle Sanctuary" });
   expect(await elephantViewer.getByRole("img").evaluateAll((els) => els.map((e) => e.getAttribute("src")))).toEqual(["/destinations/phuket.webp", "/destinations/krabi.webp"]);
+  await expect(elephantViewer.getByText(/^\d \/ \d$/)).toHaveText("2 / 2");
   await elephantViewer.getByRole("button", { name: "Close" }).click();
   await expect(elephantViewer).toHaveCount(0);
   await expect(page.getByRole("button", { name: "View full itinerary" })).toHaveCount(0);

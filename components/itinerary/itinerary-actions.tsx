@@ -58,11 +58,11 @@ export function ItineraryActions({ token, total, name, email, phone, words }: { 
         <p className="flex items-center justify-between gap-3">
           <Sheet>
             <SheetTrigger className="flex items-center gap-1.5 text-[14px] text-slate-500" aria-label={`${w.totalLabel}: ${w.totalFor}`}>{w.totalLabel}<Info size={16} aria-hidden /></SheetTrigger>
-            <SheetContent side="bottom" className="rounded-t-[20px] pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <SheetHeader><SheetTitle className="text-[18px] text-plum">{w.totalFor}</SheetTitle><SheetDescription className="text-[15px] text-slate-600">{w.totalInfo}</SheetDescription></SheetHeader>
+            <SheetContent side="bottom" className="font-home rounded-t-[20px] pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <SheetHeader><SheetTitle className="text-[18px] font-semibold tracking-[-.02em] text-plum">{w.totalFor}</SheetTitle><SheetDescription className="text-[15px] text-slate-600">{w.totalInfo}</SheetDescription></SheetHeader>
             </SheetContent>
           </Sheet>
-          <span className="text-[22px] font-black tracking-[-.02em] text-plum">{amount}</span>
+          <span className="text-[22px] font-semibold tracking-[-.02em] text-plum">{amount}</span>
         </p>
         <div className="mt-2 grid grid-cols-2 gap-3">
           <button type="button" onClick={() => open("change")} className="h-12 rounded-xl border border-slate-300 bg-white px-2 text-[16px] font-bold leading-tight text-plum hover:bg-canvas">{w.askChange}</button>

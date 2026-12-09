@@ -41,7 +41,7 @@ function tripStarted(tripDate: string | null) {
 }
 
 function Unavailable({ title, text, home }: { title: string; text: string; home: string }) {
-  return <main className="grid min-h-[70vh] place-items-center bg-canvas px-5"><div className="max-w-md rounded-[24px] bg-white p-8 text-center"><h1 className="text-[24px] font-bold">{title}</h1><p className="mt-3 text-slate-600">{text}</p><Link href="/" className="mt-5 inline-flex h-11 items-center rounded-full bg-[#FE8B05] px-5 font-semibold text-ink">{home}</Link></div></main>;
+  return <main className="font-home grid min-h-[70vh] place-items-center bg-canvas px-5"><div className="max-w-md rounded-[24px] bg-white p-8 text-center"><h1 className="text-[24px] font-semibold tracking-[-.02em]">{title}</h1><p className="mt-3 text-slate-600">{text}</p><Link href="/" className="mt-5 inline-flex h-11 items-center rounded-full bg-[#FE8B05] px-5 font-semibold text-ink">{home}</Link></div></main>;
 }
 
 const TRIP_LANGS: TripLang[] = ["en", "th", "zh"];
@@ -100,13 +100,13 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   const dressCodes = [...new Map(allStops.filter((x) => x.dressCode).map((x) => [x.dressCode!, x.name])).entries()];
   // Every section runs the full width of the page (no card); headings carry a short coloured bar, like Klook's.
   const card = "-mx-4 scroll-mt-[131px] bg-white px-4 py-6 sm:px-7 lg:scroll-mt-[159px]";
-  const heading = "border-l-4 border-brand pl-3 text-[22px] font-bold leading-7";
+  const heading = "border-l-4 border-brand pl-3 text-[22px] font-semibold leading-7 tracking-[-.02em]";
 
   // Room under the page for the booking bar while the trip can still be booked.
-  return <main className={`bg-canvas text-plum ${paid || expired ? "pb-16" : "pb-40"}`}>
+  return <main className={`font-home bg-canvas text-plum ${paid || expired ? "pb-16" : "pb-40"}`}>
     <div className="mx-auto max-w-[880px]"><TripGallery photos={photos} words={w} /></div>
     <div className={`relative z-10 mx-auto max-w-[880px] bg-white px-4 pb-6 pt-6 sm:px-7 ${photos.length ? "-mt-5 rounded-t-card" : ""}`}>
-      <h1 className="text-[28px] font-black leading-tight tracking-[-.035em] sm:text-[38px]">{s.title}</h1>
+      <h1 className="text-[32px] font-semibold leading-[1.1] tracking-[-.03em] sm:text-[44px] md:tracking-[-.02em]">{s.title}</h1>
       {s.pickupText && <p className="mt-2 text-[17px] text-slate-600">{fill(w.departingFrom, { place: "" })}<span className="font-semibold text-plum">{s.pickupText}</span></p>}
       <p className="mt-2 text-[15px] font-semibold text-brand-deep">{agency ? fill(w.preparedBy, { agency: agency.name }) : multi ? fill(w.multiDay, { n: days.length }) : w.privateTrip}</p>
       <p className="mt-1 flex items-center gap-1.5 text-[15px] text-slate-700"><CalendarDays size={15} className="shrink-0 text-slate-500" />{longDate(s.tripDate, lang)}{multi ? ` – ${longDate(days.at(-1)!.snap.tripDate, lang)}` : ""}</p>
@@ -117,12 +117,12 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     <SectionTabs tabs={tabs} label={w.sectionsNav} />
 
     <div className="mx-auto mt-5 grid max-w-[880px] gap-4 px-4">
-      {paid && <div className="-mx-4 bg-emerald-50 px-4 py-5 text-emerald-900 sm:px-7"><p className="flex items-center gap-2 text-[17px] font-bold"><CheckCircle2 size={20} />{w.paidTitle}{trip.bookingReference ? ` · ${trip.bookingReference}` : ""}</p>
+      {paid && <div className="-mx-4 bg-emerald-50 px-4 py-5 text-emerald-900 sm:px-7"><p className="flex items-center gap-2 text-[17px] font-semibold tracking-[-.02em]"><CheckCircle2 size={20} />{w.paidTitle}{trip.bookingReference ? ` · ${trip.bookingReference}` : ""}</p>
         <p className="mt-1 text-[15px]">{w.paidText}</p>
         {trip.bookingReference && <Link href={`/trip/${trip.bookingReference}?day=${leadToken}`} className="mt-3 inline-flex h-11 items-center rounded-full bg-emerald-700 px-5 font-semibold text-white">{w.openYourDay}</Link>}</div>}
       {paid && <YourDay token={leadToken} words={w} />}
       {paid && tripStarted(s.tripDate) && <TripFeedback token={leadToken} rating={trip.feedbackRating} reviewUrl={reviewUrl()} words={w} />}
-      {trip.status === "changes_requested" && <div className="-mx-4 bg-amber-50 px-4 py-5 text-amber-900 sm:px-7"><p className="font-bold">{w.updating}</p><p className="mt-1 text-[15px]">{w.updatingText}</p></div>}
+      {trip.status === "changes_requested" && <div className="-mx-4 bg-amber-50 px-4 py-5 text-amber-900 sm:px-7"><p className="font-semibold tracking-[-.02em]">{w.updating}</p><p className="mt-1 text-[15px]">{w.updatingText}</p></div>}
 
       <section id="highlights" aria-label={w.highlights} className={card}>
         {/* The day at a glance, like Klook's: places, hours, how it starts, cancellation; then the route map, then the highlights. */}
@@ -141,7 +141,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
       <section id="expect" className={card}>
         <h2 className={heading}>{w.tabExpect}</h2>
         <WhatToExpect days={days.map((d) => ({ id: d.trip.id, label: multi ? fill(w.day, { n: d.trip.dayNumber }) : "", s: d.snap }))} stops={allStops} w={w} />
-        <h3 className="mt-8 text-[20px] font-bold">{w.itineraryHeading}</h3>
+        <h3 className="mt-8 text-[20px] font-semibold tracking-[-.02em]">{w.itineraryHeading}</h3>
         <div className="mt-5 grid gap-8">
           {multi && <nav aria-label="Days" className="flex gap-2 overflow-x-auto">{days.map((d) => <a key={d.trip.id} href={`#day-${d.trip.dayNumber}`} className="shrink-0 rounded-full border border-slate-200 px-4 py-2 text-[14px] font-semibold hover:border-brand">{fill(w.day, { n: d.trip.dayNumber })} · {d.snap.tripDate ? new Date(`${d.snap.tripDate}T12:00:00Z`).toLocaleDateString(dateLocale(lang), { day: "numeric", month: "short", timeZone: "UTC" }) : ""}</a>)}</nav>}
           {days.map((d) => <DayTimeline key={d.trip.id} s={d.snap} w={w} title={multi ? `${fill(w.day, { n: d.trip.dayNumber })} · ${longDate(d.snap.tripDate, lang)}` : undefined} id={multi ? `day-${d.trip.dayNumber}` : undefined} />)}
@@ -204,34 +204,28 @@ function DayTimeline({ s, w, title, id }: { s: TripSnapshot; w: TripWords; title
   const skipped = s.liveSkipped ?? [];
   const stops = s.stops.filter((x) => !skipped.includes(x.id));
   const dot = "absolute left-0 top-0 grid size-10 place-items-center rounded-full";
-  return <div id={id} className="scroll-mt-[131px] lg:scroll-mt-[159px]">
-    {title && <h3 className="mb-3 text-[19px] font-bold">{title}</h3>}
-    <ol className="relative grid gap-6 before:absolute before:bottom-5 before:left-5 before:top-5 before:w-0.5 before:-translate-x-1/2 before:bg-slate-200">
-      <li className="relative min-h-10 pl-14">
+  return <div id={id} className="min-w-0 scroll-mt-[131px] lg:scroll-mt-[159px]">
+    {title && <h3 className="mb-3 text-[19px] font-semibold tracking-[-.02em]">{title}</h3>}
+    <ol className="relative grid min-w-0 gap-6 before:absolute before:bottom-5 before:left-5 before:top-5 before:w-0.5 before:-translate-x-1/2 before:bg-slate-200">
+      <li className="relative min-h-10 min-w-0 pl-14">
         <span aria-hidden className={`${dot} bg-brand-wash text-brand-deep`}><MapPin size={20} /></span>
-        <p className="pt-1.5 text-[18px] font-bold"><span className="tabular-nums">{s.startTime}</span> · {w.departure}</p>
+        <p className="pt-1.5 text-[18px] font-semibold tracking-[-.02em]"><span className="tabular-nums">{s.startTime}</span> · {w.departure}</p>
         <p className="mt-0.5 text-[15px] text-slate-600">{s.pickupText || w.hotelPickup}</p>
       </li>
       {stops.map((st, index) => {
         const photos = [st.cover, ...st.gallery].filter((x, i, all): x is string => Boolean(x) && all.indexOf(x) === i);
-        return <li key={st.id} className="relative pl-14">
-          <span aria-hidden className={`${dot} bg-brand-wash font-bold text-brand-deep`}>{index + 1}</span>
-          <h4 className="pt-1.5 text-[18px] font-bold">{st.name}</h4>
-          <details className="mt-2 text-[14px] text-slate-600">
-            <summary className="min-h-tap cursor-pointer content-center font-semibold text-brand-deep">{w.seeMore}</summary>
-            <p className="mt-1 flex items-center gap-2 tabular-nums"><Clock size={16} aria-hidden />{hhmm(st.start)}–{hhmm(st.end)} · {Math.max(0, st.end - st.start)} {w.minutesLabel}</p>
-            {st.travelMin > 0 && <p className="mt-1">{fill(w.driveMinutes, { n: st.travelMin })}</p>}
-            {st.start > st.arrival && <p className="mt-1">{fill(w.waitMinutes, { n: st.start - st.arrival })}</p>}
-            {st.note && <p className="mt-2 whitespace-pre-line">{st.note}</p>}
-          </details>
+        return <li key={st.id} className="relative min-w-0 pl-14">
+          <span aria-hidden className={`${dot} bg-brand-wash font-semibold text-brand-deep`}>{index + 1}</span>
+          <h4 className="pt-1.5 text-[18px] font-semibold tracking-[-.02em]">{st.name}</h4>
+          {st.note && <p className="mt-1.5 whitespace-pre-line text-[14px] text-slate-600">{st.note}</p>}
           {st.program && <p className="mt-0.5 text-[14px] text-slate-600">{st.program}</p>}
           {st.checkIn != null && <p className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-orange-50 px-2.5 py-1 text-[13px] font-semibold text-[#9A4D00]"><Ticket size={14} />{fill(w.sessionCheckIn, { time: st.sessionTime ?? "", checkIn: hhmm(st.checkIn) })}</p>}
-          {photos.length > 0 && <div className="mt-3 overflow-hidden rounded-2xl"><StopPhoto photos={photos} name={st.name} words={w} className="aspect-[16/10] w-full object-cover" /></div>}
+          {photos.length > 0 && <div className="mt-3 min-w-0"><StopPhoto photos={photos} name={st.name} words={w} /></div>}
         </li>;
       })}
-      <li className="relative min-h-10 pl-14">
+      <li className="relative min-h-10 min-w-0 pl-14">
         <span aria-hidden className={`${dot} bg-brand-wash text-brand-deep`}><MapPin size={20} /></span>
-        <p className="pt-1.5 text-[18px] font-bold"><span className="tabular-nums">{hhmm(s.returnAt)}</span> · {w.returnLabel}</p>
+        <p className="pt-1.5 text-[18px] font-semibold tracking-[-.02em]"><span className="tabular-nums">{hhmm(s.returnAt)}</span> · {w.returnLabel}</p>
         <p className="mt-0.5 text-[15px] text-slate-600">{s.end ? s.endText : w.backAtHotel}</p>
       </li>
     </ol>
