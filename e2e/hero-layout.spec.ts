@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { closeDevNotice } from "./dev-notice";
 
-// The homepage hero is a full-viewport-minus-35px (calc(100svh - 35px)) editorial stage aligned with the 1160px header column:
+// The homepage hero is a full-viewport-minus-85px (calc(100svh - 85px)) editorial stage aligned with the 1160px header column:
 // a full-bleed HD hero photo with scrim, vertically centered heading & search form cleanly below the
 // overlay header, the white service-tab pill with a sliding Waydidi-orange indicator, a one-row search
 // bar from 1024px, and a stacked search card below that.
@@ -33,8 +33,8 @@ for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
     await page.waitForLoadState("networkidle");
     const g = await layout(page);
     expect(g.fontSize).toBeCloseTo(37.33, 0);
-    expect(g.hero.h, "hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(height - 37);
-    expect(g.hero.h, "hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(height - 33);
+    expect(g.hero.h, "hero height is 85px shorter than viewport").toBeGreaterThanOrEqual(height - 87);
+    expect(g.hero.h, "hero bottom sits 85px above viewport bottom").toBeLessThanOrEqual(height - 83);
     expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
     expect(g.h1.y, "heading sits within upper-middle viewport").toBeLessThan(height * 0.65);
     expect(g.sub.shown).toBe(false);
@@ -55,8 +55,8 @@ test("hero at 768px: full-viewport stage with stacked rounded card under the tab
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(37.33, 0);
-  expect(g.hero.h, "hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(1024 - 37);
-  expect(g.hero.h, "hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(1024 - 33);
+  expect(g.hero.h, "hero height is 85px shorter than viewport").toBeGreaterThanOrEqual(1024 - 87);
+  expect(g.hero.h, "hero bottom sits 85px above viewport bottom").toBeLessThanOrEqual(1024 - 83);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(1024);
   expect(g.sub.shown).toBe(false);
@@ -66,14 +66,14 @@ test("hero at 768px: full-viewport stage with stacked rounded card under the tab
   expect(Math.round(g.h1.x)).toBe(20);
 });
 
-test("hero at 390px: mobile compact stage (-45px), heading, no subtitle, stacked card under the tabs", async ({ page }) => {
+test("hero at 390px: mobile compact stage (-95px), heading, no subtitle, stacked card under the tabs", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(25.33, 0);
-  expect(g.hero.h, "mobile hero height is 45px shorter than viewport").toBeGreaterThanOrEqual(844 - 47);
-  expect(g.hero.h, "mobile hero bottom sits 45px above viewport bottom").toBeLessThanOrEqual(844 - 43);
+  expect(g.hero.h, "mobile hero height is 95px shorter than viewport").toBeGreaterThanOrEqual(844 - 97);
+  expect(g.hero.h, "mobile hero bottom sits 95px above viewport bottom").toBeLessThanOrEqual(844 - 93);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(844);
   expect(g.sub.shown).toBe(false);
@@ -167,7 +167,7 @@ for (const [label, width, height] of [
         };
       });
 
-    const expectedBottomOffset = label === "phone" ? 45 : 35;
+    const expectedBottomOffset = label === "phone" ? 95 : 85;
     const transfer = await measure();
     expect(transfer.layer).toBe("transfer");
     expect(transfer.src).toBe("/hero-home.webp");
@@ -233,4 +233,31 @@ test("TripAdvisor top corners (+10px), How it works flat bottom media corners, a
   expect(helpStyle.mainFont).toMatch(/Figtree/i);
   expect(helpStyle.h1Font).toMatch(/Figtree/i);
   expect(helpStyle.h1Weight).toBe("600");
+});
+
+test("Transfer hero uses upward object-position crop and clicking the header logo from Step 2 returns to the homepage hero", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await closeDevNotice(page);
+
+  const objectPosition = await page.evaluate(() => {
+    const img = document.querySelector('section picture[data-hero-layer="transfer"] img')!;
+    return getComputedStyle(img).objectPosition;
+  });
+  expect(objectPosition).toBe("50% 12%");
+
+  await page.getByRole("textbox", { name: "Pickup location" }).fill("Grande Centre Point Sukhumvit 55, Bangkok");
+  await page.getByRole("textbox", { name: "Drop-off location" }).fill("Hilton Pattaya");
+  await page.getByRole("button", { name: /Departure/ }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Select your ride" })).toBeVisible();
+  await page.getByRole("button", { name: /Next: Passenger details|Request a quote/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Passenger details" })).toBeVisible();
+
+  await page.locator("header").getByRole("link", { name: /Waydidi/i }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Private transfers with English-speaking drivers in Thailand." })).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe("/");
 });
