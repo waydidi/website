@@ -29,7 +29,7 @@ export type CleanMapArea = {
 
 type MapEngine = "idle" | "google" | "leaflet";
 
-const MAP_FONT = `-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',Roboto,Helvetica,Arial,sans-serif`;
+const MAP_FONT = `'Figtree Variable','Noto Sans Thai Variable','Inter Variable',-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif`;
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);

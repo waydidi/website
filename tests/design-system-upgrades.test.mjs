@@ -35,6 +35,14 @@ test("Self-hosted Noto Sans Thai variable font and unified semantic design token
     assert.equal(globals.includes(token), true, `app/globals.css missing ${token}`);
   }
   assert.doesNotMatch(globals, /\.no-scrollbar\s*\{/);
+  for (const token of ["--font-display", "--font-ui", "--font-sans"]) {
+    assert.match(
+      globals,
+      new RegExp(`${token}:\\s*"Figtree Variable",\\s*"Noto Sans Thai Variable",\\s*"Inter Variable"`),
+      `app/globals.css ${token} should lead with Figtree Variable + Noto Sans Thai Variable`,
+    );
+  }
+  assert.doesNotMatch(globals, /font-feature-settings:\s*"cv11"/);
 });
 
 test("BookingFlow code-splits post-search views with next/dynamic and uses responsive hero <picture>", () => {

@@ -23,7 +23,7 @@ const transferAreas = [
 ];
 
 export function TransferLinks() {
-  return <section aria-label="Transfers across Thailand" className="bg-[#EAECF1] px-3 py-[10px] sm:px-5 sm:py-5" style={{ fontFamily: 'Arial, "Helvetica Neue", Helvetica, sans-serif' }}>
+  return <section aria-label="Transfers across Thailand" className="bg-[#EAECF1] px-3 py-[10px] sm:px-5 sm:py-5">
     <nav aria-label="Thailand transfer destinations" className="mx-auto max-w-[1180px] rounded-[8px] border border-[#F2F3F5] bg-white px-4 py-4 shadow-[0_2px_8px_rgba(25,42,65,.04)]">
       <ul className="grid grid-cols-2 gap-x-4 gap-y-[14px] text-[clamp(11px,3.4vw,15px)] font-normal leading-5 text-[#192E49]">
         {transferAreas.map(area => <li key={area.name}>
