@@ -35,6 +35,7 @@ export function TripGallery({ photos, words }: { photos: TripPhoto[]; words: Gal
     onTouchEnd={(e) => { const start = touch.current; touch.current = null; if (start == null) return; const dx = e.changedTouches[0].clientX - start; if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1)); }}>
     {photos.map((p, i) => <figure key={p.src} aria-roledescription="slide" aria-label={fill(words.photoOf, { n: i + 1, total: count })} aria-hidden={i !== index}
       className={`absolute inset-0 transition-opacity duration-700 ${i === index ? "opacity-100" : "opacity-0"}`}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={p.src} alt={p.stop} loading={i === 0 ? "eager" : "lazy"}
         className={`h-full w-full object-cover ${(i === index || i === prev) && !still && count > 1 ? "animate-[trip-photo-zoom_5s_linear_forwards]" : ""}`}
         key={i === index ? `${p.src}-${cycle}` : i === prev ? `${p.src}-${cycle - 1}` : p.src} />
@@ -68,7 +69,7 @@ export function PhotoViewer({ photos, start, open, onOpenChange, words, title }:
   const onScroll = () => { const el = strip.current; if (el && el.clientWidth) setAt(Math.round(el.scrollLeft / el.clientWidth)); };
   return <Dialog.Root open={open} onOpenChange={onOpenChange}>
     <Dialog.Portal>
-      <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[60] flex flex-col bg-black text-white outline-none"
+      <Dialog.Content aria-describedby={undefined} className="font-home fixed inset-0 z-[60] flex flex-col bg-black text-white outline-none"
         onOpenAutoFocus={() => { setAt(start); requestAnimationFrame(() => show(start, false)); }}
         onKeyDown={(e) => { if (e.key === "ArrowRight") show(at + 1); if (e.key === "ArrowLeft") show(at - 1); }}>
         <Dialog.Title className="sr-only">{title ?? words.galleryLabel}</Dialog.Title>
@@ -78,6 +79,7 @@ export function PhotoViewer({ photos, start, open, onOpenChange, words, title }:
         </div>
         <div ref={strip} onScroll={onScroll} className="flex flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {photos.map((p, i) => <figure key={p.src} aria-roledescription="slide" aria-label={fill(words.photoOf, { n: i + 1, total: photos.length })} className="flex h-full w-full shrink-0 snap-center items-center justify-center">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={p.src} alt={p.stop} loading={Math.abs(i - start) <= 1 ? "eager" : "lazy"} className="max-h-full max-w-full object-contain" />
           </figure>)}
         </div>

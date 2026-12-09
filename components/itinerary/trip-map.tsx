@@ -22,11 +22,11 @@ export function TripMap({ places, words }: { places: MapPlace[]; words: Words })
   const [open, setOpen] = useState(false);
   if (!places.length) return null;
   return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger className="mt-5 flex min-h-tap w-full items-center justify-center gap-2 rounded-xl border border-slate-500 bg-white px-4 py-3 text-[17px] font-bold text-plum hover:bg-canvas">
+    <Dialog.Trigger className="mt-5 flex min-h-tap w-full items-center justify-center gap-2 rounded-xl border border-slate-500 bg-white px-4 py-3 text-[17px] font-semibold tracking-[-.02em] text-plum hover:bg-canvas">
       <MapIcon size={20} aria-hidden />{words.viewMaps}
     </Dialog.Trigger>
     <Dialog.Portal>
-      <Dialog.Content aria-describedby={undefined} className="fixed inset-0 z-[60] bg-slate-100 outline-none">
+      <Dialog.Content aria-describedby={undefined} className="font-home fixed inset-0 z-[60] bg-slate-100 outline-none">
         <Dialog.Title className="sr-only">{words.mapsTitle}</Dialog.Title>
         {open && <MapBody places={places} words={words} />}
         <Dialog.Close aria-label={words.closeLabel} className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] grid size-12 place-items-center rounded-full bg-white text-plum shadow-lg"><X size={24} /></Dialog.Close>
@@ -114,10 +114,11 @@ function MapBody({ places, words }: { places: MapPlace[]; words: Words }) {
     <div ref={strip} onScroll={onScroll} className="absolute inset-x-0 bottom-[max(1rem,env(safe-area-inset-bottom))] flex snap-x snap-mandatory gap-3 overflow-x-auto px-[7%] pb-1 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {places.map((p, i) => <button key={p.id} type="button" onClick={() => { setActive(i); showCard(i); }} aria-current={i === active ? "true" : undefined}
         className={`flex min-h-[132px] w-[86%] max-w-[520px] shrink-0 snap-center items-center gap-4 rounded-2xl bg-white p-4 text-left shadow-xl ring-2 transition ${i === active ? "ring-brand" : "ring-transparent"}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         {p.photo ? <img src={p.photo} alt="" className="size-24 shrink-0 rounded-xl object-cover" />
           : <span aria-hidden className={`grid size-24 shrink-0 place-items-center rounded-xl ${p.kind === "pickup" ? "bg-blue-50 text-blue-600" : "bg-emerald-50 text-emerald-700"}`}>{p.kind === "pickup" ? <MapPin size={30} /> : <Landmark size={30} />}</span>}
         <span className="min-w-0">
-          <span className="block text-[18px] font-bold leading-6 text-plum">{p.name}</span>
+          <span className="block text-[18px] font-semibold leading-6 tracking-[-.02em] text-plum">{p.name}</span>
           <span className="mt-1 block text-[15px] text-slate-700">{p.subtitle}</span>
           {p.detail && <span className="mt-1 line-clamp-2 block text-[14px] leading-5 text-slate-500">{p.detail}</span>}
         </span>
