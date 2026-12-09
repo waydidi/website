@@ -83,10 +83,10 @@ function RideVisual() {
   return (
     <Image
       src="/how-it-works-ride.webp"
-      alt="Passenger relaxing comfortably inside an air-conditioned private vehicle in Thailand"
+      alt="Three joyful travelers laughing and singing together inside a bright private car surrounded by green scenery"
       fill
       unoptimized
-      className="object-cover object-center"
+      className="object-cover object-[34%_50%]"
     />
   );
 }
