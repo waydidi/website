@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { type MouseEventHandler, useEffect } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import type { PublicStorefrontBranding } from "@/lib/storefront";
 
@@ -33,7 +33,7 @@ export function StorefrontCobrandLockup({
   light?: boolean;
   homeHref?: string;
   ariaLabel?: string;
-  onClick?: () => void;
+  onClick?: MouseEventHandler<HTMLAnchorElement>;
   logoClassName?: string;
 }) {
   const defaultLogoClass = storefront

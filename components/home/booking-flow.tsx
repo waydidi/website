@@ -35,7 +35,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { FormEvent, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   Sheet,
   SheetContent,
@@ -1043,6 +1043,41 @@ export function BookingFlow({
       // Navigation still works if the history API is unavailable.
     }
     if (scroll) window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  function handleLogoHomeClick(
+    event: ReactMouseEvent<HTMLAnchorElement>,
+    homeHref: string,
+  ) {
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    ) {
+      return;
+    }
+    if (hero || stage === "search" || typeof window === "undefined") return;
+    const currentPath = window.location.pathname.replace(/\/+$/, "") || "/";
+    const targetPath = homeHref.replace(/\/+$/, "") || "/";
+    if (currentPath !== targetPath && currentPath !== "/reservation") return;
+
+    event.preventDefault();
+    setError("");
+    setPricingMessage("");
+    setFieldErrors({});
+    setDelegatedErrors({});
+    setRouteEditOpen(false);
+    setDateOpen(false);
+    setPeopleOpen(false);
+    goToStage("search", { replace: false, scroll: false });
+    try {
+      window.history.replaceState({ waydidiStage: "search" }, "", homeHref);
+    } catch {
+      // Ignore if the history API is unavailable.
+    }
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   // Step 1 (details) checks the lead passenger only; terms come on step 2.
@@ -2113,7 +2148,7 @@ export function BookingFlow({
         className={`relative ${
           stage === "search"
             ? !hero
-              ? "flex min-h-[calc(100svh-45px)] min-h-[calc(100dvh-45px)] flex-col overflow-hidden bg-[#0E0F12] text-white md:min-h-[calc(100svh-35px)] md:min-h-[calc(100dvh-35px)]"
+              ? "flex min-h-[calc(100svh-95px)] min-h-[calc(100dvh-95px)] flex-col overflow-hidden bg-[#0E0F12] text-white md:min-h-[calc(100svh-85px)] md:min-h-[calc(100dvh-85px)]"
               : `overflow-hidden bg-brand text-white ${hero.image ? "md:bg-[#0E0F12]" : ""}`
             : "bg-white text-ink"
         }`}
@@ -2128,9 +2163,15 @@ export function BookingFlow({
                   storefront={storefront}
                   homeHref={`/s/${storefront.slug}`}
                   ariaLabel={t("nav.home")}
+                  onClick={(event) => handleLogoHomeClick(event, `/s/${storefront.slug}`)}
                 />
               ) : (
-                <Link href="/" className="inline-flex shrink-0 text-white" aria-label={t("nav.home")}>
+                <Link
+                  href="/"
+                  onClick={(event) => handleLogoHomeClick(event, "/")}
+                  className="inline-flex shrink-0 text-white"
+                  aria-label={t("nav.home")}
+                >
                   <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
                 </Link>
               )}
@@ -2182,7 +2223,7 @@ export function BookingFlow({
                     height={1334}
                     fetchPriority="high"
                     decoding="async"
-                    className="h-full w-full object-cover object-[46%_28%] md:object-[50%_55%] lg:object-[50%_72%]"
+                    className="h-full w-full object-cover object-[46%_18%] md:object-[50%_16%] lg:object-[50%_12%]"
                   />
                 </picture>
                 <picture
@@ -3081,7 +3122,14 @@ export function BookingFlow({
         <section className="mx-auto max-w-[900px] px-5 py-12 lg:px-10 lg:py-16">
           <div className="booking-confirmation overflow-hidden rounded-[32px] bg-white shadow-xl shadow-orange-950/10">
             <div className="bg-brand p-7 text-white sm:p-10">
-              <Link href="/" className="mb-8 inline-flex text-white" aria-label="Waydidi home"><WaydidiLogo className="h-[88px] w-auto" /></Link>
+              <Link
+                href={storefront ? `/s/${storefront.slug}` : "/"}
+                onClick={(event) => handleLogoHomeClick(event, storefront ? `/s/${storefront.slug}` : "/")}
+                className="mb-8 inline-flex text-white"
+                aria-label="Waydidi home"
+              >
+                <WaydidiLogo className="h-[88px] w-auto" />
+              </Link>
               <span className="grid size-14 place-items-center rounded-full bg-white/20 text-white">
                 <Check size={30} strokeWidth={3} />
               </span>
