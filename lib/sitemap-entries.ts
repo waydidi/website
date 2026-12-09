@@ -54,6 +54,7 @@ export function sitemapEntries(input: {
     ...posts.map((post) => page(`/blog/${post.slug}`, "monthly", .7, postDate(post))),
     page("/refund-policy", "yearly", .4),
     page("/partners", "monthly", .4),
+    page("/sitemap", "weekly", .4),
     page("/terms", "yearly", .3),
     page("/privacy", "yearly", .3),
     page("/data-deletion", "yearly", .2),

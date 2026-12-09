@@ -12,8 +12,9 @@ const { destinations, publicPages } = await vite.ssrLoadModule("/lib/public-cont
 const ttl = (path) => edgeTtl(new URL("https://waydidi.com" + path));
 
 test("public marketing pages are cached; tour packages refresh sooner", () => {
-  for (const path of ["/", "/destinations", "/drivers", "/agencies", "/partners", "/refund-policy", ...publicPages.map((p) => `/${p.slug}`), ...destinations.map((d) => `/destinations/${d.slug}`)])
+  for (const path of ["/", "/destinations", "/drivers", "/agencies", "/partners", "/refund-policy", "/sitemap", "/th/sitemap", ...publicPages.map((p) => `/${p.slug}`), ...destinations.map((d) => `/destinations/${d.slug}`)])
     assert.equal(ttl(path), 300, path);
+  assert.equal(ttl("/sitemap/extra"), 0);
   assert.equal(ttl("/trips/bangkok-temples"), 120);
   assert.equal(ttl("/trips"), 120);
   assert.equal(ttl("/transfers/city/bangkok"), 300);

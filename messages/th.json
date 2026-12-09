@@ -1934,5 +1934,29 @@
   "footer.languageLabel": {
     "text": "เลือกภาษา",
     "status": "machine"
+  },
+  "footer.company": {
+    "text": "บริษัท",
+    "status": "machine"
+  },
+  "footer.aboutUs": {
+    "text": "เกี่ยวกับเรา",
+    "status": "machine"
+  },
+  "footer.contact": {
+    "text": "ติดต่อเรา",
+    "status": "machine"
+  },
+  "footer.becomeOurPartner": {
+    "text": "สมัครเป็นพาร์ตเนอร์กับเรา",
+    "status": "machine"
+  },
+  "footer.refundCancellationPolicy": {
+    "text": "นโยบายการคืนเงินและการยกเลิก",
+    "status": "machine"
+  },
+  "footer.sitemap": {
+    "text": "แผนผังเว็บไซต์",
+    "status": "machine"
   }
 }

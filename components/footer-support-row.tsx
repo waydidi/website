@@ -20,10 +20,7 @@ export function FooterSupportRow({
   copy?: FooterSupportCopy;
 }) {
   return (
-    <div
-      data-footer-support="true"
-      className="mt-9 sm:mt-12 sm:border-t sm:border-white/15 sm:pt-10"
-    >
+    <div data-footer-support="true">
       <div className="max-w-lg">
         <h3 className="text-[20px] font-bold leading-[1.15] tracking-[-0.01em] text-white">
           {copy.needHelp}

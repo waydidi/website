@@ -215,6 +215,7 @@ test("app/sitemap.ts includes all Track 1-6 static, airport, and curated stop UR
     "/sustainability",
     "/press",
     "/careers",
+    "/sitemap",
   ];
   for (const path of expectedStaticPaths) {
     assert.ok(urlSet.has(`${SITE_URL}${path}`), `Missing static route in sitemap: ${path}`);

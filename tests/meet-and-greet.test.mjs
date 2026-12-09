@@ -69,15 +69,18 @@ test("/meet-and-greet is edge-cached and listed in the sitemap", () => {
   );
 });
 
-test("Meet & Greet link is placed in Footers and Airport Transfer page, not top header nav", () => {
+test("Meet & Greet link is placed in HTML Sitemap and Airport Transfer page, not top header nav", () => {
   const navSrc = readFileSync(resolve(root, "components/home/nav.tsx"), "utf8");
   assert.ok(!navSrc.includes("/meet-and-greet"), "Top header nav must not include /meet-and-greet");
 
+  const htmlSitemapSrc = readFileSync(resolve(root, "lib/html-sitemap.ts"), "utf8");
+  assert.ok(htmlSitemapSrc.includes("/meet-and-greet"), "HTML sitemap must link to /meet-and-greet");
+
   const homeFooterSrc = readFileSync(resolve(root, "components/home/footer.tsx"), "utf8");
-  assert.ok(homeFooterSrc.includes("/meet-and-greet"), "Home footer must link to /meet-and-greet");
+  assert.ok(homeFooterSrc.includes("/sitemap"), "Home footer must link to /sitemap");
 
   const publicFooterSrc = readFileSync(resolve(root, "components/public-footer.tsx"), "utf8");
-  assert.ok(publicFooterSrc.includes("/meet-and-greet"), "Public footer must link to /meet-and-greet");
+  assert.ok(publicFooterSrc.includes("/sitemap"), "Public footer must link to /sitemap");
 
   const airportTransferSrc = readFileSync(resolve(root, "app/airport-transfer/page.tsx"), "utf8");
   assert.ok(airportTransferSrc.includes("/meet-and-greet"), "Airport transfer page must link to /meet-and-greet");
