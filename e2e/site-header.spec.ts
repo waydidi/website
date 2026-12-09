@@ -82,7 +82,7 @@ test("the two menus list their items and every item goes to a Waydidi page", asy
   await expect(nav.getByRole("link", { name: "Become a driver" })).toHaveAttribute("href", "/drivers");
 });
 
-test("the phone menu has the same items, plus Sign in and Check your booking", async ({ page }) => {
+test("the phone menu uses collapsed accordion sections, omits Check your booking, and docks LocalePicker beside the full-width Sign in button", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/about");
   await page.waitForLoadState("networkidle");
@@ -92,9 +92,67 @@ test("the phone menu has the same items, plus Sign in and Check your booking", a
     await open.click();
     await expect(drawer).toBeVisible({ timeout: 1500 });
   }).toPass({ timeout: 15_000 });
-  for (const name of ["City-to-city transfer", "Airport transfer", "Hourly private driver", "Day trips", "Our destinations", "Log in as travel agent", "Travel agents", "Partners", "Become a driver", "Sign in", "Check your booking"]) {
-    await expect(drawer.getByRole("link", { name, exact: true }), name).toBeVisible();
-  }
+
+  // Main tabs collapsed by default; no Check your booking button
+  const servicesBtn = drawer.getByRole("button", { name: "Our services", exact: true });
+  const destinationsLink = drawer.getByRole("link", { name: "Our Destinations", exact: true });
+  const businessBtn = drawer.getByRole("button", { name: "For Business", exact: true });
+  await expect(servicesBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(destinationsLink).toHaveAttribute("href", "/destinations");
+  await expect(businessBtn).toHaveAttribute("aria-expanded", "false");
+  await expect(drawer.getByRole("link", { name: "Airport transfers", exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole("link", { name: "Partners", exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole("link", { name: /Check your booking/i })).toHaveCount(0);
+
+  // Single-row footer dock: LocalePicker left + flex-1 Sign in CTA right
+  const signInLink = drawer.getByRole("link", { name: "Sign in", exact: true });
+  await expect(signInLink).toHaveAttribute("href", "/account/sign-in");
+  const footerMetrics = await drawer.evaluate((navEl) => {
+    const row = navEl.querySelector('[data-mobile-menu-footer-row="true"]')!;
+    const localeBtn = row.querySelector("button")!;
+    const signIn = row.querySelector('[data-mobile-menu-signin="gradient"]')!;
+    const rowBox = row.getBoundingClientRect();
+    const localeBox = localeBtn.getBoundingClientRect();
+    const signInBox = signIn.getBoundingClientRect();
+    return {
+      sameRow: Math.abs((localeBox.top + localeBox.height / 2) - (signInBox.top + signInBox.height / 2)) < 8,
+      signInToRight: signInBox.left > localeBox.right,
+      fillsRestOfRow: Math.abs(signInBox.right - rowBox.right) <= 2,
+      backgroundImage: getComputedStyle(signIn).backgroundImage,
+    };
+  });
+  expect(footerMetrics.sameRow, "LocalePicker and Sign in share one row").toBe(true);
+  expect(footerMetrics.signInToRight, "Sign in sits to the right of LocalePicker").toBe(true);
+  expect(footerMetrics.fillsRestOfRow, "Sign in covers the rest of the row width").toBe(true);
+  expect(footerMetrics.backgroundImage, "Sign in uses a gradient background").toContain("linear-gradient");
+
+  // Expand Our services -> 4 subtabs in exact order
+  await servicesBtn.click();
+  await expect(servicesBtn).toHaveAttribute("aria-expanded", "true");
+  const serviceLinks = drawer.locator("#mobile-nav-our-services a");
+  await expect(serviceLinks).toHaveText(["Airport transfers", "City-to-City transfers", "Hourly rates", "Day trips"]);
+  await expect(serviceLinks.nth(0)).toHaveAttribute("href", "/airport-transfer");
+  await expect(serviceLinks.nth(1)).toHaveAttribute("href", "/a-to-b-transfer");
+  await expect(serviceLinks.nth(2)).toHaveAttribute("href", "/hourly-driver");
+  await expect(serviceLinks.nth(3)).toHaveAttribute("href", "/trips");
+
+  // Expand For Business -> collapses Our services and shows 3 subtabs in exact order
+  await businessBtn.click();
+  await expect(businessBtn).toHaveAttribute("aria-expanded", "true");
+  await expect(servicesBtn).toHaveAttribute("aria-expanded", "false");
+  const businessLinks = drawer.locator("#mobile-nav-for-business a");
+  await expect(businessLinks).toHaveText(["Partners", "Travel agents", "Become a driver"]);
+  await expect(businessLinks.nth(0)).toHaveAttribute("href", "/partners");
+  await expect(businessLinks.nth(1)).toHaveAttribute("href", "/agencies");
+  await expect(businessLinks.nth(2)).toHaveAttribute("href", "/drivers");
+
+  // Closing and reopening resets expanded section state
+  await drawer.getByRole("button", { name: /close navigation menu/i }).click();
+  await expect(drawer).toBeHidden();
+  await open.click();
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole("button", { name: "Our services", exact: true })).toHaveAttribute("aria-expanded", "false");
+  await expect(drawer.getByRole("button", { name: "For Business", exact: true })).toHaveAttribute("aria-expanded", "false");
 });
 
 test("the language button is in the full menu and the Menu button opens the side menu", async ({ page }) => {
