@@ -76,7 +76,10 @@ test('a free-text /trip gets a check-first summary; only the tap builds, sends a
   assert.equal(m.calls, 1, 'the AI reads the text');
   assert.equal((await trips()).length, before, 'nothing is built before the tap');
   const s = summary();
-  assert.match(s.body.text, /ทริปใหม่ \(ร่าง\) ตรวจก่อนสร้าง[\s\S]*รับ 08:00 · 6 ชม\.[\s\S]*2 ผู้ใหญ่ · 🚗 SUV\n[\s\S]*📍 รับ: Hilton Sukhumvit, 1 Main Rd, Thailand \(Google Maps\)[\s\S]*🏁 ส่ง: ❔ ที่เดียวกับจุดรับ[\s\S]*เส้นทาง \(ใกล้ที่สุดก่อน\)[\s\S]*THB 3,500 \(ราคาที่พิมพ์\)[\s\S]*✅ ข้อมูลครบ/);
+  assert.match(
+    s.body.text,
+    /^❗️<b>New trip requested<\/b>\n\nDate: Saturday, 12\/12\/2026\nTime: 08:00\nNo\. of passenger: 2 adults\nOrigin: Hilton Sukhumvit\n📍Attraction list\n1\) .+\n2\) .+\nDestination: Hilton Sukhumvit\nPrice: THB 3,500$/,
+  );
   assert.ok(button(s), 'the สร้างทริป button is shown when nothing is missing');
   await tap(s, deps(m));
   const all = await trips();
@@ -124,14 +127,14 @@ test("the owner's example without commas is read by the AI and summarised", asyn
   await tb.handleTripBuilder(message('/add_trip 4 people, pickup graceland resort patong, grand palace, wat pho, pickup 9:00 am, 20/12/2026, trip 8 hours'), anna, deps(m, undefined, async () => 2800));
   const s = summary();
   assert.match(m.prompts[0], /4 people, pickup graceland resort patong/);
-  assert.match(s.body.text, /รับ 09:00 · 8 ชม\.[\s\S]*4 ผู้ใหญ่ · 🚗 SUV \(อัตโนมัติตามจำนวนคน\)[\s\S]*Graceland Resort Patong[\s\S]*ประมาณ THB 2,800 ตามเรทรายชั่วโมง \(8 ชม\.\)/);
+  assert.match(s.body.text, /^❗️<b>New trip requested<\/b>\n\nDate: Sunday, 20\/12\/2026\nTime: 09:00\nNo\. of passenger: 4 adults\nOrigin: Graceland Resort Patong\n📍Attraction list\n1\) .+\n2\) .+\nDestination: Graceland Resort Patong\nPrice: THB 2,800$/);
   assert.ok(button(s));
 });
 
 test('no price typed: the hourly rate is shown and charged; two unclear prices are asked about until one is given', async () => {
   const rates = [];
   await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, pickup Hilton Sukhumvit 08:00, Grand Palace, Wat Pho, SUV, 6 hours'), anna, deps(model(), undefined, async (city, hours, vehicle) => { rates.push([city, hours, vehicle]); return 4200; }));
-  assert.match(summary().body.text, /ประมาณ THB 4,200 ตามเรทรายชั่วโมง \(6 ชม\.\)/);
+  assert.match(summary().body.text, /Price: THB 4,200$/);
   await tap(summary(), deps(model(), undefined, async (city, hours, vehicle) => { rates.push([city, hours, vehicle]); return 4200; }));
   const t = (await trips()).at(-1);
   assert.deepEqual([t.status, t.transport_price], ['sent', 4200]);
@@ -144,7 +147,7 @@ test('no price typed: the hourly rate is shown and charged; two unclear prices a
   assert.equal(button(s), undefined, 'no สร้างทริป button while the price is unclear');
   await tb.handleTripBuilder(replyTo(s, 'price THB 3,000'), anna, deps(model()));
   s = summary();
-  assert.match(s.body.text, /THB 3,000 \(ราคาที่พิมพ์\)/);
+  assert.match(s.body.text, /Price: THB 3,000$/);
   assert.ok(button(s), 'the newest price wins');
   assert.equal((await trips()).length, before);
 });
@@ -152,7 +155,7 @@ test('no price typed: the hourly rate is shown and charged; two unclear prices a
 test('no price and no hourly rate for the area: the price is asked for before anything is built', async () => {
   await tb.handleTripBuilder(message('/add_trip 12 Dec, Hilton Sukhumvit 08:00, Grand Palace, Wat Pho, 2 people'), anna, deps(model()));
   const s = summary();
-  assert.match(s.body.text, /ยังขาด:.*ราคา/);
+  assert.match(s.body.text, /Missing:<\/b>.*ราคา/);
   assert.equal(button(s), undefined);
 });
 
@@ -193,7 +196,7 @@ test('no Google Maps key: the pickup is kept as typed, places come only from Att
     const before = (await trips()).length, located0 = located.length;
     await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, Hilton Sukhumvit 08:00, Grand Palace, Wat Pho, Chatuchak Market, THB 3,000'), anna, noGoogle);
     let s = summary();
-    assert.match(s.body.text, /📍 รับ: Hilton Sukhumvit \(ตามที่พิมพ์ ยังไม่มีพิกัด\)/);
+    assert.match(s.body.text, /Origin: Hilton Sukhumvit \(no map coordinates yet\)/);
     assert.doesNotMatch(s.body.text, /ไม่พบจุดรับ/);
     assert.match(s.body.text, /“Chatuchak Market” ไม่มีในรายการสถานที่/);
     assert.match(s.body.text, /Wat Pho/, 'a place typed without its id is matched by name in Attractions');
@@ -218,7 +221,7 @@ test('missing date, people, pickup time or pickup are asked; a reply fills them 
   const m = model(empty, plan());
   await tb.handleTripBuilder(message('/add_trip Grand Palace, Wat Pho, THB 3,000'), anna, deps(m));
   let s = summary();
-  assert.match(s.body.text, /ยังขาด:.*วันที่.*จำนวนคน.*เวลารับ.*จุดรับ/);
+  assert.match(s.body.text, /Missing:<\/b>.*วันที่.*จำนวนคน.*เวลารับ.*จุดรับ/);
   assert.equal(button(s), undefined);
   await tb.handleTripBuilder(replyTo(s, '12 Dec, 2 people, pickup Hilton Sukhumvit 08:00'), anna, deps(m));
   s = summary();
@@ -227,12 +230,16 @@ test('missing date, people, pickup time or pickup are asked; a reply fills them 
 });
 
 test("the car follows the owner's rule: 3–4 people SUV, 5–10 van; a named car too small or more than 10 people is asked", async () => {
-  const at = async (people, text) => { await tb.handleTripBuilder(message(`/add_trip 12 Dec, ${people} people, Hilton Sukhumvit 08:00, Grand Palace, THB 3,000${text}`), anna, deps(model(plan({ adults: people })))); return summary().body.text; };
-  assert.match(await at(3, ''), /🚗 SUV \(อัตโนมัติตามจำนวนคน\)/);
-  assert.match(await at(6, ''), /🚗 Minivan \(อัตโนมัติตามจำนวนคน\)/);
-  assert.match(await at(2, ', van'), /🚗 Minivan\n/);
-  assert.match(await at(6, ', sedan'), /Economy sedan นั่งได้ 2 คน ไม่พอสำหรับ 6 คน/);
-  assert.match(await at(11, ''), /11 คนเกินรถตู้ \(นั่งได้ 10 คน\)/);
+  const at = async (people, text) => {
+    await tb.handleTripBuilder(message(`/add_trip 12 Dec, ${people} people, Hilton Sukhumvit 08:00, Grand Palace, THB 3,000${text}`), anna, deps(model(plan({ adults: people }))));
+    const row = await d1.prepare('SELECT state_json FROM telegram_trip_drafts ORDER BY rowid DESC LIMIT 1').first();
+    return { text: summary().body.text, state: JSON.parse(row.state_json) };
+  };
+  assert.deepEqual((await at(3, '')).state.car, { ok: true, vehicle: 'comfort_suv', named: false });
+  assert.deepEqual((await at(6, '')).state.car, { ok: true, vehicle: 'premium_minivan', named: false });
+  assert.deepEqual((await at(2, ', van')).state.car, { ok: true, vehicle: 'premium_minivan', named: true });
+  assert.match((await at(6, ', sedan')).text, /Economy sedan นั่งได้ 2 คน ไม่พอสำหรับ 6 คน/);
+  assert.match((await at(11, '')).text, /11 คนเกินรถตู้ \(นั่งได้ 10 คน\)/);
   assert.equal(button(summary()), undefined);
 });
 
@@ -244,14 +251,14 @@ test('nearest place first from the pickup; a place that would be closed by then 
   const nearLocate = async (text) => ({ lat: 13.70, lng: 100.50, name: text, address: '' });
   const d = { ...deps(model(plan({ hours: 8, stops: typedOrder }))), locate: nearLocate };
   await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, Hilton Sukhumvit 08:00, Far Market, Near Temple, THB 3,000'), anna, d);
-  assert.match(summary().body.text, /1\. [\d:–]+ Near Temple\n2\. [\d:–]+ Far Market/, 'nearest first, whatever order was typed');
+  assert.match(summary().body.text, /1\) Near Temple\n2\) Far Market/, 'nearest first, whatever order was typed');
 
   const withEarly = { ...deps(model(plan({ hours: 8, stops: [...typedOrder, { placeId: 'nf-early', name: 'Early Museum' }] }))), locate: nearLocate };
   await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, Hilton Sukhumvit 08:00, Far Market, Near Temple, Early Museum, THB 3,000'), anna, withEarly);
   const text = summary().body.text;
-  const order = [...text.matchAll(/^\d\. [\d:–]+ (.+)$/gm)].map((x) => x[1]);
+  const order = [...text.matchAll(/^\d+\) (.+)$/gm)].map((x) => x[1]);
   assert.ok(order.indexOf('Early Museum') < 2, `Early Museum is moved before it closes (${order.join(', ')})`);
-  assert.match(text, /↪️ ย้าย Early Museum เพราะถ้าไปตามระยะทางจะถึงหลังปิด/);
+  assert.match(text, /↪️ Moved Early Museum \(would arrive after closing\)/);
 });
 
 test('a drop-off other than the pickup is looked up on Google Maps and becomes the end of the trip', async () => {
@@ -260,7 +267,7 @@ test('a drop-off other than the pickup is looked up on Google Maps and becomes t
   await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, pickup Hilton Sukhumvit 08:00, Grand Palace, drop off Suvarnabhumi Airport, THB 3,000'), anna, deps(m));
   const s = summary();
   assert.deepEqual(located, ['Hilton Sukhumvit', 'Suvarnabhumi Airport']);
-  assert.match(s.body.text, /🏁 ส่ง: Suvarnabhumi Airport, 1 Main Rd, Thailand \(Google Maps\)/);
+  assert.match(s.body.text, /Origin: Hilton Sukhumvit[\s\S]*Destination: Suvarnabhumi Airport\n/);
   await tap(s, deps(m));
   const t = (await trips()).at(-1);
   assert.deepEqual([t.end_text, t.end_lat], ['Suvarnabhumi Airport', 13.74]);
@@ -441,7 +448,7 @@ test('paste a chat: /trip as a reply to the customer chat reads the chat; the pr
   await tb.handleTripBuilder(message('/add_trip THB 3,500', { reply_to_message: chat }), anna, deps(m));
   assert.equal(m.calls, 1);
   assert.match(m.prompts[0], /pick us up at Hilton Sukhumvit 08:00[\s\S]*Staff note: THB 3,500/, 'the AI reads the customer chat');
-  assert.match(summary().body.text, /THB 3,500 \(ราคาที่พิมพ์\)/);
+  assert.match(summary().body.text, /Price: THB 3,500$/);
   await tap(summary(), deps(m));
   const all = await trips();
   assert.equal(all.length, before + 1);
@@ -451,7 +458,7 @@ test('paste a chat: /trip as a reply to the customer chat reads the chat; the pr
 
   // No price on the staff line: the hourly rate, never the price the customer mentioned.
   await tb.handleTripBuilder(message('/add_trip', { reply_to_message: chat }), anna, deps(model(), undefined, async () => 4200));
-  assert.match(summary().body.text, /ประมาณ THB 4,200/);
+  assert.match(summary().body.text, /Price: THB 4,200$/);
 
   // Replying to one of the bot's own messages is not a customer chat: plain /trip still shows the guide.
   const botMessage = message('ยังไม่ได้สร้างทริป', { from: { id: 7, first_name: 'Waydidi Bot', is_bot: true } });
@@ -516,7 +523,7 @@ test('TRIP_MULTIDAY=1: places that need more than a day become several days; the
   const phuket = { ...deps(freeForm), locate: async (text) => ({ lat: 7.8, lng: 98.3, name: text, address: '' }) };
   globalThis.__tbEnv.TRIP_MULTIDAY = '1';
   await tb.handleTripBuilder(message('/add_trip Big Buddha, Phuket Old Town, Wat Chalong, Bangla Road, Promthep Cape, Patong Beach, Kata Beach 29 Nov 2026, 2 people, Kata Hotel 08:00, THB 9,000'), anna, phuket);
-  assert.match(summary().body.text, /สถานที่ \(ระบบแบ่งวันตอนสร้าง\)/);
+  assert.match(summary().body.text, /🗓 Multi-day trip \(multiple days — split automatically when created\)/);
   await tap(summary(), phuket);
   const lead = await d1.prepare('SELECT * FROM smart_trips WHERE day_number=1 AND group_id=id ORDER BY created_at DESC LIMIT 1').first();
   const days = (await d1.prepare('SELECT * FROM smart_trips WHERE group_id=? ORDER BY day_number').bind(lead.id).all()).results;
@@ -616,9 +623,10 @@ test('existing Attractions missing map coords/hours are auto-enriched via Google
     'all three missing-coord attractions are queried with Phuket inferred from pickup',
   );
   assert.doesNotMatch(s.body.text, /no map location, so drive time is not counted/, 'drive time is now counted for all 3 stops');
-  assert.doesNotMatch(s.body.text, /1\. 09:00–/, 'first stop starts after drive time from Patong pickup');
+  const draftState = JSON.parse((await d1.prepare('SELECT state_json FROM telegram_trip_drafts ORDER BY rowid DESC LIMIT 1').first()).state_json);
+  assert.notEqual(draftState.times[0]?.arrival, '09:00', 'first stop starts after drive time from Patong pickup');
   assert.match(s.body.text, /Big Buddha 📍/);
-  assert.match(s.body.text, /📍 เติมพิกัด\/ข้อมูลที่ขาดจาก Google Maps อัตโนมัติ \(จะอัปเดตลงรายการสถานที่ตอนสร้างทริป\)/);
+  assert.match(s.body.text, /📍 Missing coordinates\/details auto-filled from Google Maps \(will update Attractions when created\)/);
   assert.ok(button(s), 'ready to build');
 
   // Check-first contract: NOTHING persisted to DB before tapping สร้างทริป!
@@ -629,7 +637,7 @@ test('existing Attractions missing map coords/hours are auto-enriched via Google
   await tb.handleTripBuilder(replyTo(s, 'THB 3,500'), anna, phuketDeps(m));
   s = summary();
   assert.equal(lookups.length, 3, 'cached enrichment avoids duplicate Google Places calls on correction reply');
-  assert.match(s.body.text, /THB 3,500 \(ราคาที่พิมพ์\)/);
+  assert.match(s.body.text, /Price: THB 3,500/);
 
   // Tap สร้างทริป -> persists ONLY missing fields to attractions without clobbering staff values.
   await tap(s, phuketDeps(m));
@@ -655,7 +663,7 @@ test('existing Attraction that already has coords, opening hours, and area skips
   const d = deps(model(), async (q) => { lookups.push(q); return { lat: 1, lng: 1, hours: null }; });
   await tb.handleTripBuilder(message('/add_trip 12 Dec, 2 people, Hilton Sukhumvit 08:00, Grand Palace, Wat Pho, THB 3,000'), anna, d);
   assert.deepEqual(lookups, [], 'no Google Places calls for complete existing attractions');
-  assert.doesNotMatch(summary().body.text, /📍 เติมพิกัด/);
+  assert.doesNotMatch(summary().body.text, /📍 Missing coordinates\/details auto-filled/);
 });
 
 test('ambiguous stop name ("Big Buddha") in multiple cities picks the Phuket Attraction when pickup is in Patong, Phuket', async () => {
@@ -702,7 +710,7 @@ test('missing-coord existing Attraction degrades gracefully when Google Maps key
   let s = summary();
   assert.ok(s, 'still builds summary cleanly without crashing');
   assert.match(s.body.text, /Hidden Viewpoint: no map location, so drive time is not counted\./);
-  assert.doesNotMatch(s.body.text, /📍 เติมพิกัด/);
+  assert.doesNotMatch(s.body.text, /📍 Missing coordinates\/details auto-filled/);
   assert.ok(button(s), 'existing attraction still allowed to build with warning');
 
   // Case 2: GOOGLE_MAPS_SERVER_KEY is absent
