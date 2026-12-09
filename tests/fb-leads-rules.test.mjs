@@ -74,10 +74,10 @@ test('adverts, promotions and long-stay searches are screened out; seekers and t
 });
 
 test('daily limit, Thailand day start, buttons', () => {
-  assert.equal(r.dailyLimit(undefined), 50);
-  assert.equal(r.dailyLimit('0'), 50);
+  assert.equal(r.dailyLimit(undefined), 80);
+  assert.equal(r.dailyLimit('0'), 80);
   assert.equal(r.dailyLimit('120'), 120);
-  assert.equal(r.dailyLimit('2.5'), 50);
+  assert.equal(r.dailyLimit('2.5'), 80);
   assert.equal(r.thaiDayStart(new Date('2026-11-06T16:59:00Z')), '2026-11-05T17:00:00.000Z');
   assert.equal(r.thaiDayStart(new Date('2026-11-06T17:00:00Z')), '2026-11-06T17:00:00.000Z');
   assert.deepEqual(r.parseLeadCallback('fl_posted:0123456789abcdef'), { action: 'posted', id: '0123456789abcdef' });
@@ -177,9 +177,10 @@ test('reply queue: off unless both switches are on; cap and gap fall back to saf
   assert.equal(r.replyQueueEnabled(on), false, 'leads on alone does not turn the reply queue on');
   assert.equal(r.replyQueueEnabled({ FB_LEADS_REPLY_QUEUE_ENABLED: 'true' }), false, 'needs Facebook leads on too');
   assert.equal(r.replyQueueEnabled({ ...on, FB_LEADS_REPLY_QUEUE_ENABLED: 'true' }), true);
-  assert.equal(r.replyDailyCap(undefined), 30);
+  assert.equal(r.replyDailyCap(undefined), 60);
   assert.equal(r.replyDailyCap('10'), 10);
-  for (const bad of ['0', '101', '2.5', 'many', '']) assert.equal(r.replyDailyCap(bad), 30, bad);
+  assert.equal(r.replyDailyCap('100'), 100);
+  for (const bad of ['0', '101', '2.5', 'many', '']) assert.equal(r.replyDailyCap(bad), 60, bad);
   assert.equal(r.replyGapMin(undefined), 3);
   assert.equal(r.replyGapMin('5'), 5);
   for (const bad of ['0', '61', '1.5', 'x']) assert.equal(r.replyGapMin(bad), 3, bad);

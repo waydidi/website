@@ -399,3 +399,128 @@ test("unavailablePage: Facebook's 'content isn't available' page is recognised (
   // A comment quoting the words is long text inside a post, not Facebook's page.
   expect(await check(`<div role="article"><span>Someone wrote that this content isn't available at the moment for them, but it works for me if you scroll down and refresh the page twice</span></div>`)).toBe(false);
 });
+
+const REPLY_SCRIPT = path.join(process.cwd(), "extensions", "fb-leads", "reply.js");
+
+async function loadReplyTab(page: Page, html: string, opts: {
+  lead: { id: string; comment: string; groupName?: string; auto: boolean };
+  names?: string[];
+}) {
+  await page.setContent(`<!doctype html><html><body>${html}</body></html>`);
+  await page.evaluate(({ lead, names }) => {
+    const w = window as unknown as {
+      __sent: Array<{ type: string; action?: string }>;
+      __copied: string[];
+      __likeClicks: number;
+      chrome: unknown;
+    };
+    w.__sent = [];
+    w.__copied = [];
+    w.__likeClicks = 0;
+    document.getElementById("likeBtn")?.addEventListener("pointerdown", () => { w.__likeClicks++; });
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: (t: string) => { w.__copied.push(t); return Promise.resolve(); } },
+    });
+    w.chrome = {
+      runtime: {
+        sendMessage: (m: { type: string; action?: string }) => {
+          w.__sent.push(m);
+          if (m.type === "reply-draft") return Promise.resolve({ lead });
+          if (m.type === "reply-ready") return Promise.resolve({ ok: true });
+          if (m.type === "reply-status") return Promise.resolve({ ok: true, status: "sent", approved: false });
+          return Promise.resolve({ ok: true });
+        },
+      },
+      storage: {
+        local: {
+          get: (defs: Record<string, unknown>) => Promise.resolve(Object.assign({}, defs, { names })),
+          set: () => Promise.resolve(),
+        },
+      },
+    };
+  }, { lead: opts.lead, names: opts.names ?? ["Waydidi Travel"] });
+  await page.addScriptTag({ path: REPLIER });
+  await page.addScriptTag({ path: REPLY_SCRIPT });
+}
+
+test("reply.js: duplicate comment already on post calls reply-done posted immediately without liking or typing", async ({ page }) => {
+  await loadReplyTab(page, `<div role="article" aria-label="Post">
+    <div dir="auto">Need a driver from BKK to Pattaya</div>
+    <div role="button" aria-label="Like" aria-pressed="false" id="likeBtn"><span data-ad-rendering-role="like_button">Like</span></div>
+    <div class="comments">${comment("Waydidi Travel", "Hi! We can help with a private van.")}</div>
+    <form><div contenteditable="true" role="textbox" aria-label="Write a comment" style="min-height:20px" id="box"></div></form>
+  </div>`, {
+    lead: { id: "1111111111111111", comment: "Hi! Private transfer available.", groupName: "Phuket Travel", auto: true },
+  });
+  await expect.poll(async () => {
+    return page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; action?: string }> }).__sent.filter((m) => m.type === "reply-done"));
+  }, { timeout: 2000 }).toEqual([{ type: "reply-done", action: "posted" }]);
+  const state = await page.evaluate(() => ({
+    likeClicks: (window as unknown as { __likeClicks: number }).__likeClicks,
+    boxText: document.getElementById("box")!.textContent,
+    sentTypes: (window as unknown as { __sent: Array<{ type: string }> }).__sent.map((m) => m.type),
+  }));
+  expect(state.likeClicks).toBe(0);
+  expect(state.boxText).toBe("");
+  expect(state.sentTypes).not.toContain("reply-ready");
+});
+
+test("reply.js: already-liked post in direct mode skips 5-12s wait, shows groupName, skips Telegram polling, and supports Alt+P/S/C", async ({ page }) => {
+  const start = Date.now();
+  await loadReplyTab(page, `<div role="article" aria-label="Post">
+    <div dir="auto">Looking for a taxi from Krabi airport to Ao Nang</div>
+    <div role="button" aria-label="Like" aria-pressed="true" id="likeBtn"><span data-ad-rendering-role="like_button">Like</span></div>
+    <form><div contenteditable="true" role="textbox" aria-label="Write a comment" style="min-height:20px" id="box"></div></form>
+  </div>`, {
+    lead: { id: "2222222222222222", comment: "Hi! Private sedan takes about 40 minutes.", groupName: "Krabi Travel", auto: false },
+  });
+  await expect.poll(() => page.evaluate(() => document.getElementById("box")!.textContent?.trim()), { timeout: 3000 }).toContain("Private sedan");
+  expect(Date.now() - start).toBeLessThan(3500);
+  const barInfo = await page.evaluate(() => {
+    const root = document.getElementById("waydidi-reply-bar")!.shadowRoot!;
+    return {
+      grp: root.querySelector(".grp")?.textContent ?? "",
+      msg: root.querySelector(".msg")?.textContent ?? "",
+      sentTypes: (window as unknown as { __sent: Array<{ type: string }> }).__sent.map((m) => m.type),
+    };
+  });
+  expect(barInfo.grp).toBe("Krabi Travel");
+  expect(barInfo.msg).toContain("press Post on Facebook yourself");
+  expect(barInfo.sentTypes).not.toContain("reply-ready");
+
+  // Alt+C copies the draft; Alt+S skips; subsequent Alt+P is ignored once finished.
+  await page.keyboard.press("Alt+c");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)).toEqual(["Hi! Private sedan takes about 40 minutes."]);
+  await page.keyboard.press("Alt+s");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; action?: string }> }).__sent.filter((m) => m.type === "reply-done"))).toEqual([{ type: "reply-done", action: "skipped" }]);
+  await page.keyboard.press("Alt+p");
+  await page.waitForTimeout(150);
+  expect(await page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; action?: string }> }).__sent.filter((m) => m.type === "reply-done"))).toEqual([{ type: "reply-done", action: "skipped" }]);
+});
+
+test("reply.js: MutationObserver catches delayed comment box and newly posted comment quickly", async ({ page }) => {
+  await loadReplyTab(page, `<div role="article" aria-label="Post" id="post">
+    <div dir="auto">Best route from Phuket to Khao Lak?</div>
+    <div role="button" aria-label="Like" aria-pressed="true"><span data-ad-rendering-role="like_button">Like</span></div>
+    <div class="comments" id="comments"></div>
+    <div id="composerSlot"></div>
+  </div>`, {
+    lead: { id: "3333333333333333", comment: "About 90 minutes north along Route 4.", groupName: "Khao Lak", auto: false },
+  });
+  // Insert comment box 120ms after load (well before 1500ms fallback interval).
+  await page.waitForTimeout(120);
+  await page.evaluate(() => {
+    document.getElementById("composerSlot")!.innerHTML = '<form><div contenteditable="true" role="textbox" aria-label="Write a comment" style="min-height:20px" id="box"></div></form>';
+  });
+  await expect.poll(() => page.evaluate(() => document.getElementById("box")?.textContent?.trim() ?? ""), { timeout: 2500 }).toContain("Route 4");
+
+  // Simulate user posting the comment -> MutationObserver should mark posted quickly (<800ms).
+  const t0 = Date.now();
+  await page.evaluate(() => {
+    document.getElementById("box")!.textContent = "";
+    document.getElementById("comments")!.innerHTML = '<div role="article" aria-label="Comment by Waydidi Travel just now"><a href="/u/1">Waydidi Travel</a><div dir="auto">About 90 minutes north along Route 4.</div></div>';
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; action?: string }> }).__sent.filter((m) => m.type === "reply-done")), { timeout: 1000 }).toEqual([{ type: "reply-done", action: "posted" }]);
+  expect(Date.now() - t0).toBeLessThan(1000);
+});

@@ -359,7 +359,7 @@ test('reply queue by group: groups lists the groups with comments ready; next wi
   for (const [g, name, i] of leads) await fl.queueLeads([{ groupKey: g, postKey: String(1000000 + i), url: post(i).url.replace('thaitravel', g), text: post(i).text, groupName: name }], new Date(now.getTime() + i * 1000), { sort: null });
   await fl.processLeads({ draft: draftOf(), send: sender().send, now: () => now, batch: 3 });
   const listed = await (await replyCall({ action: 'groups' })).json();
-  assert.deepEqual(listed, { groups: [{ key: 'khaolak', name: 'Khao Lak Community', waiting: 2, keys: ['khaolak'] }, { key: 'katathani', name: 'Katathani Phuket Resort', waiting: 1, keys: ['katathani'] }] });
+  assert.deepEqual(listed, { groups: [{ key: 'khaolak', name: 'Khao Lak Community', waiting: 2, keys: ['khaolak'] }, { key: 'katathani', name: 'Katathani Phuket Resort', waiting: 1, keys: ['katathani'] }], postedToday: 0, dailyCap: 60 });
   const kata = await fl.replyQueue({ action: 'next', groups: ['katathani'] }, now);
   assert.equal(kata.lead.id, (await lead(3)).id);
   assert.equal(kata.lead.groupName, 'Katathani Phuket Resort');
@@ -647,4 +647,73 @@ test('needs_hand: only for a lead open in a tab', async () => {
   assert.deepEqual(await fl.replyQueue({ action: 'needs_hand', id, reason: 'qr' }, now), { error: 'already_marked' }, 'not opened in any tab');
   assert.equal(sends().length, 0);
   assert.equal((await replyCall({ action: 'needs_hand', id, reason: 'other' })).status, 400, 'unknown reason refused');
+});
+
+test('replyQueue exposes server-accurate postedToday and dailyCap across groups and all next outcomes (default 60)', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  env.FB_LEADS_REPLY_GAP_MIN = '3';
+  await sentLeads(2);
+  const g0 = await fl.replyQueue({ action: 'groups' }, now);
+  assert.equal(g0.postedToday, 0);
+  assert.equal(g0.dailyCap, 60);
+
+  const first = await fl.replyQueue({ action: 'next' }, now);
+  assert.ok(first.lead);
+  assert.equal(first.postedToday, 0);
+  assert.equal(first.dailyCap, 60);
+
+  await fl.replyQueue({ action: 'posted', id: first.lead.id }, now);
+  const g1 = await fl.replyQueue({ action: 'groups' }, at(1));
+  assert.equal(g1.postedToday, 1);
+  assert.equal(g1.dailyCap, 60);
+
+  const gap = await fl.replyQueue({ action: 'next' }, at(1));
+  assert.equal(gap.wait, 'gap');
+  assert.equal(gap.postedToday, 1);
+  assert.equal(gap.dailyCap, 60);
+
+  const second = await fl.replyQueue({ action: 'next' }, at(4));
+  assert.ok(second.lead);
+  assert.equal(second.postedToday, 1);
+  assert.equal(second.dailyCap, 60);
+
+  const empty = await fl.replyQueue({ action: 'next' }, at(4));
+  assert.equal(empty.wait, 'empty');
+  assert.equal(empty.postedToday, 1);
+  assert.equal(empty.dailyCap, 60);
+
+  env.FB_LEADS_REPLY_DAILY_CAP = '1';
+  await db.prepare('UPDATE fb_leads SET reply_claimed_at=NULL').run();
+  const lim = await fl.replyQueue({ action: 'next' }, at(10));
+  assert.equal(lim.wait, 'limit');
+  assert.equal(lim.postedToday, 1);
+  assert.equal(lim.dailyCap, 1);
+});
+
+test('queueLeads batches existing-ID lookup (keeps failed retries and skips existing/in-batch dupes) and processLeads defaults to batch 3', async () => {
+  const sortCalls = [];
+  const sorter = async (text) => { sortCalls.push(text); return { routed: { replyType: 'sales' }, skipReason: '' }; };
+  // Seed one queued lead and one failed lead.
+  await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '2000001', url: post(1).url.replace('1000001', '2000001'), text: 'Need a taxi from BKK airport to Hua Hin', groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '2000002', url: post(2).url.replace('1000002', '2000002'), text: 'Looking for a van from DMK to Pattaya', groupName: 'Thai Travel' },
+  ], now, { sort: null });
+  await db.prepare("UPDATE fb_leads SET status='failed', attempts=3 WHERE post_key='2000002'").run();
+
+  // Send a batch with: existing queued (2000001), existing failed (2000002 -> should retry), 2 new posts (2000003, 2000004), and an in-batch duplicate of 2000003.
+  const res = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '2000001', url: post(1).url.replace('1000001', '2000001'), text: 'Need a taxi from BKK airport to Hua Hin', groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '2000002', url: post(2).url.replace('1000002', '2000002'), text: 'Looking for a van from DMK to Pattaya', groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '2000003', url: post(3).url.replace('1000003', '2000003'), text: 'Private car from Phuket airport to Patong for 4 people', groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '2000003', url: post(3).url.replace('1000003', '2000003'), text: 'Private car from Phuket airport to Patong for 4 people', groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '2000004', url: post(4).url.replace('1000004', '2000004'), text: 'Driver needed from Krabi airport to Ao Nang tomorrow', groupName: 'Thai Travel' },
+  ], at(1), { sort: sorter });
+  assert.equal(res.accepted, 3, 'failed retry + 2 new posts accepted');
+  assert.equal(res.duplicates, 2, 'existing queued + in-batch dupe counted as duplicates');
+  assert.equal(sortCalls.length, 3, 'AI sorter skipped existing queued and in-batch duplicate');
+
+  // processLeads default batch is now 3 (4 queued leads exist -> drafts 3 in one run).
+  const out = await fl.processLeads({ draft: draftOf(), send: sender().send, now: () => at(2) });
+  assert.equal(out.drafted, 3);
+  assert.equal(out.sent, 3);
 });

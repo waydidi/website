@@ -21,10 +21,99 @@
 
   var replyStart = document.getElementById("replyStart"), replyStop = document.getElementById("replyStop");
   var groupsBox = document.getElementById("groups"), per = document.getElementById("per");
+  var quotaBox = document.getElementById("quota"), quotaCount = document.getElementById("quotaCount");
+  var quotaBadge = document.getElementById("quotaBadge"), quotaTrack = document.getElementById("quotaTrack"), quotaFill = document.getElementById("quotaFill");
+  var modeTelegram = document.getElementById("modeTelegram"), modeDirect = document.getElementById("modeDirect"), modeDesc = document.getElementById("modeDesc");
+  var alwaysSend = document.getElementById("alwaysSend"), countdownEl = document.getElementById("countdown");
   var Plan = window.WaydidiPlan;
+  var DEFAULT_DAILY_CAP = 60;
+  var MODE_COPY = {
+    telegram: {
+      desc: "Wait for ส่ง Comment in Telegram (15s delay)",
+      always: "Sends only after someone taps ส่ง Comment in Telegram (15 seconds later). Keep this browser open and signed in to the Facebook account that comments.",
+    },
+    direct: {
+      desc: "Review & click Post in Chrome (faster, no 15s wait)",
+      always: "Fills the drafted comment in Chrome for direct review and posting (no 15s Telegram wait). Keep this browser open and signed in to the Facebook account that comments.",
+    },
+  };
   // The group list: saved order and ticks (chrome.storage "replyGroups"), merged with the groups the website says have
   // comments waiting. Changes are saved at once; Start uses what is saved.
   var rows = [], waiting = null, waitingNote = "", running = false, plan = null;
+  var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
+  var nextAt = null, countdownTimer = null;
+
+  function normalizeMode(raw) { return raw === "direct" ? "direct" : "telegram"; }
+  function drawMode() {
+    var direct = replyMode === "direct";
+    modeTelegram.setAttribute("aria-checked", direct ? "false" : "true");
+    modeDirect.setAttribute("aria-checked", direct ? "true" : "false");
+    modeTelegram.disabled = running;
+    modeDirect.disabled = running;
+    modeDesc.textContent = MODE_COPY[replyMode].desc;
+    alwaysSend.textContent = MODE_COPY[replyMode].always;
+  }
+  function setMode(next) {
+    if (running) return;
+    var mode = normalizeMode(next);
+    if (mode === replyMode) return;
+    replyMode = mode;
+    drawMode();
+    chrome.storage.local.set({ replyMode: mode });
+  }
+  [modeTelegram, modeDirect].forEach(function (btn) {
+    btn.addEventListener("click", function () { setMode(btn.getAttribute("data-mode")); });
+    btn.addEventListener("keydown", function (e) {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      var next = btn === modeTelegram ? modeDirect : modeTelegram;
+      setMode(next.getAttribute("data-mode"));
+      next.focus();
+    });
+  });
+
+  function drawQuota(r, today) {
+    var cap = typeof r.dailyCap === "number" && r.dailyCap > 0 ? r.dailyCap
+      : typeof serverQuota.dailyCap === "number" && serverQuota.dailyCap > 0 ? serverQuota.dailyCap
+      : DEFAULT_DAILY_CAP;
+    var posted = typeof r.postedToday === "number" ? Math.max(0, r.postedToday)
+      : typeof serverQuota.postedToday === "number" ? Math.max(0, serverQuota.postedToday)
+      : r.day === today && typeof r.posted === "number" ? Math.max(0, r.posted)
+      : 0;
+    var pct = Math.min(100, Math.round((posted / cap) * 100));
+    var reached = posted >= cap;
+    quotaCount.textContent = posted + " / " + cap;
+    quotaFill.style.width = pct + "%";
+    quotaTrack.setAttribute("aria-valuemax", String(cap));
+    quotaTrack.setAttribute("aria-valuenow", String(posted));
+    quotaBadge.hidden = !reached;
+    quotaBox.className = "quota" + (reached ? " reached" : "");
+  }
+
+  function stopCountdown() {
+    if (countdownTimer !== null) { clearInterval(countdownTimer); countdownTimer = null; }
+  }
+  function formatCountdown(ms) {
+    var sec = Math.max(0, Math.ceil(ms / 1000));
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m > 0 ? "Next comment in " + m + "m " + String(s).padStart(2, "0") + "s" : "Next comment in " + s + "s";
+  }
+  function updateCountdown() {
+    if (!running || !nextAt || nextAt <= Date.now()) {
+      stopCountdown();
+      countdownEl.hidden = true;
+      countdownEl.textContent = "";
+      return;
+    }
+    countdownEl.hidden = false;
+    countdownEl.textContent = formatCountdown(nextAt - Date.now());
+  }
+  function syncCountdown(active, ts) {
+    nextAt = active && typeof ts === "number" && ts > Date.now() ? ts : null;
+    updateCountdown();
+    if (nextAt && countdownTimer === null) countdownTimer = setInterval(updateCountdown, 1000);
+  }
+  window.addEventListener("pagehide", stopCountdown);
 
   function saveGroups(then) {
     chrome.storage.local.set({ replyGroups: { groups: rows.map(function (g) { return { key: g.key, name: g.name, on: g.on, keys: g.keys }; }), per: Plan.perOf(per.value) } }, then);
@@ -62,24 +151,33 @@
     chrome.runtime.sendMessage({ type: "reply-groups" }, function (res) {
       if (chrome.runtime.lastError || !res) { waiting = []; waitingNote = "Could not load the groups. Reload the extension in chrome://extensions."; }
       else if (!res.ok) { waiting = []; waitingNote = res.message; }
-      else { waiting = res.groups; waitingNote = ""; }
+      else {
+        waiting = res.groups; waitingNote = "";
+        if (typeof res.postedToday === "number") serverQuota.postedToday = res.postedToday;
+        if (typeof res.dailyCap === "number") serverQuota.dailyCap = res.dailyCap;
+      }
       chrome.storage.local.get({ replyGroups: {} }, function (s) {
         rows = Plan.mergeGroups((s.replyGroups || {}).groups, waiting);
         drawGroups();
+        renderReply();
       });
     });
   }
   per.addEventListener("change", function () { per.value = Plan.perOf(per.value); saveGroups(); });
 
   function renderReply() {
-    chrome.storage.local.get({ replyRun: {}, replyGroups: {} }, function (s) {
+    chrome.storage.local.get({ replyRun: {}, replyGroups: {}, replyMode: "telegram" }, function (s) {
       var r = s.replyRun || {}, d = new Date(), two = function (x) { return String(x).padStart(2, "0"); };
       var today = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
       running = Boolean(r.active); plan = r.plan && r.plan.groups && r.plan.groups.length ? r.plan : null;
+      replyMode = normalizeMode(s.replyMode);
       replyStart.hidden = running; replyStop.hidden = !running;
       per.disabled = running;
       if (document.activeElement !== per) per.value = Plan.perOf((s.replyGroups || {}).per);
       document.getElementById("reply").textContent = (r.message || "") + (r.day === today && r.posted ? " Posted today through the queue: " + r.posted + "." : "");
+      drawQuota(r, today);
+      drawMode();
+      syncCountdown(running, r.nextAt);
       drawGroups();
     });
   }

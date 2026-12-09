@@ -312,3 +312,43 @@ test("collector: a reply-queue tab sends nothing (no new leads from the posts ar
 test("collector: a tab opened from Telegram's Open in Chrome (#waydidi-reply) sends nothing", async ({ page }) => {
   expect(await runCollector(page, { replyTab: false, hash: true })).not.toContain("posts");
 });
+
+test("pageSkip: unliked button with 'change reaction' / Thai label is NOT marked already_engaged; aria-pressed decides when present", async ({ page }) => {
+  await openReal(page, [
+    unitWith("9600001", msg("Need a private taxi from Phuket airport to Kata Beach for 2 people") + `<div><div role="button" aria-label="Like, press and hold to change reaction"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600002", msg("Looking for a van from Bangkok to Pattaya this weekend") + `<div><div role="button" aria-label="ถูกใจ กดค้างไว้เพื่อเปลี่ยนความรู้สึก"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600003", msg("Any driver recommendations from Krabi airport to Ao Nang?") + `<div><div role="button" aria-pressed="false" aria-label="Remove Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600004", msg("Private car from Suvarnabhumi to Hua Hin next Tuesday") + `<div><div role="button" aria-pressed="true" aria-label="Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600005", msg("Transfer from Don Mueang to Koh Chang pier please") + `<div><div role="button" aria-label="เลิกถูกใจ"><div data-ad-rendering-role="like_button"></div></div></div>`),
+  ].join(""));
+  const posts = await leadsOn(page, ["Waydidi Travel"]);
+  expect(posts.map((p) => [p.url.split("/posts/")[1], p.skip ?? ""])).toEqual([
+    ["9600001/", ""],
+    ["9600002/", ""],
+    ["9600003/", ""],
+    ["9600004/", "already_engaged"],
+    ["9600005/", "already_engaged"],
+  ]);
+});
+
+test("page-world reveal: WeakSet skips already-checked placeholder links so posts past the first 60 links still get revealed", async ({ page }) => {
+  const dummyLinks = Array.from({ length: 65 }, (_, i) => `<a class="noise" href="#noise-${i}">x</a>`).join("");
+  await openReal(page, `<div><div aria-posinset="1">${dummyLinks}</div></div>` + hiddenUnit("7400001", "Looking for a driver from Phuket airport to Khao Lak tomorrow") +
+    `<script>
+      const unit = document.querySelector('[data-id="7400001"]');
+      const a = unit.querySelector('a.hid');
+      a.__reactFiber$test = { memoizedProps: {}, stateNode: a, return: { memoizedProps: { story: { url: "https://www.facebook.com/groups/111/posts/7400001/" } }, stateNode: unit, return: null } };
+    </script>`);
+  await page.addScriptTag({ path: PAGE_WORLD });
+  // First pass consumes the first 60 noise links; second pass skips them via WeakSet and reveals post 7400001.
+  const firstHref = await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent("waydidi:reveal"));
+    return document.querySelector('[data-id="7400001"] a.hid')!.getAttribute("data-waydidi-href");
+  });
+  expect(firstHref).toBeNull();
+  const secondHref = await page.evaluate(() => {
+    document.dispatchEvent(new CustomEvent("waydidi:reveal"));
+    return document.querySelector('[data-id="7400001"] a.hid')!.getAttribute("data-waydidi-href");
+  });
+  expect(secondHref).toBe("https://www.facebook.com/groups/111/posts/7400001/");
+});

@@ -206,6 +206,15 @@
    * that is browsing). Names are only compared here; they are never sent. Comments hidden behind "View more comments"
    * cannot be seen.
    */
+  // Same rule as replier.js: aria-pressed decides when present ("true"/"false"); fallback only matches explicit
+  // "Remove Like" / "Unlike" labels, never "Like, press and hold to change reaction" ("change" / "เปลี่ยน" / "更改").
+  var LIKED_ONLY = /^(remove like|unlike)\b|เลิกถูกใจ|ยกเลิกการถูกใจ|ยกเลิกถูกใจ|取消赞|取消讚|убрать «нравится»|좋아요 취소/i;
+  function liked(button) {
+    var pressed = button.getAttribute("aria-pressed");
+    if (pressed === "true" || pressed === "false") return pressed === "true";
+    return LIKED_ONLY.test(button.getAttribute("aria-label") || "");
+  }
+
   function pageSkip(unit, names) {
     if (COMMENTS_OFF.test(unit.textContent || "")) return "commenting_disabled";
     if (isGroupAdminPost(unit)) return "group_admin";
@@ -222,7 +231,7 @@
     }
     var like = unit.querySelector('[data-ad-rendering-role="like_button"]');
     var button = like && like.closest('[role="button"]');
-    if (button && (button.getAttribute("aria-pressed") === "true" || /remove|change|unlike|ยกเลิก|เปลี่ยน|取消|更改|убрать|취소/i.test(button.getAttribute("aria-label") || ""))) return "already_engaged";
+    if (button && liked(button)) return "already_engaged";
     return "";
   }
 

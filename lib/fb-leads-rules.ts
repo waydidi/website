@@ -7,7 +7,7 @@ export const MAX_TEXT = 4000;
 export const MAX_GROUP_NAME = 120;
 /** Post text and comments are kept this long (PDPA: only what is needed); the link and status stay for the counts. */
 export const LEAD_KEEP_DAYS = 90;
-export const DEFAULT_DAILY_LIMIT = 50;
+export const DEFAULT_DAILY_LIMIT = 80;
 export const MAX_DAILY_LIMIT = 1000;
 export const MAX_ATTEMPTS = 3;
 /** A draft that has not finished in this time is treated as failed and tried again. */
@@ -209,7 +209,7 @@ export function thaiStamp(d: Date) {
 // Reply queue: the browser extension opens drafted leads one at a time, puts the comment in Facebook's comment box,
 // and a person reads it and presses Facebook's own Post button. The extension never presses Post. Off until the owner
 // sets FB_LEADS_REPLY_QUEUE_ENABLED=true (on top of FB_LEADS_ENABLED).
-export const DEFAULT_REPLY_DAILY_CAP = 30;
+export const DEFAULT_REPLY_DAILY_CAP = 60;
 export const MAX_REPLY_DAILY_CAP = 100;
 export const DEFAULT_REPLY_GAP_MIN = 3;
 /** A lead opened in a tab and not marked within this time goes back to the queue (the tab was left or the browser closed). */
@@ -219,7 +219,7 @@ export function replyQueueEnabled(vars: { FB_LEADS_ENABLED?: string; FB_LEADS_IN
   return leadsEnabled(vars) && String(vars.FB_LEADS_REPLY_QUEUE_ENABLED ?? "").trim().toLowerCase() === "true";
 }
 
-/** Comments posted through the queue per Thailand day (FB_LEADS_REPLY_DAILY_CAP, 1 to 100, default 30). */
+/** Comments posted through the queue per Thailand day (FB_LEADS_REPLY_DAILY_CAP, 1 to 100, default 60). */
 export function replyDailyCap(raw: string | undefined) {
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 && n <= MAX_REPLY_DAILY_CAP ? n : DEFAULT_REPLY_DAILY_CAP;
