@@ -687,6 +687,43 @@ test("findFollowupReplies: strict zero-PII — author names in aria-label and pr
   }
 });
 
+test("findFollowupReplies: Comet link-wrapped and heading author nodes never leak PII and still self-exclude Waydidi replies", async ({ page }) => {
+  await load(page, `
+    <div role="article" aria-label="Post">
+      <div data-ad-rendering-role="story_message"><div dir="auto">Private van from BKK to Hua Hin for 6 people?</div></div>
+      <ul class="comments">
+        <li>
+          <div role="article" aria-label="Comment 30 minutes ago">
+            <div dir="auto"><a href="https://www.facebook.com/waydidi">Waydidi Travel</a></div>
+            <div dir="auto">Hi! We run private vans from BKK airport to Hua Hin every day.</div>
+          </div>
+          <div class="nested">
+            <div role="article" aria-label="Reply by Alice SecretSurname to Waydidi Travel 5 minutes ago">
+              <div dir="auto"><a href="https://www.facebook.com/alice.secret">Alice SecretSurname</a></div>
+              <div role="heading" aria-level="3"><div dir="auto">Alice SecretSurname</div></div>
+              <div dir="auto">How much for 6 people to Hua Hin?</div>
+            </div>
+            <div role="article" aria-label="Reply 1 minute ago">
+              <div dir="auto"><a href="https://www.facebook.com/waydidi">Waydidi Travel</a></div>
+              <div dir="auto">We can quote a fixed rate including tolls and fuel.</div>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  `);
+
+  const replies = await page.evaluate(() => {
+    const h = (window as unknown as { WaydidiLeads: { findFollowupReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => string[] } }).WaydidiLeads;
+    return h.findFollowupReplies(document, { names: ["Waydidi Travel"], commentPrefix: "Hi! We run private vans from BKK airport" });
+  });
+
+  expect(replies).toEqual(["How much for 6 people to Hua Hin?"]);
+  for (const forbidden of ["Alice", "SecretSurname", "alice.secret", "fixed rate"]) {
+    expect(replies[0]).not.toContain(forbidden);
+  }
+});
+
 test("followup.js: renders Shadow DOM status bar with Stop button and stays strictly read-only", async ({ page }) => {
   const URL = "https://www.facebook.com/groups/phuket/posts/1234567890/#waydidi-followup=4444444444444444";
   const pageHtml = `<!doctype html><html><body>
