@@ -1,9 +1,9 @@
 import { env } from "cloudflare:workers";
-import { DRAFTING_TIMEOUT_MIN, LEAD_KEEP_DAYS, MAX_ATTEMPTS, REPLY_CLAIM_MIN, autoPostEnabled, dailyLimit, isLead, leadPriority, leadsEnabled, noSalesPitch, normalisedText, reliability, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, mergeReplyGroups, screenPost, thaiDayStart, thaiStamp, type IncomingPost, type LeadAction, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
+import { DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_FOLLOWUPS_PER_LEAD, REPLY_CLAIM_MIN, autoPostEnabled, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, reliability, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
 import { constantTimeEqual } from "@/lib/security";
 import { assistantFailure } from "@/lib/assistant-error-rules";
 import { esc } from "@/lib/telegram/cards";
-import { answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
+import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
 import type { Routed } from "@/lib/post-helper-rules";
@@ -19,6 +19,7 @@ const vars = () => env as unknown as Record<string, string | undefined>;
 export const fbLeadsOn = () => leadsEnabled(vars());
 export const replyQueueOn = () => replyQueueEnabled(vars());
 export const autoPostOn = () => autoPostEnabled(vars());
+export const followupMonitorOn = () => followupMonitorEnabled(vars());
 
 /** The collector token (FB_LEADS_INGEST_TOKEN) in "Authorization: Bearer <token>", compared in constant time. */
 export function collectorAuthorized(request: Request) {
@@ -46,7 +47,15 @@ export function ensureLeadTables() {
     // And the ส่ง Comment message under the lead while its comment waits in Chrome (drizzle/0124_fb_leads_send_from_telegram.sql).
     for (const col of ["reply_claimed_at TEXT", "post_approved_by TEXT", "post_approved_at TEXT", "ready_message_id INTEGER", "hand_reason TEXT"])
       await db().prepare(`ALTER TABLE fb_leads ADD COLUMN ${col}`).bind().run().catch(() => undefined);
-    for (const sql of ["CREATE INDEX IF NOT EXISTS fb_leads_queue ON fb_leads(status, priority, created_at)", "CREATE INDEX IF NOT EXISTS fb_leads_text ON fb_leads(text_hash, created_at)", "CREATE INDEX IF NOT EXISTS fb_leads_marked ON fb_leads(status, marked_at)"])
+    for (const sql of [
+      "CREATE INDEX IF NOT EXISTS fb_leads_queue ON fb_leads(status, priority, created_at)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_text ON fb_leads(text_hash, created_at)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_marked ON fb_leads(status, marked_at)",
+      // Added later (drizzle/0152_fb_leads_followups.sql): traveler replies detected under Waydidi comments (zero PII).
+      "CREATE TABLE IF NOT EXISTS fb_lead_followups (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT NOT NULL, reply_hash TEXT NOT NULL, reply_snippet TEXT NOT NULL, telegram_message_id INTEGER, created_at TEXT NOT NULL, UNIQUE(lead_id, reply_hash))",
+      "CREATE INDEX IF NOT EXISTS fb_lead_followups_lead ON fb_lead_followups(lead_id, created_at)",
+      "CREATE INDEX IF NOT EXISTS fb_lead_followups_created ON fb_lead_followups(created_at)",
+    ])
       await db().prepare(sql).bind().run();
   })().catch((e) => { ready = null; throw e; }));
 }
@@ -133,11 +142,13 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   return { accepted, duplicates: posts.length - accepted, skipped };
 }
 const CROSS_POST_DAYS = 7;
-const textHash = async (text: string) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(normalisedText(text))))].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+const sha256Hex = async (text: string, bytes = 12) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].slice(0, bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
+const textHash = (text: string) => sha256Hex(normalisedText(text), 12);
 
-type Lead = { id: string; group_name: string; post_url: string; post_text: string; routed_json?: string | null; status: string; attempts: number; reliable: number | null; comment: string | null; details_html: string | null; keyboard_json: string | null; comment_message_id: number | null; link_message_id: number | null; marked_by: string | null; marked_at: string | null; post_approved_by?: string | null; post_approved_at?: string | null; ready_message_id?: number | null };
-const COLS = "id,group_name,post_url,post_text,routed_json,status,attempts,reliable,comment,details_html,keyboard_json,comment_message_id,link_message_id,marked_by,marked_at,post_approved_by,post_approved_at,ready_message_id";
+type Lead = { id: string; group_name: string; post_url: string; post_text: string; routed_json?: string | null; status: string; attempts: number; priority?: number | null; reply_type?: string | null; skip_reason?: string | null; reliable: number | null; comment: string | null; details_html: string | null; keyboard_json: string | null; comment_message_id: number | null; link_message_id: number | null; marked_by: string | null; marked_at: string | null; post_approved_by?: string | null; post_approved_at?: string | null; ready_message_id?: number | null };
+const COLS = "id,group_name,post_url,post_text,routed_json,status,attempts,priority,reply_type,skip_reason,reliable,comment,details_html,keyboard_json,comment_message_id,link_message_id,marked_by,marked_at,post_approved_by,post_approved_at,ready_message_id";
 const getLead = (id: string) => db().prepare(`SELECT ${COLS} FROM fb_leads WHERE id=?`).bind(id).first<Lead>();
+const isLeadHot = (lead: Lead) => isHotLead({ priority: lead.priority, replyType: lead.reply_type, postText: lead.post_text, skipReason: lead.skip_reason });
 
 const STATUS_LINE = { posted: "✅ Posted", skipped: "⏭ Skipped" } as const;
 /**
@@ -151,7 +162,8 @@ function linkMessage(lead: Lead) {
   const notReady = lead.reliable === 0 ? paragraphs.find((p) => p.startsWith("⚠️ Not ready to post:"))?.split(". ")[0] ?? "⚠️ Not ready to post" : "";
   const lines = [type, ...(notReady ? [notReady] : [])];
   if (lead.marked_by && (lead.status === "posted" || lead.status === "skipped")) lines.push(`<b>${STATUS_LINE[lead.status]}</b> by ${esc(lead.marked_by)} · ${esc(thaiStamp(new Date(lead.marked_at ?? Date.now())))}`);
-  return `📌 <b>${esc(lead.group_name)}</b>\n${esc(lead.post_url)}\n\n${lines.join("\n")}`;
+  const hotPrefix = isLeadHot(lead) ? `⚡ <b>HOT LEAD</b> · ${esc(hotLeadTag(lead.post_text))}\n` : "";
+  return `${hotPrefix}📌 <b>${esc(lead.group_name)}</b>\n${esc(lead.post_url)}\n\n${lines.join("\n")}`;
 }
 /** Only two buttons, without emoji (owner's choice); once someone taps one, the buttons are removed. */
 /**
@@ -171,22 +183,24 @@ function linkKeyboard(lead: Lead): InlineKeyboard {
   return rows;
 }
 
-type Deps = { draft?: (text: string, options: DraftOptions) => Promise<Draft>; send?: (chatId: string, text: string, keyboard?: InlineKeyboard) => Promise<TelegramMessage>; now?: () => Date };
+type Deps = { draft?: (text: string, options: DraftOptions) => Promise<Draft>; send?: (chatId: string, text: string, keyboard?: InlineKeyboard, replyTo?: number, quote?: string, opts?: { silent?: boolean }) => Promise<TelegramMessage>; now?: () => Date };
 
 /**
- * Sends a drafted lead: message 1 is the comment alone, message 2 the link and checks. Each message id is saved
- * as soon as it is sent, so a retry after a Telegram error never sends the same message twice.
+ * Sends a drafted lead: message 1 is the comment alone (always silent), message 2 the link and checks (audible for
+ * hot leads, optionally muted for normal leads via FB_LEADS_SILENT_NORMAL=true). Each message id is saved as soon
+ * as it is sent, so a retry after a Telegram error never sends the same message twice.
  */
 async function deliver(id: string, deps: Deps) {
   const send = deps.send ?? sendTo, chat = telegramCommentChatId(), now = () => (deps.now ?? (() => new Date()))().toISOString();
   let lead = await getLead(id);
   if (!lead || lead.status !== "drafted") return false;
   if (!lead.comment_message_id) {
-    const m = await send(chat, esc(lead.comment ?? ""));
+    const m = await send(chat, esc(lead.comment ?? ""), undefined, undefined, undefined, { silent: true });
     await db().prepare("UPDATE fb_leads SET comment_message_id=?,updated_at=? WHERE id=? AND comment_message_id IS NULL").bind(m.message_id, now(), id).run();
   }
   lead = { ...lead, status: "sent" };
-  const m = await send(chat, linkMessage(lead), linkKeyboard(lead));
+  const silentLink = !isLeadHot(lead) && silentNormalLeads(vars());
+  const m = await send(chat, linkMessage(lead), linkKeyboard(lead), undefined, undefined, silentLink ? { silent: true } : undefined);
   await db().prepare("UPDATE fb_leads SET link_message_id=?,status='sent',updated_at=? WHERE id=? AND status='drafted'").bind(m.message_id, now(), id).run();
   return true;
 }
@@ -229,7 +243,7 @@ export async function processLeads(deps: Deps & { batch?: number } = {}) {
   await db().prepare("UPDATE fb_leads SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'queued' END,updated_at=? WHERE status='drafting' AND updated_at<?").bind(MAX_ATTEMPTS, at, stuck).run();
 
   let sent = 0, drafted = 0;
-  const { results: waiting } = await db().prepare("SELECT id FROM fb_leads WHERE status='drafted' ORDER BY created_at LIMIT 5").bind().all<{ id: string }>();
+  const { results: waiting } = await db().prepare("SELECT id FROM fb_leads WHERE status='drafted' ORDER BY priority DESC, created_at LIMIT 5").bind().all<{ id: string }>();
   for (const w of waiting) {
     try { if (await deliver(w.id, deps)) sent++; } catch (error) { console.error("fb lead delivery failed", error instanceof Error ? error.message : "unknown"); return { drafted, sent }; }
   }
@@ -293,8 +307,9 @@ type ReadyState = "waiting" | "approved" | "posted" | "skipped" | "failed" | "cl
  */
 function readyMessage(lead: Lead, state: ReadyState): { text: string; keyboard: InlineKeyboard } {
   const where = `${esc(lead.group_name)}\n${esc(lead.post_url)}`;
+  const hotPrefix = isLeadHot(lead) ? "⚡ <b>HOT LEAD</b> · " : "";
   const text = {
-    waiting: `📝 <b>วางคอมเมนต์ใน Chrome แล้ว รอส่ง</b> · ${where}\n\n${esc(lead.comment ?? "")}\n\nกด <b>ส่ง Comment</b> แล้ว Chrome จะส่งใน ${SEND_DELAY_SECONDS} วินาที`,
+    waiting: `${hotPrefix}📝 <b>วางคอมเมนต์ใน Chrome แล้ว รอส่ง</b> · ${where}\n\n${esc(lead.comment ?? "")}\n\nกด <b>ส่ง Comment</b> แล้ว Chrome จะส่งใน ${SEND_DELAY_SECONDS} วินาที`,
     approved: `⏳ <b>${esc(lead.post_approved_by ?? "")} กดส่งแล้ว</b> · Chrome จะส่งใน ${SEND_DELAY_SECONDS} วินาที · ${where}`,
     posted: `✅ <b>โพสต์บน Facebook แล้ว</b> จาก Chrome · ${where}`,
     skipped: `⏭ <b>ข้ามแล้ว</b> · ${where}`,
@@ -333,7 +348,7 @@ export async function handleLeadApprove(id: string, who: { name: string; telegra
 
 export type ReplyLead = { id: string; url: string; comment: string; groupName: string };
 export type ReplyQuota = { postedToday: number; dailyCap: number };
-export type ReplyAnswer = ({ lead: ReplyLead } & ReplyQuota) | ({ groups: ReplyGroup[] } & ReplyQuota) | ({ wait: "limit" | "empty" } & ReplyQuota) | ({ wait: "gap"; retryAt: string } & ReplyQuota) | { done: "posted" | "skipped" | "released" | "failed" | "ready" | "notified" } | { status: string; approved: boolean } | { error: "already_marked" | "not_found" | "off" };
+export type ReplyAnswer = ({ lead: ReplyLead } & ReplyQuota) | ({ groups: ReplyGroup[] } & ReplyQuota) | { leads: FollowupLead[] } | ({ wait: "limit" | "empty" } & ReplyQuota) | ({ wait: "gap"; retryAt: string } & ReplyQuota) | { done: "posted" | "skipped" | "released" | "failed" | "ready" | "notified" | "duplicate" | "capped" } | { status: string; approved: boolean } | { error: "already_marked" | "not_found" | "off" };
 const EXTENSION = { name: "Chrome extension", telegramUserId: "extension" };
 
 /**
@@ -354,6 +369,48 @@ const EXTENSION = { name: "Chrome extension", telegramUserId: "extension" };
 export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<ReplyAnswer> {
   await ensureLeadTables();
   const at = now.toISOString();
+  if (req.action === "followups") {
+    if (!followupMonitorOn()) return { error: "off" };
+    const since = new Date(now.getTime() - FOLLOWUP_WINDOW_DAYS * 86_400_000).toISOString();
+    const { results } = await db().prepare("SELECT id, post_url, group_name, marked_at, comment FROM fb_leads WHERE status='posted' AND marked_at>=? AND link_message_id IS NOT NULL ORDER BY marked_at DESC LIMIT ?")
+      .bind(since, req.limit).all<{ id: string; post_url: string; group_name: string; marked_at: string; comment: string | null }>();
+    return {
+      leads: results.map((r) => ({
+        id: r.id,
+        url: r.post_url.split("#")[0],
+        groupName: r.group_name,
+        postedAt: r.marked_at,
+        commentPrefix: (r.comment ?? "").replace(/\s+/g, " ").trim().slice(0, 80),
+      })),
+    };
+  }
+  if (req.action === "followup_hit") {
+    if (!followupMonitorOn()) return { error: "off" };
+    const lead = await getLead(req.id);
+    if (!lead) return { error: "not_found" };
+    const acceptSince = new Date(now.getTime() - FOLLOWUP_ACCEPT_DAYS * 86_400_000).toISOString();
+    if (lead.status !== "posted" || !lead.marked_at || lead.marked_at < acceptSince) return { error: "already_marked" };
+    const countRow = await db().prepare("SELECT COUNT(*) AS n FROM fb_lead_followups WHERE lead_id=?").bind(req.id).first<{ n: number }>();
+    if (Number(countRow?.n ?? 0) >= MAX_FOLLOWUPS_PER_LEAD) return { done: "capped" };
+    const norm = normalisedText(req.snippet) || req.snippet.trim().toLowerCase();
+    const replyHash = await sha256Hex(`${req.id}:${norm}`, 12);
+    const ins = await db().prepare("INSERT OR IGNORE INTO fb_lead_followups (lead_id, reply_hash, reply_snippet, created_at) VALUES (?, ?, ?, ?)")
+      .bind(req.id, replyHash, req.snippet, at).run();
+    if (!ins.meta.changes) return { done: "duplicate" };
+    const url = lead.post_url.split("#")[0];
+    const alertText = `💬 <b>New reply on your comment</b> · <b>${esc(lead.group_name)}</b>\n\n<blockquote>${esc(req.snippet)}</blockquote>\n\n${esc(url)}`;
+    const keyboard: InlineKeyboard = [[{ text: "Open in Chrome", url }]];
+    try {
+      const sent = await sendTo(telegramCommentChatId(), alertText, keyboard, lead.link_message_id ?? undefined);
+      await db().prepare("UPDATE fb_lead_followups SET telegram_message_id=? WHERE lead_id=? AND reply_hash=?").bind(sent.message_id, req.id, replyHash).run();
+    } catch (error) {
+      if (error instanceof TelegramDeliveryError && error.retryable) {
+        await db().prepare("DELETE FROM fb_lead_followups WHERE lead_id=? AND reply_hash=? AND telegram_message_id IS NULL").bind(req.id, replyHash).run().catch(() => undefined);
+      }
+      throw error;
+    }
+    return { done: "notified" };
+  }
   if (req.action === "release") {
     // The tab was closed without posting: back in the queue; a waiting ส่ง Comment message says so and loses its buttons.
     const before = await getLead(req.id);
@@ -427,7 +484,7 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     // The groups with comments ready to post and not open in a tab, for the popup's group order. Each address is named
     // by its newest lead; addresses with the same name are one group (mergeReplyGroups).
     const [{ results }, posted] = await Promise.all([
-      db().prepare(`SELECT group_key AS key, (SELECT n.group_name FROM fb_leads n WHERE n.group_key=fb_leads.group_key ORDER BY n.created_at DESC LIMIT 1) AS name, COUNT(*) AS waiting FROM fb_leads WHERE ${open} GROUP BY group_key LIMIT 100`).bind(lapsed).all<{ key: string; name: string | null; waiting: number }>(),
+      db().prepare(`SELECT group_key AS key, (SELECT n.group_name FROM fb_leads n WHERE n.group_key=fb_leads.group_key ORDER BY n.created_at DESC LIMIT 1) AS name, COUNT(*) AS waiting, SUM(CASE WHEN priority >= ? AND reply_type IN ('sales','adjacent') THEN 1 ELSE 0 END) AS hot FROM fb_leads WHERE ${open} GROUP BY group_key LIMIT 100`).bind(HOT_LEAD_PRIORITY, lapsed).all<{ key: string; name: string | null; waiting: number; hot: number }>(),
       postedStats(),
     ]);
     return { groups: mergeReplyGroups(results).slice(0, 50), postedToday: Number(posted?.n ?? 0), dailyCap: cap };
@@ -456,4 +513,5 @@ export async function purgeOldLeads(now = new Date()) {
   const before = new Date(now.getTime() - LEAD_KEEP_DAYS * 86_400_000).toISOString();
   // A post still waiting by then is closed as failed (there is no text left to draft from).
   await db().prepare("UPDATE fb_leads SET post_text='',comment=NULL,details_html=NULL,keyboard_json=NULL,status=CASE WHEN status IN ('queued','drafting','drafted') THEN 'failed' ELSE status END WHERE created_at<? AND post_text!=''").bind(before).run();
+  await db().prepare("UPDATE fb_lead_followups SET reply_snippet='' WHERE created_at<? AND reply_snippet!=''").bind(before).run();
 }

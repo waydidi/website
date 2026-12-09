@@ -28,7 +28,7 @@ const draftOf = (over = {}) => async (text) => ({ id: 'd' + text.length, text, p
 function sender() { const sent = []; let id = 100; return { sent, send: async (chat, text, keyboard) => { sent.push({ chat, text, keyboard }); return { message_id: ++id, chat: { id: Number(chat) } }; } }; }
 const lead = (n) => db.prepare("SELECT * FROM fb_leads WHERE post_key=?").bind(String(1000000 + n)).first();
 
-beforeEach(async () => { await fl.ensureLeadTables(); await db.prepare('DELETE FROM fb_leads').run(); tgCalls.length = 0; env.FB_LEADS_ENABLED = 'true'; delete env.FB_LEADS_DAILY_LIMIT; delete env.FB_LEADS_REPLY_QUEUE_ENABLED; delete env.FB_LEADS_REPLY_DAILY_CAP; delete env.FB_LEADS_REPLY_GAP_MIN; delete env.FB_LEADS_AUTO_POST_ENABLED; });
+beforeEach(async () => { await fl.ensureLeadTables(); await db.prepare('DELETE FROM fb_leads').run(); await db.prepare('DELETE FROM fb_lead_followups').run(); tgCalls.length = 0; env.FB_LEADS_ENABLED = 'true'; delete env.FB_LEADS_DAILY_LIMIT; delete env.FB_LEADS_REPLY_QUEUE_ENABLED; delete env.FB_LEADS_REPLY_DAILY_CAP; delete env.FB_LEADS_REPLY_GAP_MIN; delete env.FB_LEADS_AUTO_POST_ENABLED; delete env.FB_LEADS_SILENT_NORMAL; delete env.FB_LEADS_FOLLOWUP_ENABLED; });
 
 test('ingest: not found while off, 401 without the right token, 400 for a bad body', async () => {
   env.FB_LEADS_ENABLED = '';
@@ -359,7 +359,7 @@ test('reply queue by group: groups lists the groups with comments ready; next wi
   for (const [g, name, i] of leads) await fl.queueLeads([{ groupKey: g, postKey: String(1000000 + i), url: post(i).url.replace('thaitravel', g), text: post(i).text, groupName: name }], new Date(now.getTime() + i * 1000), { sort: null });
   await fl.processLeads({ draft: draftOf(), send: sender().send, now: () => now, batch: 3 });
   const listed = await (await replyCall({ action: 'groups' })).json();
-  assert.deepEqual(listed, { groups: [{ key: 'khaolak', name: 'Khao Lak Community', waiting: 2, keys: ['khaolak'] }, { key: 'katathani', name: 'Katathani Phuket Resort', waiting: 1, keys: ['katathani'] }], postedToday: 0, dailyCap: 60 });
+  assert.deepEqual(listed, { groups: [{ key: 'khaolak', name: 'Khao Lak Community', waiting: 2, hot: 0, keys: ['khaolak'] }, { key: 'katathani', name: 'Katathani Phuket Resort', waiting: 1, hot: 0, keys: ['katathani'] }], postedToday: 0, dailyCap: 60 });
   const kata = await fl.replyQueue({ action: 'next', groups: ['katathani'] }, now);
   assert.equal(kata.lead.id, (await lead(3)).id);
   assert.equal(kata.lead.groupName, 'Katathani Phuket Resort');
@@ -716,4 +716,140 @@ test('queueLeads batches existing-ID lookup (keeps failed retries and skips exis
   const out = await fl.processLeads({ draft: draftOf(), send: sender().send, now: () => at(2) });
   assert.equal(out.drafted, 3);
   assert.equal(out.sent, 3);
+});
+
+test('v2.0 hot leads: priority-first drafted delivery, silent Message 1, FB_LEADS_SILENT_NORMAL, HOT LEAD prefixes, and groups hot count', async () => {
+  env.FB_LEADS_SILENT_NORMAL = 'true';
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  env.FB_LEADS_AUTO_POST_ENABLED = 'true';
+  // Queue a normal lead first, then an urgent hot lead second.
+  await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '3000001', url: post(1).url.replace('1000001', '3000001'), text: 'Need a driver from BKK airport to Pattaya #1', groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '3000002', url: post(2).url.replace('1000002', '3000002'), text: 'Need urgent pickup at BKK airport today for 4 people', groupName: 'Thai Travel' },
+  ], now, { sort: null });
+
+  // Move both to status='drafted' with normal created earlier than hot, then verify processLeads delivers hot FIRST.
+  await db.prepare("UPDATE fb_leads SET status='drafted',reply_type='sales',reliable=1,comment='Normal draft',details_html='<b>Check before posting</b>',keyboard_json='[]',created_at='2026-11-06T04:00:00Z' WHERE post_key='3000001'").run();
+  await db.prepare("UPDATE fb_leads SET status='drafted',reply_type='sales',reliable=1,comment='Hot draft',details_html='<b>Check before posting</b>',keyboard_json='[]',created_at='2026-11-06T04:05:00Z' WHERE post_key='3000002'").run();
+
+  const out = await fl.processLeads({ draft: draftOf(), now: () => now });
+  assert.equal(out.sent, 2);
+  const sentMsgs = tgCalls.filter((c) => c.method === 'sendMessage');
+  assert.equal(sentMsgs.length, 4);
+  // First delivered lead must be the hot lead (priority 6 before priority 3).
+  assert.equal(sentMsgs[0].body.text, 'Hot draft');
+  assert.equal(sentMsgs[0].body.disable_notification, true, 'Message 1 is always silent');
+  assert.match(sentMsgs[1].body.text, /^⚡ <b>HOT LEAD<\/b> · Urgent transfer\n📌 <b>Thai Travel<\/b>/);
+  assert.equal(sentMsgs[1].body.disable_notification, undefined, 'Hot lead link message always chimes');
+
+  // Second delivered lead is the normal lead: both messages silent when FB_LEADS_SILENT_NORMAL=true.
+  assert.equal(sentMsgs[2].body.text, 'Normal draft');
+  assert.equal(sentMsgs[2].body.disable_notification, true, 'Message 1 is always silent');
+  assert.doesNotMatch(sentMsgs[3].body.text, /HOT LEAD/);
+  assert.equal(sentMsgs[3].body.disable_notification, true, 'Normal lead link message muted when FB_LEADS_SILENT_NORMAL=true');
+
+  // action: groups reports hot: 1
+  const gRes = await fl.replyQueue({ action: 'groups' }, now);
+  assert.equal(gRes.groups[0].waiting, 2);
+  assert.equal(gRes.groups[0].hot, 1);
+
+  // Claim hot lead and call ready -> waiting readyMessage has HOT LEAD prefix.
+  const claimed = await fl.replyQueue({ action: 'next' }, now);
+  assert.equal(claimed.lead.comment, 'Hot draft');
+  tgCalls.length = 0;
+  await fl.replyQueue({ action: 'ready', id: claimed.lead.id }, now);
+  const readyMsg = tgCalls.find((c) => c.method === 'sendMessage');
+  assert.match(readyMsg.body.text, /^⚡ <b>HOT LEAD<\/b> · 📝 <b>วางคอมเมนต์ใน Chrome แล้ว รอส่ง<\/b>/);
+});
+
+test('v2.0 followups & followup_hit: 4KB body cap, 7d/14d windows, SHA-256 dedup, 10-cap, retry rollback, zero PII, and 90-day purge', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  const callReply = (body) => replyRoute.POST(new Request('https://waydidi.com/api/integrations/fb-leads/reply', {
+    method: 'POST', headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body),
+  }));
+
+  // Seed 3 leads: recent posted (3 days ago), old posted (10 days ago -> outside 7d list, inside 14d accept), very old posted (20 days ago -> outside 14d accept).
+  await fl.queueLeads([
+    { groupKey: 'phuket', postKey: '4000001', url: 'https://www.facebook.com/groups/phuket/posts/4000001/', text: 'Need taxi Phuket airport to Patong', groupName: 'Phuket Travel' },
+    { groupKey: 'phuket', postKey: '4000002', url: 'https://www.facebook.com/groups/phuket/posts/4000002/', text: 'Need van Phuket airport to Kata', groupName: 'Phuket Travel' },
+    { groupKey: 'phuket', postKey: '4000003', url: 'https://www.facebook.com/groups/phuket/posts/4000003/', text: 'Need driver Phuket to Khao Lak', groupName: 'Phuket Travel' },
+  ], now, { sort: null });
+  const l1 = await db.prepare("SELECT id FROM fb_leads WHERE post_key='4000001'").first();
+  const l2 = await db.prepare("SELECT id FROM fb_leads WHERE post_key='4000002'").first();
+  const l3 = await db.prepare("SELECT id FROM fb_leads WHERE post_key='4000003'").first();
+  const daysAgo = (d) => new Date(now.getTime() - d * 86_400_000).toISOString();
+  await db.prepare("UPDATE fb_leads SET status='posted',link_message_id=501,comment='Hi! Private transfer from Phuket airport to Patong is available anytime with fixed pricing.',marked_at=? WHERE id=?").bind(daysAgo(2), l1.id).run();
+  await db.prepare("UPDATE fb_leads SET status='posted',link_message_id=502,comment='Sure we can help',marked_at=? WHERE id=?").bind(daysAgo(10), l2.id).run();
+  await db.prepare("UPDATE fb_leads SET status='posted',link_message_id=503,comment='Old comment',marked_at=? WHERE id=?").bind(daysAgo(20), l3.id).run();
+
+  // followups returns only the 7-day posted lead with canonical URL and <=80-char commentPrefix.
+  const listRes = await fl.replyQueue({ action: 'followups', limit: 15 }, now);
+  assert.equal(listRes.leads.length, 1);
+  assert.equal(listRes.leads[0].id, l1.id);
+  assert.equal(listRes.leads[0].url, 'https://www.facebook.com/groups/phuket/posts/4000001/');
+  assert.ok(!listRes.leads[0].url.includes('#waydidi-reply'));
+  assert.ok(listRes.leads[0].commentPrefix.length <= 80);
+
+  // Off switch returns 409 off
+  env.FB_LEADS_FOLLOWUP_ENABLED = 'false';
+  assert.equal((await callReply({ action: 'followups' })).status, 409);
+  delete env.FB_LEADS_FOLLOWUP_ENABLED;
+
+  // Body cap: >2KB (e.g. ~2.5KB UTF-8) accepted; >4KB rejected with 413.
+  const bigPad = 'ก'.repeat(300); // 300 chars (~900 UTF-8 bytes), add harmless JSON whitespace to exceed 2000 bytes but stay <= 4000
+  const raw2500 = JSON.stringify({ action: 'followup_hit', id: l1.id, snippet: bigPad, author: 'Should Be Dropped' }) + ' '.repeat(2100);
+  assert.ok(raw2500.length > 2000 && raw2500.length <= 4000);
+  // Use live route call (uses now = new Date(), so set marked_at to current time for route test)
+  const freshNow = new Date().toISOString();
+  await db.prepare("UPDATE fb_leads SET marked_at=? WHERE id=?").bind(freshNow, l1.id).run();
+  tgCalls.length = 0;
+  const r2500 = await callReply(raw2500);
+  assert.equal(r2500.status, 200);
+  assert.deepEqual(await r2500.json(), { done: 'notified' });
+  const alertCall = tgCalls.find((c) => c.method === 'sendMessage');
+  assert.ok(alertCall);
+  assert.equal(alertCall.body.reply_parameters.message_id, 501, 'replies to original link_message_id');
+  assert.match(alertCall.body.text, /^💬 <b>New reply on your comment<\/b> · <b>Phuket Travel<\/b>/);
+  assert.doesNotMatch(alertCall.body.text, /Should Be Dropped/);
+  assert.deepEqual(alertCall.body.reply_markup.inline_keyboard, [[{ text: 'Open in Chrome', url: 'https://www.facebook.com/groups/phuket/posts/4000001/' }]]);
+
+  // >4KB returns 413
+  assert.equal((await callReply(' '.repeat(4001))).status, 413);
+
+  // Restore deterministic marked_at for time-controlled tests
+  await db.prepare("UPDATE fb_leads SET marked_at=? WHERE id=?").bind(daysAgo(2), l1.id).run();
+  await db.prepare("DELETE FROM fb_lead_followups").run();
+
+  // Deduplication across case/punctuation/emoji variance + emoji-only reply
+  tgCalls.length = 0;
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: 'How much for 4 people?!' }, now), { done: 'notified' });
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: 'how much for 4 people' }, now), { done: 'duplicate' });
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: '👍' }, now), { done: 'notified' });
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: '👍' }, now), { done: 'duplicate' });
+  assert.equal(tgCalls.filter((c) => c.method === 'sendMessage').length, 2, 'duplicates never re-send Telegram alert');
+
+  // 14-day window: l2 (10d) accepted, l3 (20d) rejected with already_marked
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l2.id, snippet: 'Still available?' }, now), { done: 'notified' });
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l3.id, snippet: 'Too old lead' }, now), { error: 'already_marked' });
+
+  // Retryable Telegram failure rolls back row so retry succeeds
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({ ok: false, description: 'Too Many Requests' }), { status: 429, headers: { 'content-type': 'application/json' } });
+  await assert.rejects(() => fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: 'Retryable reply text' }, now));
+  globalThis.fetch = origFetch;
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: 'Retryable reply text' }, now), { done: 'notified' });
+
+  // Anti-flood cap: 10 max per lead (already 3 on l1 -> add 7 more -> 11th returns capped)
+  for (let i = 1; i <= 7; i++) {
+    assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: 'Unique question number ' + i }, now), { done: 'notified' });
+  }
+  assert.deepEqual(await fl.replyQueue({ action: 'followup_hit', id: l1.id, snippet: 'Eleventh reply should be capped' }, now), { done: 'capped' });
+
+  // PDPA 90-day purge clears reply_snippet on old rows while keeping recent rows
+  await db.prepare("UPDATE fb_lead_followups SET created_at=? WHERE lead_id=?").bind(daysAgo(95), l2.id).run();
+  await fl.purgeOldLeads(now);
+  const oldFup = await db.prepare("SELECT reply_snippet FROM fb_lead_followups WHERE lead_id=?").bind(l2.id).first();
+  const newFup = await db.prepare("SELECT reply_snippet FROM fb_lead_followups WHERE lead_id=? LIMIT 1").bind(l1.id).first();
+  assert.equal(oldFup.reply_snippet, '', 'reply_snippet cleared after 90 days');
+  assert.ok(newFup.reply_snippet.length > 0, 'recent reply_snippet preserved');
 });

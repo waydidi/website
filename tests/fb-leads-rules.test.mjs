@@ -216,3 +216,71 @@ test('send from Telegram: off unless the reply queue and its own switch are on; 
   assert.deepEqual(r.readReplyRequest({ action: 'auto_failed', id }), { action: 'auto_failed', id });
   assert.ok('error' in r.readReplyRequest({ action: 'auto_failed' }));
 });
+
+test('v2.0 hot lead scoring, isHotLead, hotLeadTag, and env toggles', () => {
+  // Calibration cases from spec 1.1
+  assert.equal(r.leadPriority('Any tips for Koh Chang?'), 0);
+  assert.equal(r.leadPriority('Best seafood tonight for 6 people?'), 3);
+  assert.equal(r.leadPriority('How much is a taxi from BKK to Pattaya?'), 3);
+  assert.equal(r.leadPriority('Need a driver from BKK airport to Pattaya #1'), 3);
+  assert.equal(r.leadPriority('Need urgent pickup at BKK airport today'), 6);
+  assert.equal(r.leadPriority('Private van with driver for 3 days in Phuket for 6 people'), 5);
+  assert.equal(r.leadPriority('Need a van from Bangkok to Pattaya on 3 Jan for 6 people'), 6);
+  assert.equal(r.leadPriority('Need a driver from BKK to Pattaya tomorrow, no agents please'), 6);
+
+  assert.equal(r.isHotLead({ priority: 6, replyType: 'sales', postText: 'Need urgent pickup at BKK airport today' }), true);
+  assert.equal(r.isHotLead({ priority: 5, replyType: 'adjacent', postText: 'Private van with driver for 3 days in Phuket for 6 people' }), true);
+  assert.equal(r.isHotLead({ priority: 4, replyType: 'sales', postText: 'Need a driver tomorrow' }), false);
+  assert.equal(r.isHotLead({ priority: 6, replyType: 'info', postText: 'Need urgent pickup at BKK airport today' }), false);
+  assert.equal(r.isHotLead({ priority: 6, replyType: 'sales', skipReason: 'advert', postText: 'Need urgent pickup at BKK airport today' }), false);
+  assert.equal(r.isHotLead({ priority: 6, replyType: 'sales', postText: 'Need a driver from BKK to Pattaya tomorrow, no agents please' }), false);
+  // Safe after 90-day purge (empty postText)
+  assert.equal(r.isHotLead({ priority: 5, replyType: 'sales', postText: '' }), true);
+  assert.equal(r.hotLeadTag('Need urgent pickup at BKK airport today'), 'Urgent transfer');
+  assert.equal(r.hotLeadTag('Private van with driver for 3 days in Phuket for 6 people'), 'Multi-day / Van');
+  assert.equal(r.hotLeadTag(''), 'High-intent booking');
+
+  assert.equal(r.silentNormalLeads({}), false);
+  assert.equal(r.silentNormalLeads({ FB_LEADS_SILENT_NORMAL: 'true' }), true);
+  const rqVars = { FB_LEADS_ENABLED: 'true', FB_LEADS_INGEST_TOKEN: 't'.repeat(32), TELEGRAM_COMMENT_CHAT_ID: '-200', FB_LEADS_REPLY_QUEUE_ENABLED: 'true' };
+  assert.equal(r.followupMonitorEnabled(rqVars), true);
+  assert.equal(r.followupMonitorEnabled({ ...rqVars, FB_LEADS_FOLLOWUP_ENABLED: 'false' }), false);
+  assert.equal(r.followupMonitorEnabled({ ...rqVars, FB_LEADS_REPLY_QUEUE_ENABLED: 'false' }), false);
+});
+
+test('v2.0 readReplyRequest followups/followup_hit validation, sanitization, and mergeReplyGroups hot count', () => {
+  assert.deepEqual(r.readReplyRequest({ action: 'followups' }), { action: 'followups', limit: 15 });
+  assert.deepEqual(r.readReplyRequest({ action: 'followups', limit: 99 }), { action: 'followups', limit: 25 });
+  assert.deepEqual(r.readReplyRequest({ action: 'followups', limit: 0 }), { action: 'followups', limit: 1 });
+  assert.ok('error' in r.readReplyRequest({ action: 'followups', limit: '10' }));
+
+  const id = 'a1b2c3d4e5f60718';
+  const hit = r.readReplyRequest({
+    action: 'followup_hit',
+    id,
+    snippet: '  How\u0000 much\nfor 4 pax? https://www.facebook.com/profile.php?id=12345  ',
+    author: 'Jane Doe',
+    profileUrl: 'https://www.facebook.com/janedoe',
+    userId: '999',
+    hash: 'client-hash',
+  });
+  assert.deepEqual(hit, { action: 'followup_hit', id, snippet: 'How much for 4 pax?' });
+  assert.equal('author' in hit, false, 'strict allowlist drops extra PII fields');
+  assert.equal('profileUrl' in hit, false);
+  assert.equal('hash' in hit, false);
+
+  assert.equal(r.sanitizeFollowupSnippet('x'.repeat(500)).length, 400);
+  assert.ok('error' in r.readReplyRequest({ action: 'followup_hit', id, snippet: 'a' }));
+  assert.ok('error' in r.readReplyRequest({ action: 'followup_hit', id, snippet: 'https://www.facebook.com/janedoe' }));
+  assert.ok('error' in r.readReplyRequest({ action: 'followup_hit', snippet: 'How much?' }));
+
+  const merged = r.mergeReplyGroups([
+    { key: '984508081894004', name: 'Khao Lak Community', waiting: 2, hot: 1 },
+    { key: 'khaolakcommunity', name: 'Khao Lak Community', waiting: 3, hot: 2 },
+    { key: 'phuket', name: 'Phuket Travel', waiting: 1, hot: 0 },
+  ]);
+  assert.deepEqual(merged, [
+    { key: 'khaolakcommunity', name: 'Khao Lak Community', waiting: 5, hot: 3, keys: ['khaolakcommunity', '984508081894004'] },
+    { key: 'phuket', name: 'Phuket Travel', waiting: 1, hot: 0, keys: ['phuket'] },
+  ]);
+});

@@ -524,3 +524,309 @@ test("reply.js: MutationObserver catches delayed comment box and newly posted co
   await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; action?: string }> }).__sent.filter((m) => m.type === "reply-done")), { timeout: 1000 }).toEqual([{ type: "reply-done", action: "posted" }]);
   expect(Date.now() - t0).toBeLessThan(1000);
 });
+
+// ---- v2.0 Follow-up reply detection (findFollowupReplies, expandWaydidiReplies, followup.js) ----
+const FOLLOWUP_SCRIPT = path.join(process.cwd(), "extensions", "fb-leads", "followup.js");
+
+test("findFollowupReplies & expandWaydidiReplies: detects nested replies after Waydidi's comment, ignores unrelated comments, and expands 1 toggle without touching Post/Like/Reply", async ({ page }) => {
+  await load(page, `
+    <div role="article" aria-label="Post">
+      <div data-ad-rendering-role="story_message"><div dir="auto">Need a van from BKK airport to Pattaya tomorrow</div></div>
+      <div role="button" aria-label="Like" id="postLike">Like</div>
+      <ul class="comments">
+        <li>
+          <div role="article" aria-label="Comment by Unrelated User 1 hour ago">
+            <a href="https://www.facebook.com/unrelated.person">Unrelated User</a>
+            <div dir="auto">Try taking the bus from Ekkamai</div>
+            <div role="button" id="unrelatedToggle">View 2 replies</div>
+          </div>
+        </li>
+        <li id="waydidiThread">
+          <div role="article" aria-label="Comment by Waydidi Travel 25 minutes ago">
+            <a href="https://www.facebook.com/waydiditravel">Waydidi Travel</a>
+            <div dir="auto">Hi! A private van from BKK airport to Pattaya takes around 2 hours door to door.</div>
+            <div role="button" aria-label="Like" id="commentLike">Like</div>
+            <div role="button" aria-label="Reply" id="commentReply">Reply</div>
+          </div>
+          <div class="nested-replies" id="nestedReplies">
+            <div role="article" aria-label="Reply by Jane Traveler to Waydidi Travel 10 minutes ago">
+              <a href="https://www.facebook.com/jane.traveler.88">Jane Traveler</a>
+              <div dir="auto">How much for 6 passengers with luggage tomorrow morning?</div>
+            </div>
+            <div role="button" id="viewMoreBtn">View 1 reply</div>
+          </div>
+        </li>
+      </ul>
+      <form>
+        <div contenteditable="true" role="textbox" aria-label="Write a public comment…" style="min-height:20px"></div>
+        <button type="submit" aria-label="Post comment" id="postSubmit">Post</button>
+      </form>
+    </div>
+  `);
+
+  await page.evaluate(() => {
+    const w = window as unknown as { __badClicks: string[]; __toggleClicks: number };
+    w.__badClicks = [];
+    w.__toggleClicks = 0;
+    for (const id of ["postLike", "commentLike", "commentReply", "postSubmit", "unrelatedToggle"]) {
+      document.getElementById(id)!.addEventListener("click", () => w.__badClicks.push(id));
+    }
+    document.getElementById("viewMoreBtn")!.addEventListener("click", () => {
+      w.__toggleClicks++;
+      const el = document.createElement("div");
+      el.setAttribute("role", "article");
+      el.setAttribute("aria-label", "Reply by Bob Passenger to Waydidi Travel 2 minutes ago");
+      el.innerHTML = '<a href="https://www.facebook.com/bob.passenger">Bob Passenger</a><div dir="auto">Do you have child seats available as well?</div>';
+      document.getElementById("nestedReplies")!.appendChild(el);
+    });
+  });
+
+  const before = await page.evaluate(() => {
+    const h = (window as unknown as { WaydidiLeads: { findFollowupReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => string[] } }).WaydidiLeads;
+    return h.findFollowupReplies(document, { names: ["Waydidi Travel"], commentPrefix: "Hi! A private van from BKK airport to Pattaya takes around 2 hours" });
+  });
+  expect(before).toEqual(["How much for 6 passengers with luggage tomorrow morning?"]);
+
+  const afterExpand = await page.evaluate(() => {
+    const h = (window as unknown as {
+      WaydidiLeads: {
+        expandWaydidiReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => number;
+        findFollowupReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => string[];
+      };
+    }).WaydidiLeads;
+    const opts = { names: ["Waydidi Travel"], commentPrefix: "Hi! A private van from BKK airport to Pattaya takes around 2 hours" };
+    const clicked1 = h.expandWaydidiReplies(document, opts);
+    const clicked2 = h.expandWaydidiReplies(document, opts); // WeakSet prevents double-clicking same toggle
+    return {
+      clicked1,
+      clicked2,
+      replies: h.findFollowupReplies(document, opts),
+      badClicks: (window as unknown as { __badClicks: string[] }).__badClicks,
+      toggleClicks: (window as unknown as { __toggleClicks: number }).__toggleClicks,
+    };
+  });
+
+  expect(afterExpand.clicked1).toBe(1);
+  expect(afterExpand.clicked2).toBe(0);
+  expect(afterExpand.toggleClicks).toBe(1);
+  expect(afterExpand.badClicks).toEqual([]);
+  expect(afterExpand.replies).toEqual([
+    "How much for 6 passengers with luggage tomorrow morning?",
+    "Do you have child seats available as well?",
+  ]);
+});
+
+test("findFollowupReplies: self-excludes Waydidi comments/replies by configured names and commentPrefix", async ({ page }) => {
+  const prefix = "Hi! We can arrange a private airport transfer from Suvarnabhumi directly to your hotel.";
+  await load(page, `
+    <div role="article" aria-label="Post">
+      <div data-ad-rendering-role="story_message"><div dir="auto">Looking for a BKK airport pickup</div></div>
+      <ul class="comments">
+        <li>
+          <div role="article" aria-label="Comment by Staff Profile 20 minutes ago">
+            <a href="https://www.facebook.com/staff.profile">Staff Profile</a>
+            <div dir="auto">${prefix} Feel free to message us anytime.</div>
+          </div>
+          <div class="nested">
+            <div role="article" aria-label="Reply by Waydidi Travel to Staff Profile 15 minutes ago">
+              <a href="https://www.facebook.com/waydiditravel">Waydidi Travel</a>
+              <div dir="auto">We also include flight tracking and meet and greet!</div>
+            </div>
+            <div role="article" aria-label="Reply by Staff Alias to Waydidi Travel 12 minutes ago">
+              <a href="https://www.facebook.com/staff.alias">Staff Alias</a>
+              <div dir="auto">${prefix}</div>
+            </div>
+            <div role="article" aria-label="Reply by Real Guest to Waydidi Travel 5 minutes ago">
+              <a href="https://www.facebook.com/real.guest">Real Guest</a>
+              <div dir="auto">Great, what is the fixed price for 2 adults to Hua Hin?</div>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  `);
+
+  const replies = await page.evaluate((commentPrefix) => {
+    const h = (window as unknown as { WaydidiLeads: { findFollowupReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => string[] } }).WaydidiLeads;
+    return h.findFollowupReplies(document, { names: ["Waydidi Travel"], commentPrefix });
+  }, prefix);
+
+  expect(replies).toEqual(["Great, what is the fixed price for 2 adults to Hua Hin?"]);
+});
+
+test("findFollowupReplies: strict zero-PII — author names in aria-label and profile hrefs never leak into snippets", async ({ page }) => {
+  await load(page, `
+    <div role="article" aria-label="Post">
+      <div data-ad-rendering-role="story_message"><div dir="auto">Transfer from Phuket airport to Khao Lak?</div></div>
+      <ul class="comments">
+        <li>
+          <div role="article" aria-label="Comment by Waydidi Travel 30 minutes ago">
+            <a href="https://www.facebook.com/waydiditravel">Waydidi Travel</a>
+            <div dir="auto">Private sedan or SUV available with meet and greet at HKT.</div>
+          </div>
+          <div class="nested">
+            <div role="article" aria-label="Reply by Alice SecretSurname to Waydidi Travel 4 minutes ago">
+              <a href="https://www.facebook.com/alice.secret.99123">Alice SecretSurname</a>
+              <div dir="auto">Can you pick us up at 11pm? Check https://www.facebook.com/alice.secret.99123 for flight details.</div>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  `);
+
+  const replies = await page.evaluate(() => {
+    const h = (window as unknown as { WaydidiLeads: { findFollowupReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => string[] } }).WaydidiLeads;
+    return h.findFollowupReplies(document, { names: ["Waydidi Travel"], commentPrefix: "Private sedan or SUV available" });
+  });
+
+  expect(replies).toHaveLength(1);
+  expect(replies[0]).toBe("Can you pick us up at 11pm? Check for flight details.");
+  for (const pii of ["Alice", "SecretSurname", "alice.secret", "facebook.com"]) {
+    expect(replies[0]).not.toContain(pii);
+  }
+});
+
+test("findFollowupReplies: Comet link-wrapped and heading author nodes never leak PII and still self-exclude Waydidi replies", async ({ page }) => {
+  await load(page, `
+    <div role="article" aria-label="Post">
+      <div data-ad-rendering-role="story_message"><div dir="auto">Private van from BKK to Hua Hin for 6 people?</div></div>
+      <ul class="comments">
+        <li>
+          <div role="article" aria-label="Comment 30 minutes ago">
+            <div dir="auto"><a href="https://www.facebook.com/waydidi">Waydidi Travel</a></div>
+            <div dir="auto">Hi! We run private vans from BKK airport to Hua Hin every day.</div>
+          </div>
+          <div class="nested">
+            <div role="article" aria-label="Reply by Alice SecretSurname to Waydidi Travel 5 minutes ago">
+              <div dir="auto"><a href="https://www.facebook.com/alice.secret">Alice SecretSurname</a></div>
+              <div role="heading" aria-level="3"><div dir="auto">Alice SecretSurname</div></div>
+              <div dir="auto">How much for 6 people to Hua Hin?</div>
+            </div>
+            <div role="article" aria-label="Reply 1 minute ago">
+              <div dir="auto"><a href="https://www.facebook.com/waydidi">Waydidi Travel</a></div>
+              <div dir="auto">We can quote a fixed rate including tolls and fuel.</div>
+            </div>
+          </div>
+        </li>
+      </ul>
+    </div>
+  `);
+
+  const replies = await page.evaluate(() => {
+    const h = (window as unknown as { WaydidiLeads: { findFollowupReplies: (d: Document, o: { names: string[]; commentPrefix: string }) => string[] } }).WaydidiLeads;
+    return h.findFollowupReplies(document, { names: ["Waydidi Travel"], commentPrefix: "Hi! We run private vans from BKK airport" });
+  });
+
+  expect(replies).toEqual(["How much for 6 people to Hua Hin?"]);
+  for (const forbidden of ["Alice", "SecretSurname", "alice.secret", "fixed rate"]) {
+    expect(replies[0]).not.toContain(forbidden);
+  }
+});
+
+test("followup.js: renders Shadow DOM status bar with Stop button and stays strictly read-only", async ({ page }) => {
+  const URL = "https://www.facebook.com/groups/phuket/posts/1234567890/#waydidi-followup=4444444444444444";
+  const pageHtml = `<!doctype html><html><body>
+    <div role="article" aria-label="Post">
+      <div data-ad-rendering-role="story_message"><div dir="auto">Need a driver to Krabi</div></div>
+      <div role="button" aria-label="Like" id="likeBtn">Like</div>
+      <ul class="comments">
+        <li>
+          <div role="article" aria-label="Comment by Waydidi Travel 15 minutes ago">
+            <a href="https://www.facebook.com/waydiditravel">Waydidi Travel</a>
+            <div dir="auto">We run private transfers from Phuket to Krabi daily.</div>
+            <div role="button" aria-label="Reply" id="replyBtn">Reply</div>
+          </div>
+          <div class="nested">
+            <div role="article" aria-label="Reply by Somchai Secret to Waydidi Travel 3 minutes ago">
+              <a href="https://www.facebook.com/somchai.secret">Somchai Secret</a>
+              <div dir="auto">Yes please quote for 4 adults next Friday.</div>
+            </div>
+          </div>
+        </li>
+      </ul>
+      <form><div contenteditable="true" role="textbox" aria-label="Write a comment" style="min-height:20px"></div><button type="submit" aria-label="Post comment" id="postBtn">Post</button></form>
+    </div>
+  </body></html>`;
+
+  await page.route("https://www.facebook.com/**", (route) => route.fulfill({ contentType: "text/html", body: pageHtml }));
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __sent: Array<{ type: string; id?: string; snippet?: string; status?: string }>;
+      __unsafeClicks: string[];
+      chrome: unknown;
+    };
+    w.__sent = [];
+    w.__unsafeClicks = [];
+    w.chrome = {
+      runtime: {
+        sendMessage: (m: { type: string; id?: string; snippet?: string; status?: string }) => {
+          w.__sent.push(m);
+          if (m.type === "is-followup-tab") {
+            return Promise.resolve({
+              followup: true,
+              lead: { id: "4444444444444444", url: "https://www.facebook.com/groups/phuket/posts/1234567890/", groupName: "Phuket", commentPrefix: "We run private transfers" },
+            });
+          }
+          return Promise.resolve({ ok: true });
+        },
+      },
+      storage: {
+        local: {
+          get: (defs: Record<string, unknown>) => Promise.resolve(Object.assign({}, defs, { names: ["Waydidi Travel"] })),
+        },
+      },
+    };
+  });
+
+  await page.goto(URL);
+  await page.evaluate(() => {
+    const w = window as unknown as { __unsafeClicks: string[] };
+    for (const id of ["likeBtn", "replyBtn", "postBtn"]) {
+      document.getElementById(id)!.addEventListener("click", () => w.__unsafeClicks.push(id));
+    }
+  });
+  await page.addScriptTag({ path: REPLIER });
+  await page.addScriptTag({ path: FOLLOWUP_SCRIPT });
+
+  // Shadow DOM bar appears immediately with exact copy and working Stop button.
+  await expect.poll(() => page.evaluate(() => {
+    const host = document.getElementById("waydidi-followup-bar");
+    return host?.shadowRoot?.textContent?.replace(/\s+/g, " ").trim() ?? "";
+  })).toContain("Waydidi · Checking replies on your comment…");
+
+  await page.evaluate(() => {
+    const btn = document.getElementById("waydidi-followup-bar")!.shadowRoot!.querySelector("button")!;
+    btn.click();
+  });
+
+  await expect.poll(() => page.evaluate(() => ({
+    barExists: Boolean(document.getElementById("waydidi-followup-bar")),
+    stopped: (window as unknown as { __sent: Array<{ type: string }> }).__sent.some((m) => m.type === "followup-stop"),
+    unsafeClicks: (window as unknown as { __unsafeClicks: string[] }).__unsafeClicks,
+  }))).toEqual({ barExists: false, stopped: true, unsafeClicks: [] });
+
+  // Second check: let active pass complete naturally -> reports zero-PII followup-hit + followup-done with zero Post/Like/Reply clicks.
+  await page.reload();
+  await page.evaluate(() => {
+    const w = window as unknown as { __unsafeClicks: string[] };
+    for (const id of ["likeBtn", "replyBtn", "postBtn"]) {
+      document.getElementById(id)!.addEventListener("click", () => w.__unsafeClicks.push(id));
+    }
+  });
+  await page.addScriptTag({ path: REPLIER });
+  await page.addScriptTag({ path: FOLLOWUP_SCRIPT });
+
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __sent: Array<{ type: string }> }).__sent.some((m) => m.type === "followup-done")), { timeout: 9000 }).toBe(true);
+  const completed = await page.evaluate(() => ({
+    sent: (window as unknown as { __sent: Array<{ type: string; id?: string; snippet?: string; status?: string }> }).__sent,
+    unsafeClicks: (window as unknown as { __unsafeClicks: string[] }).__unsafeClicks,
+    barExists: Boolean(document.getElementById("waydidi-followup-bar")),
+  }));
+  expect(completed.barExists).toBe(false);
+  expect(completed.unsafeClicks).toEqual([]);
+  const hit = completed.sent.find((m) => m.type === "followup-hit");
+  expect(hit).toEqual({ type: "followup-hit", id: "4444444444444444", snippet: "Yes please quote for 4 adults next Friday." });
+  expect(JSON.stringify(hit)).not.toContain("Somchai");
+  expect(completed.sent.find((m) => m.type === "followup-done")).toMatchObject({ type: "followup-done", status: "ok" });
+});

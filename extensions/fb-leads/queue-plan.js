@@ -22,13 +22,20 @@
     (waiting || []).forEach(function (g) {
       if (!g || typeof g.key !== "string") return;
       var keys = Array.isArray(g.keys) && g.keys.length ? g.keys : [g.key];
-      keys.forEach(function (k) { byKey[k] = { key: g.key, name: g.name || g.key, waiting: g.waiting || 0, keys: keys }; });
+      var hot = typeof g.hot === "number" && Number.isFinite(g.hot) && g.hot > 0 ? Math.floor(g.hot) : 0;
+      keys.forEach(function (k) {
+        var entry = { key: g.key, name: g.name || g.key, waiting: g.waiting || 0, keys: keys };
+        if (hot > 0) entry.hot = hot;
+        byKey[k] = entry;
+      });
     });
     function add(row, on) {
       if (seen[row.key]) return;
       row.keys.forEach(function (k) { seen[k] = true; });
       seen[row.key] = true;
-      out.push({ key: row.key, name: row.name, on: on, waiting: row.waiting, keys: row.keys });
+      var item = { key: row.key, name: row.name, on: on, waiting: row.waiting, keys: row.keys };
+      if (typeof row.hot === "number" && row.hot > 0) item.hot = row.hot;
+      out.push(item);
     }
     (saved || []).forEach(function (g) {
       if (!g || typeof g.key !== "string") return;

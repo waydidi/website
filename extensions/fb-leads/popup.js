@@ -19,13 +19,17 @@
     notgroup: "Open a Facebook group page first.",
   };
 
+  var collectDue = document.getElementById("collectDue"), collectAdd = document.getElementById("collectAdd"), collectNext = document.getElementById("collectNext");
+  var collectGroupsBox = document.getElementById("collectGroups"), collectNote = document.getElementById("collectNote");
   var replyStart = document.getElementById("replyStart"), replyStop = document.getElementById("replyStop");
   var groupsBox = document.getElementById("groups"), per = document.getElementById("per");
   var quotaBox = document.getElementById("quota"), quotaCount = document.getElementById("quotaCount");
   var quotaBadge = document.getElementById("quotaBadge"), quotaTrack = document.getElementById("quotaTrack"), quotaFill = document.getElementById("quotaFill");
   var modeTelegram = document.getElementById("modeTelegram"), modeDirect = document.getElementById("modeDirect"), modeDesc = document.getElementById("modeDesc");
   var alwaysSend = document.getElementById("alwaysSend"), countdownEl = document.getElementById("countdown");
+  var followupStart = document.getElementById("followupStart"), followupStop = document.getElementById("followupStop"), followupStatus = document.getElementById("followupStatus");
   var Plan = window.WaydidiPlan;
+  var CollectPlan = window.WaydidiCollectPlan;
   var DEFAULT_DAILY_CAP = 60;
   var MODE_COPY = {
     telegram: {
@@ -42,6 +46,143 @@
   var rows = [], waiting = null, waitingNote = "", running = false, plan = null;
   var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
   var nextAt = null, countdownTimer = null;
+  var collectGroups = [], activeTab = null;
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+  function cleanTabTitle(title, fallbackKey) {
+    var cleaned = String(title || "")
+      .replace(/^\(\d+\+?\)\s*/, "")
+      .replace(/\s*[|\-–—]\s*Facebook\s*$/i, "")
+      .trim();
+    return cleaned && !/^facebook$/i.test(cleaned) ? cleaned : fallbackKey;
+  }
+
+  function applyCollectGroups(list) {
+    collectGroups = CollectPlan ? CollectPlan.sortCollectGroups(list) : [];
+    drawCollectRotation();
+  }
+
+  function drawCollectRotation() {
+    if (!CollectPlan || !collectGroupsBox) return;
+    var now = Date.now();
+    var sorted = CollectPlan.sortCollectGroups(collectGroups);
+    var due = CollectPlan.countDue(sorted, now);
+    collectDue.textContent = due + " due";
+    collectDue.className = "due-pill" + (due > 0 ? " due" : "");
+
+    var tabKey = activeTab && activeTab.url ? CollectPlan.extractGroupKeyFromUrl(activeTab.url) : "";
+    var alreadyAdded = Boolean(tabKey && sorted.some(function (g) { return g.key.toLowerCase() === tabKey.toLowerCase(); }));
+    collectAdd.disabled = !tabKey || alreadyAdded;
+    collectAdd.title = !tabKey ? "Open a Facebook group page first" : alreadyAdded ? "This group is already in rotation" : "Add this Facebook group to rotation";
+
+    var next = CollectPlan.nextCollectGroup(sorted);
+    collectNext.disabled = !next;
+    collectNext.title = next ? "Open " + next.name + " (chronological)" : "Add an enabled group below first";
+
+    collectGroupsBox.textContent = "";
+    if (!sorted.length) {
+      var empty = el("div", "hint", "Open a Facebook group and click + Add this group.");
+      empty.style.padding = "6px 8px";
+      collectGroupsBox.appendChild(empty);
+      return;
+    }
+
+    sorted.forEach(function (g) {
+      var row = el("div", "cg" + (g.enabled ? "" : " off"));
+      var box = el("input");
+      box.type = "checkbox";
+      box.checked = g.enabled;
+      box.setAttribute("aria-label", "Include " + g.name + " in rotation");
+      box.addEventListener("change", function () {
+        collectNote.textContent = "";
+        chrome.runtime.sendMessage({ type: "collect-toggle", key: g.key, enabled: box.checked }, function (res) {
+          if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) applyCollectGroups(res.groups);
+        });
+      });
+      row.appendChild(box);
+
+      var info = el("div", "cg-info");
+      var nameEl = el("span", "cg-name", g.name);
+      nameEl.title = g.name;
+      var stale = g.enabled && CollectPlan.isStale(g.lastCollectedAt, now);
+      var ageText = CollectPlan.formatAge(g.lastCollectedAt, now, g.lastLeads);
+      var ageEl = el("span", "cg-age" + (stale ? " stale" : ""), ageText);
+      ageEl.title = ageText;
+      info.appendChild(nameEl);
+      info.appendChild(ageEl);
+      row.appendChild(info);
+
+      var actions = el("div", "cg-actions");
+      var openBtn = el("button", "cg-btn cg-open", "↗");
+      openBtn.type = "button";
+      openBtn.title = "Open " + g.name;
+      openBtn.setAttribute("aria-label", "Open " + g.name);
+      openBtn.addEventListener("click", function () {
+        collectNote.textContent = "";
+        chrome.runtime.sendMessage({ type: "collect-open-group", key: g.key }, function (res) {
+          if (!chrome.runtime.lastError && res && !res.ok && res.error) collectNote.textContent = res.error;
+        });
+      });
+
+      var removeBtn = el("button", "cg-btn cg-remove", "×");
+      removeBtn.type = "button";
+      removeBtn.title = "Remove " + g.name;
+      removeBtn.setAttribute("aria-label", "Remove " + g.name);
+      removeBtn.addEventListener("click", function () {
+        collectNote.textContent = "";
+        chrome.runtime.sendMessage({ type: "collect-remove", key: g.key }, function (res) {
+          if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) applyCollectGroups(res.groups);
+        });
+      });
+
+      actions.appendChild(openBtn);
+      actions.appendChild(removeBtn);
+      row.appendChild(actions);
+      collectGroupsBox.appendChild(row);
+    });
+  }
+
+  function loadCollectGroups() {
+    if (!CollectPlan) return;
+    chrome.runtime.sendMessage({ type: "collect-list" }, function (res) {
+      if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) {
+        if (res.groups.length || !collectGroups.length) applyCollectGroups(res.groups);
+      }
+    });
+  }
+
+  function refreshActiveTab() {
+    if (!CollectPlan) return;
+    chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
+      activeTab = (tabs && tabs[0]) || null;
+      drawCollectRotation();
+    });
+  }
+
+  if (collectAdd) {
+    collectAdd.addEventListener("click", function () {
+      if (!CollectPlan || !activeTab || !activeTab.url) return;
+      var key = CollectPlan.extractGroupKeyFromUrl(activeTab.url);
+      if (!key) return;
+      var name = cleanTabTitle(activeTab.title, key);
+      collectNote.textContent = "";
+      chrome.runtime.sendMessage({ type: "collect-add", key: key, name: name }, function (res) {
+        if (chrome.runtime.lastError || !res) return;
+        if (!res.ok && res.error) collectNote.textContent = res.error;
+        if (Array.isArray(res.groups)) applyCollectGroups(res.groups);
+      });
+    });
+  }
+
+  if (collectNext) {
+    collectNext.addEventListener("click", function () {
+      collectNote.textContent = "";
+      chrome.runtime.sendMessage({ type: "collect-open-next" }, function (res) {
+        if (!chrome.runtime.lastError && res && !res.ok && res.error) collectNote.textContent = res.error;
+      });
+    });
+  }
 
   function normalizeMode(raw) { return raw === "direct" ? "direct" : "telegram"; }
   function drawMode() {
@@ -118,7 +259,6 @@
   function saveGroups(then) {
     chrome.storage.local.set({ replyGroups: { groups: rows.map(function (g) { return { key: g.key, name: g.name, on: g.on, keys: g.keys }; }), per: Plan.perOf(per.value) } }, then);
   }
-  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
   function drawGroups() {
     groupsBox.textContent = "";
     if (!rows.length) { groupsBox.appendChild(el("div", "hint", waitingNote || (waiting ? "No drafted comments are waiting in any group." : "Loading…"))).style.padding = "6px 8px"; return; }
@@ -134,7 +274,12 @@
       var name = el("span", "name", g.name);
       var left = g.waiting + " waiting";
       var sub = now && now.key === g.key ? "▶ Now · " + plan.count + " of " + plan.per + " posted" : next && next.key === g.key ? "Next · " + left : g.on ? left : left + " · not in this run";
-      name.appendChild(el("small", "", sub));
+      var meta = el("small");
+      meta.appendChild(el("span", "", sub));
+      if (typeof g.hot === "number" && g.hot > 0) {
+        meta.appendChild(el("span", "hot-pill", "⚡ " + g.hot + " hot"));
+      }
+      name.appendChild(meta);
       row.appendChild(name);
       if (!running) {
         [["▲", -1], ["▼", 1]].forEach(function (m) {
@@ -188,9 +333,27 @@
   loadGroups();
   replyStop.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "reply-stop" }); });
 
+  if (followupStart) {
+    followupStart.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "followup-start" }); });
+  }
+  if (followupStop) {
+    followupStop.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "followup-stop" }); });
+  }
+
+  function renderFollowup(f) {
+    var run = f || {};
+    var active = Boolean(run.active);
+    if (followupStart) followupStart.hidden = active;
+    if (followupStop) followupStop.hidden = !active;
+    if (followupStatus) {
+      followupStatus.textContent = run.message || "";
+      followupStatus.className = "followup-status" + (active ? " active" : "");
+    }
+  }
+
   function render() {
     renderReply();
-    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50 }, function (s) {
+    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectGroups: null, followupRun: {} }, function (s) {
       enabled.checked = s.enabled;
       if (document.activeElement !== target) target.value = s.target;
       document.getElementById("problem").textContent = s.problem || "";
@@ -200,21 +363,24 @@
       document.getElementById("stats").textContent = n.day === today
         ? "Today: " + (n.accepted - n.skipped) + " new posts sent, " + n.skipped + " ignored (not a request, an advert or a long stay), " + n.duplicates + " already known."
         : "Nothing sent yet today.";
-      var run = s.run, running = Boolean(run && run.state === "running" && Date.now() - run.at < 5 * 60000);
-      collect.hidden = running; stopButton.hidden = !running;
-      target.disabled = running;
+      var run = s.run, isCollecting = Boolean(run && run.state === "running" && Date.now() - run.at < 5 * 60000);
+      collect.hidden = isCollecting; stopButton.hidden = !isCollecting;
+      target.disabled = isCollecting;
       // Leads are posts the website's free filter keeps; the rest of the posts looked at were ignored.
       // While running: "7 of 50 leads"; at the end: "52 leads (target 50)" (the last batch can go a little past it).
-      var leadText = run ? (running ? run.leads + (run.target ? " of " + run.target : "") + " leads" : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "")) : "";
+      var leadText = run ? (isCollecting ? run.leads + (run.target ? " of " + run.target : "") + " leads" : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "")) : "";
       var progress = run ? leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored" : "";
-      var text = !run ? "" : running ? "Collecting… " + progress
+      var text = !run ? "" : isCollecting ? "Collecting… " + progress
         : (REASONS[run.reason] || "Done.") + (run.posts ? " " + progress + "." : "");
-      if (run && !running && run.free) text += " This run did not count towards today's 4.";
-      if (run && !running && run.diag && (run.reason === "unreadable" || run.reason === "end") && run.posts === 0) {
+      if (run && !isCollecting && run.free) text += " This run did not count towards today's 4.";
+      if (run && !isCollecting && run.diag && (run.reason === "unreadable" || run.reason === "end") && run.posts === 0) {
         text += " On the page: " + run.diag.articles + " posts, " + run.diag.withLink + " with a post link, " + run.diag.withText + " with text" +
           (run.diag.hidden !== undefined ? ", " + run.diag.hidden + " hidden links, " + run.diag.tried + " tries, " + run.diag.pageData + " found in page data" : "") + ".";
       }
       document.getElementById("run").textContent = text;
+      if (Array.isArray(s.collectGroups)) applyCollectGroups(s.collectGroups);
+      else drawCollectRotation();
+      renderFollowup(s.followupRun);
     });
   }
 
@@ -233,14 +399,14 @@
   // retried once; content.js and page-world.js each guard against running twice.
   function withTab(onReady) {
     chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-      var tab = tabs[0];
+      var tab = tabs && tabs[0];
       if (!tab || !tab.id) return onReady(null);
       onReady(tab);
     });
   }
   function reinject(tab, then) {
     if (!FB_URL.test(tab.url || "")) return then(false);
-    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["extractor.js", "runner.js", "content.js"] }, function () {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["extractor.js", "runner.js", "collect-plan.js", "content.js"] }, function () {
       if (chrome.runtime.lastError) return then(false);
       chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["page-world.js"], world: "MAIN" }, function () {
         then(!chrome.runtime.lastError);
@@ -281,5 +447,7 @@
   collect.addEventListener("click", function () { tellTab("collect"); });
   stopButton.addEventListener("click", function () { tellTab("stop"); });
   chrome.storage.onChanged.addListener(render);
+  loadCollectGroups();
+  refreshActiveTab();
   render();
 })();

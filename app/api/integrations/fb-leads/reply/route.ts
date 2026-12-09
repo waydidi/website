@@ -11,7 +11,7 @@ export async function POST(request: Request) {
   if (!replyQueueOn()) return new Response("Not found", { status: 404 });
   if (!collectorAuthorized(request)) return json({ error: "Unauthorized" }, 401);
   const raw = await request.text();
-  if (raw.length > 2_000) return json({ error: "Too large." }, 413);
+  if (raw.length > 4_000) return json({ error: "Too large." }, 413);
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return json({ error: "Invalid JSON." }, 400); }
   const req = readReplyRequest(body);

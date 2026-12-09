@@ -1,7 +1,7 @@
 // Sends the posts the content script found to Waydidi. The token stays in this browser's extension storage and is
 // only ever sent to the one address below.
 var ENDPOINT = "https://waydidi.com/api/integrations/fb-leads";
-importScripts("queue-plan.js"); // WaydidiPlan: the reply queue's group order
+importScripts("queue-plan.js", "collect-plan.js"); // WaydidiPlan + WaydidiCollectPlan
 
 function today() {
   var d = new Date(), two = function (n) { return String(n).padStart(2, "0"); };
@@ -254,10 +254,231 @@ async function replySending(tabId) {
   return { ok: true };
 }
 
+// ---- Guided group rotation for Collect (v2.0, serialized chrome.storage.local writes) ----
+var collectChain = Promise.resolve();
+function serializeCollect(fn) {
+  var next = collectChain.then(fn);
+  collectChain = next.catch(function () {});
+  return next;
+}
+async function readCollectGroups() {
+  var s = await chrome.storage.local.get({ collectGroups: [] });
+  return WaydidiCollectPlan.sanitizeCollectGroups(s.collectGroups);
+}
+function collectList() {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    return { ok: true, groups: WaydidiCollectPlan.sortCollectGroups(groups) };
+  });
+}
+function collectAdd(key, name) {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    var res = WaydidiCollectPlan.addCollectGroup(groups, { key: key, name: name });
+    if (res.error) return { ok: false, error: res.error, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+    if (res.added) await chrome.storage.local.set({ collectGroups: res.groups });
+    return { ok: true, added: res.added, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+  });
+}
+function collectToggle(key, enabled) {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    var res = WaydidiCollectPlan.toggleCollectGroup(groups, key, enabled);
+    if (res.changed) await chrome.storage.local.set({ collectGroups: res.groups });
+    return { ok: true, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+  });
+}
+function collectRemove(key) {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    var res = WaydidiCollectPlan.removeCollectGroup(groups, key);
+    if (res.changed) await chrome.storage.local.set({ collectGroups: res.groups });
+    return { ok: true, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+  });
+}
+function collectTouch(mode, key, name, leads) {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    var opts = { key: key, name: name, leads: leads, now: Date.now() };
+    var res = mode === "run" ? WaydidiCollectPlan.upsertCollectGroup(groups, opts) : WaydidiCollectPlan.touchExistingCollectGroup(groups, opts);
+    if (res.changed) await chrome.storage.local.set({ collectGroups: res.groups });
+    return { ok: true };
+  });
+}
+async function collectOpenGroup(rawKey) {
+  var url = WaydidiCollectPlan.buildCollectGroupUrl(rawKey);
+  if (!url) return { ok: false, error: "Invalid group." };
+  var key = WaydidiCollectPlan.validGroupKey(rawKey);
+  await chrome.tabs.create({ url: url, active: true });
+  return { ok: true, key: key };
+}
+async function collectOpenNext() {
+  var groups = await serializeCollect(readCollectGroups);
+  var next = WaydidiCollectPlan.nextCollectGroup(groups);
+  if (!next) return { ok: false, error: "Add an enabled group to rotation first." };
+  var url = WaydidiCollectPlan.buildCollectGroupUrl(next.key);
+  if (!url) return { ok: false, error: "Invalid group." };
+  await chrome.tabs.create({ url: url, active: true });
+  return { ok: true, key: next.key, name: next.name };
+}
+
+// ---- Follow-up monitor (v2.0, user-triggered sequential check + passive cache, ZERO background scraping alarms) ----
+var FOLLOWUP_CACHE_TTL_MS = 15 * 60000, FOLLOWUP_SENT_MAX = 500, LEAD_ID_RE = /^[a-f0-9]{16}$/;
+var followupActive = false, followupQueue = [], followupIdx = 0, followupFound = 0, followupTimer = null;
+
+async function followupTabs() { return (await chrome.storage.session.get({ followupTabs: {} })).followupTabs; }
+async function setFollowupTab(tabId, entry) {
+  var tabs = await followupTabs();
+  if (entry) tabs[tabId] = entry; else delete tabs[tabId];
+  await chrome.storage.session.set({ followupTabs: tabs });
+}
+async function setFollowupRun(patch) {
+  var cur = (await chrome.storage.local.get({ followupRun: {} })).followupRun || {};
+  await chrome.storage.local.set({ followupRun: Object.assign({}, cur, patch, { at: Date.now() }) });
+}
+function followupProgressText(checked, total, found, done) {
+  var word = found === 1 ? "reply" : "replies";
+  return (done ? "Done: checked " : "Checked ") + checked + " of " + total + " · " + found + " new " + word;
+}
+async function openNextFollowup() {
+  if (!followupActive) return;
+  while (followupIdx < followupQueue.length) {
+    var lead = followupQueue[followupIdx];
+    var baseUrl = lead && WaydidiCollectPlan.validFollowupPostUrl(lead.url);
+    if (!baseUrl || !lead || !LEAD_ID_RE.test(String(lead.id || ""))) { followupIdx++; continue; }
+    var tab = await chrome.tabs.create({ url: baseUrl + "#waydidi-followup=" + lead.id, active: true });
+    await setFollowupTab(tab.id, { id: lead.id, url: baseUrl, groupName: lead.groupName || "", commentPrefix: lead.commentPrefix || "" });
+    return;
+  }
+  followupActive = false;
+  await setFollowupRun({ active: false, checked: followupQueue.length, total: followupQueue.length, found: followupFound, message: followupProgressText(followupQueue.length, followupQueue.length, followupFound, true) });
+}
+async function followupStart() {
+  clearTimeout(followupTimer);
+  followupTimer = null;
+  followupActive = false;
+  await setFollowupRun({ active: true, checked: 0, total: 0, found: 0, message: "Loading recent posted comments…" });
+  var r = await replyCall({ action: "followups", limit: 15 });
+  if (r.status !== 200 || !Array.isArray(r.data.leads)) {
+    var msg = r.status === 409 && r.data && r.data.error === "off" ? "Follow-up monitor is switched off on the website." : replyProblem(r.status);
+    await setFollowupRun({ active: false, checked: 0, total: 0, found: 0, message: msg });
+    return { ok: false, message: msg };
+  }
+  var valid = r.data.leads.filter(function (l) {
+    return l && LEAD_ID_RE.test(String(l.id || "")) && Boolean(WaydidiCollectPlan.validFollowupPostUrl(l.url));
+  });
+  await chrome.storage.session.set({ followupCache: { at: Date.now(), leads: valid } });
+  if (!valid.length) {
+    await setFollowupRun({ active: false, checked: 0, total: 0, found: 0, message: "No recent posted comments to check." });
+    return { ok: true, total: 0 };
+  }
+  followupQueue = valid;
+  followupIdx = 0;
+  followupFound = 0;
+  followupActive = true;
+  await setFollowupRun({ active: true, checked: 0, total: valid.length, found: 0, message: followupProgressText(0, valid.length, 0, false) });
+  await openNextFollowup();
+  return { ok: true, total: valid.length };
+}
+async function followupStop(tabId) {
+  followupActive = false;
+  clearTimeout(followupTimer);
+  followupTimer = null;
+  if (tabId !== undefined) await setFollowupTab(tabId, null);
+  await chrome.storage.session.set({ followupTabs: {} });
+  await setFollowupRun({ active: false, checked: followupIdx, total: followupQueue.length, found: followupFound, message: "Stopped." });
+  return { ok: true };
+}
+async function followupDone(tabId, status) {
+  var entry = (await followupTabs())[tabId];
+  if (entry) await setFollowupTab(tabId, null);
+  chrome.tabs.remove(tabId).catch(function () {});
+  if (status === "blocked") {
+    followupActive = false;
+    clearTimeout(followupTimer);
+    followupTimer = null;
+    await setFollowupRun({ active: false, checked: followupIdx, total: followupQueue.length, found: followupFound, message: "Stopped: Facebook needs attention or post is unavailable." });
+    return { ok: true };
+  }
+  if (!followupActive) return { ok: true };
+  followupIdx++;
+  if (followupIdx >= followupQueue.length) {
+    await openNextFollowup();
+    return { ok: true };
+  }
+  await setFollowupRun({ active: true, checked: followupIdx, total: followupQueue.length, found: followupFound, message: followupProgressText(followupIdx, followupQueue.length, followupFound, false) });
+  var pauseMs = 4000 + Math.floor(Math.random() * 4000);
+  followupTimer = setTimeout(function () { followupTimer = null; openNextFollowup(); }, pauseMs);
+  return { ok: true };
+}
+async function sha256Hex24(input) {
+  var bytes = new TextEncoder().encode(String(input || ""));
+  var buf = await crypto.subtle.digest("SHA-256", bytes);
+  var view = new Uint8Array(buf), hex = "";
+  for (var i = 0; i < 12; i++) hex += view[i].toString(16).padStart(2, "0");
+  return hex;
+}
+
+async function followupHit(id, snippet) {
+  if (typeof id !== "string" || !LEAD_ID_RE.test(id) || typeof snippet !== "string") return { ok: false, status: 400 };
+  var cleaned = snippet.trim();
+  if (cleaned.length < 2) return { ok: false, status: 400 };
+  var dedupHash = await sha256Hex24(id + ":" + cleaned.toLowerCase());
+  var stored = await chrome.storage.local.get({ followupSent: [] });
+  var sent = Array.isArray(stored.followupSent)
+    ? stored.followupSent.filter(function (x) { return typeof x === "string" && /^[0-9a-f]{24}$/.test(x); })
+    : [];
+  if (sent.indexOf(dedupHash) !== -1) return { ok: true, done: "duplicate" };
+  var r = await replyCall({ action: "followup_hit", id: id, snippet: cleaned.slice(0, 400) });
+  if (r.status === 200) {
+    sent.push(dedupHash);
+    await chrome.storage.local.set({ followupSent: sent.slice(-FOLLOWUP_SENT_MAX) });
+    if (r.data && r.data.done === "notified") {
+      followupFound++;
+      if (followupActive) await setFollowupRun({ found: followupFound, message: followupProgressText(followupIdx, followupQueue.length, followupFound, false) });
+    }
+    return { ok: true, done: r.data && r.data.done };
+  }
+  return { ok: false, status: r.status };
+}
+async function isFollowupTab(tabId, hashId) {
+  var entry = (await followupTabs())[tabId];
+  if (entry) return { followup: true, lead: entry };
+  if (followupActive && hashId && followupIdx < followupQueue.length && followupQueue[followupIdx] && followupQueue[followupIdx].id === hashId) {
+    var cur = followupQueue[followupIdx];
+    var fallback = { id: cur.id, url: cur.url, groupName: cur.groupName || "", commentPrefix: cur.commentPrefix || "" };
+    await setFollowupTab(tabId, fallback);
+    return { followup: true, lead: fallback };
+  }
+  return { followup: false, lead: null };
+}
+async function followupPassiveMatch(rawUrl) {
+  var target = WaydidiCollectPlan.canonicalPostUrl(rawUrl);
+  if (!target) return { lead: null };
+  var s = await chrome.storage.session.get({ followupCache: null });
+  var cache = s.followupCache;
+  if (!cache || !Array.isArray(cache.leads) || Date.now() - (cache.at || 0) > FOLLOWUP_CACHE_TTL_MS) return { lead: null };
+  for (var i = 0; i < cache.leads.length; i++) {
+    if (WaydidiCollectPlan.canonicalPostUrl(cache.leads[i].url) === target) {
+      return { lead: { id: cache.leads[i].id, commentPrefix: cache.leads[i].commentPrefix || "" } };
+    }
+  }
+  return { lead: null };
+}
+
 chrome.alarms.onAlarm.addListener(function (alarm) { if (alarm.name === ALARM) openNext(); });
 // A reply tab closed by hand: the lead goes back to the queue and the queue pauses (the person has stepped away).
 // Closed after ส่ง Comment was tapped (while Chrome was about to send): counted as failed, so the team posts it by hand.
 chrome.tabs.onRemoved.addListener(async function (tabId) {
+  var fEntry = (await followupTabs())[tabId];
+  if (fEntry) {
+    await setFollowupTab(tabId, null);
+    followupActive = false;
+    clearTimeout(followupTimer);
+    followupTimer = null;
+    await setFollowupRun({ active: false, checked: followupIdx, total: followupQueue.length, found: followupFound, message: "Stopped: follow-up tab was closed." });
+    return;
+  }
   var entry = (await replyTabs())[tabId];
   if (!entry) return;
   await setReplyTab(tabId, null);
@@ -281,6 +502,19 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   else if (message.type === "reply-sending" && tabId !== undefined) job = replySending(tabId);
   else if (message.type === "is-reply-tab" && tabId !== undefined) job = replyTabs().then(function (tabs) { return { reply: Boolean(tabs[tabId]) }; });
   else if (message.type === "reply-done" && tabId !== undefined && (message.action === "posted" || message.action === "skipped" || message.action === "auto_failed")) job = replyDone(tabId, message.action).then(function () { return { ok: true }; });
+  else if (message.type === "collect-list") job = collectList();
+  else if (message.type === "collect-add") job = collectAdd(message.key, message.name);
+  else if (message.type === "collect-toggle") job = collectToggle(message.key, message.enabled);
+  else if (message.type === "collect-remove") job = collectRemove(message.key);
+  else if (message.type === "collect-touch") job = collectTouch(message.mode, message.key, message.name, message.leads);
+  else if (message.type === "collect-open-group") job = collectOpenGroup(message.key);
+  else if (message.type === "collect-open-next") job = collectOpenNext();
+  else if (message.type === "followup-start") job = followupStart();
+  else if (message.type === "followup-stop") job = followupStop(tabId);
+  else if (message.type === "followup-hit") job = followupHit(message.id, message.snippet);
+  else if (message.type === "followup-done" && tabId !== undefined) job = followupDone(tabId, message.status);
+  else if (message.type === "followup-passive-match") job = followupPassiveMatch(message.url);
+  else if (message.type === "is-followup-tab" && tabId !== undefined) job = isFollowupTab(tabId, typeof message.id === "string" ? message.id : "");
   if (!job) return;
   job.then(sendResponse, function () { sendResponse({ ok: false, error: "failed" }); });
   return true;

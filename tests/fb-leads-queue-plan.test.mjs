@@ -104,7 +104,7 @@ test('background.js: concurrency guard, atomic replyDone without 30s delay, repl
     Boolean,
     setTimeout: (fn) => { fn(); return 1; },
     clearTimeout: () => {},
-    importScripts: () => { vm.runInContext(source, bgSandbox); },
+    importScripts: (...files) => { for (const f of files) { const s = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/' + f, import.meta.url)), 'utf8'); vm.runInContext(s, bgSandbox); } },
     fetch: async (_url, opts) => {
       const body = JSON.parse(opts.body);
       fetchBodies.push(body);
