@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("footer shows Your Privacy Choices below payment badges with JCB and without Google Pay", async ({ page }) => {
+test("footer shows Your Privacy Choices below 6 payment badges balanced across mobile and desktop", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -64,7 +64,6 @@ test("footer shows Your Privacy Choices below payment badges with JCB and withou
     "Mastercard",
     "JCB",
     "American Express",
-    "Stripe",
     "Wise",
     "Revolut",
   ]);
@@ -72,10 +71,34 @@ test("footer shows Your Privacy Choices below payment badges with JCB and withou
     expect(logo.bg, `${logo.alt} has badge background`).not.toBe("rgba(0, 0, 0, 0)");
     expect(logo.complete, `${logo.alt} image loaded`).toBe(true);
   }
-  const stripe = logos.find((l) => l.alt === "Stripe")!;
+  const visa = logos.find((l) => l.alt === "Visa")!;
+  const amex = logos.find((l) => l.alt === "American Express")!;
   const wise = logos.find((l) => l.alt === "Wise")!;
   const revolut = logos.find((l) => l.alt === "Revolut")!;
-  expect(wise.y, "Wise sits on Row 2 below Stripe").toBeGreaterThan(stripe.y);
-  expect(Math.abs(wise.y - revolut.y), "Wise and Revolut share Row 2").toBeLessThanOrEqual(4);
+  expect(Math.abs(visa.y - amex.y), "Visa through American Express share Row 1 on mobile").toBeLessThanOrEqual(4);
+  expect(wise.y, "Wise sits on Row 2 below American Express on mobile").toBeGreaterThan(amex.y);
+  expect(Math.abs(wise.y - revolut.y), "Wise and Revolut share Row 2 on mobile").toBeLessThanOrEqual(4);
   expect(wise.x, "Wise sits on the left side of Revolut").toBeLessThan(revolut.x);
+
+  // Desktop balances all 6 badges cleanly on one centered row with Wise left of Revolut
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await footer.scrollIntoViewIfNeeded();
+  const desktopLogos = await paymentList.locator("li").evaluateAll((items) =>
+    items.map((li) => {
+      const img = li.querySelector("img");
+      const rect = li.getBoundingClientRect();
+      return {
+        alt: img?.getAttribute("alt") ?? "",
+        x: Math.round(rect.x),
+        y: Math.round(rect.y),
+      };
+    }),
+  );
+  const dVisa = desktopLogos.find((l) => l.alt === "Visa")!;
+  const dWise = desktopLogos.find((l) => l.alt === "Wise")!;
+  const dRevolut = desktopLogos.find((l) => l.alt === "Revolut")!;
+  for (const logo of desktopLogos) {
+    expect(Math.abs(logo.y - dVisa.y), `${logo.alt} shares one balanced row on desktop`).toBeLessThanOrEqual(4);
+  }
+  expect(dWise.x, "Wise sits on the left side of Revolut on desktop").toBeLessThan(dRevolut.x);
 });

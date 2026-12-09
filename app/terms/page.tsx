@@ -133,10 +133,10 @@ export default function TermsPage() {
           may incur additional charges.
         </p>
         <p>
-          Accepted payment methods include secure online card and digital wallet checkout via
-          trusted payment providers (such as <strong>Stripe</strong> and <strong>Payso</strong>),
-          or <strong>cash to the driver</strong> where offered at booking. Waydidi Travel never
-          stores your full card number or CVV.
+          Accepted payment methods include secure online checkout via trusted payment providers
+          (such as <strong>Payso</strong>), bank transfer (including <strong>Wise</strong> and{" "}
+          <strong>Revolut</strong>), or <strong>cash to the driver</strong> where offered at
+          booking. Waydidi Travel never stores your full card number or CVV.
         </p>
         <p>
           If your card or bank account is billed in a currency other than the booking currency,

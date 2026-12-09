@@ -163,7 +163,7 @@ export function ReviewSubmitForm({
         return;
       }
       setTipFeedback({
-        tone: json.error?.code === "STRIPE_NOT_CONFIGURED" ? "info" : "error",
+        tone: json.error?.code === "TIPS_UNAVAILABLE" ? "info" : "error",
         text:
           json.error?.message ??
           "Online driver tipping is unavailable right now. You are welcome to tip in cash instead.",
@@ -290,7 +290,7 @@ export function ReviewSubmitForm({
 
       {/* Main Centered Form Column */}
       <div className="mx-auto max-w-[740px] space-y-5 px-4 pt-7 sm:px-6">
-        {/* Tip Status Banner (when returning from Stripe or after inline tip attempt) */}
+        {/* Tip Status Banner (after tip checkout redirect or inline tip attempt) */}
         {tipFeedback && (
           <div
             role="status"
@@ -698,7 +698,7 @@ export function ReviewSubmitForm({
               )}
 
               <p className="mt-4 text-[12.5px] text-slate-500">
-                Processed securely in Thai Baht (THB) via Stripe Checkout after your review is saved.
+                Processed securely in Thai Baht (THB) after your review is saved. If online tipping is unavailable right now, you are always welcome to tip your driver in cash.
               </p>
             </section>
 
@@ -744,7 +744,7 @@ export function ReviewSubmitForm({
                   Send a cashless tip to your driver
                 </h2>
                 <p className="mt-0.5 text-[13.5px] text-slate-600">
-                  100% of your Thai Baht tip goes directly to your driver via secure Stripe Checkout.
+                  100% of your Thai Baht tip goes directly to your driver via secure online checkout, or you can tip in cash.
                 </p>
               </div>
             </div>

@@ -20,5 +20,5 @@ export function PaymentReconciliationButton({ reference, auto = false }: { refer
     finally { setBusy(false); }
   }, [busy, reference]);
   useEffect(() => { if (auto && !started.current) { started.current = true; void reconcile(); } }, [auto, reconcile]);
-  return <div className="flex items-center gap-2"><button type="button" onClick={reconcile} disabled={busy} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-xs font-black text-slate-700 hover:bg-orange-50 disabled:opacity-50"><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{reference ? "Check Stripe" : "Reconcile payments"}</button>{message && <span className="text-xs text-slate-500">{message}</span>}</div>;
+  return <div className="flex items-center gap-2"><button type="button" onClick={reconcile} disabled={busy} className="inline-flex min-h-10 items-center gap-2 rounded-full border border-slate-200 bg-white px-4 text-xs font-black text-slate-700 hover:bg-orange-50 disabled:opacity-50"><RefreshCw size={15} className={busy ? "animate-spin" : ""} />{reference ? "Check payment" : "Reconcile payments"}</button>{message && <span className="text-xs text-slate-500">{message}</span>}</div>;
 }

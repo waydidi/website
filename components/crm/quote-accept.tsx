@@ -3,15 +3,14 @@
 import {
   ArrowRight,
   Banknote,
-  CreditCard,
-  Lock,
+  Landmark,
   Minus,
   Plane,
   Plus,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-export type QuotePaymentMethod = "card" | "cash";
+export type QuotePaymentMethod = "transfer" | "cash";
 
 export type QuoteCheckoutPayload = {
   action: "checkout";
@@ -49,7 +48,6 @@ export function QuoteAccept({
   token,
   accepted,
   amountThb,
-  stripeEnabled = true,
   isAirportPickup = false,
   maxPassengers = 10,
   maxLuggage = 10,
@@ -57,7 +55,6 @@ export function QuoteAccept({
   token: string;
   accepted: boolean;
   amountThb?: number;
-  stripeEnabled?: boolean;
   isAirportPickup?: boolean;
   maxPassengers?: number;
   maxLuggage?: number;
@@ -68,9 +65,7 @@ export function QuoteAccept({
   const [flightNumber, setFlightNumber] = useState("");
   const [passengers, setPassengers] = useState(Math.min(2, Math.max(1, maxPassengers)));
   const [luggage, setLuggage] = useState(Math.min(2, Math.max(0, maxLuggage)));
-  const [paymentMethod, setPaymentMethod] = useState<QuotePaymentMethod>(
-    stripeEnabled ? "card" : "cash",
-  );
+  const [paymentMethod, setPaymentMethod] = useState<QuotePaymentMethod>("cash");
   const [busy, setBusy] = useState<"checkout" | "legacy" | null>(null);
   const [error, setError] = useState("");
 
@@ -146,13 +141,11 @@ export function QuoteAccept({
 
   const ctaLabel =
     busy === "checkout"
-      ? paymentMethod === "card"
-        ? "Opening secure checkout…"
-        : "Confirming your ride…"
-      : paymentMethod === "card"
+      ? "Confirming your ride…"
+      : paymentMethod === "transfer"
         ? formattedTotal
-          ? `Confirm & Pay ${formattedTotal}`
-          : "Confirm & Pay Online"
+          ? `Confirm Ride · Bank Transfer (${formattedTotal})`
+          : "Confirm Ride (Bank Transfer)"
         : "Confirm Ride (Pay Cash)";
 
   return (
@@ -303,35 +296,33 @@ export function QuoteAccept({
       <fieldset className="space-y-2">
         <legend className="text-[12.5px] font-bold text-slate-700">Choose how to pay</legend>
 
-        {stripeEnabled && (
-          <label
-            data-payment-option="card"
-            className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
-              paymentMethod === "card"
-                ? "border-brand bg-orange-50/60 ring-1 ring-brand"
-                : "border-slate-200 bg-white hover:border-slate-300"
-            }`}
-          >
-            <input
-              type="radio"
-              name="paymentMethod"
-              value="card"
-              checked={paymentMethod === "card"}
-              disabled={busy !== null}
-              onChange={() => setPaymentMethod("card")}
-              className="mt-1 size-4 shrink-0 accent-brand"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <CreditCard size={15} className="shrink-0 text-brand-deep" aria-hidden="true" />
-                <span className="text-[14px] font-bold text-ink">Pay online now</span>
-              </div>
-              <p className="mt-0.5 text-[12px] text-slate-600">
-                Card, Apple Pay, Google Pay, or PromptPay via Stripe
-              </p>
+        <label
+          data-payment-option="transfer"
+          className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
+            paymentMethod === "transfer"
+              ? "border-brand bg-orange-50/60 ring-1 ring-brand"
+              : "border-slate-200 bg-white hover:border-slate-300"
+          }`}
+        >
+          <input
+            type="radio"
+            name="paymentMethod"
+            value="transfer"
+            checked={paymentMethod === "transfer"}
+            disabled={busy !== null}
+            onChange={() => setPaymentMethod("transfer")}
+            className="mt-1 size-4 shrink-0 accent-brand"
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <Landmark size={15} className="shrink-0 text-brand-deep" aria-hidden="true" />
+              <span className="text-[14px] font-bold text-ink">Bank transfer (Wise, Revolut, or Thai bank)</span>
             </div>
-          </label>
-        )}
+            <p className="mt-0.5 text-[12px] text-slate-600">
+              Confirm now and upload your transfer slip before pickup
+            </p>
+          </div>
+        </label>
 
         <label
           data-payment-option="cash"
@@ -375,7 +366,6 @@ export function QuoteAccept({
         data-quote-primary-cta="true"
         className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-brand px-6 text-[16px] font-bold text-ink shadow-xs transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60"
       >
-        {paymentMethod === "card" && <Lock size={16} aria-hidden="true" />}
         <span>{ctaLabel}</span>
         <ArrowRight size={17} aria-hidden="true" />
       </button>

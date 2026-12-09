@@ -127,7 +127,6 @@ export default async function Page({
   const validUntil = formatValidUntilBkk(quote.expires_at);
   const airportPickup =
     isAirportText(quote.pickup) || legs.some((leg) => isAirportText(leg.pickup));
-  const stripeEnabled = false;
 
   return (
     <main className="min-h-dvh bg-[#F7F8FA] px-3.5 pb-12 pt-5 text-ink sm:px-6 sm:py-8">
@@ -305,7 +304,6 @@ export default async function Page({
                 token={token}
                 accepted={quote.status === "accepted"}
                 amountThb={amountThb}
-                stripeEnabled={stripeEnabled}
                 isAirportPickup={airportPickup}
                 maxPassengers={vehicleInfo?.passengers ?? 10}
                 maxLuggage={vehicleInfo?.bags ?? 10}
