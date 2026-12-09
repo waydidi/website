@@ -30,7 +30,7 @@ export function TripadvisorReviewsBar() {
   return (
     <section
       aria-label="Waydidi Travel TripAdvisor reviews"
-      className="font-home relative z-20 -mt-[10pt] rounded-tl-[10pt] rounded-tr-[10pt] border-b border-[#F0F1F4] bg-white px-4 py-4 sm:py-5"
+      className="font-home relative z-20 -mt-[calc(10pt+10px)] rounded-tl-[calc(10pt+10px)] rounded-tr-[calc(10pt+10px)] border-b border-[#F0F1F4] bg-white px-4 py-4 sm:py-5"
     >
       <div className="mx-auto flex max-w-[1180px] items-center justify-center">
         <a

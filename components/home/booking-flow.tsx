@@ -2113,7 +2113,7 @@ export function BookingFlow({
         className={`relative ${
           stage === "search"
             ? !hero
-              ? "flex min-h-[calc(100svh-35px)] min-h-[calc(100dvh-35px)] flex-col overflow-hidden bg-[#0E0F12] text-white"
+              ? "flex min-h-[calc(100svh-45px)] min-h-[calc(100dvh-45px)] flex-col overflow-hidden bg-[#0E0F12] text-white md:min-h-[calc(100svh-35px)] md:min-h-[calc(100dvh-35px)]"
               : `overflow-hidden bg-brand text-white ${hero.image ? "md:bg-[#0E0F12]" : ""}`
             : "bg-white text-ink"
         }`}
@@ -2225,10 +2225,10 @@ export function BookingFlow({
           <div
             className={`relative z-10 mx-auto w-full max-w-[1200px] px-5 animate-in fade-in duration-300 motion-reduce:animate-none ${
               !hero
-                ? "flex flex-1 flex-col justify-center pb-[21px] pt-[94px] md:pb-[29px] md:pt-[120px] lg:pb-[45px]"
+                ? "flex flex-1 flex-col justify-center pb-[30px] pt-[93px] md:pb-[29px] md:pt-[120px] lg:pb-[45px]"
                 : !hero.homeSpacing
                   ? "pb-8 pt-[88px] md:pb-10 md:pt-[120px] lg:pb-12 lg:pt-[128px]"
-                  : "pb-[21px] pt-[94px] md:pb-[29px] md:pt-[120px] lg:pb-[45px]"
+                  : "pb-[30px] pt-[93px] md:pb-[29px] md:pt-[120px] lg:pb-[45px]"
             }`}
           >
             <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]"}>

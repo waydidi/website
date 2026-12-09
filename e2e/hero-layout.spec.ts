@@ -66,14 +66,14 @@ test("hero at 768px: full-viewport stage with stacked rounded card under the tab
   expect(Math.round(g.h1.x)).toBe(20);
 });
 
-test("hero at 390px: full-viewport stage, compact heading, no subtitle, stacked card under the tabs", async ({ page }) => {
+test("hero at 390px: mobile compact stage (-45px), heading, no subtitle, stacked card under the tabs", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(25.33, 0);
-  expect(g.hero.h, "hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(844 - 37);
-  expect(g.hero.h, "hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(844 - 33);
+  expect(g.hero.h, "mobile hero height is 45px shorter than viewport").toBeGreaterThanOrEqual(844 - 47);
+  expect(g.hero.h, "mobile hero bottom sits 45px above viewport bottom").toBeLessThanOrEqual(844 - 43);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
   expect(g.bar.y + g.bar.h, "search card stays above the fold").toBeLessThanOrEqual(844);
   expect(g.sub.shown).toBe(false);
@@ -167,11 +167,12 @@ for (const [label, width, height] of [
         };
       });
 
+    const expectedBottomOffset = label === "phone" ? 45 : 35;
     const transfer = await measure();
     expect(transfer.layer).toBe("transfer");
     expect(transfer.src).toBe("/hero-home.webp");
-    expect(transfer.heroHeight, "Transfer hero height is 35px shorter than viewport").toBeGreaterThanOrEqual(height - 37);
-    expect(transfer.heroHeight, "Transfer hero bottom sits 35px above viewport bottom").toBeLessThanOrEqual(height - 33);
+    expect(transfer.heroHeight, `Transfer hero height is ${expectedBottomOffset}px shorter than viewport`).toBeGreaterThanOrEqual(height - expectedBottomOffset - 2);
+    expect(transfer.heroHeight, `Transfer hero bottom sits ${expectedBottomOffset}px above viewport bottom`).toBeLessThanOrEqual(height - expectedBottomOffset + 2);
 
     await page.locator("#booking-search").getByRole("tab", { name: "By the hour" }).click();
     await expect(page.locator("#booking-search").getByRole("tab", { name: "By the hour" })).toHaveAttribute("aria-selected", "true");
@@ -191,3 +192,45 @@ for (const [label, width, height] of [
     expect(back.heroHeight, "same hero section height after returning").toBe(transfer.heroHeight);
   });
 }
+
+test("TripAdvisor top corners (+10px), How it works flat bottom media corners, and /help homepage Figtree typography", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+
+  const homeStyle = await page.evaluate(() => {
+    const ta = document.querySelector('section[aria-label="Waydidi Travel TripAdvisor reviews"]')!;
+    const taCs = getComputedStyle(ta);
+    const howMedia = [...document.querySelectorAll('section[aria-labelledby="how-heading"] ol > li > div:first-child')].map((el) => {
+      const cs = getComputedStyle(el);
+      return { bl: cs.borderBottomLeftRadius, br: cs.borderBottomRightRadius };
+    });
+    return {
+      tl: parseFloat(taCs.borderTopLeftRadius),
+      tr: parseFloat(taCs.borderTopRightRadius),
+      howMedia,
+    };
+  });
+  expect(homeStyle.tl).toBeCloseTo(23.33, 1);
+  expect(homeStyle.tr).toBeCloseTo(23.33, 1);
+  expect(homeStyle.howMedia).toEqual([
+    { bl: "0px", br: "0px" },
+    { bl: "0px", br: "0px" },
+    { bl: "0px", br: "0px" },
+  ]);
+
+  await page.goto("/help");
+  await page.waitForLoadState("networkidle");
+  const helpStyle = await page.evaluate(() => {
+    const main = document.querySelector("main")!;
+    const h1 = main.querySelector("h1")!;
+    return {
+      mainFont: getComputedStyle(main).fontFamily,
+      h1Font: getComputedStyle(h1).fontFamily,
+      h1Weight: getComputedStyle(h1).fontWeight,
+    };
+  });
+  expect(helpStyle.mainFont).toMatch(/Figtree/i);
+  expect(helpStyle.h1Font).toMatch(/Figtree/i);
+  expect(helpStyle.h1Weight).toBe("600");
+});
