@@ -5,6 +5,9 @@
 // minus the arrival buffer); other stops fit around anchors, inside opening
 // hours, and the trip should end within its booked hours.
 
+import type { BEST_TIMES } from "@/lib/place-taxonomy";
+
+export type BestTime = (typeof BEST_TIMES)[number];
 export type Session = { time: string; days?: number[] };
 export type Program = {
   id: string; name: string; durationMin: number; bookingRequired?: boolean; arrivalBufferMin?: number;
@@ -17,6 +20,7 @@ export type AttractionData = {
   openTime: string | null; closeTime: string | null; lastEntry: string | null; closedDays: number[];
   durationMin: number; arrivalBufferMin: number; programs: Program[]; exceptions: ScheduleException[]; tags: string[];
   bring?: string[]; dressCode?: string | null;
+  bestTime?: BestTime | null; category?: string | null;
 };
 export type Priority = "fixed" | "must" | "nice";
 export type StopKind = "attraction" | "meal" | "custom";
@@ -127,54 +131,75 @@ export function schedule(stops: TripStop[], input: PlanInput): Plan {
   return { stops: planned, returnTravel, returnAt, startAt: input.startMin, endLimit: input.endLimit, overBy, totalDrive: drive + returnTravel, totalActivity: activity, totalWait: waited, problems };
 }
 
-const errorCount = (p: Plan) => p.problems.filter((x) => x.level === "error").length;
-const score = (p: Plan) => errorCount(p) * 100_000 + (p.problems.length - errorCount(p)) * 500 + p.overBy * 100 + p.totalDrive + p.totalWait * 0.5;
+type PreferredBestTime = Exclude<BestTime, "any">;
+const BEST_TIME_WINDOW: Record<PreferredBestTime, { rank: number; start: number; end: number }> = {
+  morning:   { rank: 0, start: 7 * 60 + 30,  end: 11 * 60 + 30 }, // 07:30–11:30
+  midday:    { rank: 1, start: 11 * 60,      end: 14 * 60 + 30 }, // 11:00–14:30
+  afternoon: { rank: 2, start: 13 * 60,      end: 17 * 60 },      // 13:00–17:00
+  sunset:    { rank: 3, start: 16 * 60,      end: 18 * 60 + 30 }, // 16:00–18:30
+  night:     { rank: 4, start: 17 * 60 + 30, end: 22 * 60 },      // 17:30–22:00
+};
+const WINDOW_PENALTY_PER_MIN = 0.12;
+const INVERSION_BASE = 12;
+const INVERSION_PER_STEP = 8;
+const SCORE_EPS = 1e-6;
 
 /**
- * Reorders the stops: fixed sessions and locked stops keep their order, the
- * others go wherever they cost least. "Nice to have" stops that no longer fit
- * are marked skipped rather than breaking the trip.
+ * Effective preferred time of day for an attraction.
+ * Explicit staff/AI bestTime (including "any") wins; otherwise conservative category fallbacks
+ * apply only for clearly time-sensitive categories.
  */
-export function autoArrange(stops: TripStop[], input: PlanInput): TripStop[] {
-  const anchored = stops.filter((s) => s.locked || s.sessionTime);
-  const fixedSorted = [...anchored].sort((a, b) => (a.sessionTime && b.sessionTime && !a.locked && !b.locked ? toMin(a.sessionTime) - toMin(b.sessionTime) : 0));
-  let seq: TripStop[] = fixedSorted.map((s) => ({ ...s, skipped: false }));
-  const rank = { fixed: 0, must: 1, nice: 2 } as const;
-  const flexible = stops.filter((s) => !s.locked && !s.sessionTime).sort((a, b) => rank[a.priority] - rank[b.priority]);
-  for (const stop of flexible) {
-    const candidate = { ...stop, skipped: false };
-    let best: TripStop[] | null = null, bestScore = Infinity;
-    for (let i = 0; i <= seq.length; i++) {
-      const trial = [...seq.slice(0, i), candidate, ...seq.slice(i)];
-      const s = score(schedule(trial, input));
-      if (s < bestScore) { bestScore = s; best = trial; }
-    }
-    const before = schedule(seq, input);
-    const after = best ? schedule(best, input) : before;
-    const breaks = errorCount(after) > errorCount(before) || after.overBy > before.overBy;
-    if (stop.priority === "nice" && breaks) seq = [...seq, { ...stop, skipped: true }];
-    else seq = best ?? [...seq, candidate];
-  }
-  return seq;
+export function effectiveBestTime(a?: Pick<AttractionData, "bestTime" | "category" | "closeTime"> | null): PreferredBestTime | null {
+  if (!a) return null;
+  if (a.bestTime === "any") return null;
+  if (a.bestTime && a.bestTime in BEST_TIME_WINDOW) return a.bestTime as PreferredBestTime;
+  const cat = a.category?.trim().toLowerCase();
+  if (cat === "temple") return "morning";
+  if (cat === "nightlife" || cat === "rooftop") return "night";
+  if (cat === "viewpoint" && (!a.closeTime || toMin(a.closeTime) >= toMin("17:30"))) return "sunset";
+  return null;
 }
 
-/** A stop moved out of nearest-first order because of its opening hours. */
-export type HoursMove = { stopId: string; name: string; reason: "closed_by_then" | "not_open_yet" };
-const HOURS_ERROR = /closes at|Last entry/;
-const WAIT_TO_MOVE_MIN = 30;
-
 /**
- * The owner's /trip order: from the pickup, always the nearest remaining place next (by the trip's drive times), then
- * the drop-off. Stops with a package time or locked by staff keep their time and are fitted in where they cost least.
- * A place reached after it closes (or its last entry), or so early that the group waits WAIT_TO_MOVE_MIN or more for it
- * to open, is moved to the position where its hours fit best, only when that makes the day better (fewer hours
- * problems, then less driving and waiting). A place closed all day on the date cannot be fixed by moving and stays.
+ * Soft time-of-day penalty (in drive-minute equivalents):
+ * - Distance from each stop's scheduled visit midpoint to its preferred window.
+ * - Monotonic day-progression penalty for visiting a later-bucket stop before an earlier-bucket stop.
  */
-export function nearestFirst(stops: TripStop[], input: PlanInput): { stops: TripStop[]; moved: HoursMove[] } {
-  const anchored = stops.filter((s) => s.locked || s.sessionTime);
-  const located = stops.filter((s) => !s.locked && !s.sessionTime && pointOf(s));
-  const unlocated = stops.filter((s) => !s.locked && !s.sessionTime && !pointOf(s));
-  let seq: TripStop[] = [];
+export function bestTimePenalty(p: Plan, attractions: Record<string, AttractionData>): number {
+  let penalty = 0;
+  const ranks: number[] = [];
+  for (const stop of p.stops) {
+    const bt = stop.attractionId ? effectiveBestTime(attractions[stop.attractionId]) : null;
+    if (!bt) continue;
+    const win = BEST_TIME_WINDOW[bt];
+    const mid = (stop.start + stop.end) / 2;
+    const dist = mid < win.start ? win.start - mid : mid > win.end ? mid - win.end : 0;
+    penalty += dist * WINDOW_PENALTY_PER_MIN;
+    for (const prevRank of ranks) {
+      if (prevRank > win.rank) penalty += INVERSION_BASE + INVERSION_PER_STEP * (prevRank - win.rank);
+    }
+    ranks.push(win.rank);
+  }
+  return penalty;
+}
+
+const errorCount = (p: Plan) => p.problems.filter((x) => x.level === "error").length;
+const score = (p: Plan, attractions?: Record<string, AttractionData>) =>
+  errorCount(p) * 100_000
+  + (p.problems.length - errorCount(p)) * 500
+  + p.overBy * 100
+  + p.totalDrive
+  + p.totalWait * 0.5
+  + (attractions ? bestTimePenalty(p, attractions) : 0);
+
+const sortAnchors = (anchored: TripStop[]) =>
+  [...anchored].sort((a, b) => (a.sessionTime && b.sessionTime && !a.locked && !b.locked ? toMin(a.sessionTime) - toMin(b.sessionTime) : 0));
+
+/** Greedy nearest-first baseline order for flexible stops (located first, then unlocated). */
+function nearestBaseline(flexible: TripStop[], input: PlanInput): TripStop[] {
+  const located = flexible.filter((s) => pointOf(s));
+  const unlocated = flexible.filter((s) => !pointOf(s));
+  const seq: TripStop[] = [];
   let at = input.from;
   const left = [...located];
   while (left.length) {
@@ -184,31 +209,214 @@ export function nearestFirst(stops: TripStop[], input: PlanInput): { stops: Trip
     seq.push(next);
     at = pointOf(next) ?? at;
   }
-  seq = [...seq, ...unlocated];
-  const bestPlace = (list: TripStop[], stop: TripStop) => {
-    let pick = list, pickScore = Infinity;
-    const rest = list.filter((s) => s.id !== stop.id);
-    for (let i = 0; i <= rest.length; i++) {
-      const trial = [...rest.slice(0, i), stop, ...rest.slice(i)];
-      const s = score(schedule(trial, input));
-      if (s < pickScore) { pickScore = s; pick = trial; }
+  return [...seq, ...unlocated];
+}
+
+/** Inserts anchored (locked/session) stops into a flexible sequence while preserving anchor relative order. */
+function placeAnchors(flex: TripStop[], anchors: TripStop[], input: PlanInput, scoreFn: (p: Plan) => number): TripStop[] {
+  if (!anchors.length) return [...flex];
+  let seq = [...flex];
+  let minIdx = 0;
+  for (const anchor of anchors) {
+    let bestIdx = minIdx;
+    let bestScore = Infinity;
+    for (let i = minIdx; i <= seq.length; i++) {
+      const trial = [...seq.slice(0, i), anchor, ...seq.slice(i)];
+      const s = scoreFn(schedule(trial, input));
+      if (s + SCORE_EPS < bestScore) { bestScore = s; bestIdx = i; }
     }
-    return { list: pick, score: pickScore };
-  };
-  for (const stop of anchored) seq = bestPlace([...seq, stop], stop).list;
-  const moved: HoursMove[] = [], looked = new Set<string>();
-  for (let pass = 0; pass < stops.length; pass++) {
-    const plan = schedule(seq, input);
-    const bad = plan.stops.find((p) => !p.locked && !p.sessionTime && !looked.has(p.id)
-      && (p.problems.some((x) => x.level === "error" && HOURS_ERROR.test(x.message)) || p.wait >= WAIT_TO_MOVE_MIN));
-    if (!bad) break;
-    looked.add(bad.id); // each stop is looked at once, so the passes always end
-    const reason = bad.problems.some((x) => HOURS_ERROR.test(x.message)) ? "closed_by_then" as const : "not_open_yet" as const;
-    const tried = bestPlace(seq, seq.find((s) => s.id === bad.id)!);
-    const changed = tried.list.map((s) => s.id).join() !== seq.map((s) => s.id).join();
-    if (changed && tried.score < score(plan)) { seq = tried.list; moved.push({ stopId: bad.id, name: bad.name, reason }); }
+    seq = [...seq.slice(0, bestIdx), anchor, ...seq.slice(bestIdx)];
+    minIdx = bestIdx + 1;
   }
-  return { stops: seq, moved };
+  return seq;
+}
+
+/**
+ * Finds the best order for flexible stops around fixed anchors:
+ * - Exact permutation search for <= 7 flexible stops (or <= 6 with anchors), starting from baseFlex so ties favor nearest-first.
+ * - Multi-seed greedy + relocate/swap local improvement for larger stop counts.
+ */
+function optimizeOrder(baseFlex: TripStop[], anchors: TripStop[], input: PlanInput, scoreFn: (p: Plan) => number): TripStop[] {
+  if (baseFlex.length <= 1) return placeAnchors(baseFlex, anchors, input, scoreFn);
+  const useExact = baseFlex.length <= 6 || (baseFlex.length <= 7 && anchors.length === 0);
+  if (useExact) {
+    let bestSeq = placeAnchors(baseFlex, anchors, input, scoreFn);
+    let bestScore = scoreFn(schedule(bestSeq, input));
+    const used = new Array<boolean>(baseFlex.length).fill(false);
+    const cur: TripStop[] = [];
+    const search = () => {
+      if (cur.length === baseFlex.length) {
+        const candidate = placeAnchors(cur, anchors, input, scoreFn);
+        const s = scoreFn(schedule(candidate, input));
+        if (s + SCORE_EPS < bestScore) { bestScore = s; bestSeq = candidate; }
+        return;
+      }
+      for (let i = 0; i < baseFlex.length; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        cur.push(baseFlex[i]!);
+        search();
+        cur.pop();
+        used[i] = false;
+      }
+    };
+    search();
+    return bestSeq;
+  }
+
+  const timeRank = (s: TripStop) => {
+    const bt = s.attractionId ? effectiveBestTime(input.attractions[s.attractionId]) : null;
+    return bt ? BEST_TIME_WINDOW[bt].rank : 2;
+  };
+  const timeSeed = baseFlex.map((s, idx) => ({ s, idx, rank: timeRank(s) }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
+    .map((x) => x.s);
+  const evalFlex = (flex: TripStop[]) => {
+    const seq = placeAnchors(flex, anchors, input, scoreFn);
+    return { seq, score: scoreFn(schedule(seq, input)) };
+  };
+  let bestFlex = baseFlex;
+  let best = evalFlex(baseFlex);
+  const seeded = evalFlex(timeSeed);
+  if (seeded.score + SCORE_EPS < best.score) { bestFlex = timeSeed; best = seeded; }
+
+  for (let pass = 0; pass < 40; pass++) {
+    let improved = false;
+    let nextFlex = bestFlex;
+    let nextBest = best;
+    for (let i = 0; i < bestFlex.length; i++) {
+      for (let j = 0; j < bestFlex.length; j++) {
+        if (i === j) continue;
+        const relocated = [...bestFlex];
+        const [item] = relocated.splice(i, 1);
+        relocated.splice(j, 0, item!);
+        const r = evalFlex(relocated);
+        if (r.score + SCORE_EPS < nextBest.score) { nextFlex = relocated; nextBest = r; improved = true; }
+      }
+    }
+    for (let i = 0; i < bestFlex.length; i++) {
+      for (let j = i + 1; j < bestFlex.length; j++) {
+        const swapped = [...bestFlex];
+        [swapped[i], swapped[j]] = [swapped[j]!, swapped[i]!];
+        const r = evalFlex(swapped);
+        if (r.score + SCORE_EPS < nextBest.score) { nextFlex = swapped; nextBest = r; improved = true; }
+      }
+    }
+    if (!improved) break;
+    bestFlex = nextFlex;
+    best = nextBest;
+  }
+  return best.seq;
+}
+
+/**
+ * Reorders the stops: fixed sessions and locked stops keep their order, the
+ * others optimize hard opening hours first, then time-of-day fit and driving distance.
+ * "Nice to have" stops that no longer fit are marked skipped rather than breaking the trip.
+ */
+export function autoArrange(stops: TripStop[], input: PlanInput): TripStop[] {
+  const anchored = stops.filter((s) => s.locked || s.sessionTime);
+  const fixedSorted = sortAnchors(anchored).map((s) => ({ ...s, skipped: false }));
+  const mustFlex = nearestBaseline(stops.filter((s) => !s.locked && !s.sessionTime && s.priority !== "nice").map((s) => ({ ...s, skipped: false })), input);
+  const niceFlex = stops.filter((s) => !s.locked && !s.sessionTime && s.priority === "nice").map((s) => ({ ...s, skipped: false }));
+  const scoreFn = (p: Plan) => score(p, input.attractions);
+  let seq = optimizeOrder(mustFlex, fixedSorted, input, scoreFn);
+  for (const stop of niceFlex) {
+    const candidate = { ...stop, skipped: false };
+    let best: TripStop[] | null = null, bestScore = Infinity;
+    for (let i = 0; i <= seq.length; i++) {
+      const trial = [...seq.slice(0, i), candidate, ...seq.slice(i)];
+      const s = scoreFn(schedule(trial, input));
+      if (s + SCORE_EPS < bestScore) { bestScore = s; best = trial; }
+    }
+    const before = schedule(seq, input);
+    const after = best ? schedule(best, input) : before;
+    const breaks = errorCount(after) > errorCount(before) || after.overBy > before.overBy;
+    if (breaks) seq = [...seq, { ...stop, skipped: true }];
+    else seq = best ?? [...seq, candidate];
+  }
+  return seq;
+}
+
+/** A stop moved out of baseline/time-of-day order because of its opening hours. */
+export type HoursMove = { stopId: string; name: string; reason: "closed_by_then" | "not_open_yet" };
+const HOURS_ERROR = /closes at|Last entry/;
+const WAIT_TO_MOVE_MIN = 30;
+
+/**
+ * Orders a trip's stops from pickup to drop-off:
+ * - When no flexible stop has an effective bestTime, preserves greedy nearest-first + opening-hours repair.
+ * - When stops have bestTime preferences, balances time-of-day fit & day progression against drive distance while
+ *   strictly honoring Priority 1 hard constraints (opening hours, closedOn, fixed sessions/locked anchors, booked hours).
+ *   Only actual opening-hours conflicts that force a stop to move are reported in `moved`.
+ */
+export function nearestFirst(stops: TripStop[], input: PlanInput): { stops: TripStop[]; moved: HoursMove[] } {
+  const anchored = stops.filter((s) => s.locked || s.sessionTime);
+  const flexible = stops.filter((s) => !s.locked && !s.sessionTime);
+  const baseFlex = nearestBaseline(flexible, input);
+  const hasBestTime = flexible.some((s) => Boolean(s.attractionId && effectiveBestTime(input.attractions[s.attractionId])));
+
+  if (!hasBestTime) {
+    let seq = [...baseFlex];
+    const bestPlace = (list: TripStop[], stop: TripStop) => {
+      let pick = list, pickScore = Infinity;
+      const rest = list.filter((s) => s.id !== stop.id);
+      for (let i = 0; i <= rest.length; i++) {
+        const trial = [...rest.slice(0, i), stop, ...rest.slice(i)];
+        const s = score(schedule(trial, input));
+        if (s < pickScore) { pickScore = s; pick = trial; }
+      }
+      return { list: pick, score: pickScore };
+    };
+    for (const stop of anchored) seq = bestPlace([...seq, stop], stop).list;
+    const moved: HoursMove[] = [], looked = new Set<string>();
+    for (let pass = 0; pass < stops.length; pass++) {
+      const plan = schedule(seq, input);
+      const bad = plan.stops.find((p) => !p.locked && !p.sessionTime && !looked.has(p.id)
+        && (p.problems.some((x) => x.level === "error" && HOURS_ERROR.test(x.message)) || p.wait >= WAIT_TO_MOVE_MIN));
+      if (!bad) break;
+      looked.add(bad.id); // each stop is looked at once, so the passes always end
+      const reason = bad.problems.some((x) => HOURS_ERROR.test(x.message)) ? "closed_by_then" as const : "not_open_yet" as const;
+      const tried = bestPlace(seq, seq.find((s) => s.id === bad.id)!);
+      const changed = tried.list.map((s) => s.id).join() !== seq.map((s) => s.id).join();
+      if (changed && tried.score < score(plan)) { seq = tried.list; moved.push({ stopId: bad.id, name: bad.name, reason }); }
+    }
+    return { stops: seq, moved };
+  }
+
+  const fixedSorted = sortAnchors(anchored);
+  const relaxedAttractions: Record<string, AttractionData> = Object.fromEntries(
+    Object.entries(input.attractions).map(([id, a]) => [
+      id,
+      { ...a, bestTime: effectiveBestTime(a) ?? "any", openTime: null, closeTime: null, lastEntry: null },
+    ]),
+  );
+  const relaxedInput: PlanInput = { ...input, attractions: relaxedAttractions };
+  const preHoursSeq = optimizeOrder(baseFlex, fixedSorted, relaxedInput, (p) => score(p, relaxedInput.attractions));
+  const preHoursPlan = schedule(preHoursSeq, input);
+  const finalSeq = optimizeOrder(baseFlex, fixedSorted, input, (p) => score(p, input.attractions));
+  const finalPlan = schedule(finalSeq, input);
+
+  if (score(finalPlan, input.attractions) + SCORE_EPS >= score(preHoursPlan, input.attractions)) {
+    return { stops: preHoursSeq, moved: [] };
+  }
+
+  const preIndex = new Map(preHoursSeq.map((s, i) => [s.id, i]));
+  const finalIndex = new Map(finalSeq.map((s, i) => [s.id, i]));
+  const finalById = new Map(finalPlan.stops.map((s) => [s.id, s]));
+  const moved: HoursMove[] = [];
+  for (const p of preHoursPlan.stops) {
+    if (p.locked || p.sessionTime) continue;
+    const closedErr = p.problems.some((x) => x.level === "error" && HOURS_ERROR.test(x.message));
+    const longWait = p.wait >= WAIT_TO_MOVE_MIN;
+    if (!closedErr && !longWait) continue;
+    if (preIndex.get(p.id) === finalIndex.get(p.id)) continue;
+    const after = finalById.get(p.id);
+    const afterClosedErr = after?.problems.some((x) => x.level === "error" && HOURS_ERROR.test(x.message)) ?? false;
+    const improved = (closedErr && !afterClosedErr) || (longWait && (after?.wait ?? p.wait) < p.wait);
+    if (improved) moved.push({ stopId: p.id, name: p.name, reason: closedErr ? "closed_by_then" : "not_open_yet" });
+  }
+  return { stops: finalSeq, moved };
 }
 
 export type Alternative = { label: string; returnAt: number; fits: boolean; stops: TripStop[]; extendHours?: number };

@@ -732,3 +732,83 @@ test('missing-coord existing Attraction degrades gracefully when Google Maps key
   }
   await d1.prepare("DELETE FROM attractions WHERE id='graceful-spot'").run();
 });
+
+test('smart time-of-day ordering: existing D1 attractions with null best_time use AI hints without enrichment, and staff-saved best_time overrides AI', async () => {
+  await d1.prepare("DELETE FROM attractions WHERE id IN ('tod-ot','tod-wc','tod-bb')").run();
+  // Seed complete D1 rows (coords + hours already set, best_time NULL) with Phuket Old Town CLOSEST to Patong pickup.
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,category,best_time,status,created_at,updated_at) VALUES('tod-ot','Phuket Old Town','Phuket',7.895,98.305,60,'08:00','22:00','sight',NULL,'active',?,?)",
+  ).bind(now, now).run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,category,best_time,status,created_at,updated_at) VALUES('tod-wc','Wat Chalong','Phuket',7.8467,98.3369,60,'08:00','17:00','temple',NULL,'active',?,?)",
+  ).bind(now, now).run();
+  await d1.prepare(
+    "INSERT INTO attractions(id,name,area,latitude,longitude,duration_min,open_time,close_time,category,best_time,status,created_at,updated_at) VALUES('tod-bb','Big Buddha','Phuket',7.8276,98.3128,60,'06:30','18:30','sight',NULL,'active',?,?)",
+  ).bind(now, now).run();
+
+  const lookups = [];
+  const phuketDraftDeps = (m) => ({
+    call: m.call,
+    locate: async () => ({ lat: 7.9016, lng: 98.2974, name: 'Phuket Graceland Resort & Spa', address: 'Patong, Phuket 83150' }),
+    place: async (q) => { lookups.push(q); return null; },
+    rate: async () => 2800,
+    today,
+  });
+
+  // Case 1: D1 best_time is NULL on all 3 complete rows; AI bestTime hints order Wat Chalong -> Big Buddha -> Phuket Old Town.
+  const aiPhuket = plan({
+    title: 'Phuket Day',
+    area: 'Phuket',
+    date: '2026-12-20',
+    startTime: '09:00',
+    hours: 8,
+    adults: 4,
+    pickup: 'Phuket Graceland Resort & Spa',
+    stops: [
+      { placeId: 'tod-ot', name: 'Phuket Old Town', priority: 'must', bestTime: 'night', category: 'sight' },
+      { placeId: 'tod-bb', name: 'Big Buddha', priority: 'must', bestTime: 'sunset', category: 'viewpoint' },
+      { placeId: 'tod-wc', name: 'Wat Chalong', priority: 'must', bestTime: 'morning', category: 'temple' },
+    ],
+  });
+  await tb.handleTripBuilder(
+    message('/add_trip 20/12/2026, 4 adults, pickup Phuket Graceland Resort & Spa 09:00, Phuket Old Town, Big Buddha, Wat Chalong, THB 3,500'),
+    anna,
+    phuketDraftDeps(model(aiPhuket)),
+  );
+  let s = summary();
+  assert.equal(lookups.length, 0, 'complete D1 rows need zero Google Places calls');
+  assert.equal(
+    s.body.text,
+    [
+      '❗️<b>New trip requested</b>',
+      '',
+      'Date: Sunday, 20/12/2026',
+      'Time: 09:00',
+      'No. of passenger: 4 adults',
+      'Origin: Phuket Graceland Resort &amp; Spa',
+      '📍Attraction list',
+      '1) Wat Chalong',
+      '2) Big Buddha',
+      '3) Phuket Old Town',
+      'Destination: Phuket Graceland Resort &amp; Spa',
+      'Price: THB 3,500',
+    ].join('\n'),
+  );
+  // Check-first contract: D1 best_time is NOT mutated before confirm.
+  assert.equal((await d1.prepare("SELECT best_time FROM attractions WHERE id='tod-ot'").first()).best_time, null);
+
+  // Case 2: Staff-saved best_time in D1 (including explicit 'any') overrides AI hints.
+  await d1.prepare("UPDATE attractions SET best_time='morning' WHERE id='tod-ot'").run();
+  await d1.prepare("UPDATE attractions SET best_time='any' WHERE id='tod-wc'").run();
+  await d1.prepare("UPDATE attractions SET best_time='night' WHERE id='tod-bb'").run();
+  await tb.handleTripBuilder(
+    message('/add_trip 20/12/2026, 4 adults, pickup Phuket Graceland Resort & Spa 09:00, Phuket Old Town, Big Buddha, Wat Chalong, THB 3,500'),
+    anna,
+    phuketDraftDeps(model(aiPhuket)),
+  );
+  s = summary();
+  const order = [...s.body.text.matchAll(/^\d+\) (.+)$/gm)].map((x) => x[1]);
+  assert.deepEqual(order, ['Phuket Old Town', 'Wat Chalong', 'Big Buddha'], 'staff-saved D1 best_time overrides AI hints');
+
+  await d1.prepare("DELETE FROM attractions WHERE id IN ('tod-ot','tod-wc','tod-bb')").run();
+});

@@ -107,11 +107,15 @@ export type AttractionView = ReturnType<typeof attractionView>;
 
 /** Only what the planning engine needs. */
 export function planningData(a: AttractionView): AttractionData {
+  const bestTime = a.bestTime && (BEST_TIMES as readonly string[]).includes(a.bestTime)
+    ? (a.bestTime as AttractionData["bestTime"])
+    : null;
   return {
     id: a.id, name: a.customerName || a.name, latitude: a.latitude, longitude: a.longitude,
     openTime: a.openTime, closeTime: a.closeTime, lastEntry: a.lastEntry, closedDays: a.closedDays,
     durationMin: a.durationMin, arrivalBufferMin: a.arrivalBufferMin, programs: a.programs, exceptions: a.exceptions,
     tags: a.tags, bring: a.bring, dressCode: a.dressCode,
+    bestTime, category: a.category ?? null,
   };
 }
 

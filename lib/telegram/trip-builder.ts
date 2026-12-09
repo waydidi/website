@@ -19,7 +19,7 @@ import { FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh, TRIP_HELP, attr
 import { MAX_TRIP_LINE, TRIP_DRAFT_HOURS, crossCheck, isCancelTrip, latestPrice, tripDraftReady, tripDraftSummary, type DraftPlace, type Located, type TripDraftState } from "./trip-draft-rules";
 import { alertAiOutOfCredit } from "./ai-credit-alert";
 import { areaOf, categoryFromGoogle } from "@/lib/place-words";
-import { fmt, nearestFirst, schedule, type TripStop } from "@/lib/trip-plan";
+import { fmt, nearestFirst, schedule, type AttractionData, type TripStop } from "@/lib/trip-plan";
 
 // /add_trip and /add_attraction in the Admin group (team list only; the webhook checks that). /add_trip builds a smart trip from the
 // staff's text, sends it (freezes the version and makes the link) and posts the link and the PDF back to the Admin
@@ -206,7 +206,11 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
   const byId = new Map(list.map((a) => [a.id, a]));
   const places: DraftPlace[] = [];
   for (const s of d.stops) {
-    const base = { stopId: s.id, name: s.name, durationMin: s.durationMin, priority: s.priority, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}) };
+    const aiHintsMeta = {
+      ...(s.aiHints?.bestTime ? { aiBestTime: s.aiHints.bestTime } : {}),
+      ...(s.aiHints?.category ? { aiCategory: s.aiHints.category } : {}),
+    };
+    const base = { stopId: s.id, name: s.name, durationMin: s.durationMin, priority: s.priority, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}), ...aiHintsMeta };
     const matched =
       (s.kind === "attraction" && s.attractionId ? byId.get(s.attractionId) : undefined) ??
       (await findByName(s.name, resolvedArea).then((r) => (r ? attractionView(r) : null)));
@@ -215,6 +219,8 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
       if (prevEnriched) {
         places.push({
           ...base,
+          ...(s.aiHints?.bestTime ? {} : prevEnriched.aiBestTime ? { aiBestTime: prevEnriched.aiBestTime } : {}),
+          ...(s.aiHints?.category ? {} : prevEnriched.aiCategory ? { aiCategory: prevEnriched.aiCategory } : {}),
           name: matched.customerName || matched.name,
           attractionId: matched.id,
           lat: prevEnriched.lat,
@@ -245,7 +251,7 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
       continue;
     }
     const before = previous?.places.find((p) => p.fromGoogle !== undefined && p.name.toLowerCase() === s.name.toLowerCase());
-    if (before) { places.push({ ...before, stopId: s.id, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}) }); continue; }
+    if (before) { places.push({ ...before, stopId: s.id, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}), ...aiHintsMeta }); continue; }
     if (!mapsOn()) { places.push({ ...base, attractionId: null, lat: null, lng: null, notFound: true, notInList: true }); continue; }
     const info = await (deps.place ?? defaultPlaceInfo)([s.name, resolvedArea].filter(Boolean).join(", ")).catch(() => null);
     places.push(
@@ -301,20 +307,31 @@ async function planTripDraft(state: TripDraftState, deps: BuilderDeps): Promise<
   const { planInput } = await planFor(input);
   for (const p of usable.filter((x) => x.fromGoogle !== undefined)) planInput.attractions[`google:${p.stopId}`] = {
     id: `google:${p.stopId}`, name: p.name, latitude: p.lat, longitude: p.lng, openTime: p.fromGoogle?.openTime ?? null, closeTime: p.fromGoogle?.closeTime ?? null,
-    lastEntry: null, closedDays: p.fromGoogle?.closedDays ?? [], durationMin: p.durationMin, arrivalBufferMin: 0, programs: [], exceptions: [], tags: [] };
-  // Inject enriched coordinates/hours for existing Attractions into the draft planner without mutating DB before confirm.
-  for (const p of usable.filter((x) => x.attractionId && x.enriched !== undefined)) {
+    lastEntry: null, closedDays: p.fromGoogle?.closedDays ?? [], durationMin: p.durationMin, arrivalBufferMin: 0, programs: [], exceptions: [], tags: [],
+    bestTime: (p.fromGoogle?.bestTime ?? p.aiBestTime ?? null) as AttractionData["bestTime"],
+    category: p.fromGoogle?.category ?? p.aiCategory ?? null };
+  // Inject enriched coordinates/hours and AI timing hints for existing Attractions into the draft planner without mutating DB before confirm.
+  // Precedence: staff-saved bestTime in D1 (including "any") > AI-inferred bestTime > category fallback in trip-plan.
+  for (const p of usable.filter((x) => x.attractionId)) {
     const existing = planInput.attractions[p.attractionId!];
     if (!existing) continue;
-    planInput.attractions[p.attractionId!] = {
-      ...existing,
-      latitude: existing.latitude ?? p.lat,
-      longitude: existing.longitude ?? p.lng,
-      openTime: existing.openTime ?? p.enriched?.openTime ?? null,
-      closeTime: existing.closeTime ?? p.enriched?.closeTime ?? null,
-      closedDays: existing.openTime ? existing.closedDays : (p.enriched?.closedDays ?? existing.closedDays),
-      durationMin: existing.durationMin || p.durationMin,
-    };
+    const resolvedBestTime = (existing.bestTime ?? p.enriched?.bestTime ?? p.aiBestTime ?? null) as AttractionData["bestTime"];
+    const resolvedCategory = existing.category && existing.category !== "sight"
+      ? existing.category
+      : (p.enriched?.category ?? p.aiCategory ?? existing.category ?? null);
+    if (p.enriched !== undefined || resolvedBestTime !== existing.bestTime || resolvedCategory !== existing.category) {
+      planInput.attractions[p.attractionId!] = {
+        ...existing,
+        latitude: existing.latitude ?? p.lat,
+        longitude: existing.longitude ?? p.lng,
+        openTime: existing.openTime ?? p.enriched?.openTime ?? null,
+        closeTime: existing.closeTime ?? p.enriched?.closeTime ?? null,
+        closedDays: existing.openTime ? existing.closedDays : (p.enriched?.closedDays ?? existing.closedDays),
+        durationMin: existing.durationMin || p.durationMin,
+        bestTime: resolvedBestTime,
+        category: resolvedCategory,
+      };
+    }
   }
   const ordered = nearestFirst(stops as TripStop[], planInput);
   let plan = schedule(ordered.stops, planInput);

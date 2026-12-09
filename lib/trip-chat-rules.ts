@@ -82,7 +82,13 @@ Reply with ONLY one JSON object, no other text:
 
 Rules:
 - placeId must be copied exactly from the places list when the customer's place is in it (prefer the place in the trip's area when multiple cities share a name); otherwise null and put the customer's own name for it in "name".
-- For each stop you may optionally suggest sensible metadata when known: "durationMin" (typical visit minutes, 15–480), "category" (one of: ${PLACE_TYPES.join(", ")}), "bestTime" (one of: ${BEST_TIMES.join(", ")}), "vibes" (subset of: ${VIBES.join(", ")}), and "shortLine" (one short English customer-friendly sentence, <=140 chars). Never invent GPS coordinates.
+- For EVERY stop (both listed placeId stops and new places), always set "bestTime" (one of: ${BEST_TIMES.join(", ")}) based on ideal Thailand tourist timing and the trip date/weekday:
+  - "morning": temples (cooler heat, e.g. Wat Chalong, Grand Palace, Wat Pho), morning/floating markets, active outdoor nature and sanctuaries.
+  - "midday" or "afternoon": beaches, indoor museums, cafes, malls, daytime sights/activities.
+  - "sunset": sunset viewpoints and scenic hilltop spots (e.g. Promthep Cape, Big Buddha in late afternoon when paired with morning stops).
+  - "night": evening/night spots that best close the day (e.g. Phuket Old Town / Sunday Walking Street, night markets, Chinatown Yaowarat, Asiatique, Bangla Road, rooftop bars).
+  - "any": stops with no strong time-of-day preference.
+- For each stop you may also suggest sensible metadata when known: "durationMin" (typical visit minutes, 15–480), "category" (one of: ${PLACE_TYPES.join(", ")}), "vibes" (subset of: ${VIBES.join(", ")}), and "shortLine" (one short English customer-friendly sentence, <=140 chars). Never invent GPS coordinates.
 - "must" for places the customer asked for, "nice" for places you add. Do not repeat a place.
 - The text may be staff's own words about the request, like "recommendation tour package for two people as they requested as A, B, C. Date 20 Dec 2026. Make me a link". Words such as "recommendation", "tour package", "as requested" or "make me a link" only describe the trip: the named places (A, B, C) are the stops, in that order, all "must", and "suggested" is false. "Tour package" there is the whole trip, not a ticket package of a place.
 - If the customer named no places (or only a mood, like "temples and food"), choose 3 to 5 fitting places from the list in the same area, put them in "stops" as "nice", and set "suggested": true. Otherwise "suggested": false.
