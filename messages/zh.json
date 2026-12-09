@@ -1934,5 +1934,29 @@
   "footer.languageLabel": {
     "text": "选择语言",
     "status": "machine"
+  },
+  "footer.company": {
+    "text": "公司信息",
+    "status": "machine"
+  },
+  "footer.aboutUs": {
+    "text": "关于我们",
+    "status": "machine"
+  },
+  "footer.contact": {
+    "text": "联系我们",
+    "status": "machine"
+  },
+  "footer.becomeOurPartner": {
+    "text": "成为我们的合作伙伴",
+    "status": "machine"
+  },
+  "footer.refundCancellationPolicy": {
+    "text": "退款与取消政策",
+    "status": "machine"
+  },
+  "footer.sitemap": {
+    "text": "网站地图",
+    "status": "machine"
   }
 }

@@ -482,5 +482,11 @@
   "footer.chatWithSupport": "Chat with Support",
   "footer.online": "Online",
   "footer.safetyStandards": "Safety & Driver Standards",
-  "footer.languageLabel": "Choose language"
+  "footer.languageLabel": "Choose language",
+  "footer.company": "Company",
+  "footer.aboutUs": "About us",
+  "footer.contact": "Contact",
+  "footer.becomeOurPartner": "Become our partner",
+  "footer.refundCancellationPolicy": "Refund & Cancellation policy",
+  "footer.sitemap": "Sitemap"
 }

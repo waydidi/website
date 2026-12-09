@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // Every important page must load without a server error or a browser console error.
-const PAGES = ["/", "/partners", "/meet-and-greet", "/destinations", "/blog", "/refund-policy", "/terms", "/privacy", "/data-deletion", "/maintenance", "/account/sign-in", "/admin"];
+const PAGES = ["/", "/partners", "/meet-and-greet", "/destinations", "/blog", "/sitemap", "/refund-policy", "/terms", "/privacy", "/data-deletion", "/maintenance", "/account/sign-in", "/admin"];
 
 for (const path of PAGES) {
   test(`${path} loads cleanly`, async ({ page }) => {

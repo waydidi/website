@@ -50,6 +50,34 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
   assert.match(publicFooter, /Private transfers across Thailand/);
 });
 
+test("WaydidiFooter and PublicFooter use the single-Company 12-col desktop grid with exact 6 links in order", () => {
+  const homeFooter = read("components/home/footer.tsx");
+  const publicFooter = read("components/public-footer.tsx");
+
+  for (const [name, src] of [
+    ["components/home/footer.tsx", homeFooter],
+    ["components/public-footer.tsx", publicFooter],
+  ]) {
+    assert.match(src, /sm:grid-cols-12/, `${name} uses 12-col horizontal tablet/desktop grid`);
+    assert.match(src, /lg:col-span-/, `${name} places Brand, Company, and Need our help? on one desktop row`);
+    assert.doesNotMatch(src, /TRANSFER_ROUTE_PAGES/, `${name} delegates route links to /sitemap`);
+  }
+
+  assert.equal((homeFooter.match(/<FooterLinks\b/g) ?? []).length, 1, "WaydidiFooter has one Company link group");
+  assert.equal((publicFooter.match(/<FooterLinkGroup\b/g) ?? []).length, 1, "PublicFooter has one Company link group");
+
+  const expectedHrefs = ["/about", "/contact", "/blog", "/partners", "/refund-policy", "/sitemap"];
+  for (const [name, src] of [
+    ["components/home/footer.tsx", homeFooter],
+    ["components/public-footer.tsx", publicFooter],
+  ]) {
+    const companyBlock = src.match(/const companyLinks = \[([\s\S]*?)\];/);
+    assert.ok(companyBlock, `${name} defines companyLinks`);
+    const foundHrefs = [...companyBlock[1].matchAll(/href:\s*"([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual(foundHrefs, expectedHrefs, `${name} keeps exact 6 Company links in order`);
+  }
+});
+
 test("FooterSupportRow wires Need our help?, OpenWebsiteChat Online badge, and lib/contact links without the trip card", () => {
   const src = read("components/footer-support-row.tsx");
   assert.match(src, /import \{ OpenWebsiteChat \} from "@\/components\/website-chat"/);
