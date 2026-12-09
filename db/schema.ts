@@ -1389,7 +1389,7 @@ export const bookingRefunds = sqliteTable("booking_refunds", {
   id: text("id").primaryKey(),
   bookingReference: text("booking_reference").notNull(),
   paymentId: text("payment_id"),
-  provider: text("provider").notNull(), // stripe | payso | cash
+  provider: text("provider").notNull(), // payso | cash
   providerTransactionId: text("provider_transaction_id"),
   providerRefundId: text("provider_refund_id"),
   providerStatus: text("provider_status"),

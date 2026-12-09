@@ -1,25 +1,25 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import test from "node:test";
 
 const types = await readFile(new URL("../lib/payments/types.ts", import.meta.url), "utf8");
 const registry = await readFile(new URL("../lib/payments/provider.ts", import.meta.url), "utf8");
 const checkout = await readFile(new URL("../app/api/checkout/route.ts", import.meta.url), "utf8");
 const reconciliation = await readFile(new URL("../lib/payment-reconciliation.ts", import.meta.url), "utf8");
-import { access } from "node:fs/promises";
-const stripeWebhook = await readFile(new URL("../app/api/webhooks/stripe/route.ts", import.meta.url), "utf8");
 const payso = await readFile(new URL("../lib/payments/payso-provider.ts", import.meta.url), "utf8");
 
-test("payment providers implement one shared contract", () => {
+test("payment providers implement one shared contract with Stripe removed", async () => {
   for (const method of ["createPayment", "retrievePayment", "refundPayment", "verifyWebhook"]) assert.match(types, new RegExp(`${method}\\(`));
-  for (const provider of ["stripe", "payso", "cash"]) assert.match(registry, new RegExp(`${provider}:`));
+  for (const provider of ["payso", "cash"]) assert.match(registry, new RegExp(`${provider}:`));
+  assert.doesNotMatch(registry, /stripe/i);
+  await assert.rejects(access(new URL("../lib/payments/stripe-provider.ts", import.meta.url)));
+  await assert.rejects(access(new URL("../app/api/webhooks/stripe/route.ts", import.meta.url)));
 });
 
-test("checkout, reconciliation and webhook verification use provider adapters", () => {
-  assert.match(checkout, /paymentProviderFor\("stripe"\)\.createPayment/);
+test("checkout and reconciliation use provider adapters", () => {
+  assert.match(checkout, /paymentProviderFor\("payso"\)\.createPayment/);
   assert.match(checkout, /paymentProviderFor\("cash"\)\.createPayment/);
   assert.match(reconciliation, /paymentProviderFor\(provider\)\.retrievePayment/);
-  assert.match(stripeWebhook, /paymentProviderFor\("stripe"\)\.verifyWebhook/);
 });
 
 test("PaySolutions remains explicitly disabled until credentials and signed API integration exist", () => {

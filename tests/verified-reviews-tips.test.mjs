@@ -31,7 +31,6 @@ globalThis.__t1ReviewsEnv = {
   WAYDIDI_ADMIN_SESSION_SECRET: "test-waydidi-admin-session-secret-0123456789",
   RATE_LIMIT_SALT: "test-t1-reviews-rate-limit-salt",
   WAYDIDI_PUBLIC_URL: "https://waydidi.com",
-  STRIPE_SECRET_KEY: "",
 };
 
 const vite = await createServer({
@@ -62,34 +61,10 @@ const vite = await createServer({
 });
 
 const originalFetch = globalThis.fetch;
-const stripeCalls = [];
-let stripeShouldFail = false;
+const outboundCalls = [];
 
 globalThis.fetch = async (url, init = {}) => {
-  const href = String(url);
-  if (href === "https://api.stripe.com/v1/checkout/sessions") {
-    const bodyText = String(init.body ?? "");
-    const headers = init.headers ?? {};
-    stripeCalls.push({
-      url: href,
-      headers,
-      params: Object.fromEntries(new URLSearchParams(bodyText).entries()),
-    });
-    if (stripeShouldFail) {
-      return Response.json(
-        { error: { message: "Stripe test outage" } },
-        { status: 500 },
-      );
-    }
-    const idx = stripeCalls.length;
-    return Response.json(
-      {
-        id: `cs_test_tip_${idx}`,
-        url: `https://checkout.stripe.com/c/pay/cs_test_tip_${idx}`,
-      },
-      { status: 200 },
-    );
-  }
+  outboundCalls.push(String(url));
   return originalFetch(url, init);
 };
 
@@ -552,7 +527,7 @@ test("5. Public GET /api/reviews filtering and RouteReviewsStrip render cleanly 
   assert.ok(stripElement !== null, "RouteReviewsStrip must render when route reviews exist");
 });
 
-test("6. Cashless Driver Tipping validates THB bounds, fails closed without Stripe, and creates Stripe Checkout when configured", async () => {
+test("6. Cashless Driver Tipping validates THB bounds and fails closed with 503 TIPS_UNAVAILABLE", async () => {
   const validToken = await reviewsMod.signReviewToken("WD-REV-1001");
 
   // Reject negative, below ฿50, above ฿5,000, non-integer, and non-THB currency
@@ -579,73 +554,27 @@ test("6. Cashless Driver Tipping validates THB bounds, fails closed without Stri
   );
   assert.equal(unauthTip.status, 403);
 
-  // Fail closed when STRIPE_SECRET_KEY is unset: HTTP 503 + server-validated intent stored as 'failed' (never 'paid')
-  globalThis.__t1ReviewsEnv.STRIPE_SECRET_KEY = "";
-  const unconfiguredRes = await tipsRoute.POST(
+  // Validated tip fails closed with HTTP 503 TIPS_UNAVAILABLE + zero outbound calls
+  outboundCalls.length = 0;
+  const unavailRes = await tipsRoute.POST(
     jsonRequest(
       "/api/tips",
       { bookingReference: "WD-REV-1001", token: validToken, amountMinor: 20000, currency: "THB" },
       { ip: "203.0.113.52" },
     ),
   );
-  assert.equal(unconfiguredRes.status, 503);
-  const unconfiguredJson = await unconfiguredRes.json();
-  assert.equal(unconfiguredJson.ok, false);
-  assert.equal(unconfiguredJson.error.code, "STRIPE_NOT_CONFIGURED");
-  const unconfRow = await db
+  assert.equal(unavailRes.status, 503);
+  const unavailJson = await unavailRes.json();
+  assert.equal(unavailJson.ok, false);
+  assert.equal(unavailJson.error.code, "TIPS_UNAVAILABLE");
+  assert.equal(outboundCalls.length, 0);
+  const storedRow = await db
     .prepare("SELECT amount_minor, currency, status, stripe_session_id, driver_id FROM driver_tips WHERE id = ?")
-    .bind(unconfiguredJson.error.details.tipId)
+    .bind(unavailJson.error.details.tipId)
     .first();
-  assert.equal(unconfRow.amount_minor, 20000);
-  assert.equal(unconfRow.currency, "THB");
-  assert.equal(unconfRow.status, "failed");
-  assert.equal(unconfRow.stripe_session_id, null);
-  assert.equal(unconfRow.driver_id, "drv-top");
-
-  // Configured Stripe key -> creates Stripe Checkout Session and stores stripe_session_id with status 'pending'
-  globalThis.__t1ReviewsEnv.STRIPE_SECRET_KEY = "sk_test_mock_key_for_unit_test_only";
-  stripeShouldFail = false;
-  const okTipRes = await tipsRoute.POST(
-    jsonRequest(
-      "/api/tips",
-      { bookingReference: "WD-REV-1001", token: validToken, amountThb: 300, currency: "THB" },
-      { ip: "203.0.113.53" },
-    ),
-  );
-  assert.equal(okTipRes.status, 201);
-  const okTipJson = await okTipRes.json();
-  assert.equal(okTipJson.ok, true);
-  assert.equal(okTipJson.data.amountMinor, 30000);
-  assert.equal(okTipJson.data.amountThb, 300);
-  assert.equal(okTipJson.data.currency, "THB");
-  assert.equal(okTipJson.data.status, "pending");
-  assert.equal(okTipJson.data.stripeSessionId, "cs_test_tip_1");
-  assert.ok(okTipJson.data.checkoutUrl.startsWith("https://checkout.stripe.com/"));
-
-  assert.equal(stripeCalls.length, 1);
-  assert.equal(stripeCalls[0].params["line_items[0][price_data][currency]"], "thb");
-  assert.equal(stripeCalls[0].params["line_items[0][price_data][unit_amount]"], "30000");
-  assert.equal(stripeCalls[0].params["metadata[type]"], "driver_tip");
-  assert.equal(stripeCalls[0].params["metadata[booking_reference]"], "WD-REV-1001");
-
-  const paidIntentRow = await db
-    .prepare("SELECT amount_minor, currency, status, stripe_session_id FROM driver_tips WHERE id = ?")
-    .bind(okTipJson.data.tipId)
-    .first();
-  assert.equal(paidIntentRow.amount_minor, 30000);
-  assert.equal(paidIntentRow.currency, "THB");
-  assert.equal(paidIntentRow.status, "pending");
-  assert.equal(paidIntentRow.stripe_session_id, "cs_test_tip_1");
-
-  // Stripe API error -> marks row 'failed' and fails closed with 502
-  stripeShouldFail = true;
-  const failTipRes = await tipsRoute.POST(
-    jsonRequest(
-      "/api/tips",
-      { bookingReference: "WD-REV-1001", token: validToken, amountMinor: 10000, currency: "THB" },
-      { ip: "203.0.113.54" },
-    ),
-  );
-  assert.equal(failTipRes.status, 502);
-  assert.equal((await failTipRes.json()).error.code, "STRIPE_UNAVAILABLE");
+  assert.equal(storedRow.amount_minor, 20000);
+  assert.equal(storedRow.currency, "THB");
+  assert.equal(storedRow.status, "failed");
+  assert.equal(storedRow.stripe_session_id, null);
+  assert.equal(storedRow.driver_id, "drv-top");
 });

@@ -10,7 +10,7 @@ import { cancellationConfig, cancellationFareMinor, resolveCancellationOption } 
 import { serviceStartMs } from "@/lib/refund-policy";
 import { REFUND_POLICY_VERSION } from "@/lib/refund-policy";
 import { toSatang } from "@/lib/money";
-import { payPageUrl } from "@/lib/stripe";
+import { isOfflinePayment } from "@/lib/payment-methods";
 import { NextResponse } from "next/server";
 import { storeCommission, storeDiscount, storefrontBySlug, storeFromRequest, storeSource, storefrontTransactionStatement } from "@/lib/storefront";
 import { referralUseStatement } from "@/lib/referrals";
@@ -87,7 +87,7 @@ const POLICY_VERSION = REFUND_POLICY_VERSION;
 type StoredBooking = typeof bookings.$inferSelect;
 
 function checkoutSecret() {
-  return env.RATE_LIMIT_SALT || env.WAYDIDI_ADMIN_SESSION_SECRET || env.STRIPE_SECRET_KEY || "";
+  return env.RATE_LIMIT_SALT || env.WAYDIDI_ADMIN_SESSION_SECRET || "";
 }
 
 async function accessTokenForAttempt(attemptId: string) {
@@ -107,9 +107,15 @@ async function existingCheckoutResponse(
   if (booking.status !== "pending_payment") {
     return NextResponse.json({ checkoutUrl: confirmationUrl, reference: booking.reference, reused: true });
   }
-  if (booking.paymentMethod === "cash") {
+  if (isOfflinePayment(booking.paymentMethod)) {
     await fulfillBooking(booking);
     return NextResponse.json({ checkoutUrl: confirmationUrl, reference: booking.reference, reused: true });
+  }
+  if (booking.paymentMethod !== "payso" || !paymentProviderFor("payso").enabled) {
+    return NextResponse.json(
+      { code: "ONLINE_PAYMENT_UNAVAILABLE", error: "Online payment is currently unavailable. Please choose bank transfer or cash to driver.", retryable: false },
+      { status: 503 },
+    );
   }
   if(!await validBookingQuotes(booking)) return NextResponse.json({code:"QUOTE_EXPIRED",error:"Your quoted journey needs a fresh price. Search both journeys again.",retryable:true},{status:409});
   if (!booking.checkoutSessionId) {
@@ -119,7 +125,7 @@ async function existingCheckoutResponse(
         { status: 409, headers: { "Retry-After": "2" } },
       );
     }
-    const session = await paymentProviderFor("stripe").createPayment({
+    const session = await paymentProviderFor("payso").createPayment({
       reference: booking.reference,
       accessToken,
       customerEmail: booking.customerEmail,
@@ -143,10 +149,8 @@ async function existingCheckoutResponse(
     return NextResponse.json({ checkoutUrl: session.checkoutUrl, reference: booking.reference, reused: true });
   }
   try {
-    const session = await paymentProviderFor("stripe").retrievePayment(booking.checkoutSessionId);
+    const session = await paymentProviderFor("payso").retrievePayment(booking.checkoutSessionId);
     if (session.checkoutUrl) return NextResponse.json({ checkoutUrl: session.checkoutUrl, reference: booking.reference, reused: true });
-    // Embedded Checkout sessions have no Stripe URL: send them back to the /pay page.
-    if (session.status === "pending" && session.providerStatus !== "expired") return NextResponse.json({ checkoutUrl: payPageUrl(safeOrigin(request), booking.reference, accessToken, booking.checkoutSessionId), reference: booking.reference, reused: true });
     if (session.status === "paid") {
       return NextResponse.json({ checkoutUrl: confirmationUrl, reference: booking.reference, reused: true });
     }
@@ -183,6 +187,19 @@ export async function POST(request: Request) {
     if (!parsed.success) return NextResponse.json(validationError(parsed), { status: 400 });
     const input: CheckoutInput = parsed.data;
     checkoutInput = input;
+    const isOffline = isOfflinePayment(input.paymentMethod);
+    const isPaysoOnline = input.paymentMethod === "payso" && paymentProviderFor("payso").enabled;
+    if (!isOffline && !isPaysoOnline) {
+      return NextResponse.json(
+        {
+          code: "ONLINE_PAYMENT_UNAVAILABLE",
+          error: "Online card payment is currently unavailable. Please choose bank transfer or cash to driver.",
+          retryable: false,
+          requestId,
+        },
+        { status: 503, headers: monitoredHeaders(requestId, startedAt) },
+      );
+    }
     attemptHash = await sha256(`checkout-attempt:${input.checkoutAttemptId}`);
     payloadHash = await sha256(JSON.stringify(checkoutFingerprintInput(input)));
     recoveryToken = await accessTokenForAttempt(input.checkoutAttemptId);
@@ -591,12 +608,12 @@ export async function POST(request: Request) {
         oversizedLuggage: input.oversizedLuggage,
         specialRequests: bookingAddonRequests(input.exchangeStop, ferryPeople, input.specialRequests),
         vehicle: selected.name,
-        paymentMethod: input.paymentMethod === "cash" ? "cash" : "stripe",
+        paymentMethod: isOffline ? input.paymentMethod : "payso",
         total,
         status: "pending_payment",
         paymentStatus: input.paymentMethod === "cash" ? "cash_due" : "pending",
         paymentStatusUpdatedAt: now,
-        reconciliationStatus: input.paymentMethod === "cash" ? "not_required" : "pending",
+        reconciliationStatus: isOffline ? "not_required" : "pending",
         checkoutAttemptHash: attemptHash,
         checkoutPayloadHash: payloadHash,
         termsAcceptedAt: now,
@@ -674,7 +691,7 @@ export async function POST(request: Request) {
         totalPaid: total,
         commissionPercent: storefront.commissionPercent,
         commission,
-        paymentMethod: input.paymentMethod === "cash" ? "cash" : "stripe",
+        paymentMethod: isOffline ? input.paymentMethod : "payso",
         paymentStatus: input.paymentMethod === "cash" ? "cash_at_store" : "pending",
         paidAt: null,
         createdAt: now,
@@ -790,18 +807,18 @@ export async function POST(request: Request) {
     await getDb().insert(bookingPayments).values({
       id: `primary:${reference}`,
       bookingReference: reference,
-      provider: input.paymentMethod === "cash" ? "cash" : "stripe",
+      provider: isOffline ? "cash" : "payso",
       status: input.paymentMethod === "cash" ? "cash_due" : "pending",
       providerStatus: input.paymentMethod === "cash" ? "cash_due" : "pending",
       amountExpected: total,
       amountExpectedMinor: toSatang(total),
       amountPaidMinor: 0,
-      reconciliationStatus: input.paymentMethod === "cash" ? "not_required" : "pending",
+      reconciliationStatus: isOffline ? "not_required" : "pending",
       createdAt: now,
       updatedAt: now,
     }).onConflictDoNothing();
     await observeFunnelBooking(request, input.funnelId, reference, input.serviceType);
-    if (input.paymentMethod === "cash") {
+    if (isOffline) {
       await paymentProviderFor("cash").createPayment({
         reference,
         accessToken,
@@ -811,7 +828,7 @@ export async function POST(request: Request) {
         total,
         idempotencyKey: attemptHash,
       });
-      const [cashBooking] = await getDb()
+      const [offlineBooking] = await getDb()
         .select()
         .from(bookings)
         .where(eq(bookings.reference, reference))
@@ -820,11 +837,11 @@ export async function POST(request: Request) {
         .insert(bookingEvents)
         .values({
           bookingReference: reference,
-          eventType: "cash_booking_created",
-          providerEventId: `cash:${reference}`,
+          eventType: input.paymentMethod === "cash" ? "cash_booking_created" : "transfer_booking_created",
+          providerEventId: `${input.paymentMethod}:${reference}`,
           createdAt: now,
         });
-      await fulfillBooking(cashBooking);
+      await fulfillBooking(offlineBooking);
       return NextResponse.json({
         checkoutUrl: `${safeOrigin(request)}/booking/confirmation/${reference}?token=${accessToken}`,
         reference,
@@ -832,7 +849,7 @@ export async function POST(request: Request) {
     }
     const [payBooking]=await getDb().select().from(bookings).where(eq(bookings.reference,reference)).limit(1);
     if(!await validBookingQuotes(payBooking)) return NextResponse.json({code:"QUOTE_EXPIRED",error:"Your route quote expired or pricing changed. Search again.",retryable:true},{status:409});
-    const session = await paymentProviderFor("stripe").createPayment({
+    const session = await paymentProviderFor("payso").createPayment({
       reference,
       accessToken,
       customerEmail: input.customerEmail.trim().toLowerCase(),
@@ -880,10 +897,8 @@ export async function POST(request: Request) {
       }
     }
     const message =
-      error instanceof Error && error.message === "STRIPE_NOT_CONFIGURED"
-        ? "Stripe test mode is not configured yet."
-        : error instanceof Error && error.message === "CHECKOUT_SECURITY_NOT_CONFIGURED"
-          ? "Secure checkout is temporarily unavailable."
+      error instanceof Error && error.message === "CHECKOUT_SECURITY_NOT_CONFIGURED"
+        ? "Secure checkout is temporarily unavailable."
         : "Payment checkout could not start. Please try again.";
     return NextResponse.json(
       { code: "CHECKOUT_UNAVAILABLE", error: message, retryable: true, requestId },

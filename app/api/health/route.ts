@@ -24,9 +24,8 @@ export async function GET(request: Request) {
 
   const integrations = {
     googleMaps: Boolean(env.GOOGLE_MAPS_SERVER_KEY),
-    stripe: Boolean(env.STRIPE_SECRET_KEY),
     checkoutSecurity: Boolean(
-      env.RATE_LIMIT_SALT || env.ADMIN_SESSION_SECRET || env.STRIPE_SECRET_KEY,
+      env.RATE_LIMIT_SALT || env.ADMIN_SESSION_SECRET,
     ),
   };
   const fullyConfigured = Object.values(integrations).every(Boolean);

@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { chatPaymentLink, chatPaymentTestMode, paysoConfigured, type Details } from "@/lib/chat-pay";
-import { stripePaymentProvider } from "@/lib/payments/stripe-provider";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import { ChatPayButton } from "./pay-button";
 
@@ -27,7 +26,7 @@ export default async function ChatPayPage({ params }: { params: Promise<{ id: st
   }
   const d = JSON.parse(link.details_json) as Details;
   const car = VEHICLES[link.vehicle as VehicleId]?.name ?? link.vehicle;
-  const live = stripePaymentProvider.enabled || paysoConfigured();
+  const live = paysoConfigured();
 
   return (
     <main className="font-home min-h-dvh bg-[#F6F7F9] px-4 pb-16 pt-6 text-charcoal">

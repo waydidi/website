@@ -96,7 +96,7 @@ test("Stage 3 Critical Scenarios #3, #6, #15: Owner-only cost approval, AI block
     customerName: "Private Customer",
     customerEmail: "vip@example.invalid",
     customerPhone: "+66899998888",
-    paymentMethod: "stripe",
+    paymentMethod: "transfer",
     legs: [
       { legType: "transfer", serviceDate: "2026-12-26", serviceTime: "09:30", pickupLabel: "Suvarnabhumi Airport, Gate 4, Private Villa 99/1", dropoffLabel: "Pattaya Beach Road, Hilton", vehicleClass: "premium_minivan", customerPriceMinor: 250000 },
     ],

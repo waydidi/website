@@ -15,7 +15,7 @@ for (const name of (await readdir(root + '/drizzle')).filter((n) => n.endsWith('
   const statements = migrationStatements(await readFile(root + '/drizzle/' + name, 'utf8')).map((s) => s.trim()).filter(Boolean);
   if (statements.length) await d1.batch(statements.map((s) => d1.prepare(s)));
 }
-globalThis.__promoLimitEnv = { DB: d1, RATE_LIMIT_SALT: 'test-only-secret', STRIPE_SECRET_KEY: 'sk_test_promo_limits', STRIPE_PUBLISHABLE_KEY: 'pk_test_promo_limits' };
+globalThis.__promoLimitEnv = { DB: d1, RATE_LIMIT_SALT: 'test-only-secret' };
 const vite = await createServer({ root, configFile: false, appType: 'custom', resolve: { alias: { '@': root } }, server: { middlewareMode: true }, plugins: [{ name: 'promo-limit-boundaries', enforce: 'pre',
   resolveId(id) { if (id === 'cloudflare:workers') return '\0promo-limit-env'; if (id.endsWith('/lib/booking-fulfillment')) return '\0promo-limit-delivery'; },
   load(id) { if (id === '\0promo-limit-env') return 'export const env=globalThis.__promoLimitEnv'; if (id === '\0promo-limit-delivery') return 'export async function fulfillBooking(){return {emailStatus:"pending"}}'; } }] });

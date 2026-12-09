@@ -2,7 +2,7 @@
 // The log keeps decisions and evidence ids, never customer contact details, card data or keys.
 
 const RULES: [RegExp, string][] = [
-  // Bearer tokens and common provider key shapes (Anthropic, Stripe, Meta, Google, Telegram bot).
+  // Bearer tokens and common provider key shapes (Anthropic, payment gateways, Meta, Google, Telegram bot).
   [/\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/gi, "Bearer [secret]"],
   [/\b(?:sk|pk|rk|whsec)_(?:live|test)_[A-Za-z0-9]{8,}\b/g, "[secret]"],
   [/\bsk-ant-[A-Za-z0-9_-]{8,}\b/g, "[secret]"],

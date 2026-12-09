@@ -9,7 +9,7 @@ export type PaymentEventClaim =
   | { claimed: false; reason: "processed" | "processing" | "payload_mismatch" };
 
 export async function claimPaymentProviderEvent(input: {
-  provider: "stripe" | "payso";
+  provider: "payso";
   providerEventId: string;
   eventType: string;
   rawPayload: string;

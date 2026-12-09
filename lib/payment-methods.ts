@@ -1,7 +1,7 @@
 // What each booking payment method means. Pure, so pages, emails, PDFs, Telegram and money
 // code all read the same rules (tests/payment-methods.test.mjs).
 //
-//   stripe / payso  card or wallet paid online through a provider
+//   payso           paid online through Pay Solutions
 //   manual          recorded as already paid when staff created the booking
 //   cash            paid to the driver at pickup
 //   transfer        bank transfer / PromptPay before the trip ("waiting for payment")

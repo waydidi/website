@@ -6,7 +6,7 @@ export const PAYMENT_DISCREPANCY_LABELS = {
   booking: "Provider booking reference differs",
   currency: "Provider currency is not THB",
   amount: "Provider amount differs from the booking total",
-  transaction_missing: "Paid Stripe session has no transaction",
+  transaction_missing: "Paid provider session has no transaction",
   transaction: "Provider transaction differs from the recorded payment",
 } as const;
 export type PaymentDiscrepancy = keyof typeof PAYMENT_DISCREPANCY_LABELS;
@@ -17,7 +17,7 @@ export function paymentDiscrepancies(booking: { reference: string; checkoutSessi
   if (session.bookingReference !== booking.reference) reasons.push("booking");
   if (session.currency !== "thb") reasons.push("currency");
   if (!Number.isSafeInteger(session.amountMinor) || session.amountMinor !== toSatang(booking.total)) reasons.push("amount");
-  if (session.status === "paid" && session.provider === "stripe" && !session.transactionId) reasons.push("transaction_missing");
+  if (session.status === "paid" && session.provider === "payso" && !session.transactionId) reasons.push("transaction_missing");
   if (booking.paymentIntentId && session.transactionId && session.transactionId !== booking.paymentIntentId) reasons.push("transaction");
   return reasons;
 }

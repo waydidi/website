@@ -2,7 +2,6 @@ import { toSatang } from "./money";
 import { and, eq, inArray, notInArray } from "drizzle-orm";
 import { getDb } from "@/db";
 import { bookingEvents, bookingPayments, bookings, operationsAlerts } from "@/db/schema";
-import { reconcileStripeFinance } from "@/lib/stripe-finance";
 import { fulfillBooking } from "@/lib/booking-fulfillment";
 import { legacyPaymentProvider } from "@/lib/payment-model";
 import { paymentProviderFor } from "@/lib/payments/provider";
@@ -84,20 +83,12 @@ export async function reconcileBooking(reference: string, source: Reconciliation
   // Cash and bank transfer have no provider to ask; staff or an approved slip record them.
   if (isOfflinePayment(booking.paymentMethod)) return { status: "cash_due" as const, bookingStatus: booking.status };
   if (!booking.checkoutSessionId) {
-    await alert(booking, "payment_session_missing", "Payment session is missing", "A card booking has no Stripe Checkout Session ID.");
+    await alert(booking, "payment_session_missing", "Payment session is missing", "An online booking has no provider checkout session ID.");
     return { status: "missing_session" as const, bookingStatus: booking.status };
   }
   const provider = legacyPaymentProvider(booking.paymentMethod);
   const session = await paymentProviderFor(provider).retrievePayment(booking.checkoutSessionId);
-  const result = await reconcilePaymentSession(booking, session, source, provider !== "stripe");
-  if (session.status === "paid" && session.transactionId && provider === "stripe" && result.status !== "mismatch") {
-    await reconcileStripeFinance(reference,session.transactionId);
-    const [fresh] = await getDb().select().from(bookings).where(eq(bookings.reference,reference)).limit(1);
-    if (["paid","partially_refunded"].includes(fresh.paymentStatus)) await fulfillBooking(fresh,session.transactionId);
-    const [confirmed] = await getDb().select().from(bookings).where(eq(bookings.reference,reference)).limit(1);
-    return {status:confirmed.paymentStatus,bookingStatus:confirmed.status};
-  }
-  return result;
+  return reconcilePaymentSession(booking, session, source, true);
 }
 
 export const reconcileCheckoutSession = reconcilePaymentSession;

@@ -28,17 +28,7 @@ const draft = (extra = {}) => trips.tripSchema.parse({ title: 'Audit itinerary',
 const request = (body, origin = 'https://example.invalid') => new Request('https://example.invalid/api/admin/trips', { method: 'POST', headers: { 'content-type': 'application/json', origin }, body: JSON.stringify(body) });
 
 test('tour acceptance links consented telemetry without exposing contact fields or changing checkout validation', async () => {
-  const oldFetch = globalThis.fetch;
-  Object.assign(globalThis.__tripEnv, { BOOKING_FUNNEL_ENABLED: '1', RATE_LIMIT_SALT: 'test-only-tour-funnel-salt-at-least-32-characters', STRIPE_SECRET_KEY: 'sk_test_local_only' });
-  let payments = 0;
-  globalThis.fetch = async (url, options) => {
-    assert.equal(String(url), 'https://api.stripe.com/v1/checkout/sessions');
-    const parameters = new URLSearchParams(options.body);
-    assert.equal(parameters.get('line_items[0][price_data][unit_amount]'), '250000');
-    assert.equal(parameters.has('funnelId'), false);
-    assert.equal(options.method, 'POST'); payments++;
-    return Response.json({ id: 'cs_test_tour_' + payments, client_secret: 'test_only_client_secret' });
-  };
+  Object.assign(globalThis.__tripEnv, { BOOKING_FUNNEL_ENABLED: '1', RATE_LIMIT_SALT: 'test-only-tour-funnel-salt-at-least-32-characters' });
   try {
     const { id } = await trips.saveTrip(draft(), { name: 'Tester' });
     assert.equal((await api.handleAction(request({ action: 'send', notify: false }), id, admin)).status, 200);
@@ -48,13 +38,12 @@ test('tour acceptance links consented telemetry without exposing contact fields 
     assert.equal((await accept(body, '', 'https://elsewhere.invalid')).status, 403);
     assert.equal((await accept(body, '', 'https://example.invalid', 'invalid-private-link')).status, 404);
     assert.equal((await accept({ ...body, funnelId: 'invalid' })).status, 400);
-    assert.equal(payments, 0);
     const result = await accept(), checkout = await result.json(); assert.equal(result.status, 200, JSON.stringify(checkout));
-    assert.equal(payments, 1);
+    assert.match(checkout.checkoutUrl, /^https:\/\/example\.invalid\/booking\/confirmation\//);
     const saved = await trips.getTrip(id);
     assert.equal(checkout.reference, saved.bookingReference);
-    const booking = await d1.prepare('SELECT service_type,status,total FROM bookings WHERE reference=?').bind(saved.bookingReference).first();
-    assert.deepEqual(booking, { service_type: 'tour', status: 'pending_payment', total: 2500 });
+    const booking = await d1.prepare('SELECT service_type,status,payment_method,payment_status,total FROM bookings WHERE reference=?').bind(saved.bookingReference).first();
+    assert.deepEqual(booking, { service_type: 'tour', status: 'confirmed', payment_method: 'transfer', payment_status: 'pending', total: 2500 });
     const link = await d1.prepare("SELECT * FROM booking_funnel_tour_links").first();
     assert.ok(link); assert.equal(JSON.stringify(link).includes(saved.bookingReference), false);
     assert.equal(JSON.stringify(link).includes(journeyId), false); assert.equal(JSON.stringify(link).includes('private@example.invalid'), false);
@@ -68,11 +57,10 @@ test('tour acceptance links consented telemetry without exposing contact fields 
     await api.handleAction(request({ action: 'send', notify: false }), untrackedId, admin);
     const untracked = await trips.getTrip(untrackedId);
     const response = await accept({ ...body, funnelId: crypto.randomUUID() }, '', 'https://example.invalid', untracked.token);
-    assert.equal(response.status, 200, await response.text()); assert.equal(payments, 2);
+    assert.equal(response.status, 200, await response.text());
     assert.equal((await d1.prepare('SELECT COUNT(*) AS n FROM booking_funnel_tour_links').first()).n, 1);
   } finally {
-    globalThis.fetch = oldFetch;
-    for (const key of ['BOOKING_FUNNEL_ENABLED', 'RATE_LIMIT_SALT', 'STRIPE_SECRET_KEY']) delete globalThis.__tripEnv[key];
+    for (const key of ['BOOKING_FUNNEL_ENABLED', 'RATE_LIMIT_SALT']) delete globalThis.__tripEnv[key];
   }
 });
 

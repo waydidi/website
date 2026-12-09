@@ -375,7 +375,7 @@ export async function acceptQuotationToBooking(
   input: {
     token: string;
     optionId: string;
-    paymentMethod: "stripe" | "cash" | "transfer";
+    paymentMethod: "cash" | "transfer";
     customerId?: string | null;
     customerPhone?: string | null;
     passengers?: Array<{ fullName: string; phone?: string | null; nationality?: string | null; isLead?: boolean }>;

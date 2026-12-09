@@ -23,12 +23,10 @@ for (const name of (await readdir(`${root}/drizzle`)).filter((n) => n.endsWith("
 }
 
 const SESSION_SECRET = "stage1-owner-secret-at-least-32-chars-long";
-const STRIPE_WH_SECRET = "whsec_stage1_test_secret_1234567890";
 globalThis.__stage1Env = {
   DB: d1,
   WAYDIDI_ADMIN_SESSION_SECRET: SESSION_SECRET,
   RATE_LIMIT_SALT: "stage1-rate-limit-salt-32-chars-long",
-  STRIPE_WEBHOOK_SECRET: STRIPE_WH_SECRET,
   WHATSAPP_VERIFY_TOKEN: "wa-stage1-verify-token",
 };
 globalThis.__stage1Cookies = new Map();
@@ -80,7 +78,7 @@ const staffRoute = await vite.ssrLoadModule("/app/api/admin/staff/route.ts");
 const confirmRoute = await vite.ssrLoadModule("/app/api/admin/bookings/[reference]/confirmation/route.ts");
 const commissionsRoute = await vite.ssrLoadModule("/app/api/admin/trips/commissions/route.ts");
 const waRoute = await vite.ssrLoadModule("/app/api/integrations/whatsapp/webhook/route.ts");
-const stripeWhRoute = await vite.ssrLoadModule("/app/api/webhooks/stripe/route.ts");
+const providerEvents = await vite.ssrLoadModule("/lib/payment-provider-events.ts");
 const customerV1Session = await vite.ssrLoadModule("/app/api/v1/auth/customer/session/route.ts");
 const healthV1 = await vite.ssrLoadModule("/app/api/v1/health/route.ts");
 const customerAuth = await vite.ssrLoadModule("/lib/customer-auth.ts");
@@ -169,7 +167,7 @@ test("Stage 1 Confirmation Gate: admin confirmation PDF rejects pending_payment 
   const ref = "PEND01";
   await d1
     .prepare("INSERT INTO bookings(reference,customer_name,customer_email,pickup,dropoff,pickup_date,pickup_time,passengers,luggage,vehicle,payment_method,total,status,payment_status,amount_paid,access_token_hash,fulfillment_status,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
-    .bind(ref, "Pending User", "p@example.invalid", "BKK", "Hua Hin", "2099-02-01", "10:00", 2, 1, "economy_sedan", "stripe", 2500, "pending_payment", "pending", 0, "h", "pending", now, now)
+    .bind(ref, "Pending User", "p@example.invalid", "BKK", "Hua Hin", "2099-02-01", "10:00", 2, 1, "economy_sedan", "transfer", 2500, "pending_payment", "pending", 0, "h", "pending", now, now)
     .run();
   const res = await confirmRoute.GET(new Request(`https://waydidi.test/api/admin/bookings/${ref}/confirmation`), { params: Promise.resolve({ reference: ref }) });
   assert.equal(res.status, 409);
@@ -264,45 +262,41 @@ test("Stage 1 /api/v1 Foundation: health + dual Cookie/Bearer customer auth (Pha
   assert.equal(afterDel.status, 401);
 });
 
-test("Stage 1 Webhooks: WhatsApp GET verify uses constant-time check & Stripe webhook rejects invalid signature and deduplicates replays", async () => {
+test("Stage 1 Webhooks: WhatsApp GET verify uses constant-time check & provider event ledger deduplicates replays", async () => {
   const waOk = await waRoute.GET(new Request("https://waydidi.test/api/integrations/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wa-stage1-verify-token&hub.challenge=12345"));
   assert.equal(waOk.status, 200);
   assert.equal(await waOk.text(), "12345");
   const waBad = await waRoute.GET(new Request("https://waydidi.test/api/integrations/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=12345"));
   assert.equal(waBad.status, 403);
 
-  const payload = JSON.stringify({ id: "evt_stage1_replay_1", type: "checkout.session.expired", data: { object: { id: "cs_none", metadata: {} } } });
-  const ts = Math.floor(Date.now() / 1000);
-  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(STRIPE_WH_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sigBytes = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${ts}.${payload}`));
-  const sigHex = Array.from(new Uint8Array(sigBytes)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  const payload = JSON.stringify({ id: "evt_stage1_replay_1", type: "payment.expired", reference: "NONE" });
+  const first = await providerEvents.claimPaymentProviderEvent({
+    provider: "payso",
+    providerEventId: "evt_stage1_replay_1",
+    eventType: "payment.expired",
+    rawPayload: payload,
+  });
+  assert.equal(first.claimed, true);
+  await providerEvents.completePaymentProviderEvent(first.id);
 
-  const badSig = await stripeWhRoute.POST(
-    new Request("https://waydidi.test/api/webhooks/stripe", {
-      method: "POST",
-      headers: { "stripe-signature": `t=${ts},v1=deadbeef`, "content-type": "application/json" },
-      body: payload,
-    }),
-  );
-  assert.equal(badSig.status, 400);
+  const replay = await providerEvents.claimPaymentProviderEvent({
+    provider: "payso",
+    providerEventId: "evt_stage1_replay_1",
+    eventType: "payment.expired",
+    rawPayload: payload,
+  });
+  assert.equal(replay.claimed, false);
+  assert.equal(replay.reason, "processed");
 
-  const first = await stripeWhRoute.POST(
-    new Request("https://waydidi.test/api/webhooks/stripe", {
-      method: "POST",
-      headers: { "stripe-signature": `t=${ts},v1=${sigHex}`, "content-type": "application/json" },
-      body: payload,
-    }),
-  );
-  assert.equal(first.status, 200);
+  const tampered = await providerEvents.claimPaymentProviderEvent({
+    provider: "payso",
+    providerEventId: "evt_stage1_replay_1",
+    eventType: "payment.expired",
+    rawPayload: JSON.stringify({ id: "evt_stage1_replay_1", tampered: true }),
+  });
+  assert.equal(tampered.claimed, false);
+  assert.equal(tampered.reason, "payload_mismatch");
 
-  const replay = await stripeWhRoute.POST(
-    new Request("https://waydidi.test/api/webhooks/stripe", {
-      method: "POST",
-      headers: { "stripe-signature": `t=${ts},v1=${sigHex}`, "content-type": "application/json" },
-      body: payload,
-    }),
-  );
-  assert.equal(replay.status, 200);
   const count = await d1.prepare("SELECT COUNT(*) AS n FROM payment_provider_events WHERE provider_event_id='evt_stage1_replay_1'").first();
   assert.equal(count.n, 1);
 });

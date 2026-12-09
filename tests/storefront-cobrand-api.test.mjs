@@ -26,8 +26,6 @@ for (const name of (await readdir(`${root}/drizzle`)).filter((n) => n.endsWith("
 globalThis.__storefrontTestEnv = {
   DB: db,
   RATE_LIMIT_SALT: "test-only-storefront-salt",
-  STRIPE_SECRET_KEY: "sk_test_storefront_cobrand",
-  STRIPE_PUBLISHABLE_KEY: "pk_test_storefront_cobrand",
 };
 globalThis.__storefrontTestAdmin = { id: "owner-1", role: "owner", email: "owner@example.invalid" };
 
@@ -61,13 +59,13 @@ const vite = await createServer({
               return {
                 async createPayment({ reference }) {
                   return {
-                    sessionId: "cs_test_" + reference,
-                    checkoutUrl: "https://checkout.stripe.test/pay/" + reference,
+                    sessionId: "ps_test_" + reference,
+                    checkoutUrl: "https://example.invalid/booking/confirmation/" + reference,
                   };
                 },
                 async retrievePayment(sessionId) {
                   return {
-                    provider: "stripe",
+                    provider: "payso",
                     sessionId,
                     status: "pending",
                     providerStatus: "open",
@@ -526,50 +524,57 @@ test("checkout attributes via explicit source AND wd_store cookie, collects tran
   assert.equal(cashTx.payment_status, "cash_at_store");
   assert.equal(cashTx.paid_at, null);
 
-  // 2) Cookie-only attribution (NO source in body!) with card payment -> payment_status = 'pending'
-  const cookieCardBooking = await runCheckout(
+  // 2) Online card checkout fails closed with 503; cookie-only attribution with bank transfer -> payment_status = 'pending'
+  const cardBlocked = await runCheckout(
     { paymentMethod: "card" },
     { cookie: "wd_store=siam-hotel" },
   );
-  assert.equal(cookieCardBooking.status, 200, JSON.stringify(cookieCardBooking.json));
-  const refCard = cookieCardBooking.json.reference;
+  assert.equal(cardBlocked.status, 503);
+  assert.equal(cardBlocked.json.code, "ONLINE_PAYMENT_UNAVAILABLE");
+
+  const cookieTransferBooking = await runCheckout(
+    { paymentMethod: "transfer" },
+    { cookie: "wd_store=siam-hotel" },
+  );
+  assert.equal(cookieTransferBooking.status, 200, JSON.stringify(cookieTransferBooking.json));
+  const refTransfer = cookieTransferBooking.json.reference;
 
   const sourceRow = await db
     .prepare("SELECT source FROM booking_sources WHERE booking_reference = ?")
-    .bind(refCard)
+    .bind(refTransfer)
     .first();
   assert.equal(sourceRow?.source, "store:siam-hotel");
 
   const linkRow = await db
     .prepare("SELECT storefront_id, discount, commission FROM booking_storefronts WHERE booking_reference = ?")
-    .bind(refCard)
+    .bind(refTransfer)
     .first();
   assert.equal(linkRow?.storefront_id, store.id);
   assert.equal(linkRow?.discount, 140);
   assert.equal(linkRow?.commission, 101);
 
-  const cardTxBefore = await db
+  const transferTxBefore = await db
     .prepare("SELECT * FROM storefront_transactions WHERE booking_reference = ?")
-    .bind(refCard)
+    .bind(refTransfer)
     .first();
-  assert.equal(cardTxBefore?.payment_method, "stripe");
-  assert.equal(cardTxBefore?.payment_status, "pending");
-  assert.equal(cardTxBefore?.paid_at, null);
+  assert.equal(transferTxBefore?.payment_method, "transfer");
+  assert.equal(transferTxBefore?.payment_status, "pending");
+  assert.equal(transferTxBefore?.paid_at, null);
 
   // Payment completes -> payment_status transitions to 'paid' with paid_at preserved across retries
   const paidAt = "2026-12-07T08:00:00.000Z";
-  await storefrontLib.syncStorefrontTransactionPayment(refCard, "paid", paidAt);
-  await storefrontLib.syncStorefrontTransactionPayment(refCard, "paid", "2026-12-08T09:00:00.000Z");
-  const cardTxPaid = await db
+  await storefrontLib.syncStorefrontTransactionPayment(refTransfer, "paid", paidAt);
+  await storefrontLib.syncStorefrontTransactionPayment(refTransfer, "paid", "2026-12-08T09:00:00.000Z");
+  const transferTxPaid = await db
     .prepare("SELECT payment_status, paid_at FROM storefront_transactions WHERE booking_reference = ?")
-    .bind(refCard)
+    .bind(refTransfer)
     .first();
-  assert.equal(cardTxPaid?.payment_status, "paid");
-  assert.equal(cardTxPaid?.paid_at, paidAt);
+  assert.equal(transferTxPaid?.payment_status, "paid");
+  assert.equal(transferTxPaid?.paid_at, paidAt);
 
   // 3) Third cookie-attributed booking that gets refunded (must be excluded from revenue/commission totals)
   const refundedBooking = await runCheckout(
-    { paymentMethod: "card" },
+    { paymentMethod: "transfer" },
     { cookie: "wd_store=siam-hotel" },
   );
   assert.equal(refundedBooking.status, 200);

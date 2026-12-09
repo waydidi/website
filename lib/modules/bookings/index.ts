@@ -204,7 +204,7 @@ export async function createMultiLegBooking(
     customerName: string;
     customerEmail: string;
     customerPhone: string;
-    paymentMethod: "stripe" | "cash" | "transfer";
+    paymentMethod: "cash" | "transfer";
     legs: BookingLegInput[];
     passengers?: BookingPassengerInput[];
     actorType?: "owner" | "customer" | "system";
@@ -267,7 +267,7 @@ export async function createMultiLegBooking(
       .bind(
         `primary:${reference}`,
         reference,
-        input.paymentMethod === "stripe" ? "stripe" : "cash",
+        "cash",
         paymentStatus,
         totalThb,
         totalMinor,

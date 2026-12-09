@@ -40,7 +40,7 @@ export async function quoteRefund(reference: string, reason: RefundReason, reque
   const amountMinor = customerRefundMinor(paidMinor, percent, alreadyMinor);
   return {
     reference, reason, window, percent, noticeHours: Math.round(hours * 10) / 10,
-    provider: (cash ? "cash" : payment?.provider ?? "stripe") as PaymentProvider,
+    provider: (cash ? "cash" : "payso") as PaymentProvider,
     paymentId: payment?.id ?? null, providerTransactionId: cash ? null : payment?.providerTransactionId ?? booking.paymentIntentId ?? null,
     paidMinor, entitlementMinor: customerRefundMinor(paidMinor,percent), alreadyRefundedMinor: alreadyMinor, refundableMinor: Math.max(0, paidMinor - alreadyMinor), amountMinor,
     serviceAt: `${booking.pickupDate} ${booking.pickupTime}`, requestedAt: new Date(requestedAt).toISOString(),
@@ -116,9 +116,9 @@ async function syncBookingRefund(reference: string) {
 export async function reconcileRefunds(reference: string) {
   const rows = await getDb().select().from(bookingRefunds).where(and(eq(bookingRefunds.bookingReference, reference), eq(bookingRefunds.status, "processing")));
   for (const r of rows as Refund[]) {
-    if (r.provider === "cash") continue;
+    if (r.provider !== "payso") continue;
     try {
-      const provider = paymentProviderFor(r.provider as PaymentProvider);
+      const provider = paymentProviderFor("payso");
       let refundId = r.providerRefundId;
       if (!refundId) {
         const found = await provider.findRefund?.({ paymentId:r.providerTransactionId!, reference, amountMinor:r.customerRefundMinor, reason:r.reason, idempotencyKey:`waydidi-refund-${r.idempotencyKey}` });
@@ -147,11 +147,12 @@ export async function refundsFor(reference: string) {
 /** Unknown submissions retain their reservation. Retries reuse the original key within its safe retention window. */
 async function submitRefund(id:string) {
  const now=new Date(),stale=new Date(now.getTime()-5*60000).toISOString();
- const row=await env.DB.prepare(`UPDATE booking_refunds SET status='processing',submission_started_at=?,submission_attempts=submission_attempts+1,updated_at=? WHERE id=? AND provider<>'cash' AND provider_refund_id IS NULL AND (status='approved' OR (status='processing' AND updated_at<?)) AND created_at>? RETURNING id`).bind(now.toISOString(),now.toISOString(),id,stale,new Date(now.getTime()-23*3600000).toISOString()).first();
+ const row=await env.DB.prepare(`UPDATE booking_refunds SET status='processing',submission_started_at=?,submission_attempts=submission_attempts+1,updated_at=? WHERE id=? AND provider='payso' AND provider_refund_id IS NULL AND (status='approved' OR (status='processing' AND updated_at<?)) AND created_at>? RETURNING id`).bind(now.toISOString(),now.toISOString(),id,stale,new Date(now.getTime()-23*3600000).toISOString()).first();
  if(!row) return;
  const [r]=await getDb().select().from(bookingRefunds).where(eq(bookingRefunds.id,id)).limit(1);
+ if(!r || r.provider !== "payso") return;
  try {
-  const result=await paymentProviderFor(r.provider as PaymentProvider).refundPayment({paymentId:r.providerTransactionId!,reference:r.bookingReference,amountMinor:r.customerRefundMinor,reason:r.reason as RefundReason,idempotencyKey:`waydidi-refund-${r.idempotencyKey}`});
+  const result=await paymentProviderFor("payso").refundPayment({paymentId:r.providerTransactionId!,reference:r.bookingReference,amountMinor:r.customerRefundMinor,reason:r.reason as RefundReason,idempotencyKey:`waydidi-refund-${r.idempotencyKey}`});
   await getDb().update(bookingRefunds).set({providerRefundId:result.id,providerStatus:result.status,updatedAt:new Date().toISOString()}).where(eq(bookingRefunds.id,id));
   if(result.status==="succeeded") await finish(id,r.bookingReference,"refunded",result.status,null);
   else if(["failed","canceled"].includes(result.status)) await finish(id,r.bookingReference,"failed",result.status,"Provider confirmed the refund was not completed.");
@@ -160,10 +161,10 @@ async function submitRefund(id:string) {
  }
 }
 export async function runRefundRecovery() {
- const {results}=await env.DB.prepare("SELECT DISTINCT booking_reference FROM booking_refunds WHERE provider<>'cash' AND status IN ('approved','processing') GROUP BY booking_reference ORDER BY MIN(updated_at) LIMIT 20").all();
+ const {results}=await env.DB.prepare("SELECT DISTINCT booking_reference FROM booking_refunds WHERE provider='payso' AND status IN ('approved','processing') GROUP BY booking_reference ORDER BY MIN(updated_at) LIMIT 20").all();
  for(const row of results) {
   const reference=String(row.booking_reference);
-  const {results:approved}=await env.DB.prepare("SELECT id FROM booking_refunds WHERE booking_reference=? AND status='approved' AND provider<>'cash'").bind(reference).all();
+  const {results:approved}=await env.DB.prepare("SELECT id FROM booking_refunds WHERE booking_reference=? AND status='approved' AND provider='payso'").bind(reference).all();
   for(const r of approved) await submitRefund(String(r.id));
   await reconcileRefunds(reference);
  }
