@@ -25,7 +25,7 @@ export async function fulfillBooking(booking:Booking,paymentIntentId?:string|nul
  const legacy=booking.fulfillmentStatus==="complete";
  const channels=[{channel:"confirmation",recipient:null},{channel:"pdf",recipient:null},{channel:"customer_email",recipient:booking.customerEmail},{channel:"office_email",recipient:env.BOOKING_ALERT_EMAIL??null},...(await contactEmails(booking.reference)).filter(to=>to.toLowerCase()!==booking.customerEmail.toLowerCase()).map(recipient=>({channel:"copy_email",recipient}))];
  // The transition and all durable intents commit together, before network work.
- const statements=[env.DB.prepare("UPDATE bookings SET status='confirmed',payment_intent_id=COALESCE(?,payment_intent_id),updated_at=? WHERE reference=? AND customer_email=? AND fulfillment_status=? AND email_status=? AND COALESCE(pdf_key,'')=? AND status IN ('pending_payment','expired','confirmed') AND (payment_status IN ('paid','partially_refunded') OR (payment_method='cash' AND payment_status='cash_due'))")
+ const statements=[env.DB.prepare("UPDATE bookings SET status='confirmed',payment_intent_id=COALESCE(?,payment_intent_id),updated_at=? WHERE reference=? AND customer_email=? AND fulfillment_status=? AND email_status=? AND COALESCE(pdf_key,'')=? AND status IN ('pending_payment','expired','confirmed') AND (payment_status IN ('paid','partially_refunded') OR (payment_method='cash' AND payment_status='cash_due') OR (payment_method='transfer' AND payment_status='pending'))")
   .bind(paymentIntentId??null,now,booking.reference,booking.customerEmail,booking.fulfillmentStatus,booking.emailStatus,booking.pdfKey??"")];
  for(const job of channels) {
   const id=job.channel==="office_email"?`${booking.reference}:office_email`:`${booking.reference}:${job.channel}:${(await sha256(job.recipient??"")).slice(0,16)}`;
@@ -43,7 +43,7 @@ export async function fulfillBooking(booking:Booking,paymentIntentId?:string|nul
  await import("@/lib/trip-booking").then((m)=>m.markTripPaid(booking.reference,publicSiteUrl(env.WAYDIDI_PUBLIC_URL))).catch(()=>console.error("smart trip close failed"));
  if(booking.paymentStatus==="paid") {
   await import("@/lib/storefront").then((m)=>m.syncStorefrontTransactionPayment(booking.reference,"paid",now)).catch(()=>undefined);
-  await env.DB.prepare("UPDATE chat_payment_links SET status='paid',provider=COALESCE(provider,'stripe'),paid_at=COALESCE(paid_at,?) WHERE booking_reference=? AND status IN ('pending','paying')").bind(now,booking.reference).run().catch(()=>undefined);
+  await env.DB.prepare("UPDATE chat_payment_links SET status='paid',provider=COALESCE(provider,'payso'),paid_at=COALESCE(paid_at,?) WHERE booking_reference=? AND status IN ('pending','paying')").bind(now,booking.reference).run().catch(()=>undefined);
   if(booking.fareQuoteId) {
    await env.DB.prepare("UPDATE crm_quotes SET status='converted',booking_reference=COALESCE(booking_reference,?),token_hash=NULL,updated_at=? WHERE id=? AND status IN ('sent','accepted')").bind(booking.reference,now,booking.fareQuoteId).run().catch(()=>undefined);
   }

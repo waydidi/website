@@ -2,15 +2,13 @@ import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { contactInput, taskInput, quoteInput, STAGES, normalizePhone, csvCell } from "./crm-rules";
 import { secureToken, sha256 } from "./security";
-import { VEHICLES, type VehicleId } from "./vehicles";
+import { VEHICLES } from "./vehicles";
 import { formToken } from "./booking-form";
 import { SITE_URL } from "./site";
 import type { SecurityDatabase } from "./worker-db";
 import { COMMITTED_SQL, isCommittedStatus } from "@/lib/booking-status";
 import { uniqueBookingReference } from "@/lib/booking-reference-server";
 import { fulfillBooking } from "@/lib/booking-fulfillment";
-import { stripePaymentProvider } from "@/lib/payments/stripe-provider";
-import { createCheckoutSession } from "@/lib/stripe";
 import { ensureWave2Tables } from "@/lib/sales-ai/whatsapp-health";
 export const crmDb = () => env.DB as unknown as SecurityDatabase;
 export type Contact = {
@@ -400,7 +398,7 @@ export async function acceptQuote(token: string) {
 }
 
 const quoteCheckoutSchema = z.object({
-    paymentMethod: z.enum(["card", "cash"]),
+    paymentMethod: z.enum(["cash", "transfer", "card"]),
     leadName: z.string().trim().min(2, "Enter your full name.").max(120),
     leadEmail: z.string().trim().toLowerCase().email("Enter a valid email address.").max(254),
     leadPhone: z.string().trim().min(6, "Enter a valid phone number.").max(40),
@@ -410,14 +408,12 @@ const quoteCheckoutSchema = z.object({
     notes: z.string().trim().max(500).optional().default(""),
 });
 
-export type QuoteCheckoutResult =
-    | { ok: true; mode: "stripe"; url: string; reference: string }
-    | { ok: true; mode: "confirmed"; url: string; reference: string };
+export type QuoteCheckoutResult = { ok: true; mode: "confirmed"; url: string; reference: string };
 
 /**
  * 1-tap direct checkout from a public /quote/[token] link.
  * Re-reads authoritative server amount_minor from crm_quotes (never trusts client prices),
- * creates the booking atomically with crm_quotes.booking_reference, and launches Stripe or confirms cash.
+ * creates the booking atomically with crm_quotes.booking_reference, and confirms cash or bank transfer.
  */
 export async function checkoutQuote(
     token: string,
@@ -433,8 +429,8 @@ export async function checkoutQuote(
     const q = await publicQuote(token);
     if (!q) throw new CrmError("This quote has expired or been replaced.", 404);
     if (!(q.vehicle in VEHICLES)) throw new CrmError("This quote's vehicle is unavailable.", 400);
-    if (p.paymentMethod === "card" && !stripePaymentProvider.enabled) {
-        throw new CrmError("Online card payment is unavailable right now. Choose cash to driver or contact support.", 503);
+    if (p.paymentMethod === "card") {
+        throw new CrmError("Online card payment is unavailable right now. Choose bank transfer or cash to driver.", 503);
     }
 
     const totalThb = Math.round(q.amount_minor / 100);
@@ -456,30 +452,8 @@ export async function checkoutQuote(
             "SELECT reference,status,payment_method,total FROM bookings WHERE fare_quote_id=? ORDER BY created_at DESC LIMIT 1",
             q.id,
         );
-    if (existing) {
-        if (existing.status === "pending_payment" && p.paymentMethod === "card") {
-            const freshAccessToken = secureToken();
-            const freshAccessHash = await sha256(freshAccessToken);
-            await db.prepare("UPDATE bookings SET access_token_hash=?,customer_email=?,updated_at=? WHERE reference=? AND status='pending_payment'")
-                .bind(freshAccessHash, p.leadEmail, stamp, existing.reference)
-                .run();
-            const session = await createCheckoutSession({
-                reference: existing.reference,
-                accessToken: freshAccessToken,
-                customerEmail: p.leadEmail,
-                vehicle: q.vehicle as VehicleId,
-                total: existing.total,
-                origin,
-                idempotencyKey: `quote-${q.id}-v${q.version}-${freshAccessToken.slice(0, 8)}`,
-            });
-            await db.prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?")
-                .bind(session.id, stamp, existing.reference)
-                .run();
-            return { ok: true, mode: "stripe", url: session.url, reference: existing.reference };
-        }
-        if (isCommittedStatus(existing.status)) {
-            throw new CrmError("This quote has already been booked. Check your confirmation email or view your trip at /account/trips.", 409);
-        }
+    if (existing && isCommittedStatus(existing.status)) {
+        throw new CrmError("This quote has already been booked. Check your confirmation email or view your trip at /account/trips.", 409);
     }
 
     const reference = await uniqueBookingReference();
@@ -515,13 +489,11 @@ export async function checkoutQuote(
 
     const bookingServiceType = q.service_type === "hourly" ? "hourly" : "transfer";
     const bookedHours = bookingServiceType === "hourly" ? (q.hours ?? null) : null;
-    const isCash = p.paymentMethod === "cash";
-    const bookingStatus = isCash ? "confirmed" : "pending_payment";
-    const paymentStatus = isCash ? "cash_due" : "pending";
+    const bookingStatus = "confirmed";
+    const paymentStatus = p.paymentMethod === "cash" ? "cash_due" : "pending";
 
     // Insert the booking BEFORE updating crm_quotes.booking_reference (DB trigger crm_quote_conversion_guard
     // enforces that only confirmed bookings can set crm_quotes.booking_reference).
-    // Pending Stripe bookings link via bookings.fare_quote_id and convert crm_quotes inside fulfillBooking() on payment.
     const [insertedBooking] = await db.batch([
         db.prepare(
             `INSERT INTO bookings(reference,customer_name,customer_email,customer_phone,pickup,dropoff,pickup_date,pickup_time,passengers,luggage,flight_number,special_requests,vehicle,payment_method,total,status,payment_status,amount_paid,access_token_hash,fare_quote_id,service_type,booked_hours,return_pickup,return_dropoff,return_date,return_time,created_at,updated_at)
@@ -560,13 +532,9 @@ export async function checkoutQuote(
             tokenHash,
             stamp,
         ),
-        isCash
-            ? db.prepare(
-                "UPDATE crm_quotes SET status='converted',accepted_at=COALESCE(accepted_at,?),booking_reference=?,updated_at=? WHERE id=? AND version=? AND token_hash=? AND status IN ('sent','accepted') AND booking_reference IS NULL AND EXISTS(SELECT 1 FROM bookings WHERE reference=? AND status='confirmed')",
-            ).bind(stamp, reference, stamp, q.id, q.version, tokenHash, reference)
-            : db.prepare(
-                "UPDATE crm_quotes SET status='accepted',accepted_at=COALESCE(accepted_at,?),updated_at=? WHERE id=? AND version=? AND token_hash=? AND status IN ('sent','accepted') AND EXISTS(SELECT 1 FROM bookings WHERE reference=?)",
-            ).bind(stamp, stamp, q.id, q.version, tokenHash, reference),
+        db.prepare(
+            "UPDATE crm_quotes SET status='converted',accepted_at=COALESCE(accepted_at,?),booking_reference=?,updated_at=? WHERE id=? AND version=? AND token_hash=? AND status IN ('sent','accepted') AND booking_reference IS NULL AND EXISTS(SELECT 1 FROM bookings WHERE reference=? AND status='confirmed')",
+        ).bind(stamp, reference, stamp, q.id, q.version, tokenHash, reference),
         db.prepare(
             "INSERT OR IGNORE INTO booking_sources(booking_reference,source,created_at) SELECT ?,'quote',? WHERE EXISTS(SELECT 1 FROM bookings WHERE reference=?)",
         ).bind(reference, stamp, reference),
@@ -616,25 +584,10 @@ export async function checkoutQuote(
             .catch(() => undefined);
     }
 
-    if (isCash) {
-        const created = await first<Record<string, unknown>>("SELECT * FROM bookings WHERE reference=?", reference);
-        if (created) {
-            await fulfillBooking(created as never).catch(() => undefined);
-        }
-        return { ok: true, mode: "confirmed", url: `/booking/confirmation/${reference}?token=${accessToken}`, reference };
+    void origin;
+    const created = await first<Record<string, unknown>>("SELECT * FROM bookings WHERE reference=?", reference);
+    if (created) {
+        await fulfillBooking(created as never).catch(() => undefined);
     }
-
-    const session = await createCheckoutSession({
-        reference,
-        accessToken,
-        customerEmail: p.leadEmail,
-        vehicle: q.vehicle as VehicleId,
-        total: totalThb,
-        origin,
-        idempotencyKey: `quote-${q.id}-v${q.version}-${accessToken.slice(0, 8)}`,
-    });
-    await db.prepare("UPDATE bookings SET checkout_session_id=?,updated_at=? WHERE reference=?")
-        .bind(session.id, stamp, reference)
-        .run();
-    return { ok: true, mode: "stripe", url: session.url, reference };
+    return { ok: true, mode: "confirmed", url: `/booking/confirmation/${reference}?token=${accessToken}`, reference };
 }

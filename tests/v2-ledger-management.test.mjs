@@ -121,7 +121,7 @@ test("assertBalancedEntries rejects unbalanced, zero, float, and single-line ent
   assert.throws(
     () =>
       ledger.assertBalancedEntries([
-        { accountId: "sys:stripe_clearing", amountSatang: 10000 },
+        { accountId: "sys:payso_clearing", amountSatang: 10000 },
         { accountId: "sys:revenue", amountSatang: -9900 },
       ]),
     /sum to 0 satang/,
@@ -129,7 +129,7 @@ test("assertBalancedEntries rejects unbalanced, zero, float, and single-line ent
   assert.throws(
     () =>
       ledger.assertBalancedEntries([
-        { accountId: "sys:stripe_clearing", amountSatang: 100.5 },
+        { accountId: "sys:payso_clearing", amountSatang: 100.5 },
         { accountId: "sys:revenue", amountSatang: -100.5 },
       ]),
     /non-zero safe integer/,
@@ -137,13 +137,13 @@ test("assertBalancedEntries rejects unbalanced, zero, float, and single-line ent
   assert.throws(
     () =>
       ledger.assertBalancedEntries([
-        { accountId: "sys:stripe_clearing", amountSatang: 0 },
+        { accountId: "sys:payso_clearing", amountSatang: 0 },
         { accountId: "sys:revenue", amountSatang: 0 },
       ]),
     /non-zero safe integer/,
   );
   assert.throws(
-    () => ledger.assertBalancedEntries([{ accountId: "sys:stripe_clearing", amountSatang: 100 }]),
+    () => ledger.assertBalancedEntries([{ accountId: "sys:payso_clearing", amountSatang: 100 }]),
     /at least 2/,
   );
 
@@ -176,7 +176,7 @@ test("recordBookingPayment is idempotent, ledger_entries triggers block UPDATE/D
       txType: "BOOKING_PAYMENT",
       idempotencyKey: "pay-WD-1001",
       bookingId: "WD-1001",
-      gateway: "stripe",
+      gateway: "payso",
       grossFareSatang: 140000,
       promoDiscountSatang: 10000,
       gatewayFeeSatang: 3900,
@@ -195,7 +195,7 @@ test("recordBookingPayment is idempotent, ledger_entries triggers block UPDATE/D
       txType: "BOOKING_PAYMENT",
       idempotencyKey: "pay-WD-1001",
       bookingId: "WD-1001",
-      gateway: "stripe",
+      gateway: "payso",
       grossFareSatang: 140000,
       promoDiscountSatang: 10000,
       gatewayFeeSatang: 3900,
@@ -293,7 +293,7 @@ test("driver payout batch enforces integer WHT, UNIQUE(booking_id), sealed PII, 
     {
       idempotencyKey: "pay-WD-1003",
       bookingId: "WD-1003",
-      gateway: "stripe",
+      gateway: "payso",
       grossFareSatang: 45000,
       driverId: "drv-001",
       driverPayableSatang: 33333,

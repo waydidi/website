@@ -36,7 +36,7 @@ const { getDb } = await vite.ssrLoadModule("/db/index.ts");
 const schema = await vite.ssrLoadModule("/db/schema.ts");
 const now = new Date().toISOString();
 for (const reference of ["ABCD23", "EFGH45", "JKLM45", "NPQR67", "STUV89"]) {
-  await getDb().insert(schema.bookings).values({ reference, customerName: "Test Traveller", customerEmail: "private@example.invalid", pickup: "Bangkok", dropoff: "Pattaya", pickupDate: "2026-12-01", pickupTime: "09:00", passengers: 1, luggage: 1, vehicle: "economy_sedan", paymentMethod: "stripe", total: 1234.56, amountPaid: 1234.56, status: "confirmed", paymentStatus: "paid", reconciliationStatus: "matched", checkoutSessionId: "cs_test_" + reference, accessTokenHash: "test", createdAt: now, updatedAt: now });
+  await getDb().insert(schema.bookings).values({ reference, customerName: "Test Traveller", customerEmail: "private@example.invalid", pickup: "Bangkok", dropoff: "Pattaya", pickupDate: "2026-12-01", pickupTime: "09:00", passengers: 1, luggage: 1, vehicle: "economy_sedan", paymentMethod: "payso", total: 1234.56, amountPaid: 1234.56, status: "confirmed", paymentStatus: "paid", reconciliationStatus: "matched", checkoutSessionId: "cs_test_" + reference, accessTokenHash: "test", createdAt: now, updatedAt: now });
 }
 const action = (reference, kind = "claim", expectedVersion = 0, note = "") => ({ reference, action: kind, expectedVersion, note, requestId: crypto.randomUUID() });
 const request = body => new Request("https://example.invalid/api/admin/payments/reviews", { method: "POST", headers: { origin: "https://example.invalid", "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -68,7 +68,7 @@ test("review boundary rejects malformed actions, pages, notes and cross-origin w
 
 test("specific mismatch reasons never include provider payload text", () => {
   const booking = { reference: "ABCD23", checkoutSessionId: "cs_test", total: 1234.56, paymentIntentId: "pi_one" };
-  const session = { provider: "stripe", sessionId: "cs_test", transactionId: "pi_one", bookingReference: "ABCD23", amountMinor: 123456, currency: "thb", status: "paid" };
+  const session = { provider: "payso", sessionId: "cs_test", transactionId: "pi_one", bookingReference: "ABCD23", amountMinor: 123456, currency: "thb", status: "paid" };
   assert.deepEqual(rules.paymentDiscrepancies(booking, session), []);
   assert.deepEqual(rules.paymentDiscrepancies(booking, { ...session, sessionId: "wrong", bookingReference: "private@example.invalid", amountMinor: 1, currency: "usd", transactionId: "pi_wrong" }), ["session", "booking", "currency", "amount", "transaction"]);
   assert.deepEqual(rules.paymentDiscrepancies(booking, { ...session, transactionId: undefined }), ["transaction_missing"]);
@@ -87,7 +87,7 @@ test("concurrent claims and identical retries produce one version and one histor
 
 test("review resolution requires cleared provider state and preserves money and immutable history", async () => {
   const original = await db.prepare("SELECT total,amount_paid,payment_status FROM bookings WHERE reference='ABCD23'").first();
-  assert.equal(await reviews.actOnPaymentReview(db, action("ABCD23", "note", 1, "Compared booking and Stripe"), "alice"), "saved");
+  assert.equal(await reviews.actOnPaymentReview(db, action("ABCD23", "note", 1, "Compared booking and provider"), "alice"), "saved");
   await db.prepare("UPDATE bookings SET reconciliation_status='mismatch' WHERE reference='ABCD23'").run();
   assert.equal(await reviews.actOnPaymentReview(db, action("ABCD23", "resolve", 2, "Investigated"), "alice"), "conflict");
   await db.prepare("UPDATE bookings SET reconciliation_status='matched' WHERE reference='ABCD23'").run();

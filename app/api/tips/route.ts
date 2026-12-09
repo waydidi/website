@@ -91,7 +91,6 @@ export async function POST(request: Request) {
       amountThb: result.amountThb,
       currency: result.currency,
       status: result.tipStatus,
-      stripeSessionId: result.stripeSessionId,
       checkoutUrl: result.checkoutUrl,
     },
     { status: 201, request },

@@ -12,7 +12,7 @@ function reasons(row: PaymentReviewRow) {
   let codes: unknown = [];
   try { codes = JSON.parse(row.reasonsJson ?? "[]"); } catch { /* legacy record */ }
   const labels: string[] = Array.isArray(codes) ? codes.filter((code): code is PaymentDiscrepancy => typeof code === "string" && Object.hasOwn(PAYMENT_DISCREPANCY_LABELS, code)).map(code => PAYMENT_DISCREPANCY_LABELS[code]) : [];
-  if (row.method === "stripe" && row.sessionMissing) labels.push("Checkout session is missing");
+  if (!["cash", "transfer", "test"].includes(row.method) && row.sessionMissing) labels.push("Checkout session is missing");
   if (row.paymentStatus === "disputed") labels.push("Payment is disputed");
   if (!labels.length) return [row.reconciliationStatus === "mismatch" ? "Provider data does not match. Check the provider for details." : `Payment: ${row.paymentStatus}; reconciliation: ${row.reconciliationStatus}`];
   return labels;
@@ -104,7 +104,7 @@ export function PaymentReviewWorkspace() {
           <div className="flex flex-wrap gap-2">
             {(!row.ownerId || row.reviewStatus === "resolved" && row.ownerId === data.staffId) && <button type="button" disabled={!!busy} onClick={() => void act(row, "claim")} className="rounded-full border px-3 py-2 text-sm font-bold">{row.reviewStatus === "resolved" ? "Reopen review" : "Claim review"}</button>}
             {row.ownerId === data.staffId && <><button type="button" disabled={!!busy} onClick={() => { setSelected(row); setNote(""); }} className="rounded-full border px-3 py-2 text-sm font-bold">Add note or resolve</button><button type="button" disabled={!!busy} onClick={() => void act(row, "release")} className="rounded-full border px-3 py-2 text-sm font-bold">Release review</button></>}
-            {row.method === "stripe" && <button type="button" disabled={!!busy} onClick={() => void checkProvider(row.reference)} className="rounded-full border px-3 py-2 text-sm font-bold">Check provider</button>}
+            {row.method === "payso" && <button type="button" disabled={!!busy} onClick={() => void checkProvider(row.reference)} className="rounded-full border px-3 py-2 text-sm font-bold">Check provider</button>}
             <button type="button" disabled={!!busy} onClick={() => void showHistory(row.reference)} className="rounded-full border px-3 py-2 text-sm font-bold">Review history</button>
           </div>
         </div>

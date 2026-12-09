@@ -18,7 +18,7 @@ const STATUS: Record<string, [string, string]> = {
   no_show: ["No-show", "bg-[#E3E2E0] text-[#32302C]"],
   cancelled: ["Cancelled", "bg-[#E3E2E0] text-[#32302C]"],
 };
-const PAYMENT: Record<string, string> = { stripe: "Card", card: "Card", cash: "Cash" };
+const PAYMENT: Record<string, string> = { payso: "Online", card: "Card", transfer: "Transfer", cash: "Cash" };
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (value: string, n: number) => { const d = new Date(`${value}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
@@ -128,7 +128,7 @@ export function NotionCalendar({ serviceType, view = "calendar" }: { serviceType
     <div className="flex flex-wrap items-center gap-2">
       <FilterChip label="Status" selected={status} onChange={setStatus} options={Object.entries(STATUS).map(([k, [t, c]]) => [k, t, c])} />
       <FilterChip label="Driver" selected={drivers} onChange={setDrivers} options={[["none", "No driver", "bg-[#FFE2DD] text-[#5D1715]"], ...(data?.drivers ?? []).map((d): [string, string] => [d.id, d.fullName])]} />
-      <FilterChip label="Payment" selected={payment} onChange={setPayment} options={[["Card", "Card"], ["Cash", "Cash"]]} />
+      <FilterChip label="Payment" selected={payment} onChange={setPayment} options={[["Online", "Online"], ["Card", "Card"], ["Transfer", "Transfer"], ["Cash", "Cash"]]} />
       {anyFilter && <button type="button" onClick={() => { setStatus([]); setDrivers([]); setPayment([]); setQuery(""); setSearchOpen(false); }} className="px-2 text-[13px] text-slate-500 hover:text-slate-800">Clear</button>}
       <div className="ml-auto flex items-center gap-1">
         {searchOpen && <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Reference, customer, place" aria-label="Search bookings" className="h-8 w-52 rounded-md border border-slate-200 px-2.5 text-[13px] outline-none focus:border-brand" />}

@@ -11,7 +11,7 @@ import { migrationStatements } from './helpers/migrations.mjs';
 // Wave 2 Backend PR A:
 // 1. Approved 5-template Meta WhatsApp engine + anti-ban guards + Admin Chat API + utility hooks
 // 2. Multimodal customer intake (Thailand lat,lng pins, SSRF-hardened Meta media download, Vision flight/slip extraction, fail-closed slips, voice notes, R2 proxy)
-// 3. Multi-leg & hourly quote drafts + >24h waydidi_quote_ready fallback + 1-tap Stripe/Cash quote & chat-pay checkout
+// 3. Multi-leg & hourly quote drafts + >24h waydidi_quote_ready fallback + 1-tap Transfer/Cash quote & chat-pay checkout
 // 4. Playbook v2.0 WhatsApp voice alignment preserving Wave 1 anti-ban invariants
 const root = fileURLToPath(new URL('..', import.meta.url));
 const mf = new Miniflare({
@@ -57,7 +57,6 @@ const baseEnv = {
   TELEGRAM_BOT_TOKEN: 'test-tg-token',
   TELEGRAM_CHAT_ID: '-10012345',
   SALES_AI_QUOTE_APPROVAL: 'whatsapp',
-  STRIPE_SECRET_KEY: 'sk_test_wave2_synthetic',
   PAYSO_TEST_MODE: '1',
   WAYDIDI_SLIP_PAYEE_NAMES: 'Waydidi Travel Co., Ltd.',
   WAYDIDI_SLIP_PAYEE_ACCOUNTS: '0105566001234',
@@ -102,7 +101,6 @@ let mediaBytesByUrl = {};
 let mediaDelayGate = null;
 let whisperText = 'Hi, I need a van from BKK airport to Pattaya tomorrow at 10am';
 let tgSeq = 8000;
-let stripeSeq = 1;
 
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
@@ -157,10 +155,6 @@ globalThis.fetch = async (url, init) => {
   }
   if (u === 'https://api.openai.com/v1/audio/transcriptions') {
     return Response.json({ text: whisperText });
-  }
-  if (u === 'https://api.stripe.com/v1/checkout/sessions') {
-    const id = `cs_test_wave2_${stripeSeq++}`;
-    return Response.json({ id, client_secret: `${id}_secret_abc` });
   }
   if (u.startsWith('https://places.googleapis.com')) {
     throw new Error(`Unexpected Google Places call in test: ${u}`);
@@ -881,9 +875,9 @@ test('Wave 2 Pillar 3A: quoteMultiLeg, hourly & multi-leg approval drafts, and >
 });
 
 // ---------------------------------------------------------------------------
-// 4. Direct /api/quotes/[token] Stripe & Cash Checkout + chat-pay Stripe + Email
+// 4. Direct /api/quotes/[token] Transfer & Cash Checkout + chat-pay + Email
 // ---------------------------------------------------------------------------
-test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap checkout, and chat-pay Stripe + WhatsApp email capture', async () => {
+test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Transfer & Cash 1-tap checkout (card 503), and chat-pay + WhatsApp email capture', async () => {
   const contactId = 'w2-contact-1';
   await db
     .prepare("INSERT INTO crm_contacts(id,name,email,phone,created_at,updated_at) VALUES(?,'Sam','sam@example.com','+66820004001',?,?)")
@@ -930,11 +924,10 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap c
   assert.equal(legacyRes.status, 200);
   assert.match((await legacyRes.json()).path, /^\/f\//);
 
-  // B) Direct Stripe Checkout ignores client-supplied price and charges authoritative 250000 satang
-  const qStripe = await makeSharedQuote('transfer');
-  fetchLog.length = 0;
-  const stripeRes = await quoteRoute.POST(
-    new Request(`https://example.invalid/api/quotes/${qStripe.token}`, {
+  // B) Card checkout fails closed with 503; bank transfer ignores client-supplied price and books authoritative 2,500 THB
+  const qTransfer = await makeSharedQuote('transfer');
+  const cardRes = await quoteRoute.POST(
+    new Request(`https://example.invalid/api/quotes/${qTransfer.token}`, {
       method: 'POST',
       headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -946,26 +939,41 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap c
         flightNumber: 'TG641',
         passengers: 3,
         luggage: 3,
+      }),
+    }),
+    { params: Promise.resolve({ token: qTransfer.token }) },
+  );
+  assert.equal(cardRes.status, 503);
+  const transferRes = await quoteRoute.POST(
+    new Request(`https://example.invalid/api/quotes/${qTransfer.token}`, {
+      method: 'POST',
+      headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'checkout',
+        paymentMethod: 'transfer',
+        leadName: 'Sam Traveler',
+        leadEmail: 'sam@example.com',
+        leadPhone: '+66820004001',
+        flightNumber: 'TG641',
+        passengers: 3,
+        luggage: 3,
         total: 1, // tampered client price must be ignored
         amountMinor: 100,
       }),
     }),
-    { params: Promise.resolve({ token: qStripe.token }) },
+    { params: Promise.resolve({ token: qTransfer.token }) },
   );
-  assert.equal(stripeRes.status, 200);
-  const stripeJson = await stripeRes.json();
-  assert.equal(stripeJson.ok, true);
-  assert.equal(stripeJson.mode, 'stripe');
-  assert.match(stripeJson.url, /\/pay\//);
-  const stripeCall = fetchLog.find((f) => f.url === 'https://api.stripe.com/v1/checkout/sessions');
-  assert.ok(stripeCall);
-  const stripeParams = new URLSearchParams(stripeCall.body ?? '');
-  assert.equal(stripeParams.get('line_items[0][price_data][unit_amount]'), '250000', 'Stripe receives authoritative server amount_minor');
-  const bookingCard = await db.prepare('SELECT total,status,payment_method,flight_number FROM bookings WHERE reference=?').bind(stripeJson.reference).first();
-  assert.equal(bookingCard.total, 2500);
-  assert.equal(bookingCard.status, 'pending_payment');
-  assert.equal(bookingCard.payment_method, 'card');
-  assert.equal(bookingCard.flight_number, 'TG641');
+  assert.equal(transferRes.status, 200);
+  const transferJson = await transferRes.json();
+  assert.equal(transferJson.ok, true);
+  assert.equal(transferJson.mode, 'confirmed');
+  assert.match(transferJson.url, /^\/booking\/confirmation\//);
+  const bookingTransfer = await db.prepare('SELECT total,status,payment_method,payment_status,flight_number FROM bookings WHERE reference=?').bind(transferJson.reference).first();
+  assert.equal(bookingTransfer.total, 2500);
+  assert.equal(bookingTransfer.status, 'confirmed');
+  assert.equal(bookingTransfer.payment_method, 'transfer');
+  assert.equal(bookingTransfer.payment_status, 'pending');
+  assert.equal(bookingTransfer.flight_number, 'TG641');
 
   // C) Direct Cash Checkout creates confirmed booking atomically
   const qCash = await makeSharedQuote('transfer');
@@ -1017,7 +1025,7 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap c
   const afterDup = await db.prepare('SELECT access_token_hash FROM bookings WHERE reference=?').bind(cashJson.reference).first();
   assert.equal(afterDup.access_token_hash, bookingCash.access_token_hash, 'confirmed booking confirmation link must remain valid');
 
-  // D) chat-pay: WhatsApp conversation with no email captures leadEmail & launches Stripe Checkout
+  // D) chat-pay: WhatsApp conversation with no email captures leadEmail, returns 503 for unconfigured online pay, and confirms test_pay
   const waPayChat = await seedChat({ channel: 'whatsapp', userId: '66820004099', email: null });
   const linkRes = await chatPay.createChatPaymentLink(
     waPayChat.id,
@@ -1052,7 +1060,7 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap c
   assert.equal(savedConv.customer_email, 'nok@example.com', 'leadEmail persisted on WhatsApp conversation');
 
   const linkId = linkRes.url.split('/').pop();
-  const chatPayStripe = await chatPayRoute.POST(
+  const chatPayUnavailable = await chatPayRoute.POST(
     new Request(`https://example.invalid/api/chat-pay/${linkId}`, {
       method: 'POST',
       headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
@@ -1060,9 +1068,18 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Stripe & Cash 1-tap c
     }),
     { params: Promise.resolve({ id: linkId }) },
   );
-  assert.equal(chatPayStripe.status, 200);
-  const chatPayJson = await chatPayStripe.json();
-  assert.match(chatPayJson.url, /\/pay\//);
+  assert.equal(chatPayUnavailable.status, 503);
+  const chatPayTest = await chatPayRoute.POST(
+    new Request(`https://example.invalid/api/chat-pay/${linkId}`, {
+      method: 'POST',
+      headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'test_pay' }),
+    }),
+    { params: Promise.resolve({ id: linkId }) },
+  );
+  assert.equal(chatPayTest.status, 200);
+  const chatPayJson = await chatPayTest.json();
+  assert.equal(chatPayJson.ok, true);
   assert.ok(chatPayJson.reference);
 });
 

@@ -158,7 +158,7 @@ export default function ConfirmationClient({
         <div className="max-w-md rounded-3xl border border-slate-200 bg-white p-8 text-center">
           <h1 className="text-2xl font-black">Confirmation link unavailable</h1>
           <p className="mt-3 text-slate-600">
-            Check the link in your Stripe receipt or contact Waydidi support.
+            Check the link in your booking confirmation email or contact Waydidi support.
           </p>
           <button
             onClick={() => load()}
@@ -176,7 +176,7 @@ export default function ConfirmationClient({
           {booking?.paymentStatus === "failed" || booking?.paymentStatus === "expired" ? <XCircle className="mx-auto text-red-600" size={42} /> : <Clock3 className="mx-auto animate-pulse text-brand-text" size={42} />}
           <h1 className="mt-5 text-3xl font-black">{booking?.paymentStatus === "refunded" ? "Payment refunded · booking unconfirmed" : booking?.paymentStatus === "disputed" ? "Payment under review" : booking?.paymentStatus === "failed" ? "Your payment was not completed" : booking?.paymentStatus === "expired" || booking?.status === "expired" ? "Your payment session expired" : "Confirming your payment…"}</h1>
           <p className="mt-3 text-slate-500">
-            {["refunded","disputed"].includes(booking?.paymentStatus ?? "") ? "Please contact Waydidi operations to review this booking. A ride confirmation has not been issued." : booking?.paymentStatus === "failed" ? (booking.paymentFailureMessage ?? "No confirmed charge was found. Your journey details remain saved.") : booking?.paymentStatus === "expired" ? "Your journey details are still saved. Return to your booking to restart secure payment." : "Stripe confirmation can take a few moments. You can safely close this page—we’ll continue checking."}
+            {["refunded","disputed"].includes(booking?.paymentStatus ?? "") ? "Please contact Waydidi operations to review this booking. A ride confirmation has not been issued." : booking?.paymentStatus === "failed" ? (booking.paymentFailureMessage ?? "No confirmed charge was found. Your journey details remain saved.") : booking?.paymentStatus === "expired" ? "Your journey details are still saved. Return to your booking to restart secure payment." : "Payment confirmation can take a few moments. You can safely close this page—we’ll continue checking."}
           </p>
           {(booking?.paymentStatus === "failed" || booking?.paymentStatus === "expired") && <Link href={booking?.paymentStatus === "failed" && booking.checkoutSessionId ? `/pay/${reference}?token=${encodeURIComponent(token)}&session_id=${encodeURIComponent(booking.checkoutSessionId)}` : "/?recover=payment"} className="mt-6 inline-flex h-12 items-center rounded-full bg-brand px-6 font-bold text-white">Return to booking</Link>}
           {timedOut && (

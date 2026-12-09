@@ -164,7 +164,7 @@ const FEATURES: { href: string; label: string; keywords: string }[] = [
   { href: "/admin/promotions", label: "Create a promo code", keywords: "promo coupon discount code voucher" },
   { href: "/admin/hourly", label: "Hourly prices", keywords: "hour hourly rate price city-to-city" },
   { href: "/admin/pricing", label: "Transfer prices & areas", keywords: "fare price area route zone toll" },
-  { href: "/admin/payments", label: "Payments & refunds", keywords: "payment refund stripe cash paid" },
+  { href: "/admin/payments", label: "Payments & refunds", keywords: "payment refund payso transfer cash paid" },
   { href: "/admin/trips/commissions", label: "Financials · Commissions", keywords: "financials commission agency payout" },
   { href: "/admin/reports", label: "Financials · Reports", keywords: "financials revenue report discounts" },
   { href: "/admin/reports?tab=payouts", label: "Driver payouts", keywords: "payout driver pay cost salary" },

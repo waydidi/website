@@ -164,7 +164,7 @@ function TermsSheet({ promo, onClose }: { promo: Promotion | null; onClose: () =
     `Promo period: ${promo.period}`,
     `Travel period: ${promo.travel}`,
     "Promo is valid for bookings made on the Waydidi website",
-    "Promo is valid for card (Stripe) and cash payments",
+    "Promo is valid for online, bank transfer, and cash payments",
     "Promo code is valid once per customer (email, phone number or Waydidi account)",
     "Quota: Limited",
     "Cannot be combined with other promo codes",

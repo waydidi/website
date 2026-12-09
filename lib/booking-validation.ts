@@ -61,7 +61,7 @@ export const quoteSummaryInputSchema = z.object({
   outboundQuoteId: z.string().uuid(),
   returnQuoteId: z.string().uuid().optional(),
   cancellationOption: z.enum(["standard", "non_refundable", "flexible"]).optional(),
-  paymentMethod: z.enum(["card", "cash"]).optional().default("card"),
+  paymentMethod: z.enum(["card", "cash", "transfer", "payso"]).optional().default("transfer"),
 }).strict();
 
 export const checkoutInputSchema = z.object({
@@ -98,7 +98,7 @@ export const checkoutInputSchema = z.object({
   oversizedLuggage: z.boolean(),
   specialRequests: z.string().max(500).optional().default(""),
   termsAccepted: z.literal(true),
-  paymentMethod: z.enum(["card", "cash"]),
+  paymentMethod: z.enum(["card", "cash", "transfer", "payso"]),
   cancellationOption: z.enum(["standard", "non_refundable", "flexible"]).optional(),
   serviceType: z.enum(["transfer", "hourly"]).default("transfer"),
   fareQuoteId: z.string().uuid().optional(),

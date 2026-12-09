@@ -4,7 +4,7 @@ import { apiError, apiOk, checkMutationGuards, parseJsonBody, resolveCustomerV1 
 
 const schema = z.object({
   optionId: z.string().min(1).max(80),
-  paymentMethod: z.enum(["stripe", "cash", "transfer"]).default("stripe"),
+  paymentMethod: z.enum(["cash", "transfer"]).default("transfer"),
   customerPhone: z.string().trim().min(5).max(40).optional(),
   passengers: z.array(z.object({
     fullName: z.string().trim().min(1).max(120),

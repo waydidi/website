@@ -269,7 +269,7 @@ export default async function TransferPage({
       included: true,
     },
     {
-      text: "Pay securely online (Visa, Mastercard, JCB, Amex, Stripe, Wise, Revolut)",
+      text: "Pay securely online (Visa, Mastercard, JCB, Amex, Wise, Revolut)",
       included: true,
     },
     ...incLines.included.map((item) => ({ text: item, included: true })),

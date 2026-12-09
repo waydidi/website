@@ -16,7 +16,7 @@ export async function POST(request: Request) {
   let references: string[];
   if (input.reference) references = [input.reference.trim().toUpperCase()];
   else {
-    const rows = await getDb().select({ reference: bookings.reference }).from(bookings).where(and(eq(bookings.paymentMethod, "stripe"), inArray(bookings.paymentStatus, ["pending", "processing"]))).orderBy(asc(bookings.createdAt)).limit(20);
+    const rows = await getDb().select({ reference: bookings.reference }).from(bookings).where(and(eq(bookings.paymentMethod, "payso"), inArray(bookings.paymentStatus, ["pending", "processing"]))).orderBy(asc(bookings.createdAt)).limit(20);
     references = rows.map((row) => row.reference);
   }
   const results: Array<{ reference: string; status: string }> = [];

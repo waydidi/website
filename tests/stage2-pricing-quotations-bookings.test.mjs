@@ -158,7 +158,7 @@ test("Stage 2 Quotations: multi-option, multi-leg, immutable versions, and direc
   const accepted = await quotations.acceptQuotationToBooking({
     token: updated.publicToken,
     optionId: vipOption.id,
-    paymentMethod: "stripe",
+    paymentMethod: "transfer",
     passengers: [
       { fullName: "Somchai Traveller", isLead: true, nationality: "TH" },
       { fullName: "Malee Traveller", nationality: "TH" },
@@ -172,7 +172,7 @@ test("Stage 2 Quotations: multi-option, multi-leg, immutable versions, and direc
   const repeat = await quotations.acceptQuotationToBooking({
     token: updated.publicToken,
     optionId: vipOption.id,
-    paymentMethod: "stripe",
+    paymentMethod: "transfer",
   }, d1);
   assert.equal(repeat.ok, true);
   assert.equal(repeat.alreadyConverted, true);
@@ -201,7 +201,7 @@ test("Stage 2 Critical Scenarios #1, #8, #9: customer isolation, cancelled never
     customerName: "Alice",
     customerEmail: "a@example.invalid",
     customerPhone: "+66811111111",
-    paymentMethod: "stripe",
+    paymentMethod: "transfer",
     legs: [
       { legType: "transfer", serviceDate: "2026-12-25", serviceTime: "08:00", pickupLabel: "BKK", dropoffLabel: "Bangkok", vehicleClass: "economy_sedan", customerPriceMinor: 120000 },
       { legType: "return", serviceDate: "2026-12-28", serviceTime: "18:00", pickupLabel: "Bangkok", dropoffLabel: "BKK", vehicleClass: "comfort_suv", customerPriceMinor: 150000 },

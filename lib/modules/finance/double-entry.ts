@@ -23,7 +23,6 @@ import {
  */
 
 export const SYSTEM_ACCOUNTS = {
-  STRIPE_CLEARING: "sys:stripe_clearing",
   PAYSO_CLEARING: "sys:payso_clearing",
   COMPANY_BANK: "sys:company_bank",
   REVENUE: "sys:revenue",
@@ -39,7 +38,7 @@ export type LedgerTxType =
   | "DRIVER_PAYOUT"
   | "ADJUSTMENT";
 
-export type PaymentGateway = "stripe" | "payso" | "bank";
+export type PaymentGateway = "payso" | "bank";
 
 export type LedgerEntryInput = {
   accountId: string;
@@ -66,7 +65,6 @@ export function driverAccountId(driverId: string): string {
 }
 
 export function clearingAccountFor(gateway: PaymentGateway): string {
-  if (gateway === "stripe") return SYSTEM_ACCOUNTS.STRIPE_CLEARING;
   if (gateway === "payso") return SYSTEM_ACCOUNTS.PAYSO_CLEARING;
   return SYSTEM_ACCOUNTS.COMPANY_BANK;
 }
@@ -126,7 +124,6 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `INSERT OR IGNORE INTO ledger_accounts (id, name, account_type, owner_id, currency, is_active, created_at) VALUES
-    ('sys:stripe_clearing', 'Stripe Clearing', 'ASSET', NULL, 'THB', 1, '2026-01-01T00:00:00.000Z'),
     ('sys:payso_clearing', 'Payso Clearing', 'ASSET', NULL, 'THB', 1, '2026-01-01T00:00:00.000Z'),
     ('sys:company_bank', 'Waydidi Company Bank', 'ASSET', NULL, 'THB', 1, '2026-01-01T00:00:00.000Z'),
     ('sys:revenue', 'Platform Transfer & Tour Revenue', 'REVENUE', NULL, 'THB', 1, '2026-01-01T00:00:00.000Z'),
@@ -430,9 +427,10 @@ export async function recordRefund(
         `SELECT COALESCE(SUM(e.amount_satang), 0) AS net_paid
          FROM ledger_entries e
          JOIN ledger_transactions t ON t.id = e.transaction_id
+         JOIN ledger_accounts a ON a.id = e.account_id
          WHERE t.booking_id = ?
            AND t.tx_type IN ('BOOKING_PAYMENT','REFUND_FULL','REFUND_PARTIAL')
-           AND e.account_id IN ('sys:stripe_clearing','sys:payso_clearing','sys:company_bank','sys:gateway_fee')`,
+           AND (a.account_type = 'ASSET' OR e.account_id = 'sys:gateway_fee')`,
       )
       .bind(input.bookingId)
       .first<{ net_paid: number }>();
@@ -456,9 +454,10 @@ export async function recordRefund(
       `SELECT COALESCE(SUM(e.amount_satang), 0) AS net_paid
        FROM ledger_entries e
        JOIN ledger_transactions t ON t.id = e.transaction_id
+       JOIN ledger_accounts a ON a.id = e.account_id
        WHERE t.booking_id = ?
          AND t.tx_type IN ('BOOKING_PAYMENT','REFUND_FULL','REFUND_PARTIAL')
-         AND e.account_id IN ('sys:stripe_clearing','sys:payso_clearing','sys:company_bank','sys:gateway_fee')`,
+         AND (a.account_type = 'ASSET' OR e.account_id = 'sys:gateway_fee')`,
     )
     .bind(input.bookingId)
     .first<{ net_paid: number }>();
@@ -1201,7 +1200,6 @@ export async function getProfitSummary(
   promoExpenseSatang: number;
   netProfitSatang: number;
   clearingBalancesSatang: {
-    stripe: number;
     payso: number;
     companyBank: number;
   };
@@ -1264,7 +1262,6 @@ export async function getProfitSummary(
     promoExpenseSatang,
     netProfitSatang: revenueSatang - gatewayFeeSatang - promoExpenseSatang,
     clearingBalancesSatang: {
-      stripe: sumOf(SYSTEM_ACCOUNTS.STRIPE_CLEARING),
       payso: sumOf(SYSTEM_ACCOUNTS.PAYSO_CLEARING),
       companyBank: sumOf(SYSTEM_ACCOUNTS.COMPANY_BANK),
     },

@@ -3039,7 +3039,7 @@ export function BookingFlow({
               </ReviewSection>
 
               <ReviewSection title="Payment" onEdit={() => goToStage("payment")} editLabel="Edit payment method">
-                <ReviewDetail label="Method" value={payment === "card" ? "Secure online payment with Stripe" : "Cash to the driver at pickup"} />
+                <ReviewDetail label="Method" value={payment === "card" ? "Secure online payment (Payso / Wise / Revolut bank transfer)" : "Cash to the driver at pickup"} />
                 <ReviewDetail label="Terms" value="Accepted" />
               </ReviewSection>
             </div>

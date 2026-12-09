@@ -3,7 +3,7 @@ import { getDb } from "@/db";
 import { bookingEvents, bookingPayments, bookings, bookingSources, smartTrips } from "@/db/schema";
 import { uniqueBookingReference } from "@/lib/booking-reference-server";
 import { toSatang } from "@/lib/money";
-import { paymentProviderFor } from "@/lib/payments/provider";
+import { fulfillBooking } from "@/lib/booking-fulfillment";
 import { secureToken, sha256 } from "@/lib/security";
 import { groupDays, type TripRow, type TripSnapshot } from "@/lib/smart-trips";
 import { notifyTripReply } from "@/lib/trip-notify";
@@ -12,9 +12,9 @@ import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 const POLICY_VERSION = "2026-09-07";
 
 /**
- * The customer accepted their itinerary: one "Tour" booking for the whole trip (all
- * days of a multi-day trip) at the frozen price, then Stripe checkout. The payment
- * webhook confirms the booking and markTripPaid() closes every day.
+ * The customer accepted their itinerary: creates one confirmed bank-transfer "Tour"
+ * booking for the whole trip (all days of a multi-day trip) at the frozen price,
+ * runs fulfillment, closes the trip, and returns the booking confirmation / slip-upload URL.
  */
 export async function startTripCheckout(days: { trip: TripRow; snap: TripSnapshot }[], contact: { name: string; email: string; phone: string }, origin: string) {
   const { trip, snap } = days[0];
@@ -37,23 +37,23 @@ export async function startTripCheckout(days: { trip: TripRow; snap: TripSnapsho
     pickup: snap.pickupText, dropoff: `${snap.title}${days.length > 1 ? `, ${days.length} days` : ""} (trip ${snap.ref})`, pickupDate: snap.tripDate!, pickupTime: snap.startTime,
     passengers: snap.adults + snap.children, luggage: trip.bags, childSeats: 0,
     specialRequests: `Smart trip ${snap.ref} v${snap.version}: ${summary}`.slice(0, 500),
-    vehicle: vehicle?.name ?? trip.vehicle, paymentMethod: "card", total, status: "pending_payment", paymentStatus: "pending",
+    vehicle: vehicle?.name ?? trip.vehicle, paymentMethod: "transfer", total, status: "confirmed", paymentStatus: "pending",
+    reconciliationStatus: "not_required",
     termsAcceptedAt: now, policyVersion: POLICY_VERSION, accessTokenHash: await sha256(accessToken),
     createdAt: now, updatedAt: now, serviceType: "tour", bookedHours: days.reduce((h, d) => h + d.snap.durationHours, 0),
     scheduledEndAt: new Date(new Date(`${last.tripDate}T${last.startTime}:00+07:00`).getTime() + last.durationHours * 3600_000).toISOString(),
   });
   await getDb().insert(bookingPayments).values({
-    id: `primary:${reference}`, bookingReference: reference, provider: "stripe", status: "pending", providerStatus: "pending",
-    amountExpected: total, amountExpectedMinor: toSatang(total), amountPaidMinor: 0, reconciliationStatus: "pending", createdAt: now, updatedAt: now,
+    id: `primary:${reference}`, bookingReference: reference, provider: "cash", status: "pending", providerStatus: "pending",
+    amountExpected: total, amountExpectedMinor: toSatang(total), amountPaidMinor: 0, reconciliationStatus: "not_required", createdAt: now, updatedAt: now,
   }).onConflictDoNothing();
   await getDb().insert(bookingSources).values({ bookingReference: reference, source: trip.agencyId ? `agency:${trip.agencyId}` : "trip-planner", createdAt: now }).onConflictDoNothing().catch(() => undefined);
   for (const d of days) await getDb().update(smartTrips).set({ bookingReference: reference, customerName: contact.name, customerEmail: contact.email, customerPhone: contact.phone, updatedAt: now }).where(eq(smartTrips.id, d.trip.id));
-  const session = await paymentProviderFor("stripe").createPayment({ reference, accessToken, customerEmail: contact.email, vehicle: (trip.vehicle as VehicleId) ?? "comfort_suv", origin, total, idempotencyKey: `trip:${trip.id}:${reference}` });
-  if (!session.sessionId || !session.checkoutUrl) throw new Error("PROVIDER_SESSION_INVALID");
-  await getDb().update(bookings).set({ checkoutSessionId: session.sessionId, updatedAt: now }).where(eq(bookings.reference, reference));
-  await getDb().update(bookingPayments).set({ providerSessionId: session.sessionId, updatedAt: now }).where(eq(bookingPayments.id, `primary:${reference}`));
-  await getDb().insert(bookingEvents).values({ bookingReference: reference, eventType: "checkout_created", providerEventId: `checkout:${session.sessionId}`, createdAt: now });
-  return { alreadyPaid: false as const, checkoutUrl: session.checkoutUrl, reference };
+  await getDb().insert(bookingEvents).values({ bookingReference: reference, eventType: "transfer_booking_created", providerEventId: `transfer:${reference}`, createdAt: now }).onConflictDoNothing();
+  const [created] = await getDb().select().from(bookings).where(eq(bookings.reference, reference)).limit(1);
+  if (created) await fulfillBooking(created).catch(() => undefined);
+  await markTripPaid(reference, origin);
+  return { alreadyPaid: false as const, checkoutUrl: `${origin}/booking/confirmation/${reference}?token=${accessToken}`, reference };
 }
 
 /** Called when a booking is confirmed: closes the smart trip it came from, if any. */

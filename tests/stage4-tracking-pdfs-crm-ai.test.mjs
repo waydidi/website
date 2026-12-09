@@ -26,8 +26,6 @@ globalThis.__stage4Env = {
   DB: d1,
   WAYDIDI_ADMIN_SESSION_SECRET: "stage4-owner-secret-at-least-32-chars-long",
   RATE_LIMIT_SALT: "stage4-rate-limit-salt-32-chars-long",
-  STRIPE_SECRET_KEY: "sk_test_fake",
-  STRIPE_WEBHOOK_SECRET: "whsec_fake",
 };
 globalThis.__stage4Admin = { id: "owner-1", displayName: "Owner", email: "owner@waydidi.test", fullName: "Owner", role: "owner" };
 
@@ -202,6 +200,6 @@ test("Stage 4 Critical Scenario #15 & Integrations Health: AI guardrails block a
   assert.doesNotMatch(hText, /sk_test_fake/);
   assert.doesNotMatch(hText, /whsec_fake/);
   const hJson = JSON.parse(hText);
-  assert.equal(hJson.data.integrations.stripe.configured, true);
+  assert.equal(hJson.data.integrations.stripe, undefined);
   assert.equal(hJson.data.integrations.security.slipAutoApproveDisabled, true);
 });

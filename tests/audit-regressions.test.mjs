@@ -13,12 +13,12 @@ for(const name of (await readdir(root+'/drizzle')).filter(n=>n.endsWith('.sql'))
  const statements=migrationStatements((await readFile(root+'/drizzle/'+name,'utf8'))).map(s=>s.trim()).filter(Boolean);
  if(statements.length)await d1.batch(statements.map(s=>d1.prepare(s)));
 }
-globalThis.__auditEnv={DB:d1,RATE_LIMIT_SALT:'test-only-secret',STRIPE_SECRET_KEY:'sk_test_audit',STRIPE_PUBLISHABLE_KEY:'pk_test_audit',LINE_CHANNEL_SECRET:'test-only-line-secret',LINE_ADMIN_TARGET_ID:'approved-admin-chat'};
+globalThis.__auditEnv={DB:d1,RATE_LIMIT_SALT:'test-only-secret',LINE_CHANNEL_SECRET:'test-only-line-secret',LINE_ADMIN_TARGET_ID:'approved-admin-chat'};
 const vite=await createServer({root,configFile:false,appType:'custom',resolve:{alias:{'@':root}},plugins:[{name:'audit-boundaries',enforce:'pre',resolveId(id){if(id==='cloudflare:workers')return '\0audit-env';if(id.endsWith('/lib/booking-fulfillment'))return '\0audit-delivery';},load(id){if(id==='\0audit-env')return 'export const env=globalThis.__auditEnv';if(id==='\0audit-delivery')return 'export async function fulfillBooking(){return {emailStatus:"pending"}}';}}],server:{middlewareMode:true}});
 after(async()=>{await vite.close();await mf.dispose();delete globalThis.__auditEnv;});
 const {getDb}=await vite.ssrLoadModule('/db/index.ts'),schema=await vite.ssrLoadModule('/db/schema.ts'),db=getDb();
 const {sha256}=await vite.ssrLoadModule('/lib/security.ts');
-const pay=await vite.ssrLoadModule('/app/api/pay/[reference]/route.ts');
+const {validBookingQuotes}=await vite.ssrLoadModule('/lib/booking-quote-check.ts');
 const checkout=await vite.ssrLoadModule('/app/api/checkout/route.ts');
 const {bookingExtras}=await vite.ssrLoadModule('/lib/booking-extras.ts');
 const webhook=await vite.ssrLoadModule('/app/api/webhooks/line/route.ts');
@@ -28,7 +28,7 @@ const telegram=await vite.ssrLoadModule('/app/api/integrations/telegram/webhook/
 const quotes=await vite.ssrLoadModule('/lib/cee/quotes.ts');
 const now=new Date().toISOString(),date=new Date(Date.now()+7*86400000).toISOString().slice(0,10);
 async function seed(reference,overrides={}){
- await db.insert(schema.bookings).values({reference,customerName:'Test Traveller',customerEmail:'test@example.invalid',pickup:'Bangkok',dropoff:'Pattaya',pickupDate:date,pickupTime:'09:00',passengers:2,luggage:1,vehicle:'economy_sedan',paymentMethod:'stripe',total:2000,status:'pending_payment',paymentStatus:'pending',accessTokenHash:await sha256('test-owner-token'),createdAt:now,updatedAt:now,...overrides});
+ await db.insert(schema.bookings).values({reference,customerName:'Test Traveller',customerEmail:'test@example.invalid',pickup:'Bangkok',dropoff:'Pattaya',pickupDate:date,pickupTime:'09:00',passengers:2,luggage:1,vehicle:'economy_sedan',paymentMethod:'transfer',total:2000,status:'pending_payment',paymentStatus:'pending',accessTokenHash:await sha256('test-owner-token'),createdAt:now,updatedAt:now,...overrides});
 }
 async function line(reference,leg,source,invalidSignature=false){
  const assignment=`assignment-${reference}-${leg}`,event=`event-${reference}-${leg}`;
@@ -38,17 +38,15 @@ async function line(reference,leg,source,invalidSignature=false){
  const request=()=>new Request('https://example.invalid/api/webhooks/line',{method:'POST',headers:{'x-line-signature':invalidSignature?'invalid':createHmac('sha256',globalThis.__auditEnv.LINE_CHANNEL_SECRET).update(raw).digest('base64')},body:raw});
  return {response:await webhook.POST(request()),replay:()=>webhook.POST(request()),event};
 }
-test('tour payment accepts its frozen itinerary and rejects changed prices or cancelled plans',async()=>{
- await seed('ABCD23',{serviceType:'tour',checkoutSessionId:'cs_test_audit'});
+test('tour booking quote check accepts its frozen itinerary and rejects changed prices or cancelled plans',async()=>{
+ await seed('ABCD23',{serviceType:'tour'});
  await db.insert(schema.smartTrips).values({id:'tour',ref:'TP-AUDIT',title:'Test itinerary',token:'test-tour-token',status:'sent',bookingReference:'ABCD23',snapshotJson:JSON.stringify({total:2000,tripDate:date,startTime:'09:00'}),createdAt:now,updatedAt:now});
- const originalFetch=globalThis.fetch;
- globalThis.fetch=async(url)=>{assert.match(String(url),/^https:\/\/api.stripe.com\/v1\/checkout\/sessions\//);return Response.json({id:'cs_test_audit',status:'open',client_secret:'cs_test_secret',amount_total:200000,currency:'thb',metadata:{booking_reference:'ABCD23'}});};
- const load=()=>pay.GET(new Request('https://example.invalid/api/pay/ABCD23?token=test-owner-token&session_id=cs_test_audit'),{params:Promise.resolve({reference:'ABCD23'})});
- try{
-  const response=await load();assert.equal(response.status,200);assert.equal((await response.json()).clientSecret,'cs_test_secret');
-  await d1.prepare('UPDATE smart_trips SET snapshot_json=? WHERE id=?').bind(JSON.stringify({total:2500,tripDate:date,startTime:'09:00'}),'tour').run();assert.equal((await load()).status,409);
-  await d1.prepare("UPDATE smart_trips SET status='cancelled' WHERE id='tour'").run();assert.equal((await load()).status,409);
- }finally{globalThis.fetch=originalFetch;}
+ const [row]=await db.select().from(schema.bookings).where((await import('drizzle-orm')).eq(schema.bookings.reference,'ABCD23'));
+ assert.equal(await validBookingQuotes(row),true);
+ await d1.prepare('UPDATE smart_trips SET snapshot_json=? WHERE id=?').bind(JSON.stringify({total:2500,tripDate:date,startTime:'09:00'}),'tour').run();
+ assert.equal(await validBookingQuotes(row),false);
+ await d1.prepare("UPDATE smart_trips SET status='cancelled' WHERE id='tour'").run();
+ assert.equal(await validBookingQuotes(row),false);
 });
 test('checkout saves the exchange stop it charges even when the storefront sends no notes',async()=>{
  await d1.prepare('UPDATE price_seasons SET active=0').run();
@@ -85,18 +83,15 @@ test('LINE rejects approvals from other chats and invalid webhook signatures',as
  }
 });
 
-test('multi-day tour payment validates the sum of all frozen days',async()=>{
- await seed('WXYZ23',{serviceType:'tour',total:5000,checkoutSessionId:'cs_test_multi'});
+test('multi-day tour booking quote check validates the sum of all frozen days',async()=>{
+ await seed('WXYZ23',{serviceType:'tour',total:5000});
  for(const [id,day,total] of [['day-one',1,2000],['day-two',2,3000]]){
   await db.insert(schema.smartTrips).values({id,ref:'TP-'+day,token:'tour-token-'+day,title:'Multi-day itinerary',status:'sent',groupId:'day-one',dayNumber:day,bookingReference:'WXYZ23',snapshotJson:JSON.stringify({total,tripDate:date,startTime:'09:00'}),createdAt:now,updatedAt:now});
  }
- const original=globalThis.fetch;
- globalThis.fetch=async()=>Response.json({id:'cs_test_multi',status:'open',client_secret:'multi-secret',amount_total:500000,currency:'thb',metadata:{booking_reference:'WXYZ23'}});
- const load=()=>pay.GET(new Request('https://example.invalid/api/pay/WXYZ23?token=test-owner-token&session_id=cs_test_multi'),{params:Promise.resolve({reference:'WXYZ23'})});
- try{
-  assert.equal((await load()).status,200);
-  await d1.prepare("UPDATE smart_trips SET snapshot_json=? WHERE id='day-two'").bind(JSON.stringify({total:3500,tripDate:date,startTime:'09:00'})).run();assert.equal((await load()).status,409);
- }finally{globalThis.fetch=original;}
+ const [row]=await db.select().from(schema.bookings).where((await import('drizzle-orm')).eq(schema.bookings.reference,'WXYZ23'));
+ assert.equal(await validBookingQuotes(row),true);
+ await d1.prepare("UPDATE smart_trips SET snapshot_json=? WHERE id='day-two'").bind(JSON.stringify({total:3500,tripDate:date,startTime:'09:00'})).run();
+ assert.equal(await validBookingQuotes(row),false);
 });
 async function supportConversation(id,card){
  await d1.prepare('INSERT INTO website_conversations(id,public_id,token_hash,expires_at,created_at,updated_at,telegram_message_id) VALUES(?,?,?,?,?,?,?)').bind(id,'WD-'+id,id,new Date(Date.now()+86400000).toISOString(),now,now,card).run();

@@ -169,28 +169,25 @@ test('cancellation choices are server priced, cash resets non-refundable, and ta
  } finally {delete env.CANCELLATION_OPTIONS;}
 });
 
-test('online cancellation pricing reaches Stripe in satang after promo and before add-ons', async () => {
+test('transfer cancellation pricing stores exact satang after promo and before add-ons while card checkout fails closed with 503', async () => {
  const q=(await quote()).body;
- const env=globalThis.__hourlyTestEnv, fetchBefore=globalThis.fetch;
- env.CANCELLATION_OPTIONS='1'; env.STRIPE_SECRET_KEY='test-only';
- let charged;
- globalThis.fetch=async (url,init)=>{
-  if(String(url)==='https://api.stripe.com/v1/checkout/sessions') {
-   charged=Number(new URLSearchParams(init.body).get('line_items[0][price_data][unit_amount]'));
-   return Response.json({id:'cs_test_'+crypto.randomUUID().replaceAll('-',''),client_secret:'test-only'});
-  }
-  return fetchBefore(url,init);
- };
+ const env=globalThis.__hourlyTestEnv;
+ env.CANCELLATION_OPTIONS='1';
  try {
   await d1.prepare("INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,per_customer_limit,service,status,created_at,updated_at) VALUES('cancel-test','CANCELTEST','Test','fixed',100,0,100,'any','active',?,?)").bind(new Date().toISOString(),new Date().toISOString()).run();
-  for(const [option,expectedMinor] of [['standard',200000],['non_refundable',191000],['flexible',227000]]) {
-   const input=checkoutInput(q,{paymentMethod:'card',cancellationOption:option,promoCode:'CANCELTEST',childSeats:1});
+  const cardRes=await checkout.POST(request('/api/checkout',checkoutInput(q,{paymentMethod:'card',cancellationOption:'standard',promoCode:'CANCELTEST',childSeats:1})));
+  assert.equal(cardRes.status,503);
+  assert.equal((await cardRes.json()).code,'ONLINE_PAYMENT_UNAVAILABLE');
+  for(const [option,expectedMinor] of [['standard',200000],['flexible',227000]]) {
+   const input=checkoutInput(q,{paymentMethod:'transfer',cancellationOption:option,promoCode:'CANCELTEST',childSeats:1});
    const r=await checkout.POST(request('/api/checkout',input)); const body=await r.json();
-   assert.equal(r.status,200,JSON.stringify(body)); assert.equal(charged,expectedMinor);
-   const row=await d1.prepare('SELECT total FROM bookings WHERE reference=?').bind(body.reference).first();
+   assert.equal(r.status,200,JSON.stringify(body));
+   const row=await d1.prepare('SELECT total,payment_method,payment_status FROM bookings WHERE reference=?').bind(body.reference).first();
    assert.equal(Math.round(row.total*100),expectedMinor);
+   assert.equal(row.payment_method,'transfer');
+   assert.equal(row.payment_status,'pending');
   }
- } finally {globalThis.fetch=fetchBefore;delete env.CANCELLATION_OPTIONS;delete env.STRIPE_SECRET_KEY;}
+ } finally {delete env.CANCELLATION_OPTIONS;}
 });
 
 test('analytics consent and changing funnel IDs do not change financial checkout idempotency', async () => {

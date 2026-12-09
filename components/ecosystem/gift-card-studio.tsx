@@ -322,7 +322,7 @@ export function GiftCardStudio({ denominations }: GiftCardStudioProps) {
                   <a href={`mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(`Gift Card Payment ${createdCard.code}`)}`} className="font-bold text-brand-deep underline">
                     {SUPPORT_EMAIL}
                   </a>{" "}
-                  to receive your instant Stripe card or Thai PromptPay payment link. Once paid, we activate the voucher
+                  to receive your secure payment link, bank transfer details, or Thai PromptPay QR. Once paid, we activate the voucher
                   and deliver the branded card email to the recipient.
                 </p>
               </div>

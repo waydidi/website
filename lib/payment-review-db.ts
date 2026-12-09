@@ -38,7 +38,7 @@ export async function paymentReviewCases(db: SecurityDatabase, offset: number, s
     CAST(round(b.total*100) AS INTEGER) AS expectedMinor,COALESCE(p.amount_paid_minor,CAST(round(b.amount_paid*100) AS INTEGER)) AS receivedMinor,b.last_payment_checked_at AS lastCheckedAt,
     r.owner_id AS ownerId,a.display_name AS ownerName,
     CASE WHEN b.reconciliation_status='mismatch' OR b.payment_status='disputed'
-      OR (b.payment_method='stripe' AND (b.checkout_session_id IS NULL OR b.payment_status IN ('failed','processing','pending')))
+      OR (b.payment_method='payso' AND (b.checkout_session_id IS NULL OR b.payment_status IN ('failed','processing','pending')))
       THEN 'open' ELSE COALESCE(r.status,'open') END AS reviewStatus,COALESCE(r.version,0) AS version,
     o.reason_codes_json AS reasonsJson,o.provider_amount_minor AS providerMinor,o.provider_currency AS providerCurrency
     FROM bookings b LEFT JOIN payment_review_state r ON r.booking_reference=b.reference
@@ -46,7 +46,7 @@ export async function paymentReviewCases(db: SecurityDatabase, offset: number, s
     LEFT JOIN staff_accounts a ON a.id=r.owner_id
     LEFT JOIN payment_review_observations o ON o.id=(SELECT id FROM payment_review_observations WHERE booking_reference=b.reference ORDER BY created_at DESC,rowid DESC LIMIT 1)
     WHERE b.status!='binned' AND (b.reconciliation_status='mismatch' OR b.payment_status='disputed'
-      OR (b.payment_method='stripe' AND (b.checkout_session_id IS NULL OR b.payment_status IN ('failed','processing','pending')))
+      OR (b.payment_method='payso' AND (b.checkout_session_id IS NULL OR b.payment_status IN ('failed','processing','pending')))
       OR r.booking_reference IS NOT NULL))
     WHERE (?='all' OR reviewStatus=?)
     ORDER BY CASE WHEN reconciliationStatus='mismatch' OR paymentStatus='disputed' THEN 0 ELSE 1 END,createdAt DESC,reference
@@ -78,7 +78,7 @@ export async function actOnPaymentReview(db: SecurityDatabase, input: ReviewActi
       AND NOT EXISTS(SELECT 1 FROM payment_review_events WHERE id=?)
       AND (?!='resolve' OR EXISTS(SELECT 1 FROM bookings b WHERE b.reference=payment_review_state.booking_reference AND b.status!='binned'
         AND b.reconciliation_status IN ('matched','resolved') AND b.payment_status NOT IN ('disputed','failed','pending','processing')
-        AND (b.payment_method!='stripe' OR b.checkout_session_id IS NOT NULL)))`)
+        AND (b.payment_method!='payso' OR b.checkout_session_id IS NOT NULL)))`)
       .bind(input.action, actorId, input.action, input.action, input.action, input.requestId, now, input.reference, input.expectedVersion, input.action, actorId, input.action, actorId, input.requestId, input.action),
     db.prepare(`INSERT OR IGNORE INTO payment_review_events(id,booking_reference,actor_id,action,note,version,payload_hash,created_at)
       SELECT ?,booking_reference,?,?,?,version,?,? FROM payment_review_state WHERE booking_reference=? AND last_event_id=?`)

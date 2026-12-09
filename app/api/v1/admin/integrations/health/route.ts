@@ -10,7 +10,6 @@ export async function GET(request: Request) {
   return apiOk(
     {
       integrations: {
-        stripe: { configured: has("STRIPE_SECRET_KEY") && has("STRIPE_WEBHOOK_SECRET") },
         lineCustomer: { configured: has("LINE_CHANNEL_SECRET") && has("LINE_CHANNEL_ACCESS_TOKEN") },
         lineDriverDispatch: {
           configured: (has("LINE_DRIVER_CHANNEL_SECRET") || has("LINE_CHANNEL_SECRET")) && has("LINE_CHANNEL_ACCESS_TOKEN"),

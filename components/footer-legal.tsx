@@ -47,14 +47,6 @@ const PAYMENT_LOGOS: {
     badgeClass: "overflow-hidden bg-[#016FD0] px-0",
   },
   {
-    name: "Stripe",
-    src: "/payments/stripe.webp",
-    width: 48,
-    height: 20,
-    imgClass: "h-[17px] w-auto",
-    badgeClass: "bg-white px-2.5",
-  },
-  {
     name: "Wise",
     src: "/payments/wise.webp",
     width: 66,
@@ -84,10 +76,10 @@ export function FooterLegal(props: { locale?: Locale }) {
       data-end-footer="true"
       className="mt-7 border-t border-white/15 pt-6 text-center text-white"
     >
-      {/* Max-width keeps Row 1 to 5 badges (Visa–Stripe) and places Wise on Row 2 directly left of Revolut across desktop & mobile. */}
+      {/* Mobile wraps cleanly into 4 card badges + 2 transfer badges (Wise left of Revolut); sm+ centers all 6 in one balanced row. */}
       <ul
         aria-label="Accepted payment methods"
-        className="mx-auto flex max-w-[335px] flex-wrap items-center justify-center gap-2.5 sm:max-w-[355px] sm:gap-3"
+        className="mx-auto flex max-w-[270px] flex-wrap items-center justify-center gap-2.5 sm:max-w-none sm:gap-3"
       >
         {PAYMENT_LOGOS.map((logo) => (
           <li

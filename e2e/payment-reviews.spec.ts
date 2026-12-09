@@ -4,7 +4,7 @@ test.use({ storageState: "e2e/.auth/admin.json" });
 
 test("finance review claims, retries a timed-out note with the same ID, checks provider and resolves with history", async ({ page }) => {
   let row = {
-    reference: "ABCD23", method: "stripe", sessionMissing: 0, reconciliationStatus: "mismatch", paymentStatus: "paid", bookingStatus: "confirmed",
+    reference: "ABCD23", method: "payso", sessionMissing: 0, reconciliationStatus: "mismatch", paymentStatus: "paid", bookingStatus: "confirmed",
     expectedMinor: 123456, receivedMinor: 123456, lastCheckedAt: null as string | null, ownerId: null as string | null, ownerName: null as string | null,
     reviewStatus: "open", version: 0, reasonsJson: '["amount","currency"]', providerMinor: 100, providerCurrency: "usd",
   };

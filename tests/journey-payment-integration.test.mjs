@@ -34,14 +34,20 @@ let sequence = 0;
 async function seed(overrides = {}) {
     const reference = `TEST${++sequence}`;
     const now = new Date().toISOString();
-    await db.insert(schema.bookings).values({ reference, customerName: 'Test Passenger', customerEmail: 'test@example.invalid', pickup: 'Suvarnabhumi Airport', dropoff: 'Pattaya', pickupDate: '2026-11-01', pickupTime: '09:00', passengers: 2, luggage: 1, vehicle: 'economy_sedan', paymentMethod: 'stripe', total: 1000, status: 'confirmed', paymentStatus: 'paid', amountPaid: 1000, checkoutSessionId: 'cs_test_' + reference, paymentIntentId: 'pi_' + reference, accessTokenHash: 'test', fulfillmentStatus: 'complete', createdAt: now, updatedAt: now, ...overrides });
+    await db.insert(schema.bookings).values({ reference, customerName: 'Test Passenger', customerEmail: 'test@example.invalid', pickup: 'Suvarnabhumi Airport', dropoff: 'Pattaya', pickupDate: '2026-11-01', pickupTime: '09:00', passengers: 2, luggage: 1, vehicle: 'economy_sedan', paymentMethod: 'payso', total: 1000, status: 'confirmed', paymentStatus: 'paid', amountPaid: 1000, checkoutSessionId: 'ps_test_' + reference, paymentIntentId: 'tx_' + reference, accessTokenHash: 'test', fulfillmentStatus: 'complete', createdAt: now, updatedAt: now, ...overrides });
     const [b] = await db.select().from(schema.bookings).where(eq(schema.bookings.reference, reference));
-    await db.insert(schema.bookingPayments).values({ id: `primary:${reference}`, bookingReference: reference, provider: b.paymentMethod === 'cash' ? 'cash' : 'stripe', status: b.paymentStatus, amountExpected: b.total, amountPaid: b.amountPaid, createdAt: now, updatedAt: now });
+    await db.insert(schema.bookingPayments).values({ id: `primary:${reference}`, bookingReference: reference, provider: b.paymentMethod === 'cash' ? 'cash' : 'payso', status: b.paymentStatus, amountExpected: b.total, amountPaid: b.amountPaid, createdAt: now, updatedAt: now });
     return b;
 }
 async function booking(b) { return (await db.select().from(schema.bookings).where(eq(schema.bookings.reference, b.reference)))[0]; }
 async function payment(b) { return (await db.select().from(schema.bookingPayments).where(eq(schema.bookingPayments.id, `primary:${b.reference}`)))[0]; }
-function session(b, status = 'paid') { return { provider: 'stripe', sessionId: b.checkoutSessionId, transactionId: b.paymentIntentId, status, currency: 'thb', amountMinor: b.total * 100, bookingReference: b.reference }; }
+function session(b, status = 'paid') { return { provider: 'payso', sessionId: b.checkoutSessionId, transactionId: b.paymentIntentId, status, currency: 'thb', amountMinor: b.total * 100, bookingReference: b.reference }; }
+const { paysoPaymentProvider } = await vite.ssrLoadModule('/lib/payments/payso-provider.ts');
+async function withMockPayso(overrides, fn) {
+    const saved = { retrievePayment: paysoPaymentProvider.retrievePayment, refundPayment: paysoPaymentProvider.refundPayment, retrieveRefund: paysoPaymentProvider.retrieveRefund, findRefund: paysoPaymentProvider.findRefund };
+    Object.assign(paysoPaymentProvider, overrides);
+    try { return await fn(); } finally { Object.assign(paysoPaymentProvider, saved); }
+}
 test('late failed and expired events cannot demote paid money', async () => {
     const b = await seed();
     await payments.markProviderFailure(b.reference, 'declined', 'Earlier attempt', 'old:' + b.reference);
@@ -158,13 +164,6 @@ test('split journey costs replace legacy totals without double counting',async()
  async function setCost(leg,costMinor){const res=await POST(adminRequest('/api/admin/payments',{action:'update_leg_cost',reference:b.reference,leg,costMinor,paymentStatus:'unpaid'}));assert.equal(res.status,200);}
  await setCost('outbound',20000);let row=(await paymentDashboard()).rows.find(r=>r.reference===b.reference);assert.equal(row.costMinor,null);await setCost('return',30000);row=(await paymentDashboard()).rows.find(r=>r.reference===b.reference);assert.equal(row.costMinor,50000);assert.equal(row.marginMinor,50000);assert.equal(row.profitMinor,null);
 });
-test('Stripe financial reconciliation preserves refund totals and resolves only won disputes',async()=>{
- const b=await seed();const {reconcileStripeFinance}=await vite.ssrLoadModule('/lib/stripe-finance.ts');const originalFetch=globalThis.fetch;globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';let refunded=40000;let disputeStatus=null;
- globalThis.fetch=async(url)=>{const value=String(url).includes('/disputes?')?{data:disputeStatus?[{status:disputeStatus,amount:100000}]:[],has_more:false}:{currency:'thb',amount_received:100000,latest_charge:{currency:'thb',amount:100000,amount_refunded:refunded,balance_transaction:{currency:'thb',fee:3000}}};return new Response(JSON.stringify(value),{headers:{'content-type':'application/json'}});};
- try{await reconcileStripeFinance(b.reference,b.paymentIntentId);assert.equal((await payment(b)).refundedMinor,40000);assert.equal((await booking(b)).paymentStatus,'partially_refunded');refunded=0;await reconcileStripeFinance(b.reference,b.paymentIntentId);assert.equal((await payment(b)).refundedMinor,40000);refunded=40000;disputeStatus='needs_response';await reconcileStripeFinance(b.reference,b.paymentIntentId);assert.equal((await booking(b)).paymentStatus,'disputed');disputeStatus='lost';await reconcileStripeFinance(b.reference,b.paymentIntentId);assert.equal((await booking(b)).paymentStatus,'disputed');disputeStatus='won';await reconcileStripeFinance(b.reference,b.paymentIntentId);assert.equal((await booking(b)).paymentStatus,'partially_refunded');}
- finally{globalThis.fetch=originalFetch;delete globalThis.__journeyTestEnv.STRIPE_SECRET_KEY;}
-});
-
 test('payout reports use each leg driver and never pay the combined cost twice',async()=>{
  const b=await seed({returnDate:'2026-11-03',returnTime:'15:00'});const {POST}=await vite.ssrLoadModule('/app/api/admin/operations/route.ts');const outDriver=await seedDriver();const returnDriver=await seedDriver();
  for(const [leg,driverId] of [['outbound',outDriver],['return',returnDriver]])assert.equal((await POST(adminRequest('/api/admin/operations',{action:'assign',bookingReference:b.reference,driverId,leg}))).status,200);
@@ -174,10 +173,13 @@ test('payout reports use each leg driver and never pay the combined cost twice',
 
 test('scheduled recovery verifies the provider before expiring an old checkout',async()=>{
  const now=new Date();await db.update(schema.bookings).set({lastPaymentCheckedAt:new Date(now.getTime()+24*3600000).toISOString(),fulfillmentStatus:'complete'});
- const b=await seed({status:'pending_payment',paymentStatus:'pending',amountPaid:0,fulfillmentStatus:'pending',lastPaymentCheckedAt:null,createdAt:new Date(now.getTime()-36*3600000).toISOString()});const {runPaymentRecovery}=await vite.ssrLoadModule('/lib/payment-recovery.ts');const originalFetch=globalThis.fetch;globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';
- try{globalThis.fetch=async()=>new Response('{}',{status:503});let result=await runPaymentRecovery(now);assert.equal(result.failed,1);assert.equal((await booking(b)).status,'pending_payment');assert.equal((await booking(b)).paymentStatus,'pending');
- globalThis.fetch=async(url)=>new Response(JSON.stringify(String(url).includes('/checkout/sessions/')?{id:b.checkoutSessionId,payment_intent:b.paymentIntentId,status:'complete',payment_status:'paid',currency:'thb',amount_total:100000,metadata:{booking_reference:b.reference}}:String(url).includes('/disputes?')?{data:[],has_more:false}:{currency:'thb',amount_received:100000,latest_charge:{currency:'thb',amount:100000,amount_refunded:0,balance_transaction:{currency:'thb',fee:3000}}}),{headers:{'content-type':'application/json'}});result=await runPaymentRecovery(new Date(now.getTime()+10*60000));assert.equal(result.recovered,1);assert.equal((await booking(b)).paymentStatus,'paid');assert.equal((await payment(b)).amountPaid,1000);
- }finally{globalThis.fetch=originalFetch;delete globalThis.__journeyTestEnv.STRIPE_SECRET_KEY;}
+ const b=await seed({status:'pending_payment',paymentStatus:'pending',amountPaid:0,fulfillmentStatus:'pending',lastPaymentCheckedAt:null,createdAt:new Date(now.getTime()-36*3600000).toISOString()});const {runPaymentRecovery}=await vite.ssrLoadModule('/lib/payment-recovery.ts');
+ await withMockPayso({ retrievePayment: async () => { throw new Error('provider outage'); } }, async () => {
+  const result=await runPaymentRecovery(now);assert.equal(result.failed,1);assert.equal((await booking(b)).status,'pending_payment');assert.equal((await booking(b)).paymentStatus,'pending');
+ });
+ await withMockPayso({ retrievePayment: async () => session(b, 'paid') }, async () => {
+  const result=await runPaymentRecovery(new Date(now.getTime()+10*60000));assert.equal(result.recovered,1);assert.equal((await booking(b)).paymentStatus,'paid');assert.equal((await payment(b)).amountPaid,1000);
+ });
 });
 
 const refundFlow=await vite.ssrLoadModule('/lib/refunds.ts');
@@ -185,39 +187,44 @@ const accepted=await vite.ssrLoadModule('/lib/accepted-policy.ts');
 test('database-to-provider refund uses satang and caps a second refund at policy entitlement',async()=>{
  const b=await seed({pickupDate:'2026-11-01',pickupTime:'09:00'});await accepted.saveAcceptedPolicy(b.reference,new Date().toISOString());
  const requestedAt=new Date(Date.parse('2026-11-01T09:00:00+07:00')-30*3600000).toISOString();
- const calls=[];const originalFetch=globalThis.fetch;globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';
- globalThis.fetch=async(url,options)=>{calls.push({url,options});return Response.json({id:'re_test_'+b.reference,status:'succeeded'});};
- try {
+ const calls=[];
+ await withMockPayso({ refundPayment: async (req) => { calls.push(req); return { id:'re_test_'+b.reference, status:'succeeded' }; } }, async () => {
   const q=await refundFlow.quoteRefund(b.reference,'customer_cancellation',requestedAt);assert.equal(q.paidMinor,100000);assert.equal(q.amountMinor,50000);
   const key=crypto.randomUUID();const result=await refundFlow.createRefund({reference:b.reference,reason:'customer_cancellation',requestedAt,idempotencyKey:key,admin:'staff-test'});
-  assert.equal(result.refund.status,'refunded');assert.equal(new URLSearchParams(calls[0].options.body).get('amount'),'50000');assert.equal(calls[0].options.headers['Idempotency-Key'],`waydidi-refund-${key}`);
+  assert.equal(result.refund.status,'refunded');assert.equal(calls[0].amountMinor,50000);assert.equal(calls[0].idempotencyKey,`waydidi-refund-${key}`);
   const again=await refundFlow.quoteRefund(b.reference,'customer_cancellation',requestedAt);assert.equal(again.amountMinor,0);assert.equal((await payment(b)).refundedMinor,50000);
   const duplicate=await refundFlow.createRefund({reference:b.reference,reason:'customer_cancellation',requestedAt,idempotencyKey:key,admin:'staff-test'});assert.equal(duplicate.duplicate,true);assert.equal(calls.length,1);
- }finally{globalThis.fetch=originalFetch;}
+ });
 });
 test('a timed-out submission stays reserved and retries with the original provider key',async()=>{
  const b=await seed();await accepted.saveAcceptedPolicy(b.reference,new Date().toISOString());
- const originalFetch=globalThis.fetch;const key=crypto.randomUUID();let calls=0;
- globalThis.fetch=async()=>{calls++;throw new Error('response lost');};globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';
- try{
-  const input={reference:b.reference,reason:'goodwill',requestedAt:new Date().toISOString(),idempotencyKey:key,admin:'staff-test'};
-  const result=await refundFlow.createRefund(input);assert.equal(result.refund.status,'processing');assert.equal(result.refund.providerStatus,'submission_unknown');
+ const key=crypto.randomUUID();let calls=0;
+ const input={reference:b.reference,reason:'goodwill',requestedAt:new Date().toISOString(),idempotencyKey:key,admin:'staff-test'};
+ let result;
+ await withMockPayso({ refundPayment: async () => { calls++; throw new Error('response lost'); } }, async () => {
+  result=await refundFlow.createRefund(input);assert.equal(result.refund.status,'processing');assert.equal(result.refund.providerStatus,'submission_unknown');
   const replacement=await refundFlow.createRefund({...input,idempotencyKey:crypto.randomUUID()});assert.ok(replacement.error);assert.equal(calls,1);
-  await d1.prepare("UPDATE booking_refunds SET updated_at=? WHERE id=?").bind(new Date(Date.now()-6*60000).toISOString(),result.refund.id).run();
-  globalThis.fetch=async(url,options)=>{if(String(url).includes('refunds?'))return Response.json({data:[],has_more:false});calls++;assert.equal(options.headers['Idempotency-Key'],`waydidi-refund-${key}`);assert.equal(new URLSearchParams(options.body).get('amount'),'100000');return Response.json({id:'re_recovered',status:'succeeded'});};
+ });
+ await d1.prepare("UPDATE booking_refunds SET updated_at=? WHERE id=?").bind(new Date(Date.now()-6*60000).toISOString(),result.refund.id).run();
+ await withMockPayso({
+  findRefund: async () => null,
+  refundPayment: async (req) => { calls++; assert.equal(req.idempotencyKey,`waydidi-refund-${key}`); assert.equal(req.amountMinor,100000); return { id:'re_recovered', status:'succeeded' }; },
+ }, async () => {
   await refundFlow.reconcileRefunds(b.reference);assert.equal((await refundFlow.refundsFor(b.reference))[0].status,'refunded');assert.equal(calls,2);
- }finally{globalThis.fetch=originalFetch;}
+ });
 });
 test('concurrent refund requests reserve a single policy entitlement',async()=>{
- const b=await seed();await accepted.saveAcceptedPolicy(b.reference,new Date().toISOString());const originalFetch=globalThis.fetch;
- globalThis.fetch=async()=>Response.json({id:'re_pending_'+b.reference,status:'pending'});globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';
- try{const results=await Promise.all([1,2].map(()=>refundFlow.createRefund({reference:b.reference,reason:'goodwill',requestedAt:new Date().toISOString(),idempotencyKey:crypto.randomUUID(),admin:'staff-test'})));assert.equal(results.filter(r=>r.refund).length,1);assert.equal((await refundFlow.refundsFor(b.reference)).length,1);}finally{globalThis.fetch=originalFetch;}
+ const b=await seed();await accepted.saveAcceptedPolicy(b.reference,new Date().toISOString());
+ await withMockPayso({ refundPayment: async () => ({ id:'re_pending_'+b.reference, status:'pending' }) }, async () => {
+  const results=await Promise.all([1,2].map(()=>refundFlow.createRefund({reference:b.reference,reason:'goodwill',requestedAt:new Date().toISOString(),idempotencyKey:crypto.randomUUID(),admin:'staff-test'})));
+  assert.equal(results.filter(r=>r.refund).length,1);assert.equal((await refundFlow.refundsFor(b.reference)).length,1);
+ });
 });
 test('legacy cancellation policy cannot silently inherit new terms',async()=>{const b=await seed();assert.match((await refundFlow.quoteRefund(b.reference,'customer_cancellation')).error,/original terms/);});
-test('payment creation and reconciliation preserve the exact satang amount',async()=>{
- const b=await seed({status:'pending_payment',paymentStatus:'pending',amountPaid:0,total:1234.56});const originalFetch=globalThis.fetch;const stripe=await vite.ssrLoadModule('/lib/stripe.ts');globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';
- globalThis.fetch=async(url,options)=>{const body=new URLSearchParams(options.body);assert.equal(body.get('line_items[0][price_data][unit_amount]'),'123456');return Response.json({id:b.checkoutSessionId,client_secret:'test_only'});};
- try{await stripe.createCheckoutSession({reference:b.reference,accessToken:'test_only',customerEmail:b.customerEmail,vehicle:'economy_sedan',total:b.total,origin:'https://example.invalid',idempotencyKey:crypto.randomUUID()});await payments.reconcilePaymentSession(b,{...session(b),amountMinor:123456},'webhook',false);assert.equal((await payment(b)).amountPaidMinor,123456);assert.equal((await payment(b)).amountExpectedMinor,123456);}finally{globalThis.fetch=originalFetch;}
+test('payment reconciliation preserves the exact satang amount',async()=>{
+ const b=await seed({status:'pending_payment',paymentStatus:'pending',amountPaid:0,total:1234.56});
+ await payments.reconcilePaymentSession(b,{...session(b),amountMinor:123456},'webhook',false);
+ assert.equal((await payment(b)).amountPaidMinor,123456);assert.equal((await payment(b)).amountExpectedMinor,123456);
 });
 
 test('payment rejects stale outbound or return quotes independently',async()=>{
@@ -238,19 +245,21 @@ test('cash refund entitlement uses received satang and records the return separa
 
 
 test('lost refund responses reconcile after idempotency retention without a replacement POST',async()=>{
- const b=await seed();const key=crypto.randomUUID();const originalFetch=globalThis.fetch;
- globalThis.__journeyTestEnv.STRIPE_SECRET_KEY='sk_test_mock';globalThis.fetch=async()=>{throw new Error('response lost');};
- try {
-  const result=await refundFlow.createRefund({reference:b.reference,reason:'goodwill',requestedAt:new Date().toISOString(),idempotencyKey:key,admin:'staff-test'});
-  await d1.prepare("UPDATE booking_refunds SET created_at=?,updated_at=? WHERE id=?").bind(new Date(Date.now()-25*3600000).toISOString(),new Date(Date.now()-6*60000).toISOString(),result.refund.id).run();
-  let lookups=0;
-  globalThis.fetch=async(url,options)=>{
-   assert.notEqual(options.method,'POST');
-   if(String(url).includes('refunds?')){lookups++;assert.equal(new URL(String(url)).searchParams.get('payment_intent'),b.paymentIntentId);return Response.json({data:[{id:'re_lost',status:'succeeded',amount:100000,currency:'thb',metadata:{refund_key:`waydidi-refund-${key}`,booking_reference:b.reference}}],has_more:false});}
-   return Response.json({id:'re_lost',status:'succeeded'});
-  };
+ const b=await seed();await accepted.saveAcceptedPolicy(b.reference,new Date().toISOString());
+ const key=crypto.randomUUID();
+ let result;
+ await withMockPayso({ refundPayment: async () => { throw new Error('response lost'); } }, async () => {
+  result=await refundFlow.createRefund({reference:b.reference,reason:'goodwill',requestedAt:new Date().toISOString(),idempotencyKey:key,admin:'staff-test'});
+ });
+ await d1.prepare("UPDATE booking_refunds SET created_at=?,updated_at=? WHERE id=?").bind(new Date(Date.now()-25*3600000).toISOString(),new Date(Date.now()-6*60000).toISOString(),result.refund.id).run();
+ let lookups=0;
+ await withMockPayso({
+  refundPayment: async () => { throw new Error('must not issue replacement refund POST'); },
+  findRefund: async (req) => { lookups++; assert.equal(req.paymentId, b.paymentIntentId); return { id:'re_lost', status:'succeeded' }; },
+  retrieveRefund: async (id) => { assert.equal(id, 're_lost'); return { id:'re_lost', status:'succeeded' }; },
+ }, async () => {
   await refundFlow.reconcileRefunds(b.reference);assert.equal(lookups,1);const row=(await refundFlow.refundsFor(b.reference))[0];assert.equal(row.status,'refunded');assert.equal(row.providerRefundId,'re_lost');
- }finally{globalThis.fetch=originalFetch;}
+ });
 });
 test('transfer summary applies cancellation to the combined server fare and rejects tampering',async()=>{
  const now=new Date().toISOString(),date=new Date(Date.now()+30*86400000).toISOString().slice(0,10),backDate=new Date(Date.now()+32*86400000).toISOString().slice(0,10);

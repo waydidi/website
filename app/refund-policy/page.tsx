@@ -236,8 +236,8 @@ export default function RefundPolicyPage() {
 
       <LegalSection id="payment-processing" title="Payment processing & refund fees">
         <p>
-          Waydidi uses trusted payment providers, such as Stripe, to take and refund payments
-          securely. Waydidi never stores your full card number or CVV.
+          Waydidi uses trusted payment providers to take and refund payments securely. Waydidi never
+          stores your full card number or CVV.
         </p>
         <p>
           Refund fees charged by payment providers are covered by Waydidi. They are{" "}

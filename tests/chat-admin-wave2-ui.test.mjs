@@ -349,8 +349,8 @@ test("Wave 2 Admin Inbox, Quote, and Chat-Pay UIs enforce WCAG AAA orange contra
   assert.match(mediaSrc, /Open Slip Review Queue →/);
   assert.match(mediaSrc, /Voice note · not transcribed/);
 
-  // Quote & Chat-Pay Stripe + checkout contracts (plus public quote PII guard)
-  assert.match(quotePageSrc, /stripePaymentProvider\.enabled/);
+  // Quote & Chat-Pay checkout contracts (plus public quote PII guard)
+  assert.doesNotMatch(quotePageSrc, /stripePaymentProvider/);
   assert.match(quotePageSrc, /service_type\?:/);
   assert.match(quotePageSrc, /hours\?:/);
   assert.match(quotePageSrc, /legs_json\?:/);
@@ -358,10 +358,12 @@ test("Wave 2 Admin Inbox, Quote, and Chat-Pay UIs enforce WCAG AAA orange contra
   assert.match(quotePageSrc, /Free airport Meet &amp; Greet/);
   assert.match(quotePageSrc, /Flight tracking included/);
   assert.match(quotePageSrc, /No hidden fees/);
-  assert.match(quoteAcceptSrc, /type QuotePaymentMethod = "card" \| "cash"/);
+  assert.match(quoteAcceptSrc, /type QuotePaymentMethod = "transfer" \| "cash"/);
+  assert.doesNotMatch(quoteAcceptSrc, /stripe/i);
+  assert.doesNotMatch(quotePageSrc, /stripe/i);
   assert.match(quoteAcceptSrc, /Use the full booking form →/);
   assert.match(quoteAcceptSrc, /body:\s*"\{\}"/);
-  assert.match(chatPayPageSrc, /stripePaymentProvider\.enabled \|\| paysoConfigured\(\)/);
+  assert.match(chatPayPageSrc, /const live = paysoConfigured\(\);/);
   assert.match(
     chatPayPageSrc,
     /Secure encrypted checkout \(Card, Apple Pay, Google Pay &amp; PromptPay\)\. Never share card\s+details in chat\./,

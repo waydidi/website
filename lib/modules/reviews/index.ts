@@ -2,7 +2,6 @@ import { timingSafeEqual } from "node:crypto";
 import { env } from "cloudflare:workers";
 import { writeAuditLog } from "@/lib/modules/audit";
 import { hmacSha256, sha256 } from "@/lib/security";
-import { publicSiteUrl } from "@/lib/site";
 import { TRANSFER_ROUTES } from "@/lib/transfer-routes";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import type { SecurityDatabase } from "@/lib/worker-db";
@@ -1008,7 +1007,6 @@ export type CreateDriverTipResult =
       amountThb: number;
       currency: "THB";
       tipStatus: "pending";
-      stripeSessionId: string;
       checkoutUrl: string;
     }
   | {
@@ -1020,18 +1018,15 @@ export type CreateDriverTipResult =
     };
 
 /**
- * Validates and creates a server-side cashless driver tip tied to a verified booking.
- * Enforces THB-only currency and ฿50–฿5,000 (5,000–500,000 satang) bounds.
- * Creates a Stripe Checkout Session when STRIPE_SECRET_KEY is configured, or records
- * a clean failed-closed intent (HTTP 503) when Stripe is unconfigured.
+ * Validates a server-side cashless driver tip tied to a verified booking.
+ * Enforces THB-only currency and ฿50–฿5,000 (5,000–500,000 satang) bounds,
+ * and fails closed with HTTP 503 TIPS_UNAVAILABLE while online tipping is disabled.
  */
 export async function createDriverTip(
   input: CreateDriverTipInput,
   deps: ReviewDeps = {},
 ): Promise<CreateDriverTipResult> {
   const database = deps.db ?? defaultDb();
-  const vars = deps.envVars ?? defaultVars();
-  const fetchImpl = deps.fetchImpl ?? fetch;
   const nowIso = (deps.now ? deps.now() : new Date()).toISOString();
   await ensureReviewsTipsSchema(database);
 
@@ -1066,143 +1061,23 @@ export async function createDriverTip(
   const { booking } = access;
   const assigned = await resolveAssignedDriver(booking.reference, database);
   const tipId = `tip_${crypto.randomUUID().replace(/-/g, "")}`;
-  const amountThb = Math.round(input.amountMinor / 100);
-  const stripeKey = vars.STRIPE_SECRET_KEY?.trim() || "";
 
-  if (!stripeKey) {
-    // Record server-validated intent as failed-closed (never fake paid/checkout).
-    await database
-      .prepare(
-        `INSERT INTO driver_tips (
-          id, booking_id, booking_reference, driver_id, amount_minor,
-          currency, status, stripe_session_id, created_at
-        ) VALUES (?, ?, ?, ?, ?, 'THB', 'failed', NULL, ?)`,
-      )
-      .bind(tipId, booking.id, booking.reference, assigned?.driverId ?? null, input.amountMinor, nowIso)
-      .run();
-
-    await writeAuditLog(
-      {
-        actorType: "customer",
-        actorId: booking.reference,
-        action: "driver_tip.unconfigured",
-        entityType: "driver_tip",
-        entityId: tipId,
-        after: {
-          bookingReference: booking.reference,
-          driverId: assigned?.driverId ?? null,
-          amountMinor: input.amountMinor,
-          currency: TIP_CURRENCY,
-          status: "failed",
-        },
-        ipHash: input.ipHash ?? null,
-        now: nowIso,
-      },
-      database,
-    ).catch(() => undefined);
-
-    return {
-      ok: false,
-      status: 503,
-      code: "STRIPE_NOT_CONFIGURED",
-      message: "Online card tipping is not enabled right now. You are welcome to tip your driver in cash instead.",
-      details: {
-        tipId,
-        amountMinor: input.amountMinor,
-        currency: TIP_CURRENCY,
-        status: "failed",
-      },
-    };
-  }
-
+  // Record server-validated intent as failed-closed (never fake paid/checkout).
   await database
     .prepare(
       `INSERT INTO driver_tips (
         id, booking_id, booking_reference, driver_id, amount_minor,
-        currency, status, stripe_session_id, created_at
-      ) VALUES (?, ?, ?, ?, ?, 'THB', 'pending', NULL, ?)`,
+        currency, status, created_at
+      ) VALUES (?, ?, ?, ?, ?, 'THB', 'failed', ?)`,
     )
     .bind(tipId, booking.id, booking.reference, assigned?.driverId ?? null, input.amountMinor, nowIso)
-    .run();
-
-  const origin = input.origin?.trim() || publicSiteUrl(vars.WAYDIDI_PUBLIC_URL);
-  const refPath = encodeURIComponent(booking.reference);
-  const params = new URLSearchParams({
-    mode: "payment",
-    customer_email: booking.customer_email,
-    success_url: `${origin}/reviews/submit/${refPath}?tip=success&tip_id=${encodeURIComponent(tipId)}`,
-    cancel_url: `${origin}/reviews/submit/${refPath}?tip=cancelled`,
-    "line_items[0][price_data][currency]": "thb",
-    "line_items[0][price_data][unit_amount]": String(input.amountMinor),
-    "line_items[0][price_data][product_data][name]": `Waydidi · Driver Tip (${booking.reference})`,
-    "line_items[0][price_data][product_data][description]": assigned?.driverFirstName
-      ? `100% goes to your Waydidi driver (${assigned.driverFirstName})`
-      : "100% goes directly to your Waydidi driver",
-    "line_items[0][quantity]": "1",
-    "metadata[type]": "driver_tip",
-    "metadata[tip_id]": tipId,
-    "metadata[booking_reference]": booking.reference,
-    "metadata[driver_id]": assigned?.driverId ?? "",
-    "payment_intent_data[metadata][type]": "driver_tip",
-    "payment_intent_data[metadata][tip_id]": tipId,
-    "payment_intent_data[metadata][booking_reference]": booking.reference,
-  });
-
-  let stripeSessionId = "";
-  let checkoutUrl = "";
-  try {
-    const response = await fetchImpl("https://api.stripe.com/v1/checkout/sessions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${stripeKey}`,
-        "Content-Type": "application/x-www-form-urlencoded",
-        "Idempotency-Key": `driver-tip-${tipId}`,
-      },
-      body: params,
-      signal: AbortSignal.timeout(8000),
-    });
-    const payload = (await response.json().catch(() => ({}))) as {
-      id?: string;
-      url?: string;
-      error?: { message?: string };
-    };
-    if (!response.ok || !payload.id || !payload.url) {
-      await database
-        .prepare("UPDATE driver_tips SET status = 'failed' WHERE id = ?")
-        .bind(tipId)
-        .run();
-      return {
-        ok: false,
-        status: 502,
-        code: "STRIPE_UNAVAILABLE",
-        message: "Payment checkout could not be started right now. Please try again shortly.",
-      };
-    }
-    stripeSessionId = payload.id;
-    checkoutUrl = payload.url;
-  } catch {
-    await database
-      .prepare("UPDATE driver_tips SET status = 'failed' WHERE id = ?")
-      .bind(tipId)
-      .run();
-    return {
-      ok: false,
-      status: 502,
-      code: "STRIPE_UNAVAILABLE",
-      message: "Payment checkout could not be started right now. Please try again shortly.",
-    };
-  }
-
-  await database
-    .prepare("UPDATE driver_tips SET stripe_session_id = ? WHERE id = ?")
-    .bind(stripeSessionId, tipId)
     .run();
 
   await writeAuditLog(
     {
       actorType: "customer",
       actorId: booking.reference,
-      action: "driver_tip.checkout_created",
+      action: "driver_tip.unavailable",
       entityType: "driver_tip",
       entityId: tipId,
       after: {
@@ -1210,8 +1085,7 @@ export async function createDriverTip(
         driverId: assigned?.driverId ?? null,
         amountMinor: input.amountMinor,
         currency: TIP_CURRENCY,
-        status: "pending",
-        stripeSessionId,
+        status: "failed",
       },
       ipHash: input.ipHash ?? null,
       now: nowIso,
@@ -1220,16 +1094,15 @@ export async function createDriverTip(
   ).catch(() => undefined);
 
   return {
-    ok: true,
-    status: 201,
-    tipId,
-    bookingReference: booking.reference,
-    driverId: assigned?.driverId ?? null,
-    amountMinor: input.amountMinor,
-    amountThb,
-    currency: TIP_CURRENCY,
-    tipStatus: "pending",
-    stripeSessionId,
-    checkoutUrl,
+    ok: false,
+    status: 503,
+    code: "TIPS_UNAVAILABLE",
+    message: "Online driver tipping is currently unavailable. You are welcome to tip your driver in cash instead.",
+    details: {
+      tipId,
+      amountMinor: input.amountMinor,
+      currency: TIP_CURRENCY,
+      status: "failed",
+    },
   };
 }
