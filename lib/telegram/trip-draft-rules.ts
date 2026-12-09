@@ -87,43 +87,62 @@ export const tripDraftReady = (s: TripDraftState) => !tripDraftMissing(s).length
 
 const esc = (v: unknown) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
-const thaiDate = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-const place = (l: Located) => (l.found ? `${esc(l.name)}${l.address && !l.address.startsWith(l.name) ? `, ${esc(l.address)}` : ""} (Google Maps)`
-  : l.noMaps ? `${esc(l.text)} (ตามที่พิมพ์ ยังไม่มีพิกัด)` : `${esc(l.text)} ⚠️ ไม่พบใน Google Maps`);
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+const formatTripDate = (d: string) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d);
+  if (!m) return esc(d);
+  const dt = new Date(`${d}T12:00:00Z`);
+  return Number.isNaN(dt.getTime()) ? esc(d) : `${WEEKDAYS[dt.getUTCDay()]}, ${m[3]}/${m[2]}/${m[1]}`;
+};
+const placeName = (l: Located) => (
+  l.found ? esc(l.name)
+    : l.noMaps ? `${esc(l.text)} (no map coordinates yet)`
+      : `${esc(l.text)} ⚠️ not found on Google Maps`
+);
+const passengerCount = (adults: number, children: number) => {
+  const adultText = `${adults} ${adults === 1 ? "adult" : "adults"}`;
+  return children > 0 ? `${adultText}, ${children} ${children === 1 ? "child" : "children"}` : adultText;
+};
 
-/** The summary staff check (Thai, HTML). */
+/** The check-first summary staff verify before creating the trip (English template, HTML). */
 export function tripDraftSummary(s: TripDraftState): string {
-  const people = `${s.adults} ผู้ใหญ่${s.children ? ` ${s.children} เด็ก` : ""}`;
   const missing = tripDraftMissing(s), problems = tripDraftProblems(s);
+  const marker = (p: DraftPlace) => (p.fromGoogle ? " ➕" : p.enriched ? " 📍" : "");
+  const origin = s.pickup ? placeName(s.pickup) : "❓";
+  const destination = s.dropoff ? placeName(s.dropoff) : s.pickup ? placeName(s.pickup) : "❓";
+  const price = s.price != null ? thb(s.price)
+    : s.rate != null ? thb(s.rate)
+      : s.multiday ? "Calculated per day"
+        : "❓";
+
   const lines = [
-    "🧭 <b>ทริปใหม่ (ร่าง) ตรวจก่อนสร้าง</b>",
-    `📅 ${s.tripDate ? thaiDate(s.tripDate) : "❓ วันที่"} · รับ ${s.startTime ?? "❓"} · ${s.multiday ? `${s.multiday.days ?? "หลาย"} วัน` : `${s.hours} ชม.${s.hoursGiven ? "" : " ❔ ไม่ได้ระบุ (คิดจากจำนวนสถานที่ ตอบกลับเพื่อเปลี่ยน)"}`}`,
-    `👥 ${s.peopleGiven ? people : "❓ จำนวนคน"}${s.car.ok ? ` · 🚗 ${esc(VEHICLES[s.car.vehicle].name)}${s.car.named ? "" : " (อัตโนมัติตามจำนวนคน)"}` : ""}`,
-    `📍 รับ: ${s.pickup ? place(s.pickup) : "❓"}`,
-    `🏁 ส่ง: ${s.dropoff ? place(s.dropoff) : s.pickup ? "❔ ที่เดียวกับจุดรับ (ถ้าส่งที่อื่น ตอบกลับ เช่น drop off Phuket Airport)" : "❓"}`,
+    "❗️<b>New trip requested</b>",
+    "",
+    `Date: ${s.tripDate ? formatTripDate(s.tripDate) : "❓"}`,
+    `Time: ${s.startTime ? esc(s.startTime) : "❓"}`,
+    `No. of passenger: ${s.peopleGiven ? passengerCount(s.adults, s.children) : "❓"}`,
+    `Origin: ${origin}`,
+    "📍Attraction list",
+    ...(s.places.length ? s.places.map((p, i) => `${i + 1}) ${esc(p.name)}${marker(p)}`) : ["❓"]),
+    `Destination: ${destination}`,
+    `Price: ${price}`,
   ];
-  if (s.places.length) {
-    const marker = (p: DraftPlace) => (p.fromGoogle ? " ➕" : p.enriched ? " 📍" : "");
-    if (s.multiday || !s.times.length) {
-      lines.push(`🗺 ${s.multiday ? "สถานที่ (ระบบแบ่งวันตอนสร้าง)" : "สถานที่"}:`, ...s.places.map((p, i) => `${i + 1}. ${esc(p.name)}${marker(p)}`));
-    } else {
-      const at = new Map(s.times.map((t) => [t.stopId, t]));
-      lines.push("🗺 <b>เส้นทาง (ใกล้ที่สุดก่อน)</b>", `${s.startTime ?? "--:--"} รับที่จุดรับ`,
-        ...s.places.map((p, i) => { const t = at.get(p.stopId); return `${i + 1}. ${t ? `${t.arrival}–${t.end} ` : ""}${esc(p.name)}${marker(p)}`; }),
-        ...(s.endAt ? [`${s.endAt} ถึงจุดส่ง`] : []));
-    }
-    if (s.places.some((p) => p.fromGoogle)) lines.push("➕ ยังไม่มีในรายการสถานที่: จะเพิ่มจาก Google Maps ตอนสร้างทริป");
-    if (s.places.some((p) => p.enriched)) lines.push("📍 เติมพิกัด/ข้อมูลที่ขาดจาก Google Maps อัตโนมัติ (จะอัปเดตลงรายการสถานที่ตอนสร้างทริป)");
+
+  const notes: string[] = [];
+  if (s.places.some((p) => p.fromGoogle)) notes.push("➕ New place(s) will be added from Google Maps when the trip is created");
+  if (s.places.some((p) => p.enriched)) notes.push("📍 Missing coordinates/details auto-filled from Google Maps (will update Attractions when created)");
+  if (s.multiday) notes.push(`🗓 Multi-day trip (${s.multiday.days ?? "multiple"} days — split automatically when created)`);
+  for (const m of s.moved) notes.push(`↪️ Moved ${esc(m.name)} (${m.reason === "closed_by_then" ? "would arrive after closing" : "would arrive too early before opening"})`);
+  if (s.warnings.length) notes.push("⚠️ <b>Check first:</b>", ...s.warnings.map((w) => `• ${esc(w)}`));
+  if (notes.length) lines.push("", ...notes);
+
+  if (missing.length || problems.length) {
+    lines.push("");
+    if (missing.length) lines.push(`❓ <b>Missing:</b> ${missing.map((k) => esc(MISSING_LABEL_TH[k] ?? k)).join(", ")}`);
+    for (const p of problems) lines.push(`❓ ${esc(p)}`);
+    lines.push("Reply to this message to add or edit details.");
   }
-  for (const m of s.moved) lines.push(`↪️ ย้าย ${esc(m.name)} ${m.reason === "closed_by_then" ? "เพราะถ้าไปตามระยะทางจะถึงหลังปิด" : "เพราะถ้าไปตามระยะทางจะถึงก่อนเปิดนาน"}`);
-  if (s.price != null) lines.push(`💰 ${thb(s.price)} (ราคาที่พิมพ์)`);
-  else if (s.rate != null) lines.push(`💰 ประมาณ ${thb(s.rate)} ตามเรทรายชั่วโมง (${s.hours} ชม.) ใส่ราคาเองได้ เช่น THB 3,500`);
-  else if (s.multiday) lines.push("💰 ราคาตามเรทรายชั่วโมงของแต่ละวัน (คิดตอนสร้าง)");
-  if (s.warnings.length) lines.push("⚠️ <b>ตรวจก่อน:</b>", ...s.warnings.map((w) => `• ${esc(w)}`));
-  lines.push("");
-  if (missing.length) lines.push(`❓ <b>ยังขาด:</b> ${missing.map((k) => MISSING_LABEL_TH[k] ?? k).join(", ")}`);
-  for (const p of problems) lines.push(`❓ ${esc(p)}`);
-  lines.push(missing.length || problems.length ? "ตอบกลับข้อความนี้เพื่อเพิ่มหรือแก้ไข (พิมพ์อิสระได้)" : "✅ ข้อมูลครบ ตรวจแล้วกด <b>สร้างทริป</b> หรือตอบกลับข้อความนี้เพื่อแก้ไข");
+
   return lines.join("\n");
 }
 

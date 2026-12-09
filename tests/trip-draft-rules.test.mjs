@@ -74,15 +74,76 @@ test('the summary is ready only when nothing is missing or unsure', () => {
     assert.equal(rules.tripDraftReady(ready(bad)), false, JSON.stringify(bad));
 });
 
-test('the summary shows the route with times, the car rule, the drop-off and what is asked', () => {
-  const text = rules.tripDraftSummary(ready({ moved: [{ stopId: 's1', name: 'Big Buddha', reason: 'closed_by_then' }], warnings: ['Big Buddha closes at 17:30; arrival is 18:00.'] }));
-  assert.match(text, /รับ 09:00 · 8 ชม\.\n👥 4 ผู้ใหญ่ · 🚗 SUV \(อัตโนมัติตามจำนวนคน\)\n📍 รับ: Graceland Resort, Patong \(Google Maps\)\n🏁 ส่ง: ❔ ที่เดียวกับจุดรับ/);
-  assert.match(text, /09:00 รับที่จุดรับ\n1\. 09:40–10:40 Big Buddha\n11:20 ถึงจุดส่ง/);
-  assert.match(text, /↪️ ย้าย Big Buddha เพราะถ้าไปตามระยะทางจะถึงหลังปิด/);
-  assert.match(text, /ประมาณ THB 2,800 ตามเรทรายชั่วโมง \(8 ชม\.\)/);
-  assert.match(text, /• Big Buddha closes at 17:30/);
-  assert.match(rules.tripDraftSummary(ready({ peopleGiven: false, pickup: null })), /ยังขาด:.*จำนวนคน.*จุดรับ/);
-  assert.match(rules.tripDraftSummary(ready({ hoursGiven: false })), /8 ชม\. ❔ ไม่ได้ระบุ/);
+test('the summary matches the owner English template cleanly and appends optional check-first notes only when needed', () => {
+  const cleanPhuket = ready({
+    tripDate: '2026-12-20',
+    startTime: '09:00',
+    adults: 4,
+    children: 0,
+    pickup: { text: 'graceland resort patong', found: true, name: 'Phuket Graceland Resort & Spa', address: '190 Thaweewong Rd, Patong, Phuket', lat: 7.9016, lng: 98.2974 },
+    dropoff: null,
+    price: 3500,
+    rate: 2800,
+    places: [
+      { stopId: 's1', name: 'Phuket Old Town', attractionId: 'ot', lat: 7.8845, lng: 98.3894, durationMin: 60, priority: 'must' },
+      { stopId: 's2', name: 'Wat Chalong', attractionId: 'wc', lat: 7.8467, lng: 98.3369, durationMin: 60, priority: 'must' },
+      { stopId: 's3', name: 'Big Buddha', attractionId: 'bb', lat: 7.8276, lng: 98.3128, durationMin: 60, priority: 'must' },
+    ],
+  });
+  assert.equal(
+    rules.tripDraftSummary(cleanPhuket),
+    [
+      '❗️<b>New trip requested</b>',
+      '',
+      'Date: Sunday, 20/12/2026',
+      'Time: 09:00',
+      'No. of passenger: 4 adults',
+      'Origin: Phuket Graceland Resort &amp; Spa',
+      '📍Attraction list',
+      '1) Phuket Old Town',
+      '2) Wat Chalong',
+      '3) Big Buddha',
+      'Destination: Phuket Graceland Resort &amp; Spa',
+      'Price: THB 3,500',
+    ].join('\n'),
+  );
+
+  assert.match(rules.tripDraftSummary(ready({ adults: 1, children: 0 })), /No\. of passenger: 1 adult\n/);
+  assert.match(rules.tripDraftSummary(ready({ adults: 2, children: 1 })), /No\. of passenger: 2 adults, 1 child\n/);
+  assert.match(rules.tripDraftSummary(ready({ adults: 2, children: 2 })), /No\. of passenger: 2 adults, 2 children\n/);
+  assert.match(
+    rules.tripDraftSummary(ready({ dropoff: { text: 'HKT', found: true, name: 'Phuket International Airport', address: 'Mai Khao', lat: 8.11, lng: 98.31 } })),
+    /Origin: Graceland Resort\n📍Attraction list\n1\) Big Buddha\nDestination: Phuket International Airport\nPrice: THB 2,800$/,
+  );
+  assert.match(rules.tripDraftSummary(ready({ pickup: { text: 'Patong Hotel', found: false, noMaps: true } })), /Origin: Patong Hotel \(no map coordinates yet\)/);
+  assert.match(rules.tripDraftSummary(ready({ pickup: { text: 'Ghost Villa', found: false } })), /Origin: Ghost Villa ⚠️ not found on Google Maps/);
+  assert.match(rules.tripDraftSummary(ready({ places: [], rate: null })), /📍Attraction list\n❓\nDestination: Graceland Resort\nPrice: ❓/);
+  assert.match(
+    rules.tripDraftSummary(ready({ rate: null, multiday: { days: 3 } })),
+    /Price: Calculated per day\n\n🗓 Multi-day trip \(3 days — split automatically when created\)$/,
+  );
+
+  const withNotes = rules.tripDraftSummary(ready({
+    places: [{ stopId: 's1', name: 'Big Buddha', attractionId: null, lat: 7.8, lng: 98.3, durationMin: 60, priority: 'must', fromGoogle: { openTime: '06:00', closeTime: '18:00', closedDays: [] } }],
+    moved: [
+      { stopId: 's1', name: 'Big Buddha', reason: 'closed_by_then' },
+      { stopId: 's2', name: 'Late Museum', reason: 'not_open_yet' },
+    ],
+    warnings: ['Big Buddha closes at 17:30; arrival is 18:00.'],
+  }));
+  assert.match(withNotes, /1\) Big Buddha ➕/);
+  assert.match(withNotes, /➕ New place\(s\) will be added from Google Maps when the trip is created/);
+  assert.match(withNotes, /↪️ Moved Big Buddha \(would arrive after closing\)/);
+  assert.match(withNotes, /↪️ Moved Late Museum \(would arrive too early before opening\)/);
+  assert.match(withNotes, /⚠️ <b>Check first:<\/b>\n• Big Buddha closes at 17:30/);
+  assert.doesNotMatch(withNotes, /Reply to this message/);
+
+  const incomplete = rules.tripDraftSummary(ready({ tripDate: null, startTime: null, peopleGiven: false, pickup: null }));
+  assert.match(incomplete, /Date: ❓\nTime: ❓\nNo\. of passenger: ❓\nOrigin: ❓/);
+  assert.match(incomplete, /Destination: ❓/);
+  assert.match(incomplete, /❓ <b>Missing:<\/b>.*จำนวนคน.*จุดรับ/);
+  assert.match(incomplete, /Reply to this message to add or edit details\.$/);
+
   assert.match(rules.tripDraftSummary(ready({ places: [{ stopId: 's1', name: '<b>x</b>', attractionId: 'bb', lat: 1, lng: 1, durationMin: 60, priority: 'must' }] })), /&lt;b&gt;x&lt;\/b&gt;/, 'names are escaped');
 });
 
@@ -132,8 +193,8 @@ test('enriched existing attractions show the 📍 summary note, stay ready, and 
   });
   assert.equal(rules.tripDraftReady(enrichedState), true);
   const text = rules.tripDraftSummary(enrichedState);
-  assert.match(text, /1\. 09:40–10:40 Big Buddha 📍/);
-  assert.match(text, /📍 เติมพิกัด\/ข้อมูลที่ขาดจาก Google Maps อัตโนมัติ \(จะอัปเดตลงรายการสถานที่ตอนสร้างทริป\)/);
+  assert.match(text, /1\) Big Buddha 📍/);
+  assert.match(text, /📍 Missing coordinates\/details auto-filled from Google Maps \(will update Attractions when created\)/);
 
   // Area-aware matching: prefers Phuket over older Koh Samui row with the same name.
   const rows = [
