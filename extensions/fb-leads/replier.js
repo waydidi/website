@@ -454,16 +454,34 @@
     return Boolean(el.querySelector('[role="article"]'));
   }
 
-  /** PDPA-safe body text: only div[dir="auto"] directly owned by this comment article, never aria-label or author links. */
+  function nonLinkText(node) {
+    if (!node) return "";
+    if (node.nodeType === 3) return node.nodeValue || "";
+    if (node.nodeType === 1 && String(node.tagName || "").toUpperCase() === "A") return "";
+    var out = "", kids = node.childNodes || [];
+    for (var i = 0; i < kids.length; i++) out += nonLinkText(kids[i]);
+    return out;
+  }
+
+  function isLinkOnlyContainer(el) {
+    if (!el || !el.querySelector || !el.querySelector("a")) return false;
+    return !nonLinkText(el).trim();
+  }
+
+  /** PDPA-safe body text: only div[dir="auto"] directly owned by this comment article, never aria-label, headings, or author links. */
   function extractReplyBody(article) {
+    var lp = labelParts(article);
     var nodes = article.querySelectorAll('div[dir="auto"]'), parts = [];
     for (var i = 0; i < nodes.length; i++) {
       var d = nodes[i];
       if (d.closest('[role="article"]') !== article) continue;
-      if (d.closest('a, [role="button"], [role="toolbar"], [role="navigation"]')) continue;
+      if (d.closest('a, h1, h2, h3, h4, [role="heading"], [role="button"], [role="toolbar"], [role="navigation"]')) continue;
       if (d.querySelector('div[dir="auto"]')) continue;
+      if (isLinkOnlyContainer(d)) continue;
       var t = (d.textContent || "").trim();
-      if (t) parts.push(t);
+      if (!t) continue;
+      if (lp.author && norm(t) === lp.author) continue;
+      parts.push(t);
     }
     return cleanSnippet(parts.join(" "));
   }
@@ -500,7 +518,8 @@
     for (var j = 0; j < links.length; j++) {
       var a = links[j];
       if (a.closest('[role="article"]') !== el) continue;
-      if (a.closest('div[dir="auto"]')) continue;
+      var wrap = a.closest('div[dir="auto"]');
+      if (wrap && wrap.closest('[role="article"]') === el && !isLinkOnlyContainer(wrap)) continue;
       if (wantNames.indexOf(norm(a.textContent)) !== -1) return true;
     }
     return false;

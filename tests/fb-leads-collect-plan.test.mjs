@@ -155,6 +155,9 @@ test('background.js v2.0: serialized collect rotation, strict URL construction, 
     Number,
     Boolean,
     RegExp,
+    Uint8Array,
+    TextEncoder: globalThis.TextEncoder,
+    crypto: globalThis.crypto,
     encodeURIComponent,
     setTimeout: (fn) => { fn(); return 1; },
     clearTimeout: () => {},
@@ -268,14 +271,23 @@ test('background.js v2.0: serialized collect rotation, strict URL construction, 
   assert.equal(isFup.followup, true);
   assert.equal(isFup.lead.id, '1111111111111111');
 
-  // Hit reported once; duplicate snippet blocked locally before hitting server again
-  const h1 = await sendMsg({ type: 'followup-hit', id: '1111111111111111', snippet: 'How much for 4 pax?' }, createdTabs[1].id);
-  const h2 = await sendMsg({ type: 'followup-hit', id: '1111111111111111', snippet: 'how much for 4 pax?' }, createdTabs[1].id);
+  // Hit reported once; duplicate snippet blocked locally before hitting server again;
+  // localStore.followupSent stores only 24-char lowercase hex SHA-256 hashes (zero plaintext substrings).
+  localStore.followupSent = ['legacy-plaintext:081-555-9999'];
+  const h1 = await sendMsg({ type: 'followup-hit', id: '1111111111111111', snippet: 'How much for 4 pax? Call 081-555-1234' }, createdTabs[1].id);
+  const h2 = await sendMsg({ type: 'followup-hit', id: '1111111111111111', snippet: 'how much for 4 pax? call 081-555-1234' }, createdTabs[1].id);
   assert.deepEqual(plain(h1), { ok: true, done: 'notified' });
   assert.deepEqual(plain(h2), { ok: true, done: 'duplicate' });
   const hitCalls = fetchBodies.filter((b) => b.action === 'followup_hit');
   assert.equal(hitCalls.length, 1);
-  assert.deepEqual(plain(hitCalls[0]), { action: 'followup_hit', id: '1111111111111111', snippet: 'How much for 4 pax?' });
+  assert.deepEqual(plain(hitCalls[0]), { action: 'followup_hit', id: '1111111111111111', snippet: 'How much for 4 pax? Call 081-555-1234' });
+  assert.equal(Array.isArray(localStore.followupSent), true);
+  assert.equal(localStore.followupSent.length, 1, 'legacy plaintext scrubbed and only 1 hash stored');
+  assert.match(localStore.followupSent[0], /^[0-9a-f]{24}$/, 'followupSent stores 24-char lowercase hex SHA-256 hash');
+  const serializedSent = JSON.stringify(localStore.followupSent).toLowerCase();
+  for (const forbidden of ['how much', '4 pax', '081-555-1234', '081-555-9999', 'legacy-plaintext', '1111111111111111:']) {
+    assert.equal(serializedSent.includes(forbidden), false, 'followupSent must never contain plaintext: ' + forbidden);
+  }
 
   // Done closes tab and marks finished
   await sendMsg({ type: 'followup-done', status: 'ok', found: 1 }, createdTabs[1].id);

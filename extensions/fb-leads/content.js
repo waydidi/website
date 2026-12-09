@@ -55,7 +55,7 @@
   }
   function currentGroupName(fallback) {
     if (fallback && String(fallback).trim()) return String(fallback).trim();
-    var t = String(document.title || "").replace(/^\(\d+\)\s*/, "").replace(/\s*[|\-–]\s*Facebook\s*$/i, "").trim();
+    var t = String(document.title || "").replace(/^\(\d+\+?\)\s*/, "").replace(/\s*[|\-–—]\s*Facebook\s*$/i, "").trim();
     return /^facebook$/i.test(t) ? "" : t;
   }
   function touchCollectGroup(mode, leads, fallbackName) {

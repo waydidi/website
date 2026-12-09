@@ -411,17 +411,27 @@ async function followupDone(tabId, status) {
   followupTimer = setTimeout(function () { followupTimer = null; openNextFollowup(); }, pauseMs);
   return { ok: true };
 }
+async function sha256Hex24(input) {
+  var bytes = new TextEncoder().encode(String(input || ""));
+  var buf = await crypto.subtle.digest("SHA-256", bytes);
+  var view = new Uint8Array(buf), hex = "";
+  for (var i = 0; i < 12; i++) hex += view[i].toString(16).padStart(2, "0");
+  return hex;
+}
+
 async function followupHit(id, snippet) {
   if (typeof id !== "string" || !LEAD_ID_RE.test(id) || typeof snippet !== "string") return { ok: false, status: 400 };
   var cleaned = snippet.trim();
   if (cleaned.length < 2) return { ok: false, status: 400 };
-  var dedupKey = id + ":" + cleaned.toLowerCase();
+  var dedupHash = await sha256Hex24(id + ":" + cleaned.toLowerCase());
   var stored = await chrome.storage.local.get({ followupSent: [] });
-  var sent = Array.isArray(stored.followupSent) ? stored.followupSent : [];
-  if (sent.indexOf(dedupKey) !== -1) return { ok: true, done: "duplicate" };
+  var sent = Array.isArray(stored.followupSent)
+    ? stored.followupSent.filter(function (x) { return typeof x === "string" && /^[0-9a-f]{24}$/.test(x); })
+    : [];
+  if (sent.indexOf(dedupHash) !== -1) return { ok: true, done: "duplicate" };
   var r = await replyCall({ action: "followup_hit", id: id, snippet: cleaned.slice(0, 400) });
   if (r.status === 200) {
-    sent.push(dedupKey);
+    sent.push(dedupHash);
     await chrome.storage.local.set({ followupSent: sent.slice(-FOLLOWUP_SENT_MAX) });
     if (r.data && r.data.done === "notified") {
       followupFound++;
