@@ -32,7 +32,10 @@ test("published tour packages are listed with their real edit date", () => {
 });
 
 test("pages without a known edit date do not claim to change every day", () => {
-  for (const path of ["/", "/help", "/faq", "/destinations/phuket", "/terms"]) assert.equal(byUrl[path].lastModified, undefined, path);
+  for (const path of ["/", "/help", "/faq", "/destinations/phuket", "/sitemap", "/terms"]) {
+    assert.ok(byUrl[path], path);
+    assert.equal(byUrl[path].lastModified, undefined, path);
+  }
 });
 
 test("blog dates come from the posts", () => {
