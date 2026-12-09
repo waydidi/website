@@ -43,10 +43,18 @@ export type PlanInput = {
   attractions: Record<string, AttractionData>; travel: (a: Point, b: Point) => number;
 };
 
-export const toMin = (hhmm: string) => { const [h, m] = hhmm.split(":").map(Number); return h * 60 + (m || 0); };
+export const toMin = (hhmm: string) => {
+  const colon = hhmm.indexOf(":");
+  return colon < 0 ? Number(hhmm) * 60 : Number(hhmm.slice(0, colon)) * 60 + (Number(hhmm.slice(colon + 1)) || 0);
+};
 export const fmt = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 export const duration = (min: number) => { const h = Math.floor(min / 60), m = Math.round(min % 60); return h ? (m ? `${h} hr ${m} min` : `${h} hr`) : `${m} min`; };
-const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
+let cachedDate = "";
+let cachedDay = 0;
+const weekday = (date: string) => {
+  if (date !== cachedDate) { cachedDate = date; cachedDay = new Date(`${date}T12:00:00Z`).getUTCDay(); }
+  return cachedDay;
+};
 
 /** Straight-line distance with a road factor: the fallback when no road times are available. */
 export function estimateDriveMinutes(a: Point, b: Point, kmh = 40) {
@@ -213,42 +221,47 @@ function nearestBaseline(flexible: TripStop[], input: PlanInput): TripStop[] {
 }
 
 /** Inserts anchored (locked/session) stops into a flexible sequence while preserving anchor relative order. */
-function placeAnchors(flex: TripStop[], anchors: TripStop[], input: PlanInput, scoreFn: (p: Plan) => number): TripStop[] {
-  if (!anchors.length) return [...flex];
-  let seq = [...flex];
+function placeAnchors(flex: TripStop[], anchors: TripStop[], input: PlanInput, scoreFn: (p: Plan) => number): { seq: TripStop[]; score: number } {
+  if (!anchors.length) {
+    const seq = flex.slice();
+    return { seq, score: scoreFn(schedule(seq, input)) };
+  }
+  let seq = flex.slice();
   let minIdx = 0;
+  let lastScore = Infinity;
   for (const anchor of anchors) {
+    let bestSeq = seq;
     let bestIdx = minIdx;
     let bestScore = Infinity;
     for (let i = minIdx; i <= seq.length; i++) {
-      const trial = [...seq.slice(0, i), anchor, ...seq.slice(i)];
+      const trial = seq.slice();
+      trial.splice(i, 0, anchor);
       const s = scoreFn(schedule(trial, input));
-      if (s + SCORE_EPS < bestScore) { bestScore = s; bestIdx = i; }
+      if (s + SCORE_EPS < bestScore) { bestScore = s; bestIdx = i; bestSeq = trial; }
     }
-    seq = [...seq.slice(0, bestIdx), anchor, ...seq.slice(bestIdx)];
+    seq = bestSeq;
+    lastScore = bestScore;
     minIdx = bestIdx + 1;
   }
-  return seq;
+  return { seq, score: lastScore };
 }
 
 /**
  * Finds the best order for flexible stops around fixed anchors:
- * - Exact permutation search for <= 7 flexible stops (or <= 6 with anchors), starting from baseFlex so ties favor nearest-first.
- * - Multi-seed greedy + relocate/swap local improvement for larger stop counts.
+ * - Exact permutation search for <= 6 flexible stops (or <= 5 with anchors), starting from baseFlex so ties favor nearest-first.
+ * - Multi-seed greedy + first-improvement relocate/swap local search for larger stop counts.
  */
 function optimizeOrder(baseFlex: TripStop[], anchors: TripStop[], input: PlanInput, scoreFn: (p: Plan) => number): TripStop[] {
-  if (baseFlex.length <= 1) return placeAnchors(baseFlex, anchors, input, scoreFn);
-  const useExact = baseFlex.length <= 6 || (baseFlex.length <= 7 && anchors.length === 0);
+  if (baseFlex.length <= 1) return placeAnchors(baseFlex, anchors, input, scoreFn).seq;
+  const useExact = anchors.length === 0 ? baseFlex.length <= 6 : baseFlex.length <= 5;
   if (useExact) {
-    let bestSeq = placeAnchors(baseFlex, anchors, input, scoreFn);
-    let bestScore = scoreFn(schedule(bestSeq, input));
+    let best = placeAnchors(baseFlex, anchors, input, scoreFn);
     const used = new Array<boolean>(baseFlex.length).fill(false);
     const cur: TripStop[] = [];
     const search = () => {
       if (cur.length === baseFlex.length) {
         const candidate = placeAnchors(cur, anchors, input, scoreFn);
-        const s = scoreFn(schedule(candidate, input));
-        if (s + SCORE_EPS < bestScore) { bestScore = s; bestSeq = candidate; }
+        if (candidate.score + SCORE_EPS < best.score) best = candidate;
         return;
       }
       for (let i = 0; i < baseFlex.length; i++) {
@@ -261,7 +274,7 @@ function optimizeOrder(baseFlex: TripStop[], anchors: TripStop[], input: PlanInp
       }
     };
     search();
-    return bestSeq;
+    return best.seq;
   }
 
   const timeRank = (s: TripStop) => {
@@ -271,40 +284,33 @@ function optimizeOrder(baseFlex: TripStop[], anchors: TripStop[], input: PlanInp
   const timeSeed = baseFlex.map((s, idx) => ({ s, idx, rank: timeRank(s) }))
     .sort((a, b) => a.rank - b.rank || a.idx - b.idx)
     .map((x) => x.s);
-  const evalFlex = (flex: TripStop[]) => {
-    const seq = placeAnchors(flex, anchors, input, scoreFn);
-    return { seq, score: scoreFn(schedule(seq, input)) };
-  };
   let bestFlex = baseFlex;
-  let best = evalFlex(baseFlex);
-  const seeded = evalFlex(timeSeed);
+  let best = placeAnchors(baseFlex, anchors, input, scoreFn);
+  const seeded = placeAnchors(timeSeed, anchors, input, scoreFn);
   if (seeded.score + SCORE_EPS < best.score) { bestFlex = timeSeed; best = seeded; }
 
-  for (let pass = 0; pass < 40; pass++) {
+  for (let pass = 0; pass < 20; pass++) {
     let improved = false;
-    let nextFlex = bestFlex;
-    let nextBest = best;
-    for (let i = 0; i < bestFlex.length; i++) {
+    for (let i = 0; i < bestFlex.length && !improved; i++) {
       for (let j = 0; j < bestFlex.length; j++) {
         if (i === j) continue;
-        const relocated = [...bestFlex];
+        const relocated = bestFlex.slice();
         const [item] = relocated.splice(i, 1);
         relocated.splice(j, 0, item!);
-        const r = evalFlex(relocated);
-        if (r.score + SCORE_EPS < nextBest.score) { nextFlex = relocated; nextBest = r; improved = true; }
+        const r = placeAnchors(relocated, anchors, input, scoreFn);
+        if (r.score + SCORE_EPS < best.score) { bestFlex = relocated; best = r; improved = true; break; }
       }
     }
-    for (let i = 0; i < bestFlex.length; i++) {
+    if (improved) continue;
+    for (let i = 0; i < bestFlex.length && !improved; i++) {
       for (let j = i + 1; j < bestFlex.length; j++) {
-        const swapped = [...bestFlex];
+        const swapped = bestFlex.slice();
         [swapped[i], swapped[j]] = [swapped[j]!, swapped[i]!];
-        const r = evalFlex(swapped);
-        if (r.score + SCORE_EPS < nextBest.score) { nextFlex = swapped; nextBest = r; improved = true; }
+        const r = placeAnchors(swapped, anchors, input, scoreFn);
+        if (r.score + SCORE_EPS < best.score) { bestFlex = swapped; best = r; improved = true; break; }
       }
     }
     if (!improved) break;
-    bestFlex = nextFlex;
-    best = nextBest;
   }
   return best.seq;
 }
@@ -341,6 +347,7 @@ export function autoArrange(stops: TripStop[], input: PlanInput): TripStop[] {
 /** A stop moved out of baseline/time-of-day order because of its opening hours. */
 export type HoursMove = { stopId: string; name: string; reason: "closed_by_then" | "not_open_yet" };
 const HOURS_ERROR = /closes at|Last entry/;
+const HOURS_WARNING = /runs past closing/;
 const WAIT_TO_MOVE_MIN = 30;
 
 /**
@@ -394,6 +401,11 @@ export function nearestFirst(stops: TripStop[], input: PlanInput): { stops: Trip
   const relaxedInput: PlanInput = { ...input, attractions: relaxedAttractions };
   const preHoursSeq = optimizeOrder(baseFlex, fixedSorted, relaxedInput, (p) => score(p, relaxedInput.attractions));
   const preHoursPlan = schedule(preHoursSeq, input);
+  const relaxedPlan = schedule(preHoursSeq, relaxedInput);
+  const hoursAffected = preHoursPlan.stops.some((s, i) => s.start !== relaxedPlan.stops[i]?.start)
+    || preHoursPlan.problems.some((x) => HOURS_ERROR.test(x.message) || HOURS_WARNING.test(x.message));
+  if (!hoursAffected) return { stops: preHoursSeq, moved: [] };
+
   const finalSeq = optimizeOrder(baseFlex, fixedSorted, input, (p) => score(p, input.attractions));
   const finalPlan = schedule(finalSeq, input);
 
