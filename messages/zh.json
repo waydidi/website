@@ -1958,5 +1958,25 @@
   "footer.sitemap": {
     "text": "网站地图",
     "status": "machine"
+  },
+  "nav.mobileAirportTransfers": {
+    "text": "机场接送",
+    "status": "machine"
+  },
+  "nav.mobileCityToCity": {
+    "text": "城际专车",
+    "status": "machine"
+  },
+  "nav.mobileHourlyRates": {
+    "text": "按小时包车",
+    "status": "machine"
+  },
+  "nav.mobileOurDestinations": {
+    "text": "我们的目的地",
+    "status": "machine"
+  },
+  "nav.forBusiness": {
+    "text": "企业与合作",
+    "status": "machine"
   }
 }

@@ -1958,5 +1958,25 @@
   "footer.sitemap": {
     "text": "แผนผังเว็บไซต์",
     "status": "machine"
+  },
+  "nav.mobileAirportTransfers": {
+    "text": "รับส่งสนามบิน",
+    "status": "machine"
+  },
+  "nav.mobileCityToCity": {
+    "text": "เดินทางข้ามเมือง",
+    "status": "machine"
+  },
+  "nav.mobileHourlyRates": {
+    "text": "เหมารถรายชั่วโมง",
+    "status": "machine"
+  },
+  "nav.mobileOurDestinations": {
+    "text": "จุดหมายปลายทางของเรา",
+    "status": "machine"
+  },
+  "nav.forBusiness": {
+    "text": "สำหรับธุรกิจ",
+    "status": "machine"
   }
 }

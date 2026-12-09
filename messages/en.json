@@ -488,5 +488,10 @@
   "footer.contact": "Contact",
   "footer.becomeOurPartner": "Become our partner",
   "footer.refundCancellationPolicy": "Refund & Cancellation policy",
-  "footer.sitemap": "Sitemap"
+  "footer.sitemap": "Sitemap",
+  "nav.mobileAirportTransfers": "Airport transfers",
+  "nav.mobileCityToCity": "City-to-City transfers",
+  "nav.mobileHourlyRates": "Hourly rates",
+  "nav.mobileOurDestinations": "Our Destinations",
+  "nav.forBusiness": "For Business"
 }
