@@ -307,14 +307,47 @@
       box.focus();
       box.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     }
-    for (var t = 0; t < 75; t++) {
-      var seen = appeared();
-      if (seen) { lastAttach.after = previewCandidates(doc).length; lastAttach.seenAs = seen[0].tagName.toLowerCase(); return "attached"; }
-      await wait(200);
-    }
-    lastAttach.after = previewCandidates(doc).length;
-    lastAttach.newAnywhere = previewCandidates(doc).filter(function (el) { return !known.has(el); }).map(function (el) { return el.tagName.toLowerCase() + (underBox(el, box) ? "" : " (far)"); }).slice(0, 10);
-    return "failed";
+    return new Promise(function (resolve) {
+      var settled = false, observer = null, throttle = null, fallback = null, timeout = null;
+      var target = doc.body || doc.documentElement;
+      function finish(result, seen) {
+        if (settled) return;
+        settled = true;
+        if (observer) observer.disconnect();
+        if (target) target.removeEventListener("load", scheduleCheck, true);
+        if (throttle) clearTimeout(throttle);
+        if (fallback) clearInterval(fallback);
+        if (timeout) clearTimeout(timeout);
+        lastAttach.after = previewCandidates(doc).length;
+        if (seen) {
+          lastAttach.seenAs = seen[0].tagName.toLowerCase();
+          return resolve("attached");
+        }
+        lastAttach.newAnywhere = previewCandidates(doc).filter(function (el) { return !known.has(el); }).map(function (el) { return el.tagName.toLowerCase() + (underBox(el, box) ? "" : " (far)"); }).slice(0, 10);
+        resolve(result);
+      }
+      function check() {
+        if (settled) return;
+        var seen = appeared();
+        if (seen) finish("attached", seen);
+      }
+      function scheduleCheck() {
+        if (settled || throttle) return;
+        throttle = setTimeout(function () { throttle = null; check(); }, 60);
+      }
+      check();
+      if (settled) return;
+      if (typeof MutationObserver === "function" && target) {
+        observer = new MutationObserver(scheduleCheck);
+        observer.observe(target, { childList: true, subtree: true, attributes: true, attributeFilter: ["src", "style", "aria-label"] });
+      }
+      if (target) target.addEventListener("load", scheduleCheck, true);
+      fallback = setInterval(check, 1000);
+      timeout = setTimeout(function () {
+        check();
+        finish("failed", null);
+      }, 15000);
+    });
   }
   var lastAttach = null;
   var REMOVE_LABEL = /remove|delete|ลบ|นำออก|删除|移除|刪除/i;

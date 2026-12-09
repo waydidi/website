@@ -53,7 +53,18 @@ async function send(posts) {
 // website holds the daily cap and the gap, so they apply to every browser together.
 // Groups: the popup's ticked groups are worked in their order, a set number of posted comments in each before the next,
 // looping (queue-plan.js). With no groups listed, any group's lead is taken, strongest first, as before.
-var REPLY_ENDPOINT = ENDPOINT + "/reply", ALARM = "reply-next";
+var REPLY_ENDPOINT = ENDPOINT + "/reply", ALARM = "reply-next", SETTLE_MS = 1500;
+var opening = false;
+
+function getReplyMode(raw) {
+  return raw === "direct" ? "direct" : "telegram";
+}
+function quotaPatch(d) {
+  var q = {};
+  if (d && typeof d.postedToday === "number") q.postedToday = d.postedToday;
+  if (d && typeof d.dailyCap === "number") q.dailyCap = d.dailyCap;
+  return q;
+}
 
 async function replyCall(body) {
   var s = await chrome.storage.local.get({ token: "" });
@@ -85,45 +96,70 @@ function replyProblem(status) {
 }
 
 async function openNext() {
-  var run = (await chrome.storage.local.get({ replyRun: {} })).replyRun || {};
-  if (!run.active) return;
-  var plan = run.plan && run.plan.groups && run.plan.groups.length ? run.plan : null;
-  var where = function () { return plan ? WaydidiPlan.describe(plan) + ". " : ""; };
-  // Each ticked group is asked in turn; one with nothing ready is passed over. All of them empty: the run is done.
-  for (var tries = 0; tries < (plan ? plan.groups.length : 1); tries++) {
-    var group = plan ? WaydidiPlan.current(plan) : null;
-    var r = await replyCall(group ? { action: "next", groups: group.keys && group.keys.length ? group.keys : [group.key] } : { action: "next" });
-    if (r.status !== 200) return setReplyRun({ active: false, plan: plan, message: replyProblem(r.status) });
-    var d = r.data;
-    if (d.lead) {
-      var tab = await chrome.tabs.create({ url: d.lead.url, active: true });
-      await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, auto: true });
-      return setReplyRun({ plan: plan, message: where() + "The comment is in the open tab. Waiting for ส่ง Comment in Telegram." });
+  if (opening) return;
+  opening = true;
+  chrome.alarms.clear(ALARM);
+  try {
+    var s = await chrome.storage.local.get({ replyRun: {}, replyMode: "telegram" });
+    var run = s.replyRun || {};
+    if (!run.active) return;
+    var auto = getReplyMode(s.replyMode) === "telegram";
+    var plan = run.plan && run.plan.groups && run.plan.groups.length ? run.plan : null;
+    var where = function () { return plan ? WaydidiPlan.describe(plan) + ". " : ""; };
+    var lastQuota = {};
+    // Each ticked group is asked in turn; one with nothing ready is passed over. All of them empty: the run is done.
+    for (var tries = 0; tries < (plan ? plan.groups.length : 1); tries++) {
+      var group = plan ? WaydidiPlan.current(plan) : null;
+      var r = await replyCall(group ? { action: "next", groups: group.keys && group.keys.length ? group.keys : [group.key] } : { action: "next" });
+      if (r.status !== 200) return await setReplyRun({ active: false, plan: plan, nextAt: null, message: replyProblem(r.status) });
+      var d = r.data || {};
+      lastQuota = quotaPatch(d);
+      if (d.lead) {
+        var tab = await chrome.tabs.create({ url: d.lead.url, active: true });
+        await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, groupName: d.lead.groupName || "", auto: auto });
+        return await setReplyRun(Object.assign({
+          plan: plan,
+          nextAt: null,
+          message: where() + (auto ? "The comment is in the open tab. Waiting for ส่ง Comment in Telegram." : "The comment is in the open tab. Review and press Post on Facebook."),
+        }, lastQuota));
+      }
+      if (d.wait === "gap") {
+        // A little extra after the website's gap, different each time.
+        var when = Math.max(Date.now() + 30000, new Date(d.retryAt).getTime() + 20000 + Math.random() * 70000);
+        chrome.alarms.create(ALARM, { when: when });
+        return await setReplyRun(Object.assign({
+          plan: plan,
+          nextAt: when,
+          message: where() + "Next comment at " + new Date(when).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (pause between comments).",
+        }, lastQuota));
+      }
+      if (d.wait === "limit") return await setReplyRun(Object.assign({ active: false, plan: plan, nextAt: null, message: "Done: today's comment limit is reached." }, lastQuota));
+      if (plan) plan = WaydidiPlan.nextGroup(plan); // this group has nothing ready: the next one
     }
-    if (d.wait === "gap") {
-      // A little extra after the website's gap, different each time.
-      var when = Math.max(Date.now() + 30000, new Date(d.retryAt).getTime() + 20000 + Math.random() * 70000);
-      chrome.alarms.create(ALARM, { when: when });
-      return setReplyRun({ plan: plan, message: where() + "Next comment at " + new Date(when).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (pause between comments)." });
-    }
-    if (d.wait === "limit") return setReplyRun({ active: false, plan: plan, message: "Done: today's comment limit is reached." });
-    if (plan) plan = WaydidiPlan.nextGroup(plan); // this group has nothing ready: the next one
+    await setReplyRun(Object.assign({ active: false, plan: plan, nextAt: null, message: plan ? "Done: no drafted comments are waiting in the chosen groups." : "Done: no drafted comments are waiting." }, lastQuota));
+  } finally {
+    opening = false;
   }
-  setReplyRun({ active: false, plan: plan, message: plan ? "Done: no drafted comments are waiting in the chosen groups." : "Done: no drafted comments are waiting." });
 }
 
 /** Start: the plan from the popup's group order; the same groups and number carry on where the last run stopped. */
 async function replyStart() {
+  chrome.alarms.clear(ALARM);
   var s = await chrome.storage.local.get({ replyRun: {}, replyGroups: {} });
   var plan = WaydidiPlan.makePlan(s.replyGroups, (s.replyRun || {}).plan);
-  await setReplyRun({ active: true, plan: plan, message: "Starting…" });
+  await setReplyRun({ active: true, plan: plan, nextAt: null, message: "Starting…" });
   await openNext();
 }
 
 /** The groups with comments waiting, for the popup's list. */
 async function replyGroups() {
   var r = await replyCall({ action: "groups" });
-  return r.status === 200 && Array.isArray(r.data.groups) ? { ok: true, groups: r.data.groups } : { ok: false, message: replyProblem(r.status) };
+  if (r.status === 200 && Array.isArray(r.data.groups)) {
+    var q = quotaPatch(r.data);
+    if (Object.keys(q).length) await setReplyRun(q);
+    return Object.assign({ ok: true, groups: r.data.groups }, q);
+  }
+  return { ok: false, message: replyProblem(r.status) };
 }
 
 async function replyDone(tabId, action) {
@@ -131,14 +167,29 @@ async function replyDone(tabId, action) {
   if (!entry) return;
   await setReplyTab(tabId, null); // before closing, so onRemoved does not hand the lead back
   var r = await replyCall({ action: action, id: entry.id });
-  // 409: someone already marked it in Telegram, which is fine.
-  if (r.status !== 200 && r.status !== 409) await setReplyRun({ active: false, message: replyProblem(r.status) });
+  var ok = r.status === 200 || r.status === 409;
   var run = (await chrome.storage.local.get({ replyRun: {} })).replyRun || {};
-  if (action === "posted" && r.status === 200) await setReplyRun({ posted: (run.day === today() ? run.posted || 0 : 0) + 1, day: today() });
-  // The comment is on Facebook (409: someone also marked it in Telegram): it counts towards this group's number.
-  if (action === "posted" && (r.status === 200 || r.status === 409) && run.plan && run.plan.groups && run.plan.groups.length) await setReplyRun({ plan: WaydidiPlan.afterPosted(run.plan) });
+  var patch = { nextAt: null };
+  // 409: someone already marked it in Telegram, which is fine.
+  if (!ok) {
+    patch.active = false;
+    patch.message = replyProblem(r.status);
+  } else if (action === "posted") {
+    if (r.status === 200) {
+      patch.posted = (run.day === today() ? run.posted || 0 : 0) + 1;
+      patch.day = today();
+      if (typeof run.postedToday === "number") patch.postedToday = run.postedToday + 1;
+    }
+    // The comment is on Facebook (409: someone also marked it in Telegram): it counts towards this group's number.
+    if (run.plan && run.plan.groups && run.plan.groups.length) patch.plan = WaydidiPlan.afterPosted(run.plan);
+  }
+  var nextRun = Object.assign({}, run, patch, { at: Date.now() });
+  await chrome.storage.local.set({ replyRun: nextRun });
   chrome.tabs.remove(tabId).catch(function () {});
-  if (run.active) chrome.alarms.create(ALARM, { when: Date.now() + 30000 });
+  if (nextRun.active && ok) {
+    await new Promise(function (resolve) { setTimeout(resolve, SETTLE_MS); });
+    await openNext();
+  }
 }
 
 async function replyStop(tabId) {
@@ -146,7 +197,7 @@ async function replyStop(tabId) {
   var entry = tabId !== undefined ? (await replyTabs())[tabId] : null;
   // Stop after ส่ง Comment was tapped: not sent, so the team is told to post it by hand. Before: back in the queue.
   if (entry) { await setReplyTab(tabId, null); await replyCall({ action: entry.sending ? "auto_failed" : "release", id: entry.id }); }
-  await setReplyRun({ active: false, message: "Stopped." });
+  await setReplyRun({ active: false, nextAt: null, message: "Stopped." });
 }
 
 /** reply.js asks for the draft for its tab. A tab opened from the Telegram button asks for its lead by id. */
@@ -156,10 +207,18 @@ async function replyDraft(tabId, id) {
   if (!id) return null;
   var r = await replyCall({ action: "next", id: id });
   if (r.status !== 200) return { message: replyProblem(r.status) };
+  var q = quotaPatch(r.data);
+  if (Object.keys(q).length) await setReplyRun(q);
   if (r.data.lead) {
-    var entry = { id: r.data.lead.id, comment: r.data.lead.comment, auto: true };
-    await setReplyTab(tabId, entry);
-    return { lead: entry };
+    var s = await chrome.storage.local.get({ replyMode: "telegram" });
+    var tabEntry = {
+      id: r.data.lead.id,
+      comment: r.data.lead.comment,
+      groupName: r.data.lead.groupName || "",
+      auto: getReplyMode(s.replyMode) === "telegram",
+    };
+    await setReplyTab(tabId, tabEntry);
+    return { lead: tabEntry };
   }
   return { message: r.data.wait === "gap" ? "Wait a few minutes between comments, then open it again." : r.data.wait === "limit" ? "Today's comment limit is reached." : "This lead was already handled, or is open in another tab." };
 }
@@ -204,7 +263,7 @@ chrome.tabs.onRemoved.addListener(async function (tabId) {
   await setReplyTab(tabId, null);
   await replyCall({ action: entry.sending ? "auto_failed" : "release", id: entry.id });
   chrome.alarms.clear(ALARM);
-  await setReplyRun({ active: false, message: "Paused: a reply tab was closed. The lead went back to the queue." });
+  await setReplyRun({ active: false, nextAt: null, message: "Paused: a reply tab was closed. The lead went back to the queue." });
 });
 
 chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {

@@ -80,6 +80,7 @@
   }
 
   function schedule() {
+    if (runAbort) return;
     clearTimeout(timer);
     timer = setTimeout(scan, SETTLE_MS);
   }
@@ -102,6 +103,7 @@
     runs.count++;
     chrome.storage.local.set({ runs: runs });
     var read = false;
+    clearTimeout(timer);
     runAbort = new AbortController();
     var lastPosts = sentPosts, lastLeads = sentLeads; // only posts sent after Collect was pressed count
     setRun({ state: "running", posts: 0, leads: 0, target: target });

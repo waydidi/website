@@ -59,12 +59,16 @@
     return "";
   }
 
+  // Already-checked links that had no post address are remembered so long feeds never burn all 60 slots at the top.
+  var tried = typeof WeakSet === "function" ? new WeakSet() : null;
+
   function reveal() {
     var links = document.querySelectorAll('[aria-posinset] a[href], [role="feed"] > div a[href], [role="article"] a[href]');
     var done = 0;
     for (var i = 0; i < links.length && done < 60; i++) {
       var a = links[i], href = a.getAttribute("href") || "";
-      if (a.hasAttribute("data-waydidi-href") || !/^(?:\?|#|\/\?)/.test(href)) continue;
+      if (a.hasAttribute("data-waydidi-href") || (tried && tried.has(a)) || !/^(?:\?|#|\/\?)/.test(href)) continue;
+      if (tried) tried.add(a);
       done++;
       var url = addressFor(a);
       if (url) a.setAttribute("data-waydidi-href", url.indexOf("http") === 0 ? url : "https://www.facebook.com" + url);

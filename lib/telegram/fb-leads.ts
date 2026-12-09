@@ -92,11 +92,21 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   await ensureLeadTables();
   const at = now.toISOString(), since = new Date(now.getTime() - CROSS_POST_DAYS * 86_400_000).toISOString();
   type Checked = { p: IncomingPost; id: string; hash: string; reason: string | null; routed: Routed | null };
+  const withId = await Promise.all(posts.map(async (p) => ({ p, id: await leadId(p.groupKey, p.postKey) })));
+  const existingById = new Map<string, string>();
+  const uniqueIds = [...new Set(withId.map((x) => x.id))];
+  for (let i = 0; i < uniqueIds.length; i += 80) {
+    const chunk = uniqueIds.slice(i, i + 80);
+    const { results } = await db().prepare(`SELECT id, status FROM fb_leads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<{ id: string; status: string }>();
+    for (const row of results) existingById.set(row.id, row.status);
+  }
   const fresh: Checked[] = [];
-  for (const p of posts) {
-    const id = await leadId(p.groupKey, p.postKey);
-    const existing = await db().prepare("SELECT status FROM fb_leads WHERE id=?").bind(id).first<{ status: string }>();
-    if (existing && existing.status !== "failed") continue; // already here: no AI, counted as a duplicate
+  const seenInBatch = new Set<string>();
+  for (const { p, id } of withId) {
+    if (seenInBatch.has(id)) continue;
+    seenInBatch.add(id);
+    const existingStatus = existingById.get(id);
+    if (existingStatus && existingStatus !== "failed") continue; // already here: no AI, counted as a duplicate
     const screen = screenPost(p.text), hash = await textHash(p.text);
     let reason: string | null = p.skip ?? (screen.queue ? null : screen.reason);
     if (!reason && await db().prepare("SELECT 1 AS x FROM fb_leads WHERE text_hash=? AND group_key<>? AND created_at>=? LIMIT 1").bind(hash, p.groupKey, since).first()) reason = "cross_posted";
@@ -227,7 +237,7 @@ export async function processLeads(deps: Deps & { batch?: number } = {}) {
   if (!postHelperOn() && !deps.draft) return { drafted, sent };
   if (!deps.draft) { const usage = await assistantUsage(); if (usage.usd + 0.05 >= usage.capUsd) return { drafted, sent }; }
   const limit = dailyLimit(vars().FB_LEADS_DAILY_LIMIT), dayStart = thaiDayStart(now);
-  const { results: queued } = await db().prepare(`SELECT ${COLS} FROM fb_leads WHERE status='queued' ORDER BY priority DESC, created_at, rowid LIMIT ?`).bind(deps.batch ?? 2).all<Lead>();
+  const { results: queued } = await db().prepare(`SELECT ${COLS} FROM fb_leads WHERE status='queued' ORDER BY priority DESC, created_at, rowid LIMIT ?`).bind(deps.batch ?? 3).all<Lead>();
   for (const lead of queued) {
     // The claim and the daily limit are one statement, so two runs at once cannot pass the limit or draft a post twice.
     const claim = await db().prepare("UPDATE fb_leads SET status='drafting',attempts=attempts+1,drafted_at=?,updated_at=? WHERE id=? AND status='queued' AND (SELECT COUNT(*) FROM fb_leads WHERE drafted_at>=?)<?")
@@ -322,7 +332,8 @@ export async function handleLeadApprove(id: string, who: { name: string; telegra
 }
 
 export type ReplyLead = { id: string; url: string; comment: string; groupName: string };
-export type ReplyAnswer = { lead: ReplyLead } | { groups: ReplyGroup[] } | { wait: "limit" | "empty" } | { wait: "gap"; retryAt: string } | { done: "posted" | "skipped" | "released" | "failed" | "ready" | "notified" } | { status: string; approved: boolean } | { error: "already_marked" | "not_found" | "off" };
+export type ReplyQuota = { postedToday: number; dailyCap: number };
+export type ReplyAnswer = ({ lead: ReplyLead } & ReplyQuota) | ({ groups: ReplyGroup[] } & ReplyQuota) | ({ wait: "limit" | "empty" } & ReplyQuota) | ({ wait: "gap"; retryAt: string } & ReplyQuota) | { done: "posted" | "skipped" | "released" | "failed" | "ready" | "notified" } | { status: string; approved: boolean } | { error: "already_marked" | "not_found" | "off" };
 const EXTENSION = { name: "Chrome extension", telegramUserId: "extension" };
 
 /**
@@ -411,11 +422,15 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
   const dayStart = thaiDayStart(now), gapStart = new Date(now.getTime() - gapMs).toISOString();
   const lapsed = new Date(now.getTime() - REPLY_CLAIM_MIN * 60_000).toISOString();
   const open = "status='sent' AND reliable=1 AND COALESCE(comment,'')<>'' AND (reply_claimed_at IS NULL OR reply_claimed_at<?)";
+  const postedStats = () => db().prepare("SELECT COUNT(*) AS n, MAX(marked_at) AS last FROM fb_leads WHERE status='posted' AND marked_at>=?").bind(dayStart).first<{ n: number; last: string | null }>();
   if (req.action === "groups") {
     // The groups with comments ready to post and not open in a tab, for the popup's group order. Each address is named
     // by its newest lead; addresses with the same name are one group (mergeReplyGroups).
-    const { results } = await db().prepare(`SELECT group_key AS key, (SELECT n.group_name FROM fb_leads n WHERE n.group_key=fb_leads.group_key ORDER BY n.created_at DESC LIMIT 1) AS name, COUNT(*) AS waiting FROM fb_leads WHERE ${open} GROUP BY group_key LIMIT 100`).bind(lapsed).all<{ key: string; name: string | null; waiting: number }>();
-    return { groups: mergeReplyGroups(results).slice(0, 50) };
+    const [{ results }, posted] = await Promise.all([
+      db().prepare(`SELECT group_key AS key, (SELECT n.group_name FROM fb_leads n WHERE n.group_key=fb_leads.group_key ORDER BY n.created_at DESC LIMIT 1) AS name, COUNT(*) AS waiting FROM fb_leads WHERE ${open} GROUP BY group_key LIMIT 100`).bind(lapsed).all<{ key: string; name: string | null; waiting: number }>(),
+      postedStats(),
+    ]);
+    return { groups: mergeReplyGroups(results).slice(0, 50), postedToday: Number(posted?.n ?? 0), dailyCap: cap };
   }
   const groups = req.action === "next" && !req.id ? req.groups ?? [] : [];
   const pick = req.id ? `SELECT id FROM fb_leads WHERE id=? AND ${open}` : `SELECT id FROM fb_leads WHERE ${open}${groups.length ? ` AND group_key IN (${groups.map(() => "?").join(",")})` : ""} ORDER BY priority DESC, created_at DESC LIMIT 1`;
@@ -426,12 +441,13 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
       AND NOT EXISTS (SELECT 1 FROM fb_leads WHERE status='posted' AND marked_at>?)
       RETURNING id,post_url,comment,group_name`)
     .bind(at, at, ...(req.id ? [req.id, lapsed] : [lapsed, ...groups]), lapsed, dayStart, cap, gapStart).first<{ id: string; post_url: string; comment: string; group_name: string }>();
-  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name } };
+  const posted = await postedStats();
+  const postedToday = Number(posted?.n ?? 0);
+  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name }, postedToday, dailyCap: cap };
   // Nothing claimed: say why, so the extension waits or stops.
-  const posted = await db().prepare("SELECT COUNT(*) AS n, MAX(marked_at) AS last FROM fb_leads WHERE status='posted' AND marked_at>=?").bind(dayStart).first<{ n: number; last: string | null }>();
-  if ((posted?.n ?? 0) >= cap) return { wait: "limit" };
-  if (posted?.last && posted.last > gapStart) return { wait: "gap", retryAt: new Date(new Date(posted.last).getTime() + gapMs).toISOString() };
-  return { wait: "empty" };
+  if (postedToday >= cap) return { wait: "limit", postedToday, dailyCap: cap };
+  if (posted?.last && posted.last > gapStart) return { wait: "gap", retryAt: new Date(new Date(posted.last).getTime() + gapMs).toISOString(), postedToday, dailyCap: cap };
+  return { wait: "empty", postedToday, dailyCap: cap };
 }
 
 /** Cron (hourly): post text and comments are cleared after 90 days; the link, group and status stay for the counts. */

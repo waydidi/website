@@ -59,7 +59,7 @@ post are read too. It only taps that button inside the message, never a link, so
 - if a post cannot be sent (wrong token, website off, no connection).
 
 At this pace a run often takes 20 to 40 minutes: if 1 post in 6 is a lead, 50 leads means looking at about 300 posts.
-The AI drafts at most `FB_LEADS_DAILY_LIMIT` posts a day (default 50); extra leads wait for the next day, strongest
+The AI drafts at most `FB_LEADS_DAILY_LIMIT` posts a day (default 80, up to 3 per minute); extra leads wait for the next day, strongest
 first. At most **4 runs a day**; a run that could not read a single post does not count. Press **Stop** in the popup to
 end a run early. Scrolling and tapping by script is the part Facebook is most likely to notice, so keep these limits.
 
@@ -163,7 +163,7 @@ Click the extension icon → **Start replying**:
 The Telegram link message also has an **Open in Chrome** button: open it in the browser that has this extension and the
 same bar appears for that one lead.
 
-The website holds the limits for every browser together: at most `FB_LEADS_REPLY_DAILY_CAP` comments a day (default 30;
+The website holds the limits for every browser together: at most `FB_LEADS_REPLY_DAILY_CAP` comments a day (default 60, returned with `postedToday` and `dailyCap`;
 Posted taps in Telegram count too) and `FB_LEADS_REPLY_GAP_MIN` minutes between two comments (default 3, plus a random
 extra 20 to 90 seconds in the extension). Many similar comments in a short time is what Facebook flags as spam,
 whoever presses Post, so keep these limits low and stop if Facebook warns the account.
@@ -172,9 +172,10 @@ If the comment box is not found (comments turned off, or Facebook changed the pa
 
 ## Like first, page tag and QR picture
 
-**Like the post first** (always, since 1.8.0): when a reply tab opens, the post's own Like button is pressed the
-way a mouse does (never a comment's Like), and the comment is put in 5 to 12 seconds later, at random. A post that is
-already liked is not pressed again.
+**Like the post first** (always, since 1.8.0): when a reply tab opens, duplicate comments are checked immediately before
+liking or typing; otherwise the post's own Like button is pressed the way a mouse does (never a comment's Like). When
+newly liked, a live 5 to 12 second countdown runs before typing; if the post was already liked, it settles briefly
+(~0.8s) and continues right away (1.9.0).
 
 After the draft is in the comment box, and before anything else happens:
 
@@ -187,7 +188,7 @@ After the draft is in the comment box, and before anything else happens:
   **QR picture for sales comments**, for example `Waydidi Resource\Waydidi_QR.jpg`. Pick it once; it is kept only in
   this browser. If none is saved yet, the bar on the first sales comment has a **Choose QR picture** button that saves
   it and adds it at once. The picture is given to the comment's own photo button (or pasted into the box), and the extension waits
-  up to 10 seconds for Facebook's preview.
+  up to 15 seconds for Facebook's preview (event-driven via MutationObserver in 1.9.0).
 
 If a sales comment has no QR picture (none set in Settings, or Facebook showed no preview), Chrome **never sends it**,
 even with Send from Telegram: the bar asks you to add the picture and press Post yourself. Neither step presses Post.
@@ -200,7 +201,7 @@ and the file inputs near it. No post text, comment text or names.
 
 Off until the owner sets `FB_LEADS_AUTO_POST_ENABLED=true` (the reply queue must be on too).
 
-1. Always on in the extension since 1.8.0 (there is no box to tick): press **Start replying**. Keep this browser open
+1. Supported via `replyMode` (`telegram` default, or `direct` for immediate manual posting without Telegram polling or the 15s wait; 1.9.0). Reply tabs also support keyboard shortcuts `Alt+P` (Posted), `Alt+S` (Skip), and `Alt+C` (Copy draft), skip the old 30s delay after closing a tab, and track server-side `postedToday` / `dailyCap` and `nextAt`. Press **Start replying** and keep this browser open
    and signed in to the Facebook account that comments. While `FB_LEADS_AUTO_POST_ENABLED` is off on the website, the bar
    asks you to press Post yourself instead.
 2. The next lead opens and the draft is put in the comment box, as in the reply queue.

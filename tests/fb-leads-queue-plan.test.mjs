@@ -77,3 +77,125 @@ test('a group with two addresses is one row; two saved rows of it become one, at
   assert.deepEqual(plain(P.current(plan).keys), ['khaolakcommunity', '984508081894004'], 'the queue asks with every address');
   assert.deepEqual(plain(P.makePlan({ groups: [{ key: 'old', on: true }] }).groups[0].keys), ['old'], 'a list saved by 1.8.0 (no addresses) still works');
 });
+
+test('background.js: concurrency guard, atomic replyDone without 30s delay, replyMode, nextAt, and server quota', async () => {
+  const bgSource = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/background.js', import.meta.url)), 'utf8');
+  const localStore = { token: 't'.repeat(32), replyMode: 'direct', replyGroups: {} };
+  const sessionStore = {};
+  const createdTabs = [];
+  const removedTabs = [];
+  const alarmsCreated = [];
+  let alarmsCleared = 0;
+  let nextTabId = 100;
+  const fetchBodies = [];
+  let fetchHandler = async () => ({ status: 200, ok: true, json: async () => ({}) });
+  let onMessageFn = null;
+
+  const bgSandbox = {
+    console,
+    Date,
+    Math,
+    Object,
+    Array,
+    Promise,
+    JSON,
+    String,
+    Number,
+    Boolean,
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout: () => {},
+    importScripts: () => { vm.runInContext(source, bgSandbox); },
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      fetchBodies.push(body);
+      return fetchHandler(body);
+    },
+    chrome: {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      alarms: {
+        create: (name, info) => alarmsCreated.push({ name, info }),
+        clear: () => { alarmsCleared++; },
+        onAlarm: { addListener: () => {} },
+      },
+      tabs: {
+        create: async ({ url }) => { const t = { id: ++nextTabId, url }; createdTabs.push(t); return t; },
+        remove: async (id) => { removedTabs.push(id); },
+        onRemoved: { addListener: () => {} },
+      },
+      storage: {
+        local: {
+          get: async (defs) => {
+            const out = {};
+            for (const k of Object.keys(defs)) out[k] = k in localStore ? JSON.parse(JSON.stringify(localStore[k])) : defs[k];
+            return out;
+          },
+          set: async (patch) => { Object.assign(localStore, JSON.parse(JSON.stringify(patch))); },
+        },
+        session: {
+          get: async (defs) => {
+            const out = {};
+            for (const k of Object.keys(defs)) out[k] = k in sessionStore ? JSON.parse(JSON.stringify(sessionStore[k])) : defs[k];
+            return out;
+          },
+          set: async (patch) => { Object.assign(sessionStore, JSON.parse(JSON.stringify(patch))); },
+        },
+      },
+      runtime: {
+        id: 'ext-test',
+        onMessage: { addListener: (fn) => { onMessageFn = fn; } },
+      },
+    },
+  };
+  bgSandbox.self = bgSandbox;
+  vm.createContext(bgSandbox);
+  vm.runInContext(bgSource, bgSandbox);
+
+  const sendMsg = (msg, tabId) => new Promise((resolve) => {
+    onMessageFn(msg, { id: 'ext-test', tab: tabId ? { id: tabId } : undefined }, resolve);
+  });
+
+  // 1. reply-groups passes postedToday & dailyCap through and stores on replyRun.
+  fetchHandler = async (b) => {
+    if (b.action === 'groups') return { status: 200, ok: true, json: async () => ({ groups: [{ key: 'phuket', name: 'Phuket Travel', waiting: 4, keys: ['phuket'] }], postedToday: 12, dailyCap: 60 }) };
+    return { status: 200, ok: true, json: async () => ({}) };
+  };
+  const gRes = await sendMsg({ type: 'reply-groups' });
+  assert.equal(gRes.ok, true);
+  assert.equal(gRes.postedToday, 12);
+  assert.equal(gRes.dailyCap, 60);
+  assert.equal(localStore.replyRun.postedToday, 12);
+  assert.equal(localStore.replyRun.dailyCap, 60);
+
+  // 2. Concurrent replyStart / openNext only opens ONE tab; direct mode sets auto: false and keeps groupName.
+  let releaseFirstFetch;
+  const firstFetchGate = new Promise((r) => { releaseFirstFetch = r; });
+  fetchHandler = async (b) => {
+    if (b.action === 'next') {
+      await firstFetchGate;
+      return { status: 200, ok: true, json: async () => ({ lead: { id: 'aaaaaaaaaaaaaaaa', url: 'https://www.facebook.com/groups/phuket/posts/1/#waydidi-reply=aaaaaaaaaaaaaaaa', comment: 'Hi!', groupName: 'Phuket Travel' }, postedToday: 12, dailyCap: 60 }) };
+    }
+    return { status: 200, ok: true, json: async () => ({}) };
+  };
+  const p1 = sendMsg({ type: 'reply-start' });
+  const p2 = sendMsg({ type: 'reply-start' });
+  releaseFirstFetch();
+  await Promise.all([p1, p2]);
+  assert.equal(createdTabs.length, 1, 'opening guard prevents duplicate tabs');
+  assert.ok(alarmsCleared >= 2);
+  assert.deepEqual(sessionStore.replyTabs[101], { id: 'aaaaaaaaaaaaaaaa', comment: 'Hi!', groupName: 'Phuket Travel', auto: false });
+  assert.equal(localStore.replyRun.nextAt, null);
+
+  // 3. replyDone("skipped") immediately calls openNext() directly (no 30s alarm) and schedules exact gap alarm + nextAt when server replies wait:"gap".
+  const retryAt = new Date(Date.now() + 180_000).toISOString();
+  fetchHandler = async (b) => {
+    if (b.action === 'skipped') return { status: 200, ok: true, json: async () => ({ done: 'skipped' }) };
+    if (b.action === 'next') return { status: 200, ok: true, json: async () => ({ wait: 'gap', retryAt, postedToday: 13, dailyCap: 60 }) };
+    return { status: 200, ok: true, json: async () => ({}) };
+  };
+  await sendMsg({ type: 'reply-done', action: 'skipped' }, 101);
+  assert.deepEqual(removedTabs, [101]);
+  assert.equal(alarmsCreated.length, 1, 'only the server gap alarm was scheduled (no blind 30s alarm)');
+  assert.equal(typeof localStore.replyRun.nextAt, 'number');
+  assert.equal(localStore.replyRun.postedToday, 13);
+  assert.equal(localStore.replyRun.dailyCap, 60);
+});

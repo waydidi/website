@@ -14,11 +14,13 @@
   var hashId = hash ? hash[1] : "";
   var FIND_MS = 20000, WATCH_MS = 1500, POSTED_MS = 30000, POLL_MS = 4000, SEND_DELAY_MS = 15000; // 15 s after ส่ง Comment (owner choice)
   var LIKE_GAP_S = [5, 12]; // seconds between the Like and the comment, at random (owner choice)
+  var LIKE_SETTLE_MS = 800; // short settle when post was already liked or Like button was unavailable
 
   function ask(message) {
     return chrome.runtime.sendMessage(message).catch(function () { return null; });
   }
 
+  var currentGroupName = "";
   function bar(text, buttons) {
     var host = document.getElementById("waydidi-reply-bar");
     if (!host) {
@@ -28,8 +30,11 @@
       document.documentElement.appendChild(host);
     }
     var root = host.shadowRoot;
-    root.innerHTML = "<style>div{position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:360px;background:#fff;color:#1c2b24;border:2px solid #1f7a4d;border-radius:12px;padding:12px 14px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.18)}b{color:#1f7a4d}p{margin:0 0 10px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;margin:0 6px 0 0;cursor:pointer;background:#e4ece7;color:#1c2b24}button.main{background:#1f7a4d;color:#fff}</style><div><p><b>Waydidi</b> · <span></span></p><nav></nav></div>";
-    root.querySelector("span").textContent = text;
+    root.innerHTML = "<style>div{position:fixed;right:16px;bottom:16px;z-index:2147483647;max-width:360px;background:#fff;color:#1c2b24;border:2px solid #1f7a4d;border-radius:12px;padding:12px 14px;font:14px/1.45 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.18)}b{color:#1f7a4d}.grp{color:#52665c;font-size:12px;display:block;margin-bottom:4px}p{margin:0 0 10px}button{font:inherit;border:0;border-radius:8px;padding:7px 12px;margin:0 6px 0 0;cursor:pointer;background:#e4ece7;color:#1c2b24}button.main{background:#1f7a4d;color:#fff}</style><div><span class=\"grp\"></span><p><b>Waydidi</b> · <span class=\"msg\"></span></p><nav></nav></div>";
+    var grpEl = root.querySelector(".grp");
+    if (currentGroupName) grpEl.textContent = currentGroupName;
+    else grpEl.remove();
+    root.querySelector(".msg").textContent = text;
     var nav = root.querySelector("nav");
     buttons.forEach(function (b) {
       var el = document.createElement("button");
@@ -49,15 +54,25 @@
   window.addEventListener("beforeunload", function (e) { if (closing) e.stopImmediatePropagation(); }, true);
 
   var finished = false, gone = 0; // gone: checks in a row that showed Facebook's "not available" page
+  var cleanups = [];
+  function onCleanup(fn) { cleanups.push(fn); }
+  function cleanupAll() {
+    while (cleanups.length) {
+      try { cleanups.pop()(); } catch { /* ignore */ }
+    }
+  }
   function done(action) {
     if (finished) return;
     finished = true;
     closing = true;
+    cleanupAll();
     bar(action === "posted" ? "Marked as posted. Closing this tab…" : action === "auto_failed" ? "Could not post it. The team is told in Telegram. Closing this tab…" : gone >= 2 ? "This post is not available any more. Skipped. Closing this tab…" : "Skipped. Closing this tab…", []);
     ask({ type: "reply-done", action: action });
   }
   function stop() {
+    if (finished) return;
     finished = true;
+    cleanupAll();
     closeBar();
     ask({ type: "reply-stop" });
   }
@@ -74,6 +89,7 @@
       return;
     }
     var lead = res.lead, names = (await chrome.storage.local.get({ names: ["Waydidi Travel"] })).names || [];
+    currentGroupName = lead.groupName || "";
     // What happened in this tab (Like, tag, QR), for "Copy details" when something did not work on the real page.
     var results = {};
     function copyDetails() {
@@ -88,12 +104,32 @@
       { text: "Stop queue", run: stop },
       { text: "Copy details", run: copyDetails },
     ];
-    var box = null, baseline = 0, waited = 0, sendBy = 0, lastText = "", likeBase = 0;
+    var box = null, baseline = 0, sendBy = 0, lastText = "", likeBase = 0, sending = false;
 
-    // Send from Telegram (the popup's "Send from Telegram" box): once the comment is in the box, the team gets a message
-    // under the lead with ส่ง Comment, and this tab asks every few seconds whether someone tapped it. After the tap it
-    // waits SEND_DELAY_MS, presses send, and reports Posted only once the comment shows on the page. Anything that goes
-    // wrong after the tap is reported as failed (the team is told to post it by hand); it is never retried by itself.
+    function waitCountdown(totalMs, onTick) {
+      if (finished) return Promise.resolve();
+      return new Promise(function (resolve) {
+        var endAt = Date.now() + totalMs, tick = null, end = null, settled = false;
+        function clear() {
+          if (tick) { clearInterval(tick); tick = null; }
+          if (end) { clearTimeout(end); end = null; }
+          if (!settled) { settled = true; resolve(); }
+        }
+        onCleanup(clear);
+        function render() {
+          if (finished || settled) return clear();
+          onTick(Math.max(0, Math.ceil((endAt - Date.now()) / 1000)));
+        }
+        render();
+        tick = setInterval(render, 1000);
+        end = setTimeout(clear, totalMs);
+      });
+    }
+
+    // Send from Telegram (replyMode === "telegram"): once the comment is in the box, the team gets a message under
+    // the lead with ส่ง Comment, and this tab asks every few seconds whether someone tapped it. After the tap it waits
+    // SEND_DELAY_MS, presses send, and reports Posted only once the comment shows on the page. Anything that goes wrong
+    // after the tap is reported as failed (the team is told to post it by hand); it is never retried by itself.
     // Until the tap, pressing Post on Facebook yourself works as usual.
     function sendFromTelegram(filled, note) {
       // A Waydidi comment, or one with these words, is already here (an earlier try did post): never twice.
@@ -111,15 +147,18 @@
             if (s.status !== "sent") { clearInterval(poll); return done(s.status === "posted" ? "posted" : "skipped"); }
             if (!s.approved) return;
             clearInterval(poll);
+            sending = true;
             ask({ type: "reply-sending" });
-            bar("ส่ง Comment was tapped. Sending in " + SEND_DELAY_MS / 1000 + " seconds…", [{ text: "Stop", run: stop }]);
-            setTimeout(function () {
+            waitCountdown(SEND_DELAY_MS, function (left) {
+              bar("ส่ง Comment was tapped. Sending in " + left + "s…", [{ text: "Stop", run: stop }]);
+            }).then(function () {
               if (finished) return;
               if (window.WaydidiLeads.submitComment(document, window.WaydidiLeads.findCommentBox(document) || box) === "none") return done("auto_failed");
               sendBy = Date.now() + POSTED_MS;
-            }, SEND_DELAY_MS);
+            });
           });
         }, POLL_MS);
+        onCleanup(function () { clearInterval(poll); });
       });
     }
     function manualBar(r, note) {
@@ -131,13 +170,17 @@
       box = window.WaydidiLeads.findCommentBox(document);
       if (!box) return false;
       baseline = window.WaydidiLeads.ourComments(document, names, box);
-      // Filled once only: box is set above, so the timer below never tries again while the editor is still writing.
+      // Duplicate check immediately: if Waydidi (or the same comment) is already on this post, skip Like/fill/tag/QR.
+      if (baseline > 0 || window.WaydidiLeads.commentsLike(document, lead.comment) > 0) {
+        done("posted");
+        return true;
+      }
+      // Filled once only: box is set above, so the watcher never tries again while the editor is still writing.
       likeFirst().then(function () {
         if (finished) return null;
         return window.WaydidiLeads.fillComment(document, box, lead.comment);
       }).then(async function (r) {
         if (finished || r === null) return;
-        if (finished) return;
         var extra = r === "filled" ? await tagAndPicture() : { ok: true, note: "" };
         if (finished) return;
         // No QR picture saved yet: pick it here, once (it is kept for the next comments), then carry on.
@@ -146,15 +189,26 @@
       });
       return true;
     }
-    // Always (owner choice): the post's own Like button is pressed, then a random 5 to 12 seconds pass before the comment
-    // is put in, like a person reading. An already-liked post is not pressed again.
+    // Always (owner choice): the post's own Like button is pressed; when newly liked, a random 5 to 12 seconds pass
+    // before the comment is put in, like a person reading. When already liked (or unavailable), a short settle is enough.
     async function likeFirst() {
       var result = await window.WaydidiLeads.likePost(document, box);
       results.like = result;
       if (finished) return;
-      var seconds = LIKE_GAP_S[0] + Math.floor(Math.random() * (LIKE_GAP_S[1] - LIKE_GAP_S[0] + 1));
-      bar((result === "liked" ? "Liked the post." : result === "already" ? "The post was already liked." : "The Like button could not be pressed.") + " Writing the comment in " + seconds + " seconds…", common);
-      await new Promise(function (ok) { setTimeout(ok, seconds * 1000); });
+      if (result === "liked") {
+        var seconds = LIKE_GAP_S[0] + Math.floor(Math.random() * (LIKE_GAP_S[1] - LIKE_GAP_S[0] + 1));
+        await waitCountdown(seconds * 1000, function (left) {
+          bar("Liked the post. Writing the comment in " + left + "s…", common);
+        });
+        return;
+      }
+      bar((result === "already" ? "The post was already liked." : "The Like button could not be pressed.") + " Writing the comment…", common);
+      await new Promise(function (resolve) {
+        var settled = false;
+        var doneSettle = function () { if (!settled) { settled = true; resolve(); } };
+        var t = setTimeout(doneSettle, LIKE_SETTLE_MS);
+        onCleanup(function () { clearTimeout(t); doneSettle(); });
+      });
     }
     function carryOn(r, extra) {
       // A sales comment without its QR picture is never sent by Chrome: the person adds it and presses Post. With Send
@@ -227,18 +281,22 @@
       });
     }
 
-    bar("Looking for the comment box…", [{ text: "Copy draft", run: copy }].concat(common));
-    var timer = setInterval(function () {
-      if (finished) return clearInterval(timer);
+    var startedAt = Date.now(), noBoxShown = false;
+    function checkDom(fromInterval) {
+      if (finished) return;
       if (!box) {
         if (fill()) return;
-        // "This content isn't available at the moment" (deleted, or only some people can see it): nothing to comment
-        // on, so the lead is skipped, the tab closes and the queue goes on to the next post (owner choice). Seen on two
-        // checks in a row, so a page still loading is not taken for it.
-        gone = window.WaydidiLeads.unavailablePage(document) ? gone + 1 : 0;
-        if (gone >= 2) return done("skipped");
-        waited += WATCH_MS;
-        if (waited >= FIND_MS) bar("No comment box found on this page (comments may be off).", [{ text: "Copy draft", main: true, run: copy }].concat(common));
+        if (fromInterval) {
+          // "This content isn't available at the moment" (deleted, or only some people can see it): nothing to comment
+          // on, so the lead is skipped, the tab closes and the queue goes on to the next post (owner choice). Seen on two
+          // checks in a row, so a page still loading is not taken for it.
+          gone = window.WaydidiLeads.unavailablePage(document) ? gone + 1 : 0;
+          if (gone >= 2) return done("skipped");
+          if (!noBoxShown && Date.now() - startedAt >= FIND_MS) {
+            noBoxShown = true;
+            bar("No comment box found on this page (comments may be off).", [{ text: "Copy draft", main: true, run: copy }].concat(common));
+          }
+        }
         return;
       }
       // What is in the comment box now (the person may have edited the draft). Facebook may redraw the box, so it is
@@ -250,6 +308,36 @@
       if (window.WaydidiLeads.ourComments(document, names, box) > baseline) return done("posted");
       if (lastText && window.WaydidiLeads.commentsLike(document, lastText) > likeBase) return done("posted");
       if (sendBy && Date.now() > sendBy) done("auto_failed"); // sent, but the comment never appeared
-    }, WATCH_MS);
+    }
+
+    // Keyboard shortcuts on the reply tab: Alt+P (Posted), Alt+S (Skip), Alt+C (Copy draft).
+    function onKeydown(e) {
+      if (finished || sending || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      var k = (e.key || "").toLowerCase(), code = e.code || "";
+      if (k === "p" || code === "KeyP") { e.preventDefault(); done("posted"); }
+      else if (k === "s" || code === "KeyS") { e.preventDefault(); done("skipped"); }
+      else if ((k === "c" || code === "KeyC") && lead && lead.comment) { e.preventDefault(); copy(); }
+    }
+
+    bar("Looking for the comment box…", [{ text: "Copy draft", run: copy }].concat(common));
+    checkDom(false);
+    if (!finished) {
+      document.addEventListener("keydown", onKeydown);
+      onCleanup(function () { document.removeEventListener("keydown", onKeydown); });
+
+      var mutThrottle = null;
+      var scheduleDomCheck = function () {
+        if (finished || mutThrottle) return;
+        mutThrottle = setTimeout(function () { mutThrottle = null; checkDom(false); }, 150);
+      };
+      var target = document.body || document.documentElement;
+      if (typeof MutationObserver === "function" && target) {
+        var observer = new MutationObserver(scheduleDomCheck);
+        observer.observe(target, { childList: true, subtree: true });
+        onCleanup(function () { observer.disconnect(); if (mutThrottle) clearTimeout(mutThrottle); });
+      }
+      var timer = setInterval(function () { checkDom(true); }, WATCH_MS);
+      onCleanup(function () { clearInterval(timer); });
+    }
   });
 })();
