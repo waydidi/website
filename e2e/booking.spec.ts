@@ -69,3 +69,51 @@ test("manage booking page loads", async ({ page }) => {
   expect(res?.status()).toBeLessThan(400);
   await expect(page.locator("main")).toBeVisible();
 });
+
+test("expanded Itinerary shows Distance and Approx. Driving time below the A → B route timeline", async ({ page }) => {
+  await page.route("**/api/routes/compute", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        distanceMeters: 124000,
+        durationSeconds: 5700,
+        encodedPolyline: "oyprAcw|eR~ttCozX",
+      }),
+    }),
+  );
+
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await closeDevNotice(page);
+
+  await page.getByRole("textbox", { name: "Pickup location" }).fill("Suvarnabhumi Airport (BKK)");
+  await page.getByRole("textbox", { name: "Drop-off location" }).fill("Hilton Pattaya");
+  await page.getByRole("button", { name: /Departure/ }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Select your ride" })).toBeVisible();
+  await page.getByRole("button", { name: /Suvarnabhumi Airport/ }).first().click();
+
+  const timeline = page.getByTestId("itinerary-route-timeline");
+  const metrics = page.getByTestId("itinerary-route-metrics");
+  await expect(timeline).toBeVisible();
+  await expect(metrics).toBeVisible();
+
+  await expect(timeline).not.toContainText("124.0 km");
+  await expect(timeline).not.toContainText("~1 hr 35 min");
+  await expect(metrics).toContainText("Distance: 124.0 km");
+  await expect(metrics).toContainText("Approx. Driving time: ~1 hr 35 min");
+
+  const timelineBox = await timeline.boundingBox();
+  const metricsBox = await metrics.boundingBox();
+  expect(timelineBox).not.toBeNull();
+  expect(metricsBox).not.toBeNull();
+  expect(metricsBox!.y).toBeGreaterThanOrEqual(timelineBox!.y + timelineBox!.height - 1);
+
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - window.innerWidth,
+  );
+  expect(overflow).toBeLessThanOrEqual(0);
+});

@@ -33,6 +33,14 @@ function splitPlace(value: string) {
   return { name: head?.trim() || value, detail: rest.join(",").trim() };
 }
 
+function formatApproxDuration(minutes: number) {
+  const total = Math.max(1, Math.round(minutes));
+  const hours = Math.floor(total / 60);
+  const mins = total % 60;
+  if (hours <= 0) return `${mins} min`;
+  return mins > 0 ? `${hours} hr ${mins} min` : `${hours} hr`;
+}
+
 export type StepHeaderProps = {
   title: string;
   nextLabel?: string;
@@ -172,7 +180,7 @@ export function BookingStepHeader({
                 </div>
 
                 {/* Vertical A → B itinerary timeline */}
-                <div className="relative mt-4 pl-7">
+                <div data-testid="itinerary-route-timeline" className="relative mt-4 pl-7">
                   <span
                     className="absolute bottom-2.5 left-[7px] top-2.5 w-[2px] bg-[#E5E7EB]"
                     aria-hidden="true"
@@ -191,19 +199,6 @@ export function BookingStepHeader({
                       {formatClock(date, time)}
                     </span>
                   </div>
-
-                  {quote && minutes > 0 && (
-                    <div className="my-3 flex flex-wrap gap-2 text-[12px] font-semibold text-slate-600">
-                      <span className="rounded-full bg-brand-soft/70 px-2.5 py-0.5 text-brand-deep">
-                        ~{minutes >= 60 ? `${Math.floor(minutes / 60)} hr ${Math.round(minutes % 60)} min` : `${Math.round(minutes)} min`}
-                      </span>
-                      {km > 0 && (
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5">
-                          {km.toFixed(1)} km
-                        </span>
-                      )}
-                    </div>
-                  )}
 
                   {/* Drop-off dot */}
                   <div className="relative mt-4">
@@ -224,6 +219,27 @@ export function BookingStepHeader({
                     </div>
                   </div>
                 </div>
+
+                {/* Distance & approximate driving time below the A → B route */}
+                {quote && (km > 0 || minutes > 0) && (
+                  <div
+                    data-testid="itinerary-route-metrics"
+                    className="mt-3.5 space-y-1 border-t border-[#ECEAE4] pt-3 text-[13.5px] leading-snug text-slate-600"
+                  >
+                    {km > 0 && (
+                      <p>
+                        Distance:{" "}
+                        <span className="font-semibold text-ink">{km.toFixed(1)} km</span>
+                      </p>
+                    )}
+                    {minutes > 0 && (
+                      <p>
+                        Approx. Driving time:{" "}
+                        <span className="font-semibold text-ink">~{formatApproxDuration(minutes)}</span>
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 {/* Return leg summary when round trip */}
                 {returnTrip && returnDate && returnTime && (

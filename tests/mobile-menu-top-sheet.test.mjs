@@ -23,3 +23,15 @@ test("SiteHeader mobile menu pops down full-width from the top in 400ms with no 
   assert.match(cssSrc, /\.mobile-menu-top-sheet\[data-state="closed"\][\s\S]*400ms/);
   assert.match(cssSrc, /\.mobile-menu-top-sheet\s*\{\s*animation:\s*none !important;\s*\}/);
 });
+
+test("SiteHeader mobile menu uses collapsed-by-default accordions and single-row LocalePicker + gradient Sign in footer without Check your booking", () => {
+  const headerSrc = read("components/site-header.tsx");
+
+  assert.match(headerSrc, /const \[expandedSection, setExpandedSection\] = useState<string \| null>\(null\);/);
+  assert.match(headerSrc, /id:\s*"our-services"[\s\S]*\/airport-transfer[\s\S]*\/a-to-b-transfer[\s\S]*\/hourly-driver[\s\S]*\/trips/);
+  assert.match(headerSrc, /labelKey:\s*"nav\.mobileOurDestinations",\s*href:\s*"\/destinations"/);
+  assert.match(headerSrc, /id:\s*"for-business"[\s\S]*\/partners[\s\S]*\/agencies[\s\S]*\/drivers/);
+  assert.doesNotMatch(headerSrc, /\/booking\/manage|nav\.checkBooking/);
+  assert.match(headerSrc, /data-mobile-menu-footer-row="true" className="flex items-center gap-3"/);
+  assert.match(headerSrc, /data-mobile-menu-signin="gradient"[\s\S]*flex-1[\s\S]*linear-gradient/);
+});
