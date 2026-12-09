@@ -119,7 +119,7 @@ export function HowItWorks() {
             key={i}
             className="flex w-[78%] max-w-[330px] shrink-0 flex-col overflow-hidden rounded-[20px] bg-white shadow-[0_2px_14px_rgba(15,23,42,0.06)] ring-1 ring-[#ECEEF2] lg:w-auto lg:max-w-none"
           >
-            <div className="relative aspect-[16/13] w-full overflow-hidden rounded-[18px] bg-[#F6F5F2]">
+            <div className="relative aspect-[16/13] w-full overflow-hidden rounded-t-[18px] rounded-b-none bg-[#F6F5F2]">
               {visual}
             </div>
             <div className="flex flex-1 flex-col px-5 pb-6 pt-5">

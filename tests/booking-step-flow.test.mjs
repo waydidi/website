@@ -227,14 +227,26 @@ test("Step 1 hides Additional service and add-on lines when no vehicle is select
   assert.match(resultsSrc, /const extrasCount = seats \+ \(exchange \? 1 : 0\) \+ \(ferryAvailable \? ferry : 0\);/);
 });
 
-test("homepage hero uses full-viewport minus 35px bottom height and high-res WebP assets (>=2000px Transfer / >=2400px Hourly desktop, >=1200px mobile)", async () => {
+test("homepage hero uses mobile -45px / md+ -35px full-viewport height, high-res WebP assets, and /help + TripAdvisor + How it works polish tokens", async () => {
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+  const helpSrc = await readFile(`${root}/app/help/page.tsx`, "utf8");
+  const tripadvisorSrc = await readFile(`${root}/components/home/tripadvisor-reviews.tsx`, "utf8");
+  const howItWorksSrc = await readFile(`${root}/components/home/how-it-works.tsx`, "utf8");
+
   assert.match(flowSrc, /data-hero-fullpage=\{stage === "search" && !hero \? "true" : undefined\}/);
-  assert.match(flowSrc, /flex min-h-\[calc\(100svh-35px\)\] min-h-\[calc\(100dvh-35px\)\] flex-col overflow-hidden/);
-  assert.match(flowSrc, /flex flex-1 flex-col justify-center pb-\[21px\] pt-\[94px\] md:pb-\[29px\] md:pt-\[120px\] lg:pb-\[45px\]/);
-  assert.match(flowSrc, /: "pb-\[21px\] pt-\[94px\] md:pb-\[29px\] md:pt-\[120px\] lg:pb-\[45px\]"/);
+  assert.match(
+    flowSrc,
+    /flex min-h-\[calc\(100svh-45px\)\] min-h-\[calc\(100dvh-45px\)\] flex-col overflow-hidden bg-\[#0E0F12\] text-white md:min-h-\[calc\(100svh-35px\)\] md:min-h-\[calc\(100dvh-35px\)\]/,
+  );
+  assert.match(flowSrc, /flex flex-1 flex-col justify-center pb-\[30px\] pt-\[93px\] md:pb-\[29px\] md:pt-\[120px\] lg:pb-\[45px\]/);
+  assert.match(flowSrc, /: "pb-\[30px\] pt-\[93px\] md:pb-\[29px\] md:pt-\[120px\] lg:pb-\[45px\]"/);
   assert.match(flowSrc, /src="\/hero-home\.webp"[\s\S]*width=\{2000\}[\s\S]*height=\{1334\}[\s\S]*fetchPriority="high"/);
   assert.match(flowSrc, /src="\/hero-hourly\.webp"[\s\S]*width=\{2560\}[\s\S]*height=\{1429\}/);
+
+  assert.match(helpSrc, /<main className="font-home bg-canvas text-plum">/);
+  assert.match(helpSrc, /<h1 className="[^"]*font-semibold[^"]*tracking-\[-\.02em\]/);
+  assert.match(tripadvisorSrc, /-mt-\[calc\(10pt\+10px\)\] rounded-tl-\[calc\(10pt\+10px\)\] rounded-tr-\[calc\(10pt\+10px\)\]/);
+  assert.match(howItWorksSrc, /rounded-t-\[18px\] rounded-b-none/);
 
   const readWebpDimensions = async (relPath) => {
     const buf = await readFile(`${root}/${relPath}`);
