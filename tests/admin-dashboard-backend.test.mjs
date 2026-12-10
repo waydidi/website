@@ -79,6 +79,7 @@ const overviewMod = await vite.ssrLoadModule("/lib/admin-overview.ts");
 const confirmRoute = await vite.ssrLoadModule("/app/api/admin/bookings/[reference]/confirmation/route.ts");
 const refreshMod = await vite.ssrLoadModule("/lib/confirmation-refresh.ts");
 const navCountsRoute = await vite.ssrLoadModule("/app/api/admin/nav-counts/route.ts");
+const staffSecurity = await vite.ssrLoadModule("/lib/staff-security.ts");
 
 async function insertBooking({
   ref,
@@ -144,6 +145,7 @@ test("pure metrics: computeTodayDispatch classifies all dispatch stages and excl
       { pickupDate: today, status: "confirmed", driverId: "d7", driverStatus: "passenger_picked_up" },
       { pickupDate: today, status: "confirmed", driverId: "d8", driverStatus: "completed" },
       { pickupDate: today, status: "completed", driverId: null, driverStatus: null },
+      { pickupDate: today, status: "pending_payment", driverId: null, driverStatus: null },
       { pickupDate: "2026-12-11", status: "confirmed", driverId: null, driverStatus: null },
     ],
     today,
@@ -194,6 +196,7 @@ test("POST /api/admin/bookings/[reference]/confirmation enforces auth/origin, re
     d1.prepare("INSERT INTO booking_contacts(id, booking_reference, email, role, created_at) VALUES('c3','CF0001','ASSISTANT@example.com','copy',?)").bind(now),
     d1.prepare("INSERT INTO booking_contacts(id, booking_reference, email, role, created_at) VALUES('c4','CF0001','fail-copy@example.com','copy',?)").bind(now),
     d1.prepare("INSERT INTO booking_contacts(id, booking_reference, email, role, created_at) VALUES('c5','CF0001','partner@example.com','copy',?)").bind(now),
+    d1.prepare("INSERT INTO booking_contacts(id, booking_reference, email, role, created_at) VALUES('c6','CF0001','not-an-email','copy',?)").bind(now),
   ]);
 
   // Cross-origin blocked (403)
@@ -227,6 +230,7 @@ test("POST /api/admin/bookings/[reference]/confirmation enforces auth/origin, re
   });
   const res = await confirmRoute.POST(req, { params: Promise.resolve({ reference: "CF0001" }) });
   assert.equal(res.status, 200);
+  assert.equal(res.headers.get("cache-control"), "private, no-store");
   const body = await res.json();
   assert.equal(body.ok, true);
   assert.equal(body.sentTo, "Primary@Example.com");
@@ -434,4 +438,38 @@ test("GET /api/admin/nav-counts enforces auth, RBAC gating via allowedStaffRoute
       quotationsWaiting: 0,
     });
   }
+});
+
+test("allowedStaffRoute allows GET and denies POST/DELETE on /api/admin/nav-counts for non-owner roles", () => {
+  for (const role of ["operations", "support", "finance", "editor"]) {
+    assert.equal(staffSecurity.allowedStaffRoute(role, "/api/admin/nav-counts", "GET"), true, role + " GET allowed");
+    assert.equal(staffSecurity.allowedStaffRoute(role, "/api/admin/nav-counts", "POST"), false, role + " POST denied");
+    assert.equal(staffSecurity.allowedStaffRoute(role, "/api/admin/nav-counts", "DELETE"), false, role + " DELETE denied");
+  }
+  assert.equal(staffSecurity.allowedStaffRoute("owner", "/api/admin/nav-counts", "GET"), true);
+});
+
+test("POST /api/admin/bookings/[reference]/confirmation caps secondary copy recipients at 10", async () => {
+  await insertBooking({ ref: "CF0010", pickupDate: "2099-12-22", customerEmail: "lead10@example.com" });
+  const now = new Date().toISOString();
+  const inserts = [];
+  for (let i = 1; i <= 13; i++) {
+    inserts.push(
+      d1
+        .prepare("INSERT INTO booking_contacts(id, booking_reference, email, role, created_at) VALUES(?, 'CF0010', ?, 'copy', ?)")
+        .bind("cap-" + i, `copy${String(i).padStart(2, "0")}@example.com`, now),
+    );
+  }
+  await d1.batch(inserts);
+
+  sentEmails.length = 0;
+  const req = new Request("https://waydidi.com/api/admin/bookings/CF0010/confirmation", {
+    method: "POST",
+    headers: { origin: "https://waydidi.com" },
+  });
+  const res = await confirmRoute.POST(req, { params: Promise.resolve({ reference: "CF0010" }) });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.copyTo.length, 10, "secondary copies capped at 10");
+  assert.equal(sentEmails.length, 11, "1 primary + 10 secondary sends");
 });

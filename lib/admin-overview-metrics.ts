@@ -87,6 +87,7 @@ export function computeTodayDispatch(
 
   for (const ride of rides) {
     if (ride.pickupDate !== today) continue;
+    if (ride.status !== "confirmed" && ride.status !== "completed") continue;
     if (ride.status === "completed" || ride.driverStatus === "completed") {
       completed += 1;
     } else if (!ride.driverId) {

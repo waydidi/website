@@ -96,11 +96,14 @@ export async function POST(request: Request, context: { params: Promise<{ refere
     .catch(() => []);
   const seen = new Set<string>([booking.customerEmail.trim().toLowerCase()]);
   const copyTo: string[] = [];
+  let copyAttempts = 0;
   for (const row of contactRows) {
+    if (copyAttempts >= 10) break;
     const addr = row.email.trim();
     const lower = addr.toLowerCase();
-    if (!addr || seen.has(lower)) continue;
+    if (!addr || !addr.includes("@") || seen.has(lower)) continue;
     seen.add(lower);
+    copyAttempts += 1;
     try {
       const copyResult = await sendConfirmationEmail({
         ...baseEmail,
@@ -121,5 +124,8 @@ export async function POST(request: Request, context: { params: Promise<{ refere
     createdAt: now,
   }).catch(() => undefined);
 
-  return NextResponse.json({ ok: true, sentTo: booking.customerEmail, copyTo, sentAt: now });
+  return NextResponse.json(
+    { ok: true, sentTo: booking.customerEmail, copyTo, sentAt: now },
+    { headers: { "Cache-Control": "private, no-store" } },
+  );
 }
