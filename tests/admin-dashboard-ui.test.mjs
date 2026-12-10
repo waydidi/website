@@ -180,14 +180,20 @@ test("AdminShell polls /api/admin/nav-counts with chat fallback, adds Quick Crea
   assert.match(src, /Quick jumps/);
 });
 
-test("Admin overview page wires NeedsAttentionBar, TodayDispatchStrip, KPI stats, RevenueTrendChart, and UpcomingRides while preserving auth", async () => {
+test("Admin overview page wires NeedsAttentionBar, server todayDispatch, Net margin (30d) KPI, RevenueTrendChart, and UpcomingRides while preserving auth", async () => {
   const src = await readFile(`${root}/app/admin/page.tsx`, "utf8");
   assert.match(src, /requireWaydidiAdmin\("\/admin"\)/);
   assert.match(src, /<AdminKeyLogin configured=\{access\.configured\} \/>/);
   assert.match(src, /access\.user\.role !== "owner" && access\.user\.role !== "operations"/);
   assert.match(src, /<NeedsAttentionBar alerts=\{o\.alerts\} \/>/);
-  assert.match(src, /computeTodayDispatchFromRides\(o\.rides,\s*o\.today\)/);
-  assert.match(src, /<TodayDispatchStrip dispatch=\{todayDispatch\} \/>/);
+  assert.match(src, /<TodayDispatchStrip dispatch=\{o\.todayDispatch\} \/>/);
+  assert.doesNotMatch(src, /computeTodayDispatchFromRides/);
+  assert.match(src, /Net margin \(30d\)/);
+  assert.match(src, /o\.margin\.netMargin30/);
+  assert.match(src, /o\.margin\.driverCost30/);
+  assert.match(src, /o\.margin\.costedBookings/);
+  assert.match(src, /o\.margin\.revenueBookings/);
+  assert.match(src, /grid-cols-2[\s\S]*sm:grid-cols-3[\s\S]*lg:grid-cols-5/);
   assert.match(src, /<RevenueTrendChart trend=\{o\.trend\} \/>/);
   assert.match(src, /<UpcomingRides rides=\{o\.rides\} drivers=\{o\.drivers\} \/>/);
   assert.match(src, /tabular-nums/);

@@ -4,10 +4,7 @@ import Link from "next/link";
 import { AdminKeyLogin } from "@/components/admin-key-login";
 import { NeedsAttentionBar } from "@/components/admin-overview/needs-attention-bar";
 import { RevenueTrendChart } from "@/components/admin-overview/revenue-trend-chart";
-import {
-  TodayDispatchStrip,
-  computeTodayDispatchFromRides,
-} from "@/components/admin-overview/today-dispatch-strip";
+import { TodayDispatchStrip } from "@/components/admin-overview/today-dispatch-strip";
 import { UpcomingRides } from "@/components/admin-overview/upcoming-rides";
 import { requireWaydidiAdmin } from "@/lib/admin";
 import { adminOverview } from "@/lib/admin-overview";
@@ -18,13 +15,28 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
+const thb = (n: number) =>
+  n < 0 ? `-THB ${Math.abs(n).toLocaleString("en-US")}` : `THB ${n.toLocaleString("en-US")}`;
 
-function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
+function Stat({
+  label,
+  value,
+  sub,
+  className = "",
+  valueClassName = "text-slate-900",
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  className?: string;
+  valueClassName?: string;
+}) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+    <div className={`rounded-2xl border border-slate-200 bg-white p-4 ${className}`}>
       <p className="text-[13px] font-semibold text-slate-500">{label}</p>
-      <p className="mt-1 text-[24px] font-black tracking-[-.02em] text-slate-900 tabular-nums">
+      <p
+        className={`mt-1 whitespace-nowrap text-[20px] font-black tracking-[-.02em] tabular-nums xl:text-[21px] ${valueClassName}`}
+      >
         {value}
       </p>
       {sub && <p className="mt-0.5 text-[12px] text-slate-500 tabular-nums">{sub}</p>}
@@ -46,7 +58,12 @@ export default async function AdminOverviewPage() {
     );
   }
   const o = await adminOverview();
-  const todayDispatch = computeTodayDispatchFromRides(o.rides, o.today);
+  const marginTone =
+    o.margin.netMargin30 > 0
+      ? "text-emerald-700"
+      : o.margin.netMargin30 < 0
+        ? "text-red-700"
+        : "text-slate-900";
 
   return (
     <main className="min-h-screen bg-[#F6F7F9] px-4 py-6 text-plum sm:px-8">
@@ -55,14 +72,14 @@ export default async function AdminOverviewPage() {
         <NeedsAttentionBar alerts={o.alerts} />
 
         {/* 2. Today's live dispatch pipeline */}
-        <TodayDispatchStrip dispatch={todayDispatch} />
+        <TodayDispatchStrip dispatch={o.todayDispatch} />
 
         {/* 3. KPI stat grid */}
         <section aria-labelledby="numbers-heading">
           <h2 id="numbers-heading" className="sr-only">
             Key numbers
           </h2>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
             <Stat
               label="Bookings today"
               value={String(o.stats.today.bookings)}
@@ -82,6 +99,13 @@ export default async function AdminOverviewPage() {
               label="Cash to collect"
               value={thb(o.cashDue.amount)}
               sub={`${o.cashDue.count} upcoming cash ride${o.cashDue.count === 1 ? "" : "s"}`}
+            />
+            <Stat
+              label="Net margin (30d)"
+              value={thb(o.margin.netMargin30)}
+              sub={`Cost ${thb(o.margin.driverCost30)} · ${o.margin.costedBookings}/${o.margin.revenueBookings} costed`}
+              className="col-span-2 sm:col-span-2 lg:col-span-1"
+              valueClassName={marginTone}
             />
           </div>
         </section>
