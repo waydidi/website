@@ -551,3 +551,161 @@ export const readClock = (raw: string) => clock(raw);
 
 /** The car class named in the text (the same words as /add_trip), or null. */
 export const namedVehicle = (text: string): VehicleId | null => VEHICLE_WORDS.find(([re]) => re.test(text))?.[1] ?? null;
+
+/** Fixed 6-vehicle order for 1-tap Telegram car-picker callback indices (0..5). */
+export const VEHICLE_ORDER: readonly VehicleId[] = [
+  "economy_sedan",
+  "comfort_sedan",
+  "comfort_bmw",
+  "comfort_suv",
+  "premium_minivan",
+  "luxury_minivan",
+] as const;
+
+/** Canonical lines appended to lines_json on 1-tap car quick-edit so later AI re-reads preserve the selection. */
+export const VEHICLE_CANONICAL_LINE: Record<VehicleId, string> = {
+  economy_sedan: "Vehicle: Economy sedan",
+  comfort_sedan: "Vehicle: Comfort sedan",
+  comfort_bmw: "Vehicle: Comfort BMW",
+  comfort_suv: "Vehicle: SUV",
+  premium_minivan: "Vehicle: Minivan",
+  luxury_minivan: "Vehicle: Alphard",
+};
+
+export function nextTripLanguage(lang: "en" | "th" | "zh"): "en" | "th" | "zh" {
+  return lang === "en" ? "th" : lang === "th" ? "zh" : "en";
+}
+
+const STRICT_PRICE_REPLY = /^(?:(?:thb|฿)\s*)?(\d{1,3}(?:,\d{3})+|\d+)(?:\s*(?:thb|฿|บาท|baht))?$/i;
+
+/**
+ * Strict numeric THB price reply parser for single-use force_reply prompts (draft_price & missing_rate).
+ * Accepts a single unambiguous positive integer 100..1_000_000 (e.g. "3500", "3,500", "THB 3,500", "3500 บาท").
+ * Rejects decimals, negatives, multiple numbers, or prose with stray digits.
+ */
+export function parseNumericPriceReply(raw: string | null | undefined): number | null {
+  const t = String(raw ?? "").trim();
+  if (!t || t.length > 40) return null;
+  const m = STRICT_PRICE_REPLY.exec(t);
+  if (!m) return null;
+  const value = Number(m[1].replace(/,/g, ""));
+  if (!Number.isSafeInteger(value) || value < 100 || value > 1_000_000) return null;
+  return value;
+}
+
+const GOOGLE_PHOTO_NAME_RE = /^places\/[A-Za-z0-9_-]{1,200}\/photos\/[A-Za-z0-9_-]{1,600}$/;
+const GOOGLE_PHOTO_HOST_RE = /^lh[3-6]\.googleusercontent\.com$/i;
+
+/** Strict Google Places v1 photo resource name allowlist (blocks traversal, queries, schemes, whitespace). */
+export function validateGooglePhotoName(name: unknown): string | null {
+  if (typeof name !== "string") return null;
+  const trimmed = name.trim();
+  if (!trimmed || trimmed.includes("..")) return null;
+  return GOOGLE_PHOTO_NAME_RE.test(trimmed) ? trimmed : null;
+}
+
+/** Strict Google photoUri allowlist for SSRF prevention (https, no credentials/port, lh3-6.googleusercontent.com only). */
+export function validateGooglePhotoUri(uri: unknown): string | null {
+  if (typeof uri !== "string" || !uri.trim() || uri.length > 2048) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  if (parsed.username || parsed.password || parsed.port) return null;
+  if (!GOOGLE_PHOTO_HOST_RE.test(parsed.hostname)) return null;
+  return parsed.toString();
+}
+
+/** Magic-byte image sniffing (ignores untrusted Content-Type). Allows JPEG, PNG, and WebP only. */
+export function detectImageMagic(bytes: Uint8Array): { ext: "jpg" | "png" | "webp"; mime: "image/jpeg" | "image/png" | "image/webp" } | null {
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return { ext: "jpg", mime: "image/jpeg" };
+  }
+  if (
+    bytes.length >= 8
+    && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+    && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) {
+    return { ext: "png", mime: "image/png" };
+  }
+  if (
+    bytes.length >= 12
+    && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+    && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50
+  ) {
+    return { ext: "webp", mime: "image/webp" };
+  }
+  return null;
+}
+
+export type ExtractedContact = {
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+};
+
+const EMAIL_RE = /\b([A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,189}\.[A-Za-z]{2,24})\b/;
+const LABELLED_PHONE_RE = /(?:whatsapp|wa|phone|tel|mobile|โทร|เบอร์(?:โทร)?)\s*[:：#-]?\s*(\+?[\d][\d\s().-]{5,22}\d)/i;
+const INTL_PHONE_RE = /(?<![A-Za-z0-9])(\+\d{1,3}[\d\s().-]{5,18}\d)(?![A-Za-z0-9])/;
+const LABELLED_NAME_RE = /(?:^|[\r\n])\s*(?:customer(?:\s+name)?|guest(?:\s+name)?|name|ลูกค้า|ชื่อลูกค้า)\s*[:：-]\s*([^\r\n,;|<>]{2,100})/i;
+
+function normalizePhone(raw: string): string | null {
+  const hasPlus = raw.trim().startsWith("+");
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 7 || digits.length > 19) return null;
+  const out = hasPlus ? `+${digits}` : digits;
+  return out.length >= 7 && out.length <= 20 ? out : null;
+}
+
+function cleanCustomerName(raw: string): string | null {
+  const cleaned = raw
+    .replace(EMAIL_RE, "")
+    .replace(INTL_PHONE_RE, "")
+    .replace(/[\r\n\t]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length < 2 || cleaned.length > 100) return null;
+  if (/^\d+$/.test(cleaned)) return null;
+  return cleaned;
+}
+
+/**
+ * Extracts explicit customer contact details from staff lines (newest first) or replied customer chat.
+ * Never hallucinates; never reads prices from customer chat; only stores on smart_trips (never in notes/public TripSnapshot).
+ */
+export function extractCustomerContact(staffLines: readonly string[], repliedChat = ""): ExtractedContact {
+  const sources = [...[...staffLines].reverse(), repliedChat].filter((s) => typeof s === "string" && s.trim().length > 0);
+  let customerName: string | null = null;
+  let customerEmail: string | null = null;
+  let customerPhone: string | null = null;
+
+  for (const src of sources) {
+    if (!customerEmail) {
+      const m = EMAIL_RE.exec(src);
+      if (m) {
+        const candidate = m[1].trim().toLowerCase();
+        if (candidate.length <= 254 && !/[\r\n\s]/.test(candidate)) customerEmail = candidate;
+      }
+    }
+    if (!customerPhone) {
+      const m = LABELLED_PHONE_RE.exec(src) ?? INTL_PHONE_RE.exec(src);
+      if (m) {
+        const normalized = normalizePhone(m[1]);
+        if (normalized) customerPhone = normalized;
+      }
+    }
+    if (!customerName) {
+      const m = LABELLED_NAME_RE.exec(src);
+      if (m) {
+        const cleaned = cleanCustomerName(m[1]);
+        if (cleaned) customerName = cleaned;
+      }
+    }
+    if (customerName && customerEmail && customerPhone) break;
+  }
+
+  return { customerName, customerEmail, customerPhone };
+}

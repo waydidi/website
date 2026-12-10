@@ -4,41 +4,102 @@ import { getDb } from "@/db";
 import { attractions } from "@/db/schema";
 import { attractionSchema, attractionsById, attractionView, listAttractions, saveAttraction } from "@/lib/attractions";
 import { findPlace } from "@/lib/cee/quotes";
+import { sendTripEmail } from "@/lib/email";
 import { MAX_GALLERY_PHOTOS } from "@/lib/place-taxonomy";
 import { putFile } from "@/lib/file-store";
 import { publicSiteUrl } from "@/lib/site";
 import { HOURLY_MIN_HOURS } from "@/lib/hourly-area-pricing";
-import { getTrip, groupDays, inputFromRow, planFor, saveTrip, sendTripDays, splitTrip, suggestedTransport, tripSchema, tripSnapshot, type TripInput } from "@/lib/smart-trips";
+import { getTrip, groupDays, inputFromRow, planFor, saveTrip, sendTripDays, splitTrip, suggestedTransport, tripSchema, tripSnapshot, type TripInput, type TripRow } from "@/lib/smart-trips";
 import type { PlaceOption } from "@/lib/trip-chat-rules";
 import { chatPlanConfigured, draftFromChat, type ModelCall } from "@/lib/trip-from-chat";
+import { dateLocale, fill, tripWords } from "@/lib/trip-i18n";
 import { itineraryPdf } from "@/lib/trip-itinerary-file";
-import { MAX_DAY_HOURS } from "@/lib/trip-split";
+import { MAX_DAY_HOURS, MAX_TRIP_DAYS, shareByWeight, splitIntoDays, type SplitBase } from "@/lib/trip-split";
+import { VEHICLES } from "@/lib/vehicles";
 import { esc } from "./cards";
-import { downloadFile, sendDocument, sendTo, tg, telegramChatId, type InlineKeyboard, type TelegramMessage } from "./client";
-import { FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh, TRIP_HELP, attractionNeedsGoogleEnrichment, buildAttractionEnrichment, farApartTh, farthestPair, hoursFromGoogle, namedVehicle, parseTypedTrip, packageOptions, tripMultidayOn, matchPlace, parsePlaceCommand, parsePlaceDetails, parseStaffPrice, parseTripCommand, pickVehicle, tripBuilderOn, tripChargeHours, tripText, wantsTripGuide, placeHoursLineTh, type GooglePeriod, type PlaceHours } from "./trip-builder-rules";
-import { MAX_TRIP_LINE, TRIP_DRAFT_HOURS, crossCheck, isCancelTrip, latestPrice, tripDraftReady, tripDraftSummary, type DraftPlace, type Located, type TripDraftState } from "./trip-draft-rules";
+import { downloadFile, editIn, sendDocument, sendTo, tg, telegramChatId, type InlineKeyboard, type TelegramMessage } from "./client";
+import {
+  FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh, TRIP_HELP,
+  VEHICLE_CANONICAL_LINE, VEHICLE_ORDER,
+  attractionNeedsGoogleEnrichment, buildAttractionEnrichment, detectImageMagic, extractCustomerContact,
+  farApartTh, farthestPair, hoursFromGoogle, matchPlace, namedVehicle, nextTripLanguage,
+  packageOptions, parseNumericPriceReply, parsePlaceCommand, parsePlaceDetails, parseStaffPrice,
+  parseTripCommand, parseTypedTrip, pickVehicle, placeHoursLineTh, tripBuilderOn, tripChargeHours,
+  tripMultidayOn, tripText, validateGooglePhotoName, validateGooglePhotoUri, wantsTripGuide,
+  type GooglePeriod, type PlaceHours,
+} from "./trip-builder-rules";
+import {
+  MAX_TRIP_LINE, TRIP_DRAFT_HOURS, crossCheck, customerForwardMessage, isCancelTrip,
+  latestPrice, tripDraftReady, tripDraftSummary,
+  type DraftPlace, type Located, type MultidayPreviewDay, type TripDraftState,
+} from "./trip-draft-rules";
+import {
+  formatTemplateListTh, matchStaticTemplate, parseTemplateCommand, resolveDbTemplate,
+  type DbTemplateRow, type ResolvedTemplate,
+} from "./trip-templates";
 import { alertAiOutOfCredit } from "./ai-credit-alert";
 import { areaOf, categoryFromGoogle } from "@/lib/place-words";
 import { fmt, nearestFirst, schedule, type AttractionData, type BestTime, type TripStop } from "@/lib/trip-plan";
 
 // /add_trip and /add_attraction in the Admin group (team list only; the webhook checks that). /add_trip builds a smart trip from the
-// staff's text, sends it (freezes the version and makes the link) and posts the link and the PDF back to the Admin
-// group. The bot never messages the customer: staff forward the link. /add_attraction adds or updates an attraction (name,
-// opening hours, photos) so the next /add_trip can use it; hours left out are taken from Google Maps. Off until
-// TELEGRAM_TRIP_BUILDER=1.
+// staff's text, sends it (freezes the version and makes the link) and posts the link, customer forward message and PDF back to the Admin
+// group. The bot never auto-emails the customer: emailing requires an explicit 2-step admin tap (tpe_ask -> tpe_go).
+// Off until TELEGRAM_TRIP_BUILDER=1.
 
-type Stmt = { first: <T>() => Promise<T | null>; run: () => Promise<{ meta: { changes: number } }> };
+type Stmt = {
+  first: <T>() => Promise<T | null>;
+  all: <T>() => Promise<{ results: T[] }>;
+  run: () => Promise<{ meta: { changes: number } }>;
+};
 type Db = { prepare: (sql: string) => { bind: (...v: unknown[]) => Stmt }; batch: (statements: Stmt[]) => Promise<unknown> };
 const db = () => env.DB as unknown as Db;
 const vars = () => env as unknown as Record<string, string | undefined>;
-/** A place on Google Maps: where it is, its opening hours and (for its category and area) its types and address. */
-export type PlaceInfo = { lat: number; lng: number; hours: PlaceHours | null; primaryType?: string | null; types?: string[]; address?: string | null; placeId?: string | null };
-export type BuilderDeps = { call?: ModelCall; locate?: (text: string) => Promise<{ lat: number; lng: number; name?: string; address?: string } | null>; place?: (text: string) => Promise<PlaceInfo | null>;
+
+/** A place on Google Maps: where it is, its opening hours, types, address, and optional first photo metadata (never fetched during draft). */
+export type PlaceInfo = {
+  lat: number; lng: number; hours: PlaceHours | null;
+  primaryType?: string | null; types?: string[]; address?: string | null; placeId?: string | null;
+  photoName?: string | null; photoAuthor?: string | null;
+};
+export type BuilderDeps = {
+  call?: ModelCall;
+  locate?: (text: string) => Promise<{ lat: number; lng: number; name?: string; address?: string } | null>;
+  place?: (text: string) => Promise<PlaceInfo | null>;
   /** The hourly-rate price of a day (city text, hours, car); null when the area has no rate. */
-  rate?: (city: string, hours: number, vehicle: string) => Promise<number | null>; today?: string };
+  rate?: (city: string, hours: number, vehicle: string) => Promise<number | null>;
+  /** Optional email sender override for tests (defaults to sendTripEmail). */
+  sendEmail?: typeof sendTripEmail;
+  today?: string;
+};
+
 const MAX_PHOTO_BYTES = 8 * 1024 * 1024;
+const MAX_GOOGLE_PHOTO_BYTES = 3 * 1024 * 1024;
+const MAX_GOOGLE_LOOKUPS = 12;
+const MAX_QUICK_HOURS = 16;
+const DRAFT_RATE_LIMIT_MAX = 20;
+const DRAFT_RATE_LIMIT_WINDOW_MS = 10 * 60_000;
+const PROMPT_TTL_MS = 30 * 60_000;
+const EMAIL_RETRY_COOLDOWN_MS = 60_000;
+const EMAIL_PER_TRIP_24H_CAP = 3;
+const EMAIL_GROUP_1H_CAP = 20;
+
 /** Google Maps is set up. Without it /add_trip still works: the pickup and drop-off are kept as typed and only places in Admin → Attractions are used. */
 const mapsOn = () => Boolean(vars().GOOGLE_MAPS_SERVER_KEY);
+
+const customerEmailSchema = tripSchema.innerType().shape.customerEmail;
+function validCustomerEmail(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || /[\r\n\s]/.test(trimmed)) return null;
+  const parsed = customerEmailSchema.safeParse(trimmed);
+  return parsed.success && typeof parsed.data === "string" ? parsed.data : null;
+}
+
+
+async function sha256Hex(input: string): Promise<string> {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 let ready: Promise<unknown> | null = null;
 function ensureTable() {
@@ -54,29 +115,153 @@ async function claim(chatId: string, messageId: number, kind: string) {
 const remember = (chatId: string, messageId: number, kind: string, refId: string) =>
   db().prepare("INSERT OR REPLACE INTO telegram_trip_builder(chat_id,message_id,kind,ref_id,created_at) VALUES(?,?,?,?,?)").bind(chatId, messageId, kind, refId, new Date().toISOString()).run();
 
-/** A /add_attraction on Google Maps: where it is and its regular opening hours (Places API, the server key /add_trip already uses). */
+/** A place lookup on Google Maps Places API v1 (requests places.photos metadata only; never downloads photo bytes during draft). */
 async function defaultPlaceInfo(text: string): Promise<PlaceInfo | null> {
   const key = vars().GOOGLE_MAPS_SERVER_KEY;
   if (!key) return null;
   const res = await fetch("https://places.googleapis.com/v1/places:searchText", {
     method: "POST", signal: AbortSignal.timeout(8000),
-    headers: { "Content-Type": "application/json", "X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.id,places.location,places.regularOpeningHours.periods,places.primaryType,places.types,places.formattedAddress" },
-    body: JSON.stringify({ textQuery: text.slice(0, 200), regionCode: "TH", languageCode: "en", pageSize: 1, locationRestriction: { rectangle: { low: { latitude: 5.5, longitude: 97.3 }, high: { latitude: 20.5, longitude: 105.7 } } } }),
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": "places.id,places.location,places.regularOpeningHours.periods,places.primaryType,places.types,places.formattedAddress,places.photos",
+    },
+    body: JSON.stringify({
+      textQuery: text.slice(0, 200), regionCode: "TH", languageCode: "en", pageSize: 1,
+      locationRestriction: { rectangle: { low: { latitude: 5.5, longitude: 97.3 }, high: { latitude: 20.5, longitude: 105.7 } } },
+    }),
   }).catch(() => null);
   if (!res?.ok) return null;
-  const data = await res.json().catch(() => ({})) as { places?: { id?: string; location?: { latitude?: number; longitude?: number }; regularOpeningHours?: { periods?: GooglePeriod[] }; primaryType?: string; types?: string[]; formattedAddress?: string }[] };
+  const data = await res.json().catch(() => ({})) as {
+    places?: {
+      id?: string;
+      location?: { latitude?: number; longitude?: number };
+      regularOpeningHours?: { periods?: GooglePeriod[] };
+      primaryType?: string;
+      types?: string[];
+      formattedAddress?: string;
+      photos?: { name?: string; authorAttributions?: { displayName?: string }[] }[];
+    }[];
+  };
   const p = data.places?.[0], lat = p?.location?.latitude, lng = p?.location?.longitude;
-  return typeof lat === "number" && typeof lng === "number" ? { lat, lng, hours: hoursFromGoogle(p?.regularOpeningHours?.periods), primaryType: p?.primaryType ?? null, types: p?.types ?? [], address: p?.formattedAddress ?? null, placeId: p?.id ?? null } : null;
+  if (typeof lat !== "number" || typeof lng !== "number") return null;
+  const firstPhoto = p?.photos?.[0];
+  const photoName = validateGooglePhotoName(firstPhoto?.name);
+  const photoAuthor = firstPhoto?.authorAttributions?.[0]?.displayName?.replace(/[\r\n]+/g, " ").trim().slice(0, 120) || null;
+  return {
+    lat, lng,
+    hours: hoursFromGoogle(p?.regularOpeningHours?.periods),
+    primaryType: p?.primaryType ?? null,
+    types: p?.types ?? [],
+    address: p?.formattedAddress ?? null,
+    placeId: p?.id ?? null,
+    photoName,
+    photoAuthor,
+  };
 }
+
+/** Reads a fetch response stream with a hard byte ceiling (prevents OOM on chunked responses). */
+async function readBytesCapped(res: Response, maxBytes: number): Promise<Uint8Array | null> {
+  const lenHeader = res.headers.get("content-length");
+  if (lenHeader != null) {
+    const declared = Number(lenHeader);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      await res.body?.cancel().catch(() => undefined);
+      return null;
+    }
+  }
+  if (!res.body) {
+    const ab = await res.arrayBuffer();
+    return ab.byteLength <= maxBytes ? new Uint8Array(ab) : null;
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || !value.byteLength) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return null;
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
+}
+
+/**
+ * Post-confirm Google Places v1 cover photo ingestion (SSRF-safe 2-step skipHttpRedirect flow).
+ * Called ONLY inside saveGooglePlace() after staff tap สร้างทริป. Fails open (returns null) on any error.
+ * Never persists GOOGLE_MAPS_SERVER_KEY, photoUri, or places.googleapis.com URLs.
+ */
+export async function ingestGooglePlacePhoto(
+  placeSeed: string,
+  photoName: string | null | undefined,
+  authorName?: string | null,
+): Promise<{ coverImage: string; imageCredit: string | null } | null> {
+  try {
+    const validName = validateGooglePhotoName(photoName);
+    const key = vars().GOOGLE_MAPS_SERVER_KEY;
+    if (!validName || !key) return null;
+
+    // Step A: fetch photoUri metadata using header key only (never in query string), refusing redirects.
+    const metaRes = await fetch(`https://places.googleapis.com/v1/${validName}/media?maxWidthPx=1200&skipHttpRedirect=true`, {
+      method: "GET",
+      headers: { "X-Goog-Api-Key": key },
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!metaRes.ok) return null;
+    const meta = await metaRes.json().catch(() => null) as { photoUri?: unknown } | null;
+    const validUri = validateGooglePhotoUri(meta?.photoUri);
+    if (!validUri) return null;
+
+    // Step B: download bytes from strict lh3-6.googleusercontent.com allowlist WITHOUT X-Goog-Api-Key, refusing 3xx.
+    const imgRes = await fetch(validUri, {
+      method: "GET",
+      redirect: "manual",
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!imgRes.ok) return null;
+
+    const bytes = await readBytesCapped(imgRes, MAX_GOOGLE_PHOTO_BYTES);
+    if (!bytes || bytes.byteLength < 12) return null;
+
+    const magic = detectImageMagic(bytes);
+    if (!magic) return null;
+
+    const hex = await sha256Hex(`gplace-photo:${placeSeed || validName}`);
+    const fileName = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}.${magic.ext}`;
+    await putFile(`blog/${fileName}`, bytes, magic.mime);
+    const cleanAuthor = (authorName ?? "").replace(/[\r\n]+/g, " ").trim();
+    const imageCredit = cleanAuthor ? `Google Maps / ${cleanAuthor}`.slice(0, 120) : null;
+    return { coverImage: `/api/blog-images/${fileName}`, imageCredit };
+  } catch {
+    return null;
+  }
+}
+
 const bangkokToday = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
 const thaiDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) : "-");
 const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
 
-/** True when the message was /add_trip or /add_attraction (handled here, whatever the outcome). */
+/** True when the message was /add_trip, /add_attraction, or a reply to a trip draft / price prompt (handled here). */
 export async function handleTripBuilder(m: TelegramMessage, member: { display_name: string } | null, deps: BuilderDeps = {}) {
   const raw = (m.text ?? m.caption ?? "").trim(), chatId = String(m.chat.id);
   const trip = parseTripCommand(raw), place = trip === null ? parsePlaceCommand(raw) : null;
-  // Not a command: maybe a reply to a /add_trip summary (adds to or corrects that draft).
   if (trip === null && place === null) return handleTripDraftReply(m, member, deps).catch(async (error) => {
     console.error("trip draft reply failed", error instanceof Error ? error.message : "unknown");
     await sendTo(chatId, "⚠️ แก้ร่างทริปไม่สำเร็จ ลองตอบกลับอีกครั้ง", undefined, m.message_id).catch(() => undefined);
@@ -97,30 +282,255 @@ export async function handleTripBuilder(m: TelegramMessage, member: { display_na
 }
 
 // ── /add_trip: read freely, check first, build after the tap ─────────────────────────────────────────────────────────
-// The AI reads staff's text (and a customer chat it replies to); the code reader only double-checks the date and the
-// people. The bot looks the pickup and drop-off up on Google Maps, picks the car by the number of people, orders the
-// places nearest-first (moving a place whose hours do not fit) and posts a summary. Staff reply to it to change anything
-// (the text is read again with the reply); สร้างทริป builds exactly the summary that was shown (its version). Nothing
-// is built, sent or added to Attractions before that tap. Drafts (which may hold a pasted customer chat) are deleted
-// after TRIP_DRAFT_HOURS, and the chat is cleared as soon as the draft is built or cancelled.
 
-type DraftRow = { id: string; chat_id: string; request_message_id: number; created_by_name: string; lines_json: string; replied_chat: string | null;
-  version: number; status: string; state_json: string | null; updated_at: string };
+type DraftRow = {
+  id: string; chat_id: string; request_message_id: number; created_by_name: string; lines_json: string; replied_chat: string | null;
+  version: number; status: string; state_json: string | null; updated_at: string;
+};
+type PromptRow = {
+  telegram_message_id: number; kind: "draft_price" | "missing_rate"; target_id: string;
+  expected_version: string; telegram_user_id: string; used_at: string | null; created_at: string;
+};
+
 let draftReady: Promise<unknown> | null = null;
-/** Also in drizzle/0126_telegram_trip_drafts.sql; Workers Builds does not apply migrations, so they are made on first use. */
+/** Also in drizzle/0126_telegram_trip_drafts.sql and 0153_telegram_trip_v2.sql; created lazily for Workers Builds. */
 const ensureDrafts = () => (draftReady ??= (async () => {
   await db().prepare(`CREATE TABLE IF NOT EXISTS telegram_trip_drafts (id TEXT PRIMARY KEY, chat_id TEXT NOT NULL, request_message_id INTEGER NOT NULL,
     created_by TEXT NOT NULL, created_by_name TEXT NOT NULL, lines_json TEXT NOT NULL DEFAULT '[]', replied_chat TEXT, version INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL DEFAULT 'draft', state_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)`).bind().run();
   await db().prepare("CREATE UNIQUE INDEX IF NOT EXISTS telegram_trip_drafts_request ON telegram_trip_drafts(chat_id, request_message_id)").bind().run();
   await db().prepare("CREATE TABLE IF NOT EXISTS telegram_trip_draft_messages (chat_id TEXT NOT NULL, message_id INTEGER NOT NULL, draft_id TEXT NOT NULL, PRIMARY KEY (chat_id, message_id))").bind().run();
+  await db().prepare(`CREATE TABLE IF NOT EXISTS telegram_trip_prompts (
+    telegram_message_id INTEGER PRIMARY KEY,
+    kind TEXT NOT NULL CHECK(kind IN ('draft_price','missing_rate')),
+    target_id TEXT NOT NULL,
+    expected_version TEXT NOT NULL,
+    telegram_user_id TEXT NOT NULL,
+    used_at TEXT,
+    created_at TEXT NOT NULL)`).bind().run();
+  await db().prepare("CREATE INDEX IF NOT EXISTS idx_telegram_trip_prompts_created ON telegram_trip_prompts(created_at)").bind().run();
+  await db().prepare(`CREATE TABLE IF NOT EXISTS telegram_trip_emails (
+    trip_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    recipient_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('sending','sent','failed')),
+    sent_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (trip_id, version))`).bind().run();
+  await db().prepare("CREATE INDEX IF NOT EXISTS idx_telegram_trip_emails_created ON telegram_trip_emails(created_at)").bind().run();
 })().catch((e) => { draftReady = null; throw e; }));
+
 const MAX_LINES = 12;
 const parse = <T>(json: string | null, fallback: T): T => { try { return json ? JSON.parse(json) as T : fallback; } catch { return fallback; } };
 const fresh = (row: { updated_at: string }) => Date.now() - Date.parse(row.updated_at) < TRIP_DRAFT_HOURS * 3_600_000;
 
+/** Scrub ALL draft PII on every terminal transition (built, cancelled, failed). */
+async function scrubDraftTerminal(id: string, status: "built" | "cancelled" | "failed", expectedVersion?: number) {
+  const now = new Date().toISOString();
+  if (expectedVersion !== undefined) {
+    return db()
+      .prepare("UPDATE telegram_trip_drafts SET status=?, replied_chat=NULL, lines_json='[]', state_json=NULL, updated_at=? WHERE id=? AND status='draft' AND version=?")
+      .bind(status, now, id, expectedVersion)
+      .run();
+  }
+  return db()
+    .prepare("UPDATE telegram_trip_drafts SET status=?, replied_chat=NULL, lines_json='[]', state_json=NULL, updated_at=? WHERE id=?")
+    .bind(status, now, id)
+    .run();
+}
+
+/** Prune expired drafts (>48h), orphan draft messages, expired pending rows (>48h), and old prompts (>24h). */
+async function pruneExpiredDraftData(now: Date) {
+  const draftCutoff = new Date(now.getTime() - TRIP_DRAFT_HOURS * 3_600_000).toISOString();
+  const promptCutoff = new Date(now.getTime() - 24 * 3_600_000).toISOString();
+  await ensurePending();
+  await db().batch([
+    db().prepare("DELETE FROM telegram_trip_drafts WHERE updated_at < ? AND status <> 'building'").bind(draftCutoff),
+    db().prepare("DELETE FROM telegram_trip_draft_messages WHERE draft_id NOT IN (SELECT id FROM telegram_trip_drafts)").bind(),
+    db().prepare("DELETE FROM telegram_trip_pending WHERE created_at < ?").bind(draftCutoff),
+    db().prepare("DELETE FROM telegram_trip_prompts WHERE created_at < ?").bind(promptCutoff),
+  ]);
+}
+
+async function checkDraftRateLimit(chatId: string, now: Date): Promise<boolean> {
+  const windowStart = new Date(now.getTime() - DRAFT_RATE_LIMIT_WINDOW_MS).toISOString();
+  const row = await db()
+    .prepare("SELECT COUNT(*) AS n FROM telegram_trip_drafts WHERE chat_id = ? AND created_at > ?")
+    .bind(chatId, windowStart)
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0) < DRAFT_RATE_LIMIT_MAX;
+}
+
+async function listInternalDbTemplates(): Promise<DbTemplateRow[]> {
+  const res = await db()
+    .prepare("SELECT id, title, template_name AS templateName, area, duration_hours AS durationHours, start_time AS startTime, vehicle, language, stops_json AS stopsJson FROM smart_trips WHERE is_template = 1 AND agency_id IS NULL ORDER BY updated_at DESC LIMIT 30")
+    .bind()
+    .all<DbTemplateRow>()
+    .catch(() => ({ results: [] }));
+  return res.results;
+}
+
+async function startDraftFromTemplate(
+  tplQuery: string,
+  m: TelegramMessage,
+  member: { display_name: string },
+  reply: (t: string) => Promise<unknown>,
+  deps: BuilderDeps,
+) {
+  const chatId = String(m.chat.id);
+  const dbRows = await listInternalDbTemplates();
+  if (!tplQuery) {
+    await reply(formatTemplateListTh(dbRows));
+    return;
+  }
+
+  const list = await listAttractions();
+  const activeById = new Map(list.map((a) => [a.id, { id: a.id, name: a.customerName || a.name, durationMin: a.durationMin, row: a }]));
+  let resolved: ResolvedTemplate | null = null;
+
+  const staticHit = matchStaticTemplate(tplQuery);
+  if (staticHit) {
+    resolved = {
+      source: "static",
+      label: staticHit.slug,
+      title: staticHit.title,
+      area: staticHit.area,
+      durationHours: staticHit.durationHours,
+      startTime: staticHit.startTime,
+      vehicle: staticHit.vehicle,
+      language: staticHit.language,
+      stops: staticHit.stops,
+    };
+  } else {
+    const qLower = tplQuery.toLowerCase();
+    const dbHit = dbRows.find((r) => (r.templateName ?? "").toLowerCase() === qLower || r.title.toLowerCase() === qLower)
+      ?? dbRows.find((r) => (r.templateName ?? "").toLowerCase().includes(qLower) || r.title.toLowerCase().includes(qLower));
+    if (dbHit) resolved = resolveDbTemplate(dbHit, activeById);
+  }
+
+  if (!resolved) {
+    await reply(`ไม่พบเทมเพลต “${esc(tplQuery)}”\n\n${formatTemplateListTh(dbRows)}`);
+    return;
+  }
+
+  await ensureDrafts();
+  const now = new Date();
+  await pruneExpiredDraftData(now);
+  if (!(await checkDraftRateLimit(chatId, now))) {
+    await reply("⚠️ สร้างร่างทริปครบ 20 ครั้งใน 10 นาทีแล้ว กรุณารอสักครู่แล้วลองใหม่");
+    return;
+  }
+
+  const id = crypto.randomUUID();
+  const seedLine = [
+    `Trip: ${resolved.title}`,
+    resolved.area ? `Area: ${resolved.area}` : "",
+    `Stops: ${resolved.stops.map((s) => s.name).join(", ")}`,
+    `pickup ${resolved.startTime}`,
+    `trip ${resolved.durationHours} hours`,
+    VEHICLE_CANONICAL_LINE[resolved.vehicle],
+    `Language: ${resolved.language}`,
+  ].filter(Boolean).join(", ");
+
+  const claimed = await db()
+    .prepare(`INSERT OR IGNORE INTO telegram_trip_drafts(id,chat_id,request_message_id,created_by,created_by_name,lines_json,replied_chat,version,status,created_at,updated_at)
+      VALUES(?,?,?,?,?,?,NULL,1,'draft',?,?)`)
+    .bind(id, chatId, m.message_id, String(m.from?.id ?? ""), member.display_name, JSON.stringify([seedLine]), now.toISOString(), now.toISOString())
+    .run();
+  if (!claimed.meta.changes) return;
+
+  // Map template stops against active attractions (or Google lookup if static preset stop isn't in DB yet).
+  let googleLookups = 0;
+  const places: DraftPlace[] = await Promise.all(
+    resolved.stops.slice(0, MAX_GOOGLE_LOOKUPS).map(async (s, idx): Promise<DraftPlace> => {
+      const stopId = `tpl-${idx + 1}`;
+      const matched = (s.attractionId ? activeById.get(s.attractionId)?.row : undefined)
+        ?? (await findByName(s.name, resolved!.area).then((r) => (r ? attractionView(r) : null)));
+      if (matched) {
+        return {
+          stopId,
+          name: matched.customerName || matched.name,
+          attractionId: matched.id,
+          lat: matched.latitude,
+          lng: matched.longitude,
+          durationMin: matched.durationMin > 0 ? matched.durationMin : s.durationMin,
+          priority: "must",
+        };
+      }
+      if (!mapsOn() || googleLookups >= MAX_GOOGLE_LOOKUPS) {
+        return { stopId, name: s.name, attractionId: null, lat: null, lng: null, durationMin: s.durationMin, priority: "must", notFound: true, ...(mapsOn() ? {} : { notInList: true }) };
+      }
+      googleLookups += 1;
+      const info = await (deps.place ?? defaultPlaceInfo)([s.name, resolved!.area].filter(Boolean).join(", ")).catch(() => null);
+      if (!info) {
+        return { stopId, name: s.name, attractionId: null, lat: null, lng: null, durationMin: s.durationMin, priority: "must", notFound: true };
+      }
+      return {
+        stopId,
+        name: s.name,
+        attractionId: null,
+        lat: info.lat,
+        lng: info.lng,
+        durationMin: s.durationMin,
+        priority: "must",
+        fromGoogle: {
+          openTime: info.hours?.openTime ?? null,
+          closeTime: info.hours?.closeTime ?? null,
+          closedDays: info.hours?.closedDays ?? [],
+          category: categoryFromGoogle(info.primaryType, info.types) ?? null,
+          area: areaOf(info.address) ?? areaOf(resolved!.area) ?? null,
+          address: info.address ? info.address.slice(0, 300) : null,
+          googlePlaceId: info.placeId ? info.placeId.slice(0, 200) : null,
+          photoName: info.photoName ?? null,
+          photoAuthor: info.photoAuthor ?? null,
+        },
+      };
+    }),
+  );
+
+  // Enter normal check-first draft flow: no date, people, pickup, or PII copied from template.
+  const baseState: TripDraftState = {
+    title: resolved.title,
+    area: resolved.area,
+    language: resolved.language,
+    notes: null,
+    tripDate: null,
+    startTime: resolved.startTime,
+    hours: resolved.durationHours,
+    hoursGiven: true,
+    adults: 2,
+    children: 0,
+    peopleGiven: false,
+    bags: 0,
+    pickup: null,
+    dropoff: null,
+    car: { ok: true, vehicle: resolved.vehicle, named: true },
+    price: null,
+    priceAmbiguous: [],
+    rate: null,
+    places,
+    times: [],
+    endAt: null,
+    moved: [],
+    warnings: [],
+    unsure: [],
+    farApart: null,
+    multiday: null,
+    suggested: false,
+  };
+  const state = places.some((p) => !p.notFound) ? await planTripDraft(baseState, deps) : baseState;
+  await db().prepare("UPDATE telegram_trip_drafts SET state_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(state), new Date().toISOString(), id).run();
+  await postTripSummary({ id, chat_id: chatId, version: 1 }, state, m.message_id);
+}
+
 async function buildTrip(details: string, m: TelegramMessage, member: { display_name: string }, reply: (t: string) => Promise<unknown>, deps: BuilderDeps) {
   const chatId = String(m.chat.id);
+  const tpl = parseTemplateCommand(details);
+  if (tpl.isTemplate) {
+    await startDraftFromTemplate(tpl.query, m, member, reply, deps);
+    return;
+  }
+
   // "Paste a chat": /add_trip sent as a reply to the customer's chat (pasted or forwarded into the group). Not to a bot message.
   const replied = m.reply_to_message && !m.reply_to_message.from?.is_bot ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? "").trim() : "";
   if (!replied && wantsTripGuide(details)) { await reply(TRIP_HELP); return; } // "/add_trip", "/add_trip help", "/add_trip create a new trip"
@@ -128,17 +538,19 @@ async function buildTrip(details: string, m: TelegramMessage, member: { display_
   if (details.length > MAX_TRIP_LINE) { await reply(`ยาวเกินไป (ไม่เกิน ${MAX_TRIP_LINE.toLocaleString("en-US")} ตัวอักษร)`); return; }
   await ensureDrafts();
   const now = new Date(), id = crypto.randomUUID();
+  await pruneExpiredDraftData(now);
+  if (!(await checkDraftRateLimit(chatId, now))) {
+    await reply("⚠️ สร้างร่างทริปครบ 20 ครั้งใน 10 นาทีแล้ว กรุณารอสักครู่แล้วลองใหม่");
+    return;
+  }
   // One draft per /add_trip message: a webhook retry or a second delivery finds the same row and does nothing more.
-  const [, claimed] = await db().batch([
-    db().prepare("DELETE FROM telegram_trip_drafts WHERE updated_at < ? AND status <> 'building'").bind(new Date(now.getTime() - TRIP_DRAFT_HOURS * 3_600_000).toISOString()),
-    db().prepare(`INSERT OR IGNORE INTO telegram_trip_drafts(id,chat_id,request_message_id,created_by,created_by_name,lines_json,replied_chat,version,status,created_at,updated_at)
-      VALUES(?,?,?,?,?,?,?,1,'draft',?,?)`).bind(id, chatId, m.message_id, String(m.from?.id ?? ""), member.display_name, JSON.stringify([details]), replied || null, now.toISOString(), now.toISOString()),
-  ]) as [unknown, { meta: { changes: number } }];
+  const claimed = await db().prepare(`INSERT OR IGNORE INTO telegram_trip_drafts(id,chat_id,request_message_id,created_by,created_by_name,lines_json,replied_chat,version,status,created_at,updated_at)
+    VALUES(?,?,?,?,?,?,?,1,'draft',?,?)`).bind(id, chatId, m.message_id, String(m.from?.id ?? ""), member.display_name, JSON.stringify([details]), replied || null, now.toISOString(), now.toISOString()).run();
   if (!claimed.meta.changes) return;
   await tg("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
   const state = await readTripDraft([details], replied, null, deps);
   if ("error" in state) {
-    await db().prepare("UPDATE telegram_trip_drafts SET status='failed',replied_chat=NULL,updated_at=? WHERE id=?").bind(new Date().toISOString(), id).run();
+    await scrubDraftTerminal(id, "failed");
     await reply(state.error);
     return;
   }
@@ -146,9 +558,24 @@ async function buildTrip(details: string, m: TelegramMessage, member: { display_
   await postTripSummary({ id, chat_id: chatId, version: 1 }, state, m.message_id);
 }
 
-const tripKeyboard = (d: { id: string; version: number }, s: TripDraftState): InlineKeyboard => tripDraftReady(s)
-  ? [[{ text: "✅ สร้างทริป", callback_data: `tpd_ok:${d.id}:${d.version}` }, { text: "ยกเลิก", callback_data: `tpd_no:${d.id}:${d.version}` }]]
-  : [[{ text: "ยกเลิก", callback_data: `tpd_no:${d.id}:${d.version}` }]];
+const tripKeyboard = (d: { id: string; version: number }, s: TripDraftState): InlineKeyboard => [
+  tripDraftReady(s)
+    ? [{ text: "✅ สร้างทริป", callback_data: `tpd_ok:${d.id}:${d.version}` }, { text: "ยกเลิก", callback_data: `tpd_no:${d.id}:${d.version}` }]
+    : [{ text: "ยกเลิก", callback_data: `tpd_no:${d.id}:${d.version}` }],
+  [{ text: "🚗 เปลี่ยนรถ", callback_data: `tpd_c:${d.id}:${d.version}` }, { text: "💰 แก้ราคา", callback_data: `tpd_p:${d.id}:${d.version}` }],
+  [{ text: "⏱️ +2 ชม.", callback_data: `tpd_h:${d.id}:${d.version}` }, { text: `🌐 ${s.language.toUpperCase()}`, callback_data: `tpd_l:${d.id}:${d.version}` }],
+];
+
+const vehiclePickerKeyboard = (d: { id: string; version: number }, s: TripDraftState): InlineKeyboard => {
+  const buttons = VEHICLE_ORDER.map((v, i) => ({
+    text: `${s.car.ok && s.car.vehicle === v ? "✓ " : ""}${VEHICLES[v].name} (${VEHICLES[v].passengers})`,
+    callback_data: `tpd_cs:${d.id}:${d.version}.${i}`,
+  }));
+  const rows: InlineKeyboard = [];
+  for (let i = 0; i < buttons.length; i += 2) rows.push(buttons.slice(i, i + 2));
+  rows.push([{ text: "← กลับ", callback_data: `tpd_cb:${d.id}:${d.version}` }]);
+  return rows;
+};
 
 /** Posts the summary as a reply and remembers it, so a reply to it reaches this draft. */
 async function postTripSummary(d: { id: string; chat_id: string; version: number }, s: TripDraftState, replyTo: number) {
@@ -175,7 +602,15 @@ function carFrom(lines: string[], people: number): TripDraftState["car"] {
   return pickVehicle(line ?? "", people);
 }
 
-/** Staff's lines (and a pasted chat) → the checked summary. Reads with AI; looks places up on Google Maps (nothing saved). */
+/** Latest explicit "Language: en|th|zh" override line from quick-edit so later text replies don't clobber language. */
+function languageOverrideFrom(lines: string[]): "en" | "th" | "zh" | null {
+  for (const line of [...lines].reverse()) {
+    const m = /^Language:\s*(en|th|zh)$/i.exec(line.trim());
+    if (m) return m[1].toLowerCase() as "en" | "th" | "zh";
+  }
+  return null;
+}
+/** Staff's lines (and a pasted chat) → the checked summary. Reads with AI; looks places up on Google Maps in parallel (nothing saved). */
 async function readTripDraft(lines: string[], replied: string, previous: TripDraftState | null, deps: BuilderDeps): Promise<TripDraftState | { error: string }> {
   const today = deps.today ?? bangkokToday();
   const list = await listAttractions();
@@ -188,13 +623,14 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
   }
   const d = drafted.draft;
   const people = d.adults + d.children;
-  // The code reader double-checks the first line's date and people; a disagreement is asked, never guessed.
   const typed = !replied && lines.length === 1 ? parseTypedTrip(lines[0], today) : null;
   const unsure = crossCheck({ tripDate: d.tripDate, people, peopleGiven: d.given.people }, typed?.ok ? { tripDate: typed.trip.tripDate, people: typed.trip.adults + typed.trip.children } : null);
 
-  // Resolve pickup/dropoff first so their area gives accurate city context (e.g. Patong -> Phuket) for ambiguous stops like "Big Buddha".
-  const pickup = d.pickupText ? await locate(d.pickupText, previous?.pickup ?? null, deps) : null;
-  const dropoff = d.dropoffText ? await locate(d.dropoffText, previous?.dropoff ?? null, deps) : null;
+  // Resolve pickup + dropoff first in parallel so resolvedArea disambiguates stop names before stop lookups.
+  const [pickup, dropoff] = await Promise.all([
+    d.pickupText ? locate(d.pickupText, previous?.pickup ?? null, deps) : Promise.resolve(null),
+    d.dropoffText ? locate(d.dropoffText, previous?.dropoff ?? null, deps) : Promise.resolve(null),
+  ]);
   const resolvedArea =
     areaOf(d.area) ??
     (pickup?.found ? areaOf(pickup.address) ?? areaOf(pickup.name) : null) ??
@@ -204,8 +640,15 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
     "";
 
   const byId = new Map(list.map((a) => [a.id, a]));
-  const places: DraftPlace[] = [];
-  for (const s of d.stops) {
+  let googleLookups = 0;
+  const reserveLookup = () => {
+    if (googleLookups >= MAX_GOOGLE_LOOKUPS) return false;
+    googleLookups += 1;
+    return true;
+  };
+
+  // Run stop lookups in parallel (hard cap 12 lookups per draft, fail-open per stop).
+  const places: DraftPlace[] = await Promise.all(d.stops.map(async (s): Promise<DraftPlace> => {
     const aiHintsMeta = {
       ...(s.aiHints?.bestTime ? { aiBestTime: s.aiHints.bestTime } : {}),
       ...(s.aiHints?.category ? { aiCategory: s.aiHints.category } : {}),
@@ -217,7 +660,7 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
     if (matched) {
       const prevEnriched = previous?.places.find((p) => p.attractionId === matched.id && p.enriched !== undefined);
       if (prevEnriched) {
-        places.push({
+        return {
           ...base,
           ...(s.aiHints?.bestTime ? {} : prevEnriched.aiBestTime ? { aiBestTime: prevEnriched.aiBestTime } : {}),
           ...(s.aiHints?.category ? {} : prevEnriched.aiCategory ? { aiCategory: prevEnriched.aiCategory } : {}),
@@ -227,19 +670,17 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
           lng: prevEnriched.lng,
           durationMin: matched.durationMin > 0 ? matched.durationMin : prevEnriched.durationMin,
           enriched: prevEnriched.enriched,
-        });
-        continue;
+        };
       }
       const needsGoogle = attractionNeedsGoogleEnrichment(matched);
-      const info =
-        needsGoogle && mapsOn()
-          ? await (deps.place ?? defaultPlaceInfo)([matched.name, areaOf(matched.area) ?? resolvedArea].filter(Boolean).join(", ")).catch(() => null)
-          : null;
+      const info = needsGoogle && mapsOn() && reserveLookup()
+        ? await (deps.place ?? defaultPlaceInfo)([matched.name, areaOf(matched.area) ?? resolvedArea].filter(Boolean).join(", ")).catch(() => null)
+        : null;
       const enriched = needsGoogle ? buildAttractionEnrichment(matched, info, resolvedArea, s.aiHints) : null;
       const lat = matched.latitude ?? info?.lat ?? null;
       const lng = matched.longitude ?? info?.lng ?? null;
       const durationMin = matched.durationMin > 0 ? matched.durationMin : (s.aiHints?.durationMin ?? 60);
-      places.push({
+      return {
         ...base,
         name: matched.customerName || matched.name,
         attractionId: matched.id,
@@ -247,70 +688,80 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
         lng,
         durationMin,
         ...(enriched ? { enriched } : {}),
-      });
-      continue;
+      };
     }
     const before = previous?.places.find((p) => p.fromGoogle !== undefined && p.name.toLowerCase() === s.name.toLowerCase());
-    if (before) { places.push({ ...before, stopId: s.id, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}), ...aiHintsMeta }); continue; }
-    if (!mapsOn()) { places.push({ ...base, attractionId: null, lat: null, lng: null, notFound: true, notInList: true }); continue; }
+    if (before) return { ...before, stopId: s.id, ...(s.note ? { note: s.note } : {}), ...(s.day ? { day: s.day } : {}), ...aiHintsMeta };
+    if (!mapsOn()) return { ...base, attractionId: null, lat: null, lng: null, notFound: true, notInList: true };
+    if (!reserveLookup()) return { ...base, attractionId: null, lat: null, lng: null, notFound: true };
     const info = await (deps.place ?? defaultPlaceInfo)([s.name, resolvedArea].filter(Boolean).join(", ")).catch(() => null);
-    places.push(
-      info
-        ? {
-            ...base,
-            attractionId: null,
-            lat: info.lat,
-            lng: info.lng,
-            durationMin: s.aiHints?.durationMin ?? 60,
-            fromGoogle: {
-              openTime: info.hours?.openTime ?? null,
-              closeTime: info.hours?.closeTime ?? null,
-              closedDays: info.hours?.closedDays ?? [],
-              category: categoryFromGoogle(info.primaryType, info.types) ?? s.aiHints?.category ?? null,
-              area: areaOf(info.address) ?? (areaOf(resolvedArea) ?? null),
-              address: info.address ? info.address.slice(0, 300) : null,
-              googlePlaceId: info.placeId ? info.placeId.slice(0, 200) : null,
-              bestTime: s.aiHints?.bestTime ?? null,
-              vibes: s.aiHints?.vibes ?? [],
-              shortLine: s.aiHints?.shortLine ?? null,
-            },
-          }
-        : { ...base, attractionId: null, lat: null, lng: null, notFound: true },
-    );
-  }
+    return info
+      ? {
+          ...base,
+          attractionId: null,
+          lat: info.lat,
+          lng: info.lng,
+          durationMin: s.aiHints?.durationMin ?? 60,
+          fromGoogle: {
+            openTime: info.hours?.openTime ?? null,
+            closeTime: info.hours?.closeTime ?? null,
+            closedDays: info.hours?.closedDays ?? [],
+            category: categoryFromGoogle(info.primaryType, info.types) ?? s.aiHints?.category ?? null,
+            area: areaOf(info.address) ?? (areaOf(resolvedArea) ?? null),
+            address: info.address ? info.address.slice(0, 300) : null,
+            googlePlaceId: info.placeId ? info.placeId.slice(0, 200) : null,
+            bestTime: s.aiHints?.bestTime ?? null,
+            vibes: s.aiHints?.vibes ?? [],
+            shortLine: s.aiHints?.shortLine ?? null,
+            photoName: validateGooglePhotoName(info.photoName),
+            photoAuthor: info.photoAuthor ? info.photoAuthor.slice(0, 120) : null,
+          },
+        }
+      : { ...base, attractionId: null, lat: null, lng: null, notFound: true };
+  }));
+
   const car = carFrom(lines, people);
   const { price, ambiguous } = latestPrice(lines, parseStaffPrice);
   const multiday = tripMultidayOn(vars()) && (d.days ?? 1) > 1 ? { days: d.days } : null;
   const usable = places.filter((p) => !p.notFound);
   const far = multiday ? null : farthestPair(usable.map((p) => ({ name: p.name, lat: p.lat, lng: p.lng })));
+  const extracted = extractCustomerContact(lines, replied);
+  const validatedEmail = validCustomerEmail(extracted.customerEmail);
+  const langOverride = languageOverrideFrom(lines);
+
   const state: TripDraftState = {
-    title: d.title, area: d.area || resolvedArea, language: d.language, notes: d.notes, tripDate: d.tripDate, startTime: d.given.startTime ? d.startTime : null,
+    title: d.title, area: d.area || resolvedArea, language: langOverride ?? d.language, notes: d.notes, tripDate: d.tripDate, startTime: d.given.startTime ? d.startTime : null,
     hours: d.durationHours, hoursGiven: d.hoursGiven, adults: d.adults, children: d.children, peopleGiven: d.given.people, bags: d.bags,
     pickup, dropoff, car, price, priceAmbiguous: ambiguous, rate: null, places, times: [], endAt: null, moved: [], warnings: [], unsure,
     farApart: far && far.km > FAR_APART_KM ? farApartTh(far).replace(/^⚠️ ยังไม่ได้สร้างทริป: /, "") : null, multiday, suggested: d.suggested,
+    customerName: extracted.customerName ?? previous?.customerName ?? null,
+    customerEmail: validatedEmail ?? previous?.customerEmail ?? null,
+    customerPhone: extracted.customerPhone ?? previous?.customerPhone ?? null,
   };
-  if (multiday || !usable.length || !car.ok) return state;
+  if (!usable.length || !car.ok) return state;
   return planTripDraft(state, deps);
 }
 
-/** Nearest-first order, the times of each stop, hours problems and (no price typed) the hourly-rate estimate. */
+/** Nearest-first order, stop times, multi-day dry-run split preview (zero DB writes), and hourly-rate estimate. */
 async function planTripDraft(state: TripDraftState, deps: BuilderDeps): Promise<TripDraftState> {
   if (!state.car.ok) return state;
   const usable = state.places.filter((p) => !p.notFound);
+  if (!usable.length) return state;
   const start = state.startTime ?? "08:00";
   const pickup = state.pickup?.found ? state.pickup : null, dropoff = state.dropoff?.found ? state.dropoff : null;
-  // Places found on Google (not saved yet) are planned with Google's hours under a temporary id.
   const stops = usable.map((p) => ({ id: p.stopId, kind: "attraction" as const, name: p.name, attractionId: p.attractionId ?? `google:${p.stopId}`, lat: p.lat, lng: p.lng, durationMin: p.durationMin, priority: p.priority }));
-  const input = { tripDate: state.tripDate, startTime: start, pickupLat: pickup?.lat ?? null, pickupLng: pickup?.lng ?? null, endLat: dropoff?.lat ?? null, endLng: dropoff?.lng ?? null,
+  const input = {
+    tripDate: state.tripDate, startTime: start, pickupLat: pickup?.lat ?? null, pickupLng: pickup?.lng ?? null, endLat: dropoff?.lat ?? null, endLng: dropoff?.lng ?? null,
     durationHours: state.hoursGiven ? state.hours : MAX_DAY_HOURS, stops, adults: state.adults, children: state.children, vehicle: state.car.vehicle,
-    pickupText: pickup?.text ?? "", transportPrice: 0, discount: 0 } as Parameters<typeof planFor>[0];
+    pickupText: pickup?.text ?? "", transportPrice: 0, discount: 0,
+  } as Parameters<typeof planFor>[0];
   const { planInput } = await planFor(input);
   for (const p of usable.filter((x) => x.fromGoogle !== undefined)) planInput.attractions[`google:${p.stopId}`] = {
     id: `google:${p.stopId}`, name: p.name, latitude: p.lat, longitude: p.lng, openTime: p.fromGoogle?.openTime ?? null, closeTime: p.fromGoogle?.closeTime ?? null,
     lastEntry: null, closedDays: p.fromGoogle?.closedDays ?? [], durationMin: p.durationMin, arrivalBufferMin: 0, programs: [], exceptions: [], tags: [],
     bestTime: (p.fromGoogle?.bestTime ?? p.aiBestTime ?? null) as AttractionData["bestTime"],
-    category: p.fromGoogle?.category ?? p.aiCategory ?? null };
-  // Inject enriched coordinates/hours and AI timing hints for existing Attractions into the draft planner without mutating DB before confirm.
+    category: p.fromGoogle?.category ?? p.aiCategory ?? null,
+  };
   for (const p of usable.filter((x) => x.attractionId)) {
     const existing = planInput.attractions[p.attractionId!];
     if (!existing) continue;
@@ -330,12 +781,55 @@ async function planTripDraft(state: TripDraftState, deps: BuilderDeps): Promise<
       };
     }
   }
+
   const ordered = nearestFirst(stops as TripStop[], planInput);
   let plan = schedule(ordered.stops, planInput);
   let hours = state.hours;
-  // TRIP_MULTIDAY=1 and the places need more than a day: split into days when it is built, as before.
-  if (tripMultidayOn(vars()) && !state.hoursGiven && (plan.returnAt - plan.startAt) / 60 > MAX_DAY_HOURS) return { ...state, multiday: { days: null } };
-  // No hours typed: the hours the places take (at least by the number of places), then planned again inside them.
+
+  // Multi-day dry-run split purely in memory (zero DB writes before confirm).
+  const needsMultiday = Boolean(state.multiday) || (tripMultidayOn(vars()) && !state.hoursGiven && (plan.returnAt - plan.startAt) / 60 > MAX_DAY_HOURS);
+  if (needsMultiday && tripMultidayOn(vars())) {
+    const splitBase: SplitBase = {
+      startDate: state.tripDate,
+      hours: Math.min(MAX_DAY_HOURS, state.hoursGiven ? state.hours : MAX_DAY_HOURS),
+      startMin: planInput.startMin,
+      from: planInput.from,
+      end: planInput.end,
+      attractions: planInput.attractions,
+      travel: planInput.travel,
+    };
+    const pinned = Object.fromEntries(usable.flatMap((p) => (p.day ? [[p.stopId, p.day - 1]] : [])));
+    const split = splitIntoDays(stops as TripStop[], splitBase, { days: state.multiday?.days ?? null, pinned });
+    const splitDays = split.days.slice(0, MAX_TRIP_DAYS);
+    const city = pickup?.text ?? state.pickup?.text ?? state.area;
+    const dayHours = splitDays.map((day) => Math.min(MAX_DAY_HOURS, tripChargeHours(day.stops.length, (day.plan.returnAt - day.plan.startAt) / 60)));
+    const dayRates = state.price == null
+      ? await Promise.all(splitDays.map((_, idx) => (deps.rate ?? defaultRate)(city, dayHours[idx]!, state.car.ok ? state.car.vehicle : "comfort_suv")))
+      : shareByWeight(state.price, dayHours);
+    const preview: MultidayPreviewDay[] = splitDays.map((day, idx) => ({
+      day: idx + 1,
+      date: day.date,
+      hours: dayHours[idx]!,
+      stops: day.stops.map((s) => s.name),
+      rate: dayRates[idx] ?? null,
+    }));
+    const unratedDays = state.price == null ? preview.filter((d) => d.rate == null).map((d) => d.day) : [];
+    const estimatedTotal = state.price != null
+      ? state.price
+      : unratedDays.length === 0
+        ? preview.reduce((sum, d) => sum + (d.rate ?? 0), 0)
+        : null;
+    return {
+      ...state,
+      multiday: { days: splitDays.length, preview, estimatedTotal, unratedDays },
+      rate: null,
+      times: [],
+      endAt: null,
+      moved: [],
+      warnings: [],
+    };
+  }
+
   if (!state.hoursGiven) {
     hours = tripChargeHours(usable.length, (plan.returnAt - plan.startAt) / 60);
     planInput.endLimit = planInput.startMin + hours * 60;
@@ -345,12 +839,127 @@ async function planTripDraft(state: TripDraftState, deps: BuilderDeps): Promise<
   const places = [...ordered.stops.map((s) => byId.get(s.id)!), ...state.places.filter((p) => p.notFound)];
   const warnings = [...new Set(plan.problems.filter((x) => !(x.message.startsWith("Pickup has no map location") && (!state.pickup || (!state.pickup.found && state.pickup.noMaps)))).map((x) => x.message))];
   const rate = state.price == null ? await (deps.rate ?? defaultRate)(pickup?.text ?? state.pickup?.text ?? state.area, hours, state.car.vehicle) : null;
-  return { ...state, hours, places, moved: ordered.moved, warnings, rate,
-    times: plan.stops.map((s) => ({ stopId: s.id, arrival: fmt(s.start), end: fmt(s.end) })), endAt: fmt(plan.returnAt) };
+  return {
+    ...state, hours, places, moved: ordered.moved, warnings, rate, multiday: null,
+    times: plan.stops.map((s) => ({ stopId: s.id, arrival: fmt(s.start), end: fmt(s.end) })), endAt: fmt(plan.returnAt),
+  };
+}
+/** Handles replies to single-use force_reply price prompts (draft_price and missing_rate). Returns true when handled. */
+async function handleTripPromptReply(m: TelegramMessage, member: { display_name: string } | null, deps: BuilderDeps): Promise<boolean> {
+  const chatId = String(m.chat.id), repliedTo = m.reply_to_message?.message_id;
+  if (!repliedTo || chatId !== telegramChatId() || !tripBuilderOn(vars())) return false;
+  await ensureDrafts();
+  const prompt = await db().prepare("SELECT * FROM telegram_trip_prompts WHERE telegram_message_id=?").bind(repliedTo).first<PromptRow>();
+  if (!prompt) return false;
+  const reply = (text: string) => sendTo(chatId, text, undefined, m.message_id).catch(() => undefined);
+  if (!member) { await reply(`เฉพาะทีม Waydidi ใน Telegram เท่านั้นที่ตั้งราคาทริปได้ Telegram ID ของคุณคือ <code>${m.from?.id ?? "unknown"}</code>`); return true; }
+  if (prompt.used_at) { await reply("ข้อความถามราคานี้ถูกใช้ไปแล้ว กดปุ่มใหม่หากต้องการแก้ราคา"); return true; }
+  if (Date.now() - Date.parse(prompt.created_at) > PROMPT_TTL_MS) { await reply("ข้อความถามราคานี้หมดอายุแล้ว (30 นาที) กดปุ่มใหม่หากต้องการแก้ราคา"); return true; }
+
+  const price = parseNumericPriceReply(m.text ?? m.caption ?? "");
+  if (price === null) {
+    await reply("กรุณาตอบกลับด้วยตัวเลขจำนวนเต็ม 100 – 1,000,000 บาท เช่น <code>3500</code> หรือ <code>THB 3,500</code>");
+    return true;
+  }
+
+  const nowIso = new Date().toISOString();
+  const claimed = await db()
+    .prepare("UPDATE telegram_trip_prompts SET used_at=? WHERE telegram_message_id=? AND used_at IS NULL")
+    .bind(nowIso, repliedTo)
+    .run();
+  if (!claimed.meta.changes) {
+    await reply("ข้อความถามราคานี้ถูกใช้ไปแล้ว กดปุ่มใหม่หากต้องการแก้ราคา");
+    return true;
+  }
+
+  if (prompt.kind === "draft_price") {
+    const draft = await db().prepare("SELECT * FROM telegram_trip_drafts WHERE id=?").bind(prompt.target_id).first<DraftRow>();
+    const expectedVer = Number(prompt.expected_version);
+    if (!draft || draft.status !== "draft" || !fresh(draft) || draft.version !== expectedVer) {
+      await reply("ข้อมูลร่างทริปเปลี่ยนไปแล้ว กดปุ่ม 💰 แก้ราคา ใต้ข้อความล่าสุด");
+      return true;
+    }
+    const prevState = parse<TripDraftState | null>(draft.state_json, null);
+    if (!prevState) { await reply("ไม่พบข้อมูลร่างทริป ส่ง /add_trip ใหม่"); return true; }
+    const nextBase: TripDraftState = {
+      ...prevState,
+      price,
+      priceAmbiguous: [],
+      rate: null,
+      multiday: prevState.multiday ? { ...prevState.multiday, unratedDays: [], estimatedTotal: price } : null,
+    };
+    const nextState = await planTripDraft(nextBase, deps);
+    const lines = [...parse<string[]>(draft.lines_json, []), `Price: THB ${price}`].slice(-MAX_LINES);
+    const saved = await db()
+      .prepare("UPDATE telegram_trip_drafts SET lines_json=?, state_json=?, version=version+1, updated_at=? WHERE id=? AND status='draft' AND version=?")
+      .bind(JSON.stringify(lines), JSON.stringify(nextState), nowIso, draft.id, draft.version)
+      .run();
+    if (!saved.meta.changes) {
+      await reply("มีคนแก้ร่างนี้พร้อมกัน กดปุ่ม 💰 แก้ราคา ใต้ข้อความล่าสุด");
+      return true;
+    }
+    await postTripSummary({ id: draft.id, chat_id: chatId, version: draft.version + 1 }, nextState, m.message_id);
+    return true;
+  }
+
+  // kind === "missing_rate": re-read smart_trips, check draft & non-template, save with expectedUpdatedAt, and send.
+  const lead = await getTrip(prompt.target_id);
+  if (!lead || lead.status !== "draft" || lead.isTemplate) {
+    await reply("ทริปนี้ถูกส่งหรือปิดไปแล้ว ตรวจที่ Admin → Smart trips");
+    return true;
+  }
+  const by = `Telegram · ${member.display_name}`.slice(0, 80);
+  const days = await groupDays(lead);
+  const shares = days.length > 1 ? shareByWeight(price, days.map((d) => d.durationHours)) : [price];
+  try {
+    await saveTrip(
+      { ...inputFromRow(lead), id: lead.id, expectedUpdatedAt: prompt.expected_version, transportPrice: shares[0]! },
+      { name: by, agencyId: lead.agencyId },
+    );
+    for (let i = 1; i < days.length; i++) {
+      const day = days[i]!;
+      await saveTrip({ ...inputFromRow(day), id: day.id, transportPrice: shares[i]! }, { name: by, agencyId: day.agencyId });
+    }
+  } catch (error) {
+    if ((error as Error).message === "CONFLICT") {
+      await reply("⚠️ ทริปนี้ถูกแก้ไขใน Admin ไปแล้ว กรุณาตรวจและส่งที่ Admin → Smart trips");
+      return true;
+    }
+    throw error;
+  }
+
+  const freshLead = await getTrip(lead.id);
+  if (!freshLead) return true;
+  const freshDays = await groupDays(freshLead);
+  let sent: Awaited<ReturnType<typeof sendTripDays>>;
+  try {
+    sent = await sendTripDays(freshDays, by, "Priced in Telegram");
+  } catch (error) {
+    if ((error as Error).message === "CONFLICT") {
+      await reply("⚠️ มีคนแก้ไขหรือส่งทริปนี้พร้อมกัน กรุณาตรวจที่ Admin → Smart trips");
+      return true;
+    }
+    throw error;
+  }
+  await postBuiltTripOutputs({
+    chatId,
+    replyTo: m.message_id,
+    leadId: freshLead.id,
+    member: member.display_name,
+    priceWasTyped: true,
+    charged: [],
+    added: [],
+    enriched: [],
+    notFound: [],
+    total: sent.total,
+    warnings: sent.warnings,
+  });
+  return true;
 }
 
-/** A reply to one of a /add_trip draft's summaries: read again with the reply (or ยกเลิก). True when handled. */
+/** A reply to one of a /add_trip draft's summaries (or a single-use price prompt). True when handled. */
 async function handleTripDraftReply(m: TelegramMessage, member: { display_name: string } | null, deps: BuilderDeps) {
+  if (await handleTripPromptReply(m, member, deps)) return true;
   const chatId = String(m.chat.id), repliedTo = m.reply_to_message?.message_id;
   if (!repliedTo || chatId !== telegramChatId() || !tripBuilderOn(vars())) return false;
   await ensureDrafts();
@@ -364,7 +973,7 @@ async function handleTripDraftReply(m: TelegramMessage, member: { display_name: 
   if (!fresh(draft)) { await reply(`ร่างนี้หมดอายุแล้ว (${TRIP_DRAFT_HOURS} ชั่วโมง) ส่ง /add_trip ใหม่`); return true; }
   if (!text) return true;
   if (isCancelTrip(text)) {
-    const done = await db().prepare("UPDATE telegram_trip_drafts SET status='cancelled',replied_chat=NULL,state_json=NULL,updated_at=? WHERE id=? AND status='draft'").bind(new Date().toISOString(), draft.id).run();
+    const done = await scrubDraftTerminal(draft.id, "cancelled", draft.version);
     await reply(done.meta.changes ? "ยกเลิกร่างทริปแล้ว" : "ร่างนี้ปิดแล้ว");
     return true;
   }
@@ -373,7 +982,6 @@ async function handleTripDraftReply(m: TelegramMessage, member: { display_name: 
   await tg("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
   const state = await readTripDraft(lines, draft.replied_chat ?? "", parse<TripDraftState | null>(draft.state_json, null), deps);
   if ("error" in state) { await reply(state.error); return true; }
-  // Two replies at once: only the one that moves the version it read saves; the other is asked to send again.
   const saved = await db().prepare("UPDATE telegram_trip_drafts SET lines_json=?,state_json=?,version=version+1,updated_at=? WHERE id=? AND version=? AND status='draft'")
     .bind(JSON.stringify(lines), JSON.stringify(state), new Date().toISOString(), draft.id, draft.version).run();
   if (!saved.meta.changes) { await reply("มีคนแก้ร่างนี้พร้อมกัน ตอบกลับข้อความล่าสุดอีกครั้ง"); return true; }
@@ -381,31 +989,147 @@ async function handleTripDraftReply(m: TelegramMessage, member: { display_name: 
   return true;
 }
 
+/** Routes raw `tpd_*` callback_data before webhook's 3-segment split. */
+export async function handleTripDraftCallbackRaw(
+  rawData: string,
+  member: { display_name: string },
+  q: { id: string; from?: { id: number }; message?: TelegramMessage },
+  deps: BuilderDeps = {},
+) {
+  const parts = rawData.split(":");
+  const action = parts[0] ?? "";
+  const id = parts[1] ?? "";
+  const extra = parts.slice(2).join(":");
+  if (action === "tpd_done") {
+    await tg("answerCallbackQuery", { callback_query_id: q.id }).catch(() => undefined);
+    return;
+  }
+  return handleTripDraftCallback(action, id, extra, member, q, deps);
+}
+
 /**
- * สร้างทริป / ยกเลิก under a /add_trip summary (Admin group, team only; the webhook checks both). The button carries the
- * version it was shown for: one under an older summary does nothing, and only the tap that moves draft → building
- * builds, so two taps, two people or a webhook retry build one trip.
+ * Draft summary inline callbacks: สร้างทริป, ยกเลิก, and 1-tap quick-edits (car, price, +2h, language).
+ * Enforces Admin group, tripBuilderOn, optimistic version CAS, capacity checks, and canonical lines_json updates.
  */
-export async function handleTripDraftCallback(action: string, id: string, versionText: string, member: { display_name: string }, q: { id: string; message?: TelegramMessage }, deps: BuilderDeps = {}) {
+export async function handleTripDraftCallback(
+  action: string,
+  id: string,
+  versionText: string,
+  member: { display_name: string },
+  q: { id: string; from?: { id: number }; message?: TelegramMessage },
+  deps: BuilderDeps = {},
+) {
   const answer = (text: string, alert = false) => tg("answerCallbackQuery", { callback_query_id: q.id, text, show_alert: alert }).catch(() => undefined);
+  if (action === "tpd_done") return answer("");
   if (!tripBuilderOn(vars())) return answer("คำสั่ง /add_trip ยังไม่ได้เปิดใช้", true);
   await ensureDrafts();
-  const version = Number(versionText);
+
+  const [verRaw, subArg] = action === "tpd_cs" ? versionText.split(".") : [versionText, ""];
+  const version = Number(verRaw);
   const draft = await db().prepare("SELECT * FROM telegram_trip_drafts WHERE id=?").bind(id).first<DraftRow>();
   if (!draft || draft.chat_id !== telegramChatId()) return answer("ไม่พบร่างนี้ ส่ง /add_trip ใหม่", true);
   if (draft.status === "built" || draft.status === "building") return answer("ทริปนี้กำลังสร้างหรือสร้างแล้ว", true);
   if (draft.status !== "draft") return answer("ร่างนี้ปิดแล้ว ส่ง /add_trip ใหม่", true);
   if (!Number.isInteger(version) || version !== draft.version) return answer("ข้อมูลเปลี่ยนแล้ว ใช้ปุ่มใต้ข้อความล่าสุด", true);
-  const markup = (text: string) => q.message ? tg("editMessageReplyMarkup", { chat_id: draft.chat_id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text, callback_data: `tpd_done:${id}:0` }]] } }).catch(() => undefined) : undefined;
-  if (action === "tpd_no") {
-    const done = await db().prepare("UPDATE telegram_trip_drafts SET status='cancelled',replied_chat=NULL,state_json=NULL,updated_at=? WHERE id=? AND status='draft' AND version=?").bind(new Date().toISOString(), id, version).run();
-    if (done.meta.changes) await markup(`ยกเลิกแล้ว · ${member.display_name}`);
-    return answer(done.meta.changes ? "ยกเลิกแล้ว" : "ร่างนี้ปิดแล้ว");
-  }
-  if (action !== "tpd_ok") return answer("");
   if (!fresh(draft)) return answer(`ร่างนี้หมดอายุแล้ว (${TRIP_DRAFT_HOURS} ชั่วโมง) ส่ง /add_trip ใหม่`, true);
+
+  const markup = (text: string) => q.message
+    ? tg("editMessageReplyMarkup", { chat_id: draft.chat_id, message_id: q.message.message_id, reply_markup: { inline_keyboard: [[{ text, callback_data: `tpd_done:${id}:0` }]] } }).catch(() => undefined)
+    : undefined;
+
+  if (action === "tpd_no") {
+    const done = await scrubDraftTerminal(id, "cancelled", version);
+    if (done.meta.changes) await markup(`ยกเลิกแล้ว · ${member.display_name}`);
+    return answer(done.meta.changes ? "ยกเลิกแล้ว" : "ข้อมูลเปลี่ยนแล้ว ใช้ปุ่มใต้ข้อความล่าสุด", !done.meta.changes);
+  }
+
   const state = parse<TripDraftState | null>(draft.state_json, null);
-  if (!state || !tripDraftReady(state) || !state.car.ok) return answer("ยังสร้างไม่ได้: ข้อมูลยังไม่ครบ ตอบกลับข้อความเพื่อแก้", true);
+  if (!state) return answer("ไม่พบข้อมูลร่างทริป ส่ง /add_trip ใหม่", true);
+
+  if (action === "tpd_c") {
+    if (q.message) {
+      await tg("editMessageReplyMarkup", {
+        chat_id: draft.chat_id,
+        message_id: q.message.message_id,
+        reply_markup: { inline_keyboard: vehiclePickerKeyboard({ id, version }, state) },
+      }).catch(() => undefined);
+    }
+    return answer("เลือกรถที่ต้องการ");
+  }
+
+  if (action === "tpd_cb") {
+    if (q.message) {
+      await tg("editMessageReplyMarkup", {
+        chat_id: draft.chat_id,
+        message_id: q.message.message_id,
+        reply_markup: { inline_keyboard: tripKeyboard({ id, version }, state) },
+      }).catch(() => undefined);
+    }
+    return answer("");
+  }
+
+  if (action === "tpd_p") {
+    const sent = await tg<TelegramMessage>("sendMessage", {
+      chat_id: draft.chat_id,
+      text: "💰 พิมพ์ราคาใหม่ (บาท) ตอบกลับข้อความนี้ เช่น <code>3500</code>",
+      parse_mode: "HTML",
+      ...(q.message ? { reply_parameters: { message_id: q.message.message_id, allow_sending_without_reply: true } } : {}),
+      reply_markup: { force_reply: true, selective: true },
+    }).catch(() => null);
+    if (sent?.message_id) {
+      await db()
+        .prepare("INSERT OR REPLACE INTO telegram_trip_prompts(telegram_message_id,kind,target_id,expected_version,telegram_user_id,used_at,created_at) VALUES(?,'draft_price',?,?,?,NULL,?)")
+        .bind(sent.message_id, id, String(version), String(q.from?.id ?? ""), new Date().toISOString())
+        .run();
+    }
+    return answer("ตอบกลับข้อความด้วยราคา (บาท)");
+  }
+
+  if (action === "tpd_cs" || action === "tpd_h" || action === "tpd_l") {
+    let nextBase: TripDraftState = state;
+    let canonicalLine = "";
+    let toast = "อัปเดตแล้ว";
+
+    if (action === "tpd_cs") {
+      const idx = Number(subArg);
+      const vehicle = Number.isInteger(idx) && idx >= 0 && idx < VEHICLE_ORDER.length ? VEHICLE_ORDER[idx] : undefined;
+      if (!vehicle) return answer("ตัวเลือกรถไม่ถูกต้อง", true);
+      const people = state.adults + state.children;
+      if (people > VEHICLES[vehicle].passengers) {
+        return answer(`${VEHICLES[vehicle].name} นั่งได้ ${VEHICLES[vehicle].passengers} คน ไม่พอสำหรับ ${people} คน`, true);
+      }
+      nextBase = { ...state, car: { ok: true, vehicle, named: true } };
+      canonicalLine = VEHICLE_CANONICAL_LINE[vehicle];
+      toast = `เปลี่ยนรถเป็น ${VEHICLES[vehicle].name}`;
+    } else if (action === "tpd_h") {
+      const cur = Number.isFinite(state.hours) && state.hours > 0 ? state.hours : HOURLY_MIN_HOURS;
+      const nextHours = Math.min(MAX_QUICK_HOURS, cur + 2);
+      if (nextHours === cur) return answer(`สูงสุด ${MAX_QUICK_HOURS} ชั่วโมงแล้ว`, true);
+      nextBase = { ...state, hours: nextHours, hoursGiven: true };
+      canonicalLine = `trip ${nextHours} hours`;
+      toast = `ปรับเป็น ${nextHours} ชม.`;
+    } else {
+      const nextLang = nextTripLanguage(state.language);
+      nextBase = { ...state, language: nextLang };
+      canonicalLine = `Language: ${nextLang}`;
+      toast = `เปลี่ยนภาษาเป็น ${nextLang.toUpperCase()}`;
+    }
+
+    const updated = action === "tpd_l" ? nextBase : await planTripDraft(nextBase, deps);
+    const nextLines = [...parse<string[]>(draft.lines_json, []), canonicalLine].slice(-MAX_LINES);
+    const cas = await db()
+      .prepare("UPDATE telegram_trip_drafts SET lines_json=?, state_json=?, version=version+1, updated_at=? WHERE id=? AND status='draft' AND version=?")
+      .bind(JSON.stringify(nextLines), JSON.stringify(updated), new Date().toISOString(), id, version)
+      .run();
+    if (!cas.meta.changes) return answer("ข้อมูลเปลี่ยนแล้ว ใช้ปุ่มใต้ข้อความล่าสุด", true);
+    if (q.message) {
+      await editIn(draft.chat_id, q.message.message_id, tripDraftSummary(updated), tripKeyboard({ id, version: version + 1 }, updated)).catch(() => undefined);
+    }
+    return answer(toast);
+  }
+
+  if (action !== "tpd_ok") return answer("");
+  if (!tripDraftReady(state) || !state.car.ok) return answer("ยังสร้างไม่ได้: ข้อมูลยังไม่ครบ ตอบกลับข้อความเพื่อแก้", true);
   if (state.tripDate && state.tripDate < (deps.today ?? bangkokToday())) return answer("วันที่ผ่านไปแล้ว ตอบกลับเพื่อแก้วันที่", true);
   const claimed = await db().prepare("UPDATE telegram_trip_drafts SET status='building',updated_at=? WHERE id=? AND status='draft' AND version=?").bind(new Date().toISOString(), id, version).run();
   if (!claimed.meta.changes) return answer("ทริปนี้กำลังสร้างหรือสร้างแล้ว", true);
@@ -413,16 +1137,147 @@ export async function handleTripDraftCallback(action: string, id: string, versio
   await markup(`✅ สร้างแล้ว · ${member.display_name}`);
   try {
     await buildFromDraft(draft, state, member, deps);
-    await db().prepare("UPDATE telegram_trip_drafts SET status='built',replied_chat=NULL,updated_at=? WHERE id=?").bind(new Date().toISOString(), id).run();
+    await scrubDraftTerminal(id, "built");
   } catch (error) {
     console.error("trip builder failed", error instanceof Error ? error.message : "unknown");
-    // Not put back to draft: the trip may already exist. Staff check Admin → Smart trips first.
-    await db().prepare("UPDATE telegram_trip_drafts SET status='failed',replied_chat=NULL,updated_at=? WHERE id=?").bind(new Date().toISOString(), id).run();
+    await scrubDraftTerminal(id, "failed");
     await sendTo(draft.chat_id, "⚠️ สร้างทริปไม่สำเร็จ ตรวจที่ Admin → Smart trips ก่อนว่ามีทริปนี้หรือยัง แล้วค่อยส่ง /add_trip ใหม่", undefined, draft.request_message_id).catch(() => undefined);
   }
 }
 
-/** The confirmed summary → the trip: new places from Google are saved now and missing fields on existing Attractions are persisted, then packages are asked or the trip is built. */
+/**
+ * 2-step explicit human-confirmed email itinerary flow:
+ * - tpe_ask:<tripUuid> -> shows recipient email & ref + confirm/cancel buttons
+ * - tpe_no:<tripUuid> -> restores built-trip markup without sending
+ * - tpe_go:<tripUuid>:<tripVer> -> claims telegram_trip_emails row, enforces abuse caps, sends via sendTripEmail
+ */
+export async function handleTripEmailCallback(
+  rawData: string,
+  member: { display_name: string },
+  q: { id: string; from?: { id: number }; message?: TelegramMessage },
+  deps: BuilderDeps = {},
+) {
+  const answer = (text: string, alert = false) => tg("answerCallbackQuery", { callback_query_id: q.id, text, show_alert: alert }).catch(() => undefined);
+  if (!tripBuilderOn(vars())) return answer("คำสั่ง /add_trip ยังไม่ได้เปิดใช้", true);
+  if (String(q.message?.chat.id ?? "") !== telegramChatId()) return answer("ปุ่มนี้ใช้ได้เฉพาะในกลุ่ม Admin", true);
+
+  const [action = "", tripId = "", verText = ""] = rawData.split(":");
+  if (!tripId || tripId.length > 60) return answer("ไม่พบข้อมูลทริป", true);
+  const lead = await getTrip(tripId);
+  if (!lead || lead.status !== "sent" || lead.isTemplate) {
+    return answer("ส่งอีเมลได้เฉพาะทริปที่สร้างและส่งแล้วเท่านั้น", true);
+  }
+  const email = validCustomerEmail(lead.customerEmail);
+  if (!email) return answer("ทริปนี้ไม่มีอีเมลลูกค้าที่ถูกต้อง", true);
+
+  const chatId = String(q.message!.chat.id);
+  const messageId = q.message!.message_id;
+
+  if (action === "tpe_ask") {
+    const confirmKeyboard: InlineKeyboard = [
+      [{ text: `✅ ยืนยันส่งอีเมล (${email.slice(0, 30)})`, callback_data: `tpe_go:${lead.id}:${lead.version}` }],
+      [{ text: "ยกเลิก", callback_data: `tpe_no:${lead.id}` }],
+    ];
+    await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: confirmKeyboard } }).catch(() => undefined);
+    return answer(`ยืนยันส่งทริป ${lead.ref} ไปที่ ${email}?`, true);
+  }
+
+  if (action === "tpe_no") {
+    const baseKeyboard: InlineKeyboard = [[{ text: "📧 ส่งอีเมลให้ลูกค้า", callback_data: `tpe_ask:${lead.id}` }]];
+    await tg("editMessageReplyMarkup", { chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: baseKeyboard } }).catch(() => undefined);
+    return answer("ยกเลิกการส่งอีเมลแล้ว");
+  }
+
+  if (action !== "tpe_go") return answer("");
+
+  const version = Number(verText);
+  if (!Number.isInteger(version) || version !== lead.version) {
+    return answer("ทริปนี้มีการแก้ไขแล้ว กดปุ่มส่งอีเมลใหม่อีกครั้ง", true);
+  }
+
+  await ensureDrafts();
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const hourAgo = new Date(now.getTime() - 3_600_000).toISOString();
+  const dayAgo = new Date(now.getTime() - 24 * 3_600_000).toISOString();
+  const retryCutoff = new Date(now.getTime() - EMAIL_RETRY_COOLDOWN_MS).toISOString();
+
+  const [trip24h, group1h] = await Promise.all([
+    db().prepare("SELECT COUNT(*) AS n FROM telegram_trip_emails WHERE trip_id=? AND status IN ('sending','sent') AND created_at>?").bind(lead.id, dayAgo).first<{ n: number }>(),
+    db().prepare("SELECT COUNT(*) AS n FROM telegram_trip_emails WHERE status IN ('sending','sent') AND created_at>?").bind(hourAgo).first<{ n: number }>(),
+  ]);
+  if (Number(trip24h?.n ?? 0) >= EMAIL_PER_TRIP_24H_CAP) {
+    return answer("ทริปนี้ส่งอีเมลครบ 3 ครั้งใน 24 ชั่วโมงแล้ว", true);
+  }
+  if (Number(group1h?.n ?? 0) >= EMAIL_GROUP_1H_CAP) {
+    return answer("ส่งอีเมลจาก Telegram ครบโควต้า 20 ฉบับ/ชั่วโมงแล้ว กรุณารอสักครู่", true);
+  }
+
+  const recipientHash = await sha256Hex(email.toLowerCase());
+  const claimed = await db()
+    .prepare(`INSERT INTO telegram_trip_emails(trip_id,version,recipient_hash,status,sent_by,created_at)
+      VALUES(?,?,?,'sending',?,?)
+      ON CONFLICT(trip_id,version) DO UPDATE SET status='sending', sent_by=excluded.sent_by, created_at=excluded.created_at
+      WHERE status='failed' AND created_at < ?`)
+    .bind(lead.id, lead.version, recipientHash, member.display_name, nowIso, retryCutoff)
+    .run();
+  if (!claimed.meta.changes) {
+    return answer("ส่งอีเมลเวอร์ชันนี้ไปแล้ว", true);
+  }
+
+  const origin = publicSiteUrl(vars().WAYDIDI_PUBLIC_URL);
+  const link = `${origin}/itinerary/${lead.token}`;
+  const days = await groupDays(lead);
+  const total = days.reduce((sum, d) => sum + d.total, 0);
+  const w = tripWords(lead.language);
+  const dateStr = lead.tripDate
+    ? new Date(`${lead.tripDate}T12:00:00Z`).toLocaleDateString(dateLocale(lead.language), { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })
+    : "—";
+  const sender = deps.sendEmail ?? sendTripEmail;
+  let status: "sent" | "failed" = "failed";
+  try {
+    const res = await sender({
+      to: email,
+      kicker: days.length > 1 ? fill(w.multiDay, { n: days.length }) : w.emailSentKicker,
+      title: fill(w.emailSentTitle, { title: lead.title }),
+      intro: fill(w.emailSentIntro, { name: lead.customerName || "" }),
+      rows: [
+        [w.emailDate, days.length > 1 ? `${dateStr} (${fill(w.multiDay, { n: days.length })})` : dateStr],
+        [w.emailPickup, `${lead.startTime} · ${lead.pickupText}`],
+        [w.emailTotal, thb(total)],
+      ],
+      cta: w.emailView,
+      link,
+      footer: fill(w.emailHold, { n: lead.holdDays }),
+      tag: `tg-trip-email-${lead.id}-v${lead.version}`,
+    });
+    if (res.status === "sent") status = "sent";
+  } catch {
+    status = "failed";
+  }
+
+  await db()
+    .prepare("UPDATE telegram_trip_emails SET status=? WHERE trip_id=? AND version=?")
+    .bind(status, lead.id, lead.version)
+    .run();
+
+  if (status === "sent") {
+    await tg("editMessageReplyMarkup", {
+      chat_id: chatId,
+      message_id: messageId,
+      reply_markup: { inline_keyboard: [[{ text: `✅ ส่งอีเมลแล้ว · ${member.display_name}`, callback_data: `tpd_done:${lead.id}:0` }]] },
+    }).catch(() => undefined);
+    return answer("ส่งอีเมลให้ลูกค้าเรียบร้อยแล้ว");
+  }
+
+  await tg("editMessageReplyMarkup", {
+    chat_id: chatId,
+    message_id: messageId,
+    reply_markup: { inline_keyboard: [[{ text: "📧 ส่งอีเมลให้ลูกค้า", callback_data: `tpe_ask:${lead.id}` }]] },
+  }).catch(() => undefined);
+  return answer("ส่งอีเมลไม่สำเร็จ ลองใหม่ได้ใน 1 นาที", true);
+}
+/** The confirmed summary → the trip: new places from Google are saved now (with cover photo ingestion) and missing fields on existing Attractions are persisted, then packages are asked or the trip is built. */
 async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { display_name: string }, deps: BuilderDeps) {
   if (!s.car.ok) return;
   const list = await listAttractions();
@@ -454,17 +1309,23 @@ async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { disp
     stops.push({ id: p.stopId, kind: "attraction", name, attractionId, lat, lng, durationMin, priority: p.priority, ...(p.note ? { note: p.note } : {}) });
   }
   const pickup = s.pickup?.found ? s.pickup : null, dropoff = s.dropoff?.found ? s.dropoff : null;
+  const emailValid = validCustomerEmail(s.customerEmail);
   const pending: Pending = {
     chatId: draft.chat_id, messageId: draft.request_message_id, by: `Telegram · ${member.display_name}`.slice(0, 80), member: member.display_name, price: s.price,
     days: s.multiday ? s.multiday.days : null, pinned: s.multiday ? Object.fromEntries(s.places.flatMap((p) => (p.day && stops.some((x) => x.id === p.stopId) ? [[p.stopId, p.day - 1]] : []))) : {},
-    // Single day: the summary already settled the hours (typed, or by the places), so they are charged as shown.
     hoursGiven: s.multiday ? s.hoursGiven : true, multiday: Boolean(s.multiday), added, enriched, notFound: [], cityHint: s.area || "",
-    input: { title: s.title, area: s.area, tripDate: s.tripDate, startTime: s.startTime ?? "08:00", pickupText: pickup ? pickup.name : s.pickup?.text ?? "",
+    input: {
+      title: s.title, area: s.area, tripDate: s.tripDate, startTime: s.startTime ?? "08:00", pickupText: pickup ? pickup.name : s.pickup?.text ?? "",
       pickupLat: pickup?.lat ?? null, pickupLng: pickup?.lng ?? null, endText: dropoff ? dropoff.name : "", endLat: dropoff?.lat ?? null, endLng: dropoff?.lng ?? null,
       durationHours: s.multiday && !s.hoursGiven ? MAX_DAY_HOURS : s.hours, adults: s.adults, children: s.children, bags: s.bags, vehicle: s.car.vehicle,
-      language: s.language, customerName: null, notes: s.notes, stops },
+      language: s.language,
+      customerName: s.customerName ?? null,
+      customerEmail: emailValid,
+      customerPhone: s.customerPhone ?? null,
+      notes: s.notes,
+      stops,
+    },
     ...(Object.keys(stopHints).length ? { stopHints } : {}),
-    // Places with packages: staff choose the package in Telegram before the trip is built.
     queue: stops.filter((x) => (list.find((a) => a.id === x.attractionId)?.programs.length ?? 0) > 0).map((x) => x.id),
   };
   if (!pending.queue.length) { await finishTrip(pending, deps); return; }
@@ -478,14 +1339,11 @@ async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { disp
   await askPackage(pid, pending, 0);
 }
 
-/**
- * A place from the confirmed summary that is not in Attractions: saved with the location, hours, category and area
- * Google gave (the trip's area when Google's address names none; empty when neither is one of the fixed areas).
- */
 async function saveGooglePlace(p: DraftPlace, tripArea: string) {
   if (p.lat == null || p.lng == null) return null;
   const g = p.fromGoogle;
   const hours = Boolean(g?.openTime);
+  const photo = g?.photoName ? await ingestGooglePlacePhoto(g.googlePlaceId ?? p.name, g.photoName, g.photoAuthor).catch(() => null) : null;
   const id = await saveAttraction(attractionSchema.parse({
     name: p.name,
     area: g?.area ?? areaOf(tripArea) ?? "",
@@ -501,16 +1359,14 @@ async function saveGooglePlace(p: DraftPlace, tripArea: string) {
     durationMin: p.durationMin >= 5 ? p.durationMin : 60,
     latitude: p.lat,
     longitude: p.lng,
+    coverImage: photo?.coverImage ?? null,
+    imageCredit: photo?.imageCredit ?? null,
     internalNotes: `Added from Telegram (/add_trip)${hours ? "; opening hours from Google Maps" : ""}${g?.category ? "; category from Google Maps" : ""}`,
   }));
   const [row] = await getDb().select().from(attractions).where(eq(attractions.id, id)).limit(1);
   return row ?? null;
 }
 
-/**
- * Persist auto-filled missing fields back to an existing Attraction row ONLY after staff taps สร้างทริป.
- * Strictly fills null/empty fields on the fresh DB row — never overwrites existing non-empty staff values.
- */
 async function persistAttractionEnrichment(attractionId: string, p: DraftPlace): Promise<{ row: AttractionRow; changed: boolean } | null> {
   const [row] = await getDb().select().from(attractions).where(eq(attractions.id, attractionId)).limit(1);
   if (!row || !p.enriched) return row ? { row, changed: false } : null;
@@ -552,10 +1408,6 @@ async function persistAttractionEnrichment(attractionId: string, p: DraftPlace):
 
 type StopTimingHint = { bestTime?: BestTime | null; category?: string | null };
 
-/**
- * Applies missing-only AI/enrichment timing hints onto an AttractionData record without mutating D1.
- * Precedence: staff-saved D1 bestTime (including "any") > AI/enrichment hint > category fallback in trip-plan.
- */
 function applyTimingHint(existing: AttractionData, hint: StopTimingHint): AttractionData {
   const resolvedBestTime = (existing.bestTime ?? hint.bestTime ?? null) as AttractionData["bestTime"];
   const resolvedCategory = existing.category && existing.category !== "sight"
@@ -565,14 +1417,15 @@ function applyTimingHint(existing: AttractionData, hint: StopTimingHint): Attrac
   return { ...existing, bestTime: resolvedBestTime, category: resolvedCategory };
 }
 
-/** A /add_trip waiting for package choices (telegram_trip_pending.payload_json). */
 type Pending = {
   chatId: string; messageId: number; by: string; member: string; price: number | null; days: number | null; pinned: Record<string, number>;
   hoursGiven: boolean; multiday: boolean; added: string[]; enriched?: string[]; notFound: string[]; cityHint: string; queue: string[];
   stopHints?: Record<string, StopTimingHint>;
-  input: Omit<TripInput, "pickupLat" | "pickupLng" | "endText" | "endLat" | "endLng" | "transportPrice" | "discount" | "holdDays" | "isTemplate" | "templateName" | "customerEmail" | "customerPhone"> & { customerPhone?: null }
-    // The pickup and drop-off found on Google Maps in the summary (a drop-off left empty is the pickup).
-    & { pickupLat?: number | null; pickupLng?: number | null; endText?: string; endLat?: number | null; endLng?: number | null };
+  input: Omit<TripInput, "pickupLat" | "pickupLng" | "endText" | "endLat" | "endLng" | "transportPrice" | "discount" | "holdDays" | "isTemplate" | "templateName" | "customerEmail" | "customerPhone">
+    & {
+      pickupLat?: number | null; pickupLng?: number | null; endText?: string; endLat?: number | null; endLng?: number | null;
+      customerEmail?: string | null; customerPhone?: string | null;
+    };
 };
 
 let pendingReady: Promise<unknown> | null = null;
@@ -580,7 +1433,6 @@ const ensurePending = () => (pendingReady ??= db().prepare("CREATE TABLE IF NOT 
   .catch((e) => { pendingReady = null; throw e; }));
 const PENDING_HOURS = 48;
 
-/** Asks which package of the place at queue[step] the trip uses: one button per package and start time, or a general visit. */
 async function askPackage(id: string, p: Pending, step: number) {
   const stop = p.input.stops.find((x) => x.id === p.queue[step]);
   const place = stop?.attractionId ? (await attractionsById([stop.attractionId]))[stop.attractionId] : undefined;
@@ -589,7 +1441,6 @@ async function askPackage(id: string, p: Pending, step: number) {
   await sendTo(p.chatId, `🎟 <b>${esc(stop?.name ?? "")}</b> มีแพ็กเกจ เลือกแพ็กเกจสำหรับทริปนี้ (${step + 1}/${p.queue.length})`, keyboard, p.messageId);
 }
 
-/** A package button under a /add_trip question (Admin group, team only; the webhook checks both). */
 export async function handleTripPackageChoice(q: { id: string; data?: string; message?: TelegramMessage }, member: { display_name: string }, deps: BuilderDeps = {}) {
   const answer = (text: string, alert = false) => tg("answerCallbackQuery", { callback_query_id: q.id, text, show_alert: alert }).catch(() => undefined);
   const [, id = "", choice = ""] = (q.data ?? "").split(":");
@@ -609,7 +1460,6 @@ export async function handleTripPackageChoice(q: { id: string; data?: string; me
   if (pick !== "g" && !option) return answer("ตัวเลือกนี้ใช้ไม่ได้แล้ว ส่ง /add_trip ใหม่", true);
   const program = option ? place?.programs.find((x) => x.id === option.programId) : undefined;
   if (option && program) Object.assign(stop, { programId: program.id, feeIncluded: true, durationMin: program.durationMin, ...(option.session ? { sessionTime: option.session, priority: "fixed" as const } : {}) });
-  // Only one tap per question counts: the step moves on only from the step this button was for.
   const moved = await db().prepare("UPDATE telegram_trip_pending SET step = step + 1, payload_json = ? WHERE id = ? AND step = ?").bind(JSON.stringify(p), id, step).run();
   if (!moved.meta.changes) return answer("ข้อนี้เลือกไปแล้ว");
   await answer("บันทึกแล้ว");
@@ -623,14 +1473,84 @@ export async function handleTripPackageChoice(q: { id: string; data?: string; me
     await sendTo(p.chatId, "⚠️ สร้างทริปไม่สำเร็จ ส่ง /add_trip ใหม่อีกครั้ง (ข้อความใหม่)", undefined, p.messageId).catch(() => undefined);
   }
 }
+/** Posts the internal Thai admin card (+ optional Email button), ready-to-forward customer message, and PDF. */
+async function postBuiltTripOutputs(opts: {
+  chatId: string;
+  replyTo: number;
+  leadId: string;
+  member: string;
+  priceWasTyped: boolean;
+  charged: number[];
+  added: string[];
+  enriched: string[];
+  notFound: string[];
+  total: number;
+  warnings: string[];
+}) {
+  const sentLead: TripRow | null = await getTrip(opts.leadId);
+  if (!sentLead) return;
+  const days = await groupDays(sentLead);
+  const snaps = days.map((d) => tripSnapshot(d)).filter((x): x is NonNullable<typeof x> => Boolean(x));
+  const first = snaps[0];
+  if (!first) return;
+  const origin = publicSiteUrl(vars().WAYDIDI_PUBLIC_URL);
+  const link = `${origin}/itinerary/${sentLead.token}`;
+  const transport = snaps.reduce((n, x) => n + x.transportPrice, 0), tickets = snaps.reduce((n, x) => n + x.feesIncluded, 0), onSite = snaps.reduce((n, x) => n + x.feesOnSite, 0);
+  const people = `${first.adults} ผู้ใหญ่${first.children ? ` ${first.children} เด็ก` : ""}`;
+  const route = (x: (typeof snaps)[number]) => x.stops.map((s) => esc(s.name)).join(" → ");
+  const hasValidEmail = Boolean(validCustomerEmail(sentLead.customerEmail));
+  const emailKeyboard: InlineKeyboard | undefined = hasValidEmail
+    ? [[{ text: "📧 ส่งอีเมลให้ลูกค้า", callback_data: `tpe_ask:${sentLead.id}` }]]
+    : undefined;
 
-/** Builds, prices and sends the trip (several days when TRIP_MULTIDAY=1 and the places need them), then posts it back. */
+  const lines = [
+    `✅ สร้างและส่งทริป <b>${esc(first.ref)}</b> แล้ว${snaps.length > 1 ? ` (${snaps.length} วัน)` : ""} (โดย ${esc(opts.member)})`,
+    `<b>${esc(first.title)}</b>`,
+    `📅 ${thaiDate(first.tripDate)}${snaps.length > 1 ? ` – ${thaiDate(snaps.at(-1)!.tripDate)}` : ""} · รับ ${first.startTime} ${first.pickupText ? esc(first.pickupText) : "(จุดรับ: รอยืนยัน ใส่โรงแรมได้ที่ Admin)"}`,
+    ...(snaps.length > 1 ? snaps.map((x, i) => `📍 วันที่ ${i + 1} (${thaiDate(x.tripDate)}): ${route(x)}`) : [`📍 ${route(first)}`]),
+    `🚗 ${esc(first.vehicleName)} · ${people}`,
+    `💰 ${thb(opts.total)}${tickets ? ` (รถ ${thb(transport)} + แพ็กเกจ/ตั๋ว ${thb(tickets)})` : ""}${!opts.priceWasTyped ? ` · ราคารถตามเรทรายชั่วโมง (${opts.charged.join(" + ")} ชม.) แก้ได้ที่ Admin` : ""}${onSite ? ` · ค่าเข้าชมจ่ายหน้างานประมาณ ${thb(onSite)}` : ""}`,
+    ...(opts.added.length ? [`➕ เพิ่มสถานที่ใหม่จาก Google Maps: ${opts.added.map(esc).join(", ")}`] : []),
+    ...(opts.enriched.length ? [`📍 อัปเดตพิกัด/ข้อมูลที่ขาดในรายการสถานที่แล้ว: ${opts.enriched.map(esc).join(", ")}`] : []),
+    ...(opts.notFound.length ? [`⚠️ ไม่พบใน Google Maps (ไม่ได้ใส่ในทริป): ${opts.notFound.map(esc).join(", ")} เพิ่มได้ด้วย /add_attraction`] : []),
+    ...(opts.warnings.length ? [`⚠️ ตรวจก่อนส่งลูกค้า:\n${opts.warnings.map((w) => `• ${esc(w)}`).join("\n")}`] : []),
+    `🔗 ${esc(link)}`,
+    hasValidEmail
+      ? "บอทไม่ได้ส่งอีเมลให้ลูกค้าอัตโนมัติ กดปุ่ม 📧 เพื่อส่งอีเมล หรือส่งข้อความด้านล่างให้ลูกค้าเอง"
+      : "บอทไม่ได้ส่งให้ลูกค้า ส่งลิงก์นี้หรือข้อความด้านล่างให้ลูกค้าเอง แก้ไขได้ที่ Admin → Smart trips",
+  ];
+  await sendTo(opts.chatId, lines.join("\n"), emailKeyboard, opts.replyTo).catch(() => undefined);
+
+  const forwardLang: "en" | "th" | "zh" = first.language === "th" || first.language === "zh" ? first.language : "en";
+  const forwardMsg = customerForwardMessage({
+    language: forwardLang,
+    customerName: sentLead.customerName,
+    title: first.title,
+    tripDate: first.tripDate,
+    endDate: snaps.at(-1)?.tripDate ?? first.tripDate,
+    startTime: first.startTime,
+    pickupText: first.pickupText,
+    days: snaps.map((x) => ({ date: x.tripDate, stops: x.stops.map((s) => s.name) })),
+    vehicleName: first.vehicleName,
+    adults: first.adults,
+    children: first.children,
+    total: opts.total,
+    link,
+  });
+  await sendTo(opts.chatId, forwardMsg, undefined, opts.replyTo).catch(() => undefined);
+
+  const pdf = await itineraryPdf(sentLead, origin).catch(() => null);
+  if (pdf) {
+    await sendDocument(pdf.bytes, `Waydidi-${pdf.ref}-itinerary.pdf`, "application/pdf", `📄 แผนการเดินทาง ${esc(pdf.ref)}`, opts.chatId, opts.replyTo)
+      .catch((e) => console.error("trip builder pdf failed", e instanceof Error ? e.message : "unknown"));
+  }
+}
+
 async function finishTrip(p: Pending, deps: BuilderDeps) {
   const reply = (text: string) => sendTo(p.chatId, text, undefined, p.messageId).catch(() => undefined);
   const known = p.input.pickupLat != null && p.input.pickupLng != null ? { lat: p.input.pickupLat, lng: p.input.pickupLng } : null;
   const pickup = known ?? (p.input.pickupText && mapsOn() ? await (deps.locate ?? defaultLocatePlace)(p.input.pickupText).catch(() => null) : null);
   let draftInput = { ...p.input, pickupLat: pickup?.lat ?? null, pickupLng: pickup?.lng ?? null, transportPrice: p.price ?? 0, holdDays: 7 };
-  // A package time chosen after the summary can change the day: nearest-first again with the package times kept.
   if (!p.multiday && p.input.stops.some((s) => s.sessionTime)) {
     const { planInput } = await planFor(tripSchema.parse(draftInput));
     if (p.stopHints) {
@@ -648,7 +1568,6 @@ async function finishTrip(p: Pending, deps: BuilderDeps) {
   if (!lead) return;
   if (p.multiday) {
     const split = await splitTrip(lead, { name: p.by }, { days: p.days, pinned: p.pinned });
-    // One day after all, and the customer gave no hours: book the hours the day takes, not the 12-hour planning cap.
     if (!split && !p.hoursGiven) {
       const { plan } = await planFor(input);
       const hours = Math.min(MAX_DAY_HOURS, Math.max(HOURLY_MIN_HOURS, Math.ceil((plan.returnAt - plan.startAt) / 60)));
@@ -657,12 +1576,9 @@ async function finishTrip(p: Pending, deps: BuilderDeps) {
     lead = await getTrip(saved.id);
     if (!lead) return;
   }
-  // groupDays returns a one-day trip's own row as given, so each step reads the trip again after writing to it.
   const current = async () => { const row = await getTrip(saved.id); return row ? groupDays(row) : []; };
   let days = await current();
   const origin = publicSiteUrl(vars().WAYDIDI_PUBLIC_URL);
-  // No price typed: each day is charged hours × the hourly rate for its car. The hours follow the places that day
-  // (tripChargeHours), or the hours staff typed. No rate for the car: staff set the price first.
   let charged: number[] = [];
   if (p.price == null) {
     const city = p.input.pickupText || p.cityHint;
@@ -674,8 +1590,25 @@ async function finishTrip(p: Pending, deps: BuilderDeps) {
     }));
     const rates = await Promise.all(days.map((d, i) => (deps.rate ?? defaultRate)(city, charged[i]!, d.vehicle)));
     if (rates.some((r) => r == null)) {
-      await reply([`⚠️ สร้างทริป <b>${esc(lead.ref)}</b> ไว้แล้วแต่ยังไม่ได้ส่ง: ไม่มีเรทรายชั่วโมงสำหรับพื้นที่นี้`,
-        `ใส่ราคาที่ Admin → Smart trips แล้วกดส่ง: ${esc(`${origin}/admin/trips/${lead.id}`)}`, "หรือส่ง /add_trip ใหม่พร้อมราคา เช่น <code>THB 3,500</code>"].join("\n"));
+      await ensureDrafts();
+      const promptMsg = await tg<TelegramMessage>("sendMessage", {
+        chat_id: p.chatId,
+        text: [
+          `⚠️ สร้างทริป <b>${esc(lead.ref)}</b> ไว้แล้วแต่ยังไม่ได้ส่ง: ไม่มีเรทรายชั่วโมงสำหรับพื้นที่นี้`,
+          "ตอบกลับข้อความนี้ด้วยราคารวม (บาท) เช่น <code>3500</code> เพื่อตั้งราคาและส่งทันที",
+          `หรือใส่ราคาที่ Admin → Smart trips: ${esc(`${origin}/admin/trips/${lead.id}`)}`,
+        ].join("\n"),
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+        reply_parameters: { message_id: p.messageId, allow_sending_without_reply: true },
+        reply_markup: { force_reply: true, selective: true },
+      }).catch(() => null);
+      if (promptMsg?.message_id) {
+        await db()
+          .prepare("INSERT OR REPLACE INTO telegram_trip_prompts(telegram_message_id,kind,target_id,expected_version,telegram_user_id,used_at,created_at) VALUES(?,'missing_rate',?,?,?,NULL,?)")
+          .bind(promptMsg.message_id, lead.id, lead.updatedAt, "", new Date().toISOString())
+          .run();
+      }
       return;
     }
     for (const [i, d] of days.entries()) await saveTrip({ ...inputFromRow(d), id: d.id, durationHours: charged[i]!, transportPrice: rates[i]! }, { name: p.by, agencyId: d.agencyId });
@@ -688,40 +1621,25 @@ async function finishTrip(p: Pending, deps: BuilderDeps) {
     await reply([`⚠️ ทริป <b>${esc(lead.ref)}</b> ยังไม่ได้ส่ง: มีคนแก้ไขหรือส่งทริปนี้พร้อมกัน`, `ตรวจแล้วกดส่งที่ Admin → Smart trips: ${esc(`${origin}/admin/trips/${lead.id}`)}`].join("\n"));
     return;
   }
-  const { total, warnings } = sent;
-  const snaps = (await current()).map((d) => tripSnapshot(d)).filter((x): x is NonNullable<typeof x> => Boolean(x));
-  const first = snaps[0];
-  if (!first) return;
-  const link = `${origin}/itinerary/${lead.token}`;
-  const transport = snaps.reduce((n, x) => n + x.transportPrice, 0), tickets = snaps.reduce((n, x) => n + x.feesIncluded, 0), onSite = snaps.reduce((n, x) => n + x.feesOnSite, 0);
-  const people = `${first.adults} ผู้ใหญ่${first.children ? ` ${first.children} เด็ก` : ""}`;
-  const route = (x: (typeof snaps)[number]) => x.stops.map((s) => esc(s.name)).join(" → ");
-  const lines = [
-    `✅ สร้างและส่งทริป <b>${esc(first.ref)}</b> แล้ว${snaps.length > 1 ? ` (${snaps.length} วัน)` : ""} (โดย ${esc(p.member)})`,
-    `<b>${esc(first.title)}</b>`,
-    `📅 ${thaiDate(first.tripDate)}${snaps.length > 1 ? ` – ${thaiDate(snaps.at(-1)!.tripDate)}` : ""} · รับ ${first.startTime} ${first.pickupText ? esc(first.pickupText) : "(จุดรับ: รอยืนยัน ใส่โรงแรมได้ที่ Admin)"}`,
-    ...(snaps.length > 1 ? snaps.map((x, i) => `📍 วันที่ ${i + 1} (${thaiDate(x.tripDate)}): ${route(x)}`) : [`📍 ${route(first)}`]),
-    `🚗 ${esc(first.vehicleName)} · ${people}`,
-    `💰 ${thb(total)}${tickets ? ` (รถ ${thb(transport)} + แพ็กเกจ/ตั๋ว ${thb(tickets)})` : ""}${p.price == null ? ` · ราคารถตามเรทรายชั่วโมง (${charged.join(" + ")} ชม.) แก้ได้ที่ Admin` : ""}${onSite ? ` · ค่าเข้าชมจ่ายหน้างานประมาณ ${thb(onSite)}` : ""}`,
-    ...(p.added.length ? [`➕ เพิ่มสถานที่ใหม่จาก Google Maps: ${p.added.map(esc).join(", ")}`] : []),
-    ...(p.enriched?.length ? [`📍 อัปเดตพิกัด/ข้อมูลที่ขาดในรายการสถานที่แล้ว: ${p.enriched.map(esc).join(", ")}`] : []),
-    ...(p.notFound.length ? [`⚠️ ไม่พบใน Google Maps (ไม่ได้ใส่ในทริป): ${p.notFound.map(esc).join(", ")} เพิ่มได้ด้วย /add_attraction`] : []),
-    ...(warnings.length ? [`⚠️ ตรวจก่อนส่งลูกค้า:\n${warnings.map((w) => `• ${esc(w)}`).join("\n")}`] : []),
-    `🔗 ${esc(link)}`,
-    "บอทไม่ได้ส่งให้ลูกค้า ส่งลิงก์นี้ให้ลูกค้าเอง แก้ไขได้ที่ Admin → Smart trips",
-  ];
-  await reply(lines.join("\n"));
-  const sentLead = await getTrip(saved.id);
-  const pdf = sentLead ? await itineraryPdf(sentLead, origin).catch(() => null) : null;
-  if (pdf) await sendDocument(pdf.bytes, `Waydidi-${pdf.ref}-itinerary.pdf`, "application/pdf", `📄 แผนการเดินทาง ${esc(pdf.ref)}`, p.chatId, p.messageId).catch((e) => console.error("trip builder pdf failed", e instanceof Error ? e.message : "unknown"));
+  await postBuiltTripOutputs({
+    chatId: p.chatId,
+    replyTo: p.messageId,
+    leadId: saved.id,
+    member: p.member,
+    priceWasTyped: p.price != null,
+    charged,
+    added: p.added,
+    enriched: p.enriched ?? [],
+    notFound: p.notFound,
+    total: sent.total,
+    warnings: sent.warnings,
+  });
 }
 
 const defaultRate = async (city: string, hours: number, vehicle: string) => (await suggestedTransport(city, hours, vehicle).catch(() => null))?.total ?? null;
 
-
 type AttractionRow = typeof attractions.$inferSelect;
 const findByName = async (name: string, preferredArea?: string | null) => {
-  // A visible place first: a hidden duplicate is never the one staff mean while the original is shown.
   const rows = await getDb().select({ id: attractions.id, name: attractions.name, customerName: attractions.customerName, area: attractions.area, createdAt: attractions.createdAt, status: attractions.status }).from(attractions);
   const match = matchPlace(name, rows.filter((r) => r.status === "active"), preferredArea) ?? matchPlace(name, rows, preferredArea);
   if (!match) return null;
@@ -729,15 +1647,12 @@ const findByName = async (name: string, preferredArea?: string | null) => {
   return row ?? null;
 };
 
-/** The largest version of a Telegram photo, stored like an Admin upload; its public URL, or null. */
 async function storePhoto(m: TelegramMessage) {
   const best = [...(m.photo ?? [])].sort((a, b) => b.width * b.height - a.width * a.height)[0];
   if (!best) return null;
   const bytes = await downloadFile(best.file_id, MAX_PHOTO_BYTES).catch(() => null);
-  if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null; // Telegram photos are JPEG; anything else is refused
-  // A UUID-shaped name (the public image route serves only those), the same for the same Telegram photo, so a retry
-  // stores it once.
-  const hex = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`tg-photo:${best.file_unique_id ?? best.file_id}`)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (!bytes || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
+  const hex = await sha256Hex(`tg-photo:${best.file_unique_id ?? best.file_id}`);
   const name = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}.jpg`;
   await putFile(`blog/${name}`, bytes, "image/jpeg");
   return `/api/blog-images/${name}`;
@@ -822,7 +1737,6 @@ async function addPlace(details: string, m: TelegramMessage, reply: (t: string) 
   if (sent) await remember(chatId, sent.message_id, "place_reply", row.id);
 }
 
-/** A photo sent as a reply to a /add_attraction confirmation: added to that attraction. True when handled. */
 export async function handlePlacePhotoReply(m: TelegramMessage, member: { display_name: string } | null) {
   if (!member || !m.photo?.length || !m.reply_to_message || String(m.chat.id) !== telegramChatId() || !tripBuilderOn(vars())) return false;
   await ensureTable();

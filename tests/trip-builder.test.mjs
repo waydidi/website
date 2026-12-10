@@ -40,7 +40,7 @@ globalThis.fetch = async (url, init = {}) => {
   if (method === 'getFile') return Response.json({ ok: true, result: { file_path: 'photos/p.jpg', file_size: JPEG.length } });
   return Response.json({ ok: true, result: { message_id: id } });
 };
-beforeEach(() => { sent = []; });
+beforeEach(async () => { sent = []; await d1.prepare('DELETE FROM telegram_trip_drafts').run().catch(() => {}); });
 const replies = () => sent.filter((s) => s.method === 'sendMessage').map((s) => s.body.text);
 const answers = () => sent.filter((s) => s.method === 'answerCallbackQuery').map((s) => s.body.text);
 
@@ -174,7 +174,7 @@ test('a place not in Attractions is found on Google and added only on the tap; o
   await tb.handleTripBuilder(replyTo(s, 'ไม่เอา Nowhere Cafe'), anna, deps(m, google));
   s = summary();
   assert.ok(button(s));
-  assert.deepEqual(lookups, ['Lumphini Park, Bangkok', 'Nowhere Cafe, Bangkok'], 'the park is not looked up again for the correction');
+  assert.deepEqual([...lookups].sort(), ['Lumphini Park, Bangkok', 'Nowhere Cafe, Bangkok'], 'the park is not looked up again for the correction');
   await tap(s, deps(m, google));
   const park = await d1.prepare("SELECT * FROM attractions WHERE name='Lumphini Park'").first();
   assert.deepEqual([park.open_time, park.close_time, park.latitude], ['04:30', '21:00', 13.73]);
@@ -492,7 +492,7 @@ test('a place with packages: after the tap staff choose the package, then the tr
   const stop = JSON.parse(t.stops_json).find((x) => x.attractionId === 'pes');
   assert.deepEqual([stop.programId, stop.sessionTime, stop.priority, stop.durationMin, stop.feeIncluded], ['morning', '09:00', 'fixed', 240, true]);
   assert.equal(t.total, 3500 + 2 * 3000, 'the package price for 2 adults is in the total');
-  assert.match(sent.findLast((x) => x.method === 'sendMessage').body.text, /💰 THB 9,500 \(รถ THB 3,500 \+ แพ็กเกจ\/ตั๋ว THB 6,000\)/);
+  assert.match(replies().find((t) => t.includes('✅ สร้างและส่งทริป')) ?? '', /💰 THB 9,500 \(รถ THB 3,500 \+ แพ็กเกจ\/ตั๋ว THB 6,000\)/);
 
   await pick(buttons[1].callback_data, 'p2');
   assert.equal((await trips()).length, before + 1, 'the same question tapped again builds nothing more');
@@ -523,7 +523,7 @@ test('TRIP_MULTIDAY=1: places that need more than a day become several days; the
   const phuket = { ...deps(freeForm), locate: async (text) => ({ lat: 7.8, lng: 98.3, name: text, address: '' }) };
   globalThis.__tbEnv.TRIP_MULTIDAY = '1';
   await tb.handleTripBuilder(message('/add_trip Big Buddha, Phuket Old Town, Wat Chalong, Bangla Road, Promthep Cape, Patong Beach, Kata Beach 29 Nov 2026, 2 people, Kata Hotel 08:00, THB 9,000'), anna, phuket);
-  assert.match(summary().body.text, /🗓 Multi-day trip \(multiple days — split automatically when created\)/);
+  assert.match(summary().body.text, /🗓 Multi-day preview \(3 days — estimated before creating\):/);
   await tap(summary(), phuket);
   const lead = await d1.prepare('SELECT * FROM smart_trips WHERE day_number=1 AND group_id=id ORDER BY created_at DESC LIMIT 1').first();
   const days = (await d1.prepare('SELECT * FROM smart_trips WHERE group_id=? ORDER BY day_number').bind(lead.id).all()).results;

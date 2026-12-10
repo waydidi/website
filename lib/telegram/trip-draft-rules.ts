@@ -20,6 +20,10 @@ export type PlaceAutofill = {
   bestTime?: string | null;
   vibes?: string[];
   shortLine?: string | null;
+  /** First Google Places v1 photo resource name (never fetched during draft stage; ingested only after confirm). */
+  photoName?: string | null;
+  /** Plain-text Google photo author attribution (<= 120 chars). */
+  photoAuthor?: string | null;
   filledFields?: ("location" | "hours" | "area" | "address" | "category" | "details")[];
 };
 export type DraftPlace = {
@@ -38,6 +42,19 @@ export type DraftPlace = {
   notInList?: boolean;
 };
 export type StopTime = { stopId: string; arrival: string; end: string };
+export type MultidayPreviewDay = {
+  day: number;
+  date: string | null;
+  hours: number;
+  stops: string[];
+  rate: number | null;
+};
+export type MultidayInfo = {
+  days: number | null;
+  preview?: MultidayPreviewDay[];
+  estimatedTotal?: number | null;
+  unratedDays?: number[];
+};
 export type TripDraftState = {
   title: string; area: string; language: "en" | "th" | "zh"; notes: string | null;
   tripDate: string | null; startTime: string | null; hours: number; hoursGiven: boolean;
@@ -47,10 +64,14 @@ export type TripDraftState = {
   price: number | null; priceAmbiguous: number[]; rate: number | null;
   places: DraftPlace[]; times: StopTime[]; endAt: string | null; moved: HoursMove[]; warnings: string[];
   unsure: string[]; farApart: string | null;
-  /** TRIP_MULTIDAY=1 and the trip needs several days: the days are split when it is built. */
-  multiday: { days: number | null } | null;
+  /** TRIP_MULTIDAY=1 and the trip needs several days: dry-run split previewed in memory; persisted only when built. */
+  multiday: MultidayInfo | null;
   /** Places the customer named none of ("suggest some temples"): the bot never picks places itself. */
   suggested: boolean;
+  /** Optional explicit customer contact details (stored only on smart_trips, scrubbed from draft on terminal state). */
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
 };
 
 export const MISSING_LABEL_TH: Record<string, string> = {
@@ -60,10 +81,12 @@ export const MISSING_LABEL_TH: Record<string, string> = {
 
 /** What must be answered before the trip can be built, in the order staff are asked. */
 export function tripDraftMissing(s: TripDraftState): string[] {
+  const missingSingleRate = s.price == null && s.rate == null && !s.multiday && s.car.ok && s.places.length > 0;
+  const missingMultidayRate = s.price == null && Boolean(s.multiday?.unratedDays?.length) && s.car.ok && s.places.length > 0;
   return [
     ...(s.tripDate ? [] : ["date"]), ...(s.peopleGiven ? [] : ["people"]), ...(s.startTime ? [] : ["startTime"]),
     ...(s.pickup ? [] : ["pickup"]), ...(s.places.length ? [] : ["places"]),
-    ...(s.price == null && s.rate == null && !s.multiday && s.car.ok && s.places.length ? ["price"] : []),
+    ...(missingSingleRate || missingMultidayRate ? ["price"] : []),
   ];
 }
 
@@ -113,10 +136,15 @@ export function tripDraftSummary(s: TripDraftState): string {
   const marker = (p: DraftPlace) => (p.fromGoogle ? " ➕" : p.enriched ? " 📍" : "");
   const origin = s.pickup ? placeName(s.pickup) : "❓";
   const destination = s.dropoff ? placeName(s.dropoff) : s.pickup ? placeName(s.pickup) : "❓";
+  const hasUnrated = Boolean(s.multiday?.unratedDays?.length);
   const price = s.price != null ? thb(s.price)
-    : s.rate != null ? thb(s.rate)
-      : s.multiday ? "Calculated per day"
-        : "❓";
+    : s.multiday?.preview?.length
+      ? (!hasUnrated && s.multiday.estimatedTotal != null
+          ? `~${thb(s.multiday.estimatedTotal)} (estimated across ${s.multiday.preview.length} days)`
+          : "❓")
+      : s.rate != null ? thb(s.rate)
+        : s.multiday ? "Calculated per day"
+          : "❓";
 
   const lines = [
     "❗️<b>New trip requested</b>",
@@ -134,7 +162,18 @@ export function tripDraftSummary(s: TripDraftState): string {
   const notes: string[] = [];
   if (s.places.some((p) => p.fromGoogle)) notes.push("➕ New place(s) will be added from Google Maps when the trip is created");
   if (s.places.some((p) => p.enriched)) notes.push("📍 Missing coordinates/details auto-filled from Google Maps (will update Attractions when created)");
-  if (s.multiday) notes.push(`🗓 Multi-day trip (${s.multiday.days ?? "multiple"} days — split automatically when created)`);
+  if (s.multiday?.preview?.length) {
+    notes.push(`🗓 Multi-day preview (${s.multiday.preview.length} days — estimated before creating):`);
+    for (const d of s.multiday.preview) {
+      const ratePart = d.rate != null ? thb(d.rate) : "⚠️ no hourly rate";
+      notes.push(`• Day ${d.day}${d.date ? ` (${formatTripDate(d.date)})` : ""}: ${d.stops.map(esc).join(" → ")} (${d.hours}h · ${ratePart})`);
+    }
+    if (s.price == null && s.multiday.unratedDays?.length) {
+      notes.push(`⚠️ Missing hourly rate for Day ${s.multiday.unratedDays.join(", Day ")} — reply with total price or tap 💰 แก้ราคา`);
+    }
+  } else if (s.multiday) {
+    notes.push(`🗓 Multi-day trip (${s.multiday.days ?? "multiple"} days — split automatically when created)`);
+  }
   for (const m of s.moved) notes.push(`↪️ Moved ${esc(m.name)} (${m.reason === "closed_by_then" ? "would arrive after closing" : "would arrive too early before opening"})`);
   if (s.warnings.length) notes.push("⚠️ <b>Check first:</b>", ...s.warnings.map((w) => `• ${esc(w)}`));
   if (notes.length) lines.push("", ...notes);
@@ -147,6 +186,87 @@ export function tripDraftSummary(s: TripDraftState): string {
   }
 
   return lines.join("\n");
+}
+
+export type CustomerForwardInput = {
+  language: "en" | "th" | "zh";
+  customerName?: string | null;
+  title: string;
+  tripDate: string | null;
+  endDate?: string | null;
+  startTime: string;
+  pickupText: string;
+  days: { date: string | null; stops: string[] }[];
+  vehicleName: string;
+  adults: number;
+  children: number;
+  total: number;
+  link: string;
+};
+
+/**
+ * Ready-to-forward customer message in EN / TH / ZH.
+ * Contains ONLY customer-facing trip info and the public /itinerary/<token> link —
+ * strictly excludes customerEmail, customerPhone, /admin URLs, driver costs, internal notes, and Google diagnostics.
+ */
+export function customerForwardMessage(input: CustomerForwardInput): string {
+  const firstName = (input.customerName ?? "").trim().split(/\s+/)[0] || "";
+  const multi = input.days.length > 1;
+  const route = (stops: string[]) => stops.map(esc).join(" → ");
+  const dateText = input.tripDate
+    ? multi && input.endDate && input.endDate !== input.tripDate
+      ? `${formatTripDate(input.tripDate)} – ${formatTripDate(input.endDate)}`
+      : formatTripDate(input.tripDate)
+    : "";
+
+  if (input.language === "th") {
+    const greeting = firstName ? `สวัสดีคุณ ${esc(firstName)} ครับ/ค่ะ` : "สวัสดีครับ/ค่ะ";
+    const people = `${input.adults} ผู้ใหญ่${input.children ? ` ${input.children} เด็ก` : ""}`;
+    return [
+      greeting,
+      `แผนการเดินทางส่วนตัวของคุณพร้อมแล้วครับ/ค่ะ: <b>${esc(input.title)}</b>`,
+      ...(dateText ? [`📅 วันที่: ${dateText} · เวลารับ ${esc(input.startTime)}`] : [`🕘 เวลารับ: ${esc(input.startTime)}`]),
+      ...(input.pickupText ? [`📍 จุดรับ: ${esc(input.pickupText)}`] : []),
+      ...(multi
+        ? input.days.map((d, i) => `🗺️ วันที่ ${i + 1}${d.date ? ` (${formatTripDate(d.date)})` : ""}: ${route(d.stops)}`)
+        : [`🗺️ เส้นทาง: ${route(input.days[0]?.stops ?? [])}`]),
+      `🚗 รถ: ${esc(input.vehicleName)} · ${people}`,
+      `💰 ราคารวม: <b>${thb(input.total)}</b>`,
+      `🔗 ดูรายละเอียดและยืนยันทริป: ${esc(input.link)}`,
+    ].join("\n");
+  }
+
+  if (input.language === "zh") {
+    const greeting = firstName ? `您好 ${esc(firstName)}，` : "您好，";
+    const people = `${input.adults} 位成人${input.children ? `，${input.children} 位儿童` : ""}`;
+    return [
+      greeting,
+      `您的专属包车行程已准备好：<b>${esc(input.title)}</b>`,
+      ...(dateText ? [`📅 日期：${dateText} · 接送时间 ${esc(input.startTime)}`] : [`🕘 接送时间：${esc(input.startTime)}`]),
+      ...(input.pickupText ? [`📍 接送地点：${esc(input.pickupText)}`] : []),
+      ...(multi
+        ? input.days.map((d, i) => `🗺️ 第 ${i + 1} 天${d.date ? ` (${formatTripDate(d.date)})` : ""}：${route(d.stops)}`)
+        : [`🗺️ 行程路线：${route(input.days[0]?.stops ?? [])}`]),
+      `🚗 车型：${esc(input.vehicleName)} · ${people}`,
+      `💰 总价：<b>${thb(input.total)}</b>`,
+      `🔗 查看完整行程并确认：${esc(input.link)}`,
+    ].join("\n");
+  }
+
+  const greeting = firstName ? `Hi ${esc(firstName)},` : "Hi there,";
+  const people = passengerCount(input.adults, input.children);
+  return [
+    greeting,
+    `Your private itinerary is ready: <b>${esc(input.title)}</b>`,
+    ...(dateText ? [`📅 Date: ${dateText} · Pickup ${esc(input.startTime)}`] : [`🕘 Pickup: ${esc(input.startTime)}`]),
+    ...(input.pickupText ? [`📍 Pickup: ${esc(input.pickupText)}`] : []),
+    ...(multi
+      ? input.days.map((d, i) => `🗺️ Day ${i + 1}${d.date ? ` (${formatTripDate(d.date)})` : ""}: ${route(d.stops)}`)
+      : [`🗺️ Stops: ${route(input.days[0]?.stops ?? [])}`]),
+    `🚗 Vehicle: ${esc(input.vehicleName)} · ${people}`,
+    `💰 Total: <b>${thb(input.total)}</b>`,
+    `🔗 View full itinerary & confirm: ${esc(input.link)}`,
+  ].join("\n");
 }
 
 /**
