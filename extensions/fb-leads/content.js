@@ -12,7 +12,10 @@
   window.__waydidiLeadsContent = true;
 
   var BATCH = 25, MAX_REMEMBERED = 5000, RETRY_MS = 60000, SETTLE_MS = 1500, MAX_TEXT = 4000, MAX_RUNS_PER_DAY = 4;
+  var REMOTE_CMD_ID_RE = /^[a-f0-9]{16}$/;
   var seen = {}, loaded = false, timer = null, retryAt = 0, chain = Promise.resolve(), runAbort = null;
+  var resolveSentLoaded;
+  var sentLoaded = new Promise(function (resolve) { resolveSentLoaded = resolve; });
   var DEFAULT_NAMES = ["Waydidi Travel"], names = DEFAULT_NAMES;
   // Everything sent so far by anyone (the page watcher sends posts too while a run scrolls), so a run counts them all.
   var sentPosts = 0, sentLeads = 0;
@@ -119,18 +122,52 @@
     if (stored.runs && stored.runs.day === dayKey && stored.runs.count > 0) await chrome.storage.local.set({ runs: { day: dayKey, count: stored.runs.count - 1 } });
   }
 
-  async function startRun() {
-    if (runAbort) return;
-    if (await isFollowupTab()) return;
-    if (location.pathname.indexOf("/groups/") !== 0) return setRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
+  function reportRemoteCollectResult(commandId, reason, posts, leads, read) {
+    if (!commandId) return;
+    try {
+      var res = chrome.runtime.sendMessage({
+        type: "remote-collect-result",
+        commandId: commandId,
+        groupKey: currentGroupKey(),
+        groupName: currentGroupName(""),
+        reason: reason,
+        posts: posts || 0,
+        leads: leads || 0,
+        read: Boolean(read),
+      });
+      if (res && typeof res.catch === "function") res.catch(function () {});
+    } catch { /* ignore */ }
+  }
+
+  async function startRun(commandId) {
+    var remoteId = typeof commandId === "string" && REMOTE_CMD_ID_RE.test(commandId) ? commandId : "";
+    if (runAbort) {
+      reportRemoteCollectResult(remoteId, "busy", 0, 0, false);
+      return;
+    }
+    await sentLoaded;
+    if (await isFollowupTab()) {
+      reportRemoteCollectResult(remoteId, "busy", 0, 0, false);
+      return;
+    }
+    if (location.pathname.indexOf("/groups/") !== 0) {
+      setRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
+      reportRemoteCollectResult(remoteId, "notgroup", 0, 0, false);
+      return;
+    }
     // The target is lead posts: posts the website's free filter keeps (adverts, long stays and chat do not count).
     var stored = await chrome.storage.local.get({ runs: {}, target: 50 });
     var target = Math.min(100, Math.max(5, parseInt(stored.target, 10) || 50));
     var runs = stored.runs && stored.runs.day === day() ? stored.runs : { day: day(), count: 0 };
-    if (runs.count >= MAX_RUNS_PER_DAY) return setRun({ state: "done", reason: "limit", posts: 0, leads: 0 });
+    if (runs.count >= MAX_RUNS_PER_DAY) {
+      setRun({ state: "done", reason: "limit", posts: 0, leads: 0 });
+      reportRemoteCollectResult(remoteId, "limit", 0, 0, false);
+      return;
+    }
     runs.count++;
     chrome.storage.local.set({ runs: runs });
     var read = false;
+    var finalReason = "problem", finalPosts = 0, finalLeads = 0;
     clearTimeout(timer);
     runAbort = new AbortController();
     var lastPosts = sentPosts, lastLeads = sentLeads; // only posts sent after Collect was pressed count
@@ -148,21 +185,38 @@
         onStep: function (p) { setRun({ state: "running", posts: p.posts, leads: p.leads, target: target }); },
       });
       read = Boolean(result.read);
-      setRun({ state: "done", reason: result.reason, posts: result.posts, leads: result.leads, target: target, diag: window.WaydidiLeads.diagnose(document), free: !read });
-      if (result.read === true && result.reason !== "problem" && result.reason !== "notgroup") touchCollectGroup("run", result.leads || 0, "");
+      finalReason = result.reason || "end";
+      finalPosts = result.posts || 0;
+      finalLeads = result.leads || 0;
+      setRun({ state: "done", reason: finalReason, posts: finalPosts, leads: finalLeads, target: target, diag: window.WaydidiLeads.diagnose(document), free: !read });
+      if (result.read === true && finalReason !== "problem" && finalReason !== "notgroup") touchCollectGroup("run", finalLeads, "");
     } catch {
+      finalReason = "problem";
+      finalPosts = 0;
+      finalLeads = 0;
       setRun({ state: "done", reason: "problem", posts: 0, leads: 0, free: true });
     } finally {
       runAbort = null;
       // A run that could not read a single post (unreadable page, sending refused at once, stopped straight away) did not
       // scroll through anyone's posts, so it does not use up one of the day's runs.
       if (!read) await giveRunBack(runs.day);
+      reportRemoteCollectResult(remoteId, finalReason, finalPosts, finalLeads, read);
     }
   }
 
   chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
     if (sender.id !== chrome.runtime.id || !message) return;
-    if (message.type === "collect") startRun();
+    if (message.type === "collect") {
+      if (runAbort) { sendResponse({ ok: true, started: false, reason: "busy" }); return; }
+      if (location.pathname.indexOf("/groups/") !== 0) {
+        setRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
+        sendResponse({ ok: true, started: false, reason: "notgroup" });
+        return;
+      }
+      startRun(message.commandId);
+      sendResponse({ ok: true, started: true });
+      return;
+    }
     if (message.type === "stop" && runAbort) runAbort.abort();
     // An anonymous outline of the posts on screen (no words, names or ids), for the developer to fix the reader.
     if (message.type === "sample") { sendResponse({ sample: window.WaydidiLeads.sample(document) }); return; }
@@ -178,6 +232,7 @@
   chrome.storage.local.get({ sent: [] }, function (stored) {
     stored.sent.forEach(function (k) { seen[k] = true; });
     loaded = true;
+    resolveSentLoaded();
     schedule();
   });
   new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });

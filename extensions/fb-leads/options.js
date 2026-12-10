@@ -5,8 +5,14 @@
   var input = document.getElementById("token"), message = document.getElementById("status");
 
   var namesBox = document.getElementById("names");
+  var remoteBox = document.getElementById("remoteControl");
+  var UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 
-  chrome.storage.local.get({ token: "", names: ["Waydidi Travel"] }, function (s) { input.value = s.token; namesBox.value = s.names.join("\n"); });
+  chrome.storage.local.get({ token: "", names: ["Waydidi Travel"], remoteControlEnabled: false }, function (s) {
+    input.value = s.token;
+    namesBox.value = s.names.join("\n");
+    if (remoteBox) remoteBox.checked = Boolean(s.remoteControlEnabled);
+  });
 
   function say(text) { message.textContent = text; }
 
@@ -36,9 +42,16 @@
 
   document.getElementById("save").addEventListener("click", function () {
     var names = namesBox.value.split("\n").map(function (n) { return n.trim(); }).filter(Boolean).slice(0, 10);
-    chrome.storage.local.set({ token: input.value.trim(), names: names, problem: "" }, function () {
-      chrome.action.setBadgeText({ text: "" });
-      say("Saved.");
+    var remoteEnabled = Boolean(remoteBox && remoteBox.checked);
+    chrome.storage.local.get({ remoteClientId: "" }, function (cur) {
+      var patch = { token: input.value.trim(), names: names, problem: "", remoteControlEnabled: remoteEnabled };
+      if (remoteEnabled && !UUID_RE.test(String(cur.remoteClientId || ""))) {
+        patch.remoteClientId = crypto.randomUUID();
+      }
+      chrome.storage.local.set(patch, function () {
+        chrome.action.setBadgeText({ text: "" });
+        say("Saved.");
+      });
     });
   });
 
