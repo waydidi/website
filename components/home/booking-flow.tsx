@@ -107,9 +107,6 @@ const HourlyAreaMap = dynamic(
 const BookingDetailsStep = dynamic(
   () => import("./booking-details-step").then((mod) => mod.BookingDetailsStep),
 );
-const FlightDetailsStep = dynamic(
-  () => import("./flight-details-step").then((mod) => mod.FlightDetailsStep),
-);
 import { SiteHeader } from "@/components/site-header";
 import { PartnerLandingBanner, type ActivePartnerInfo } from "@/components/partner-landing-banner";
 import { StorefrontCobrandLockup, storeSource } from "@/components/storefront-cobrand-lockup";
@@ -122,7 +119,13 @@ import enMessages from "@/messages/en.json";
 import { I18nProvider, useI18n } from "@/components/i18n-provider";
 import { fullName } from "@/lib/person-name";
 
-type Stage = "search" | "vehicle" | "flight" | "details" | "payment" | "review" | "confirmation";
+type Stage = "search" | "vehicle" | "details" | "payment" | "review" | "confirmation";
+
+function normalizeRestoredStage(raw: unknown): Exclude<Stage, "confirmation"> {
+  if (raw === "flight") return "details";
+  if (raw === "vehicle" || raw === "details" || raw === "payment" || raw === "review") return raw;
+  return "search";
+}
 type ServiceType = "transfer" | "hourly";
 export type Booking = {
   pickup: string;
@@ -553,15 +556,16 @@ export function BookingFlow({
         draft?.version === 1 &&
         draft.stage !== "search" &&
         Date.now() - draft.savedAt < RECOVERY_DRAFT_TTL;
-      if (valid && draft) {
+      const restoredStage = valid && draft ? normalizeRestoredStage(draft.stage) : "search";
+      if (valid && draft && restoredStage !== "search") {
         restoringDraftRef.current = true;
-        restoredStageRef.current = draft.stage;
+        restoredStageRef.current = restoredStage;
         // Restore one coherent browser-session snapshot after hydration.
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        setStage(draft.stage);
+        setStage(restoredStage);
         // Give the restored step a history entry of its own, so Back does not
         // immediately leave the site.
-        window.history.replaceState({ waydidiStage: draft.stage }, "");
+        window.history.replaceState({ waydidiStage: restoredStage }, "");
         setServiceType(draft.serviceType);
         setBooking({ ...draft.booking, surname: draft.booking.surname ?? "" });
         setVehicle(draft.vehicle);
@@ -599,7 +603,7 @@ export function BookingFlow({
             : t("payment.cancelled"),
         );
         window.history.replaceState(
-          { waydidiStage: valid && draft ? draft.stage : "search" },
+          { waydidiStage: valid && draft ? restoredStage : "search" },
           "",
           window.location.pathname + window.location.hash,
         );
@@ -797,8 +801,8 @@ export function BookingFlow({
 
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      const restored = (event.state as { waydidiStage?: Stage } | null)?.waydidiStage;
-      setStage(restored && restored !== "confirmation" ? restored : "search");
+      const restored = (event.state as { waydidiStage?: string } | null)?.waydidiStage;
+      setStage(restored && restored !== "confirmation" ? normalizeRestoredStage(restored) : "search");
       window.scrollTo({ top: 0 });
     };
     window.addEventListener("popstate", onPopState);
@@ -1080,8 +1084,8 @@ export function BookingFlow({
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
-  // Step 1 (details) checks the lead passenger only; terms come on step 2.
-  function continueToPayment() {
+  // Step 2 (details) checks the lead passenger only; terms come on step 3.
+  function validateDetailsStep() {
     const { termsAccepted: _terms, ...errors } = validateBookingReview({ ...booking, termsAccepted: true });
     void _terms;
     const delegatedCheck = validateDelegatedBooking(delegatedBooking);
@@ -1090,9 +1094,14 @@ export function BookingFlow({
     const firstField = Object.keys(errors)[0] ?? Object.keys(delegatedCheck)[0];
     if (firstField) {
       window.setTimeout(() => document.querySelector<HTMLElement>(`[data-booking-field="${firstField}"]`)?.focus(), 0);
-      return;
+      return false;
     }
     setError("");
+    return true;
+  }
+
+  function continueToPayment() {
+    if (!validateDetailsStep()) return;
     goToStage("payment");
   }
 
@@ -1755,18 +1764,7 @@ export function BookingFlow({
       dropoff: hourlyQuote?.dropoff ? { lat: hourlyQuote.dropoff.lat, lng: hourlyQuote.dropoff.lng } : dropoffLoc ?? null,
     };
   }, [serviceType, hourlyQuote, hourlyArea, pickupLoc, dropoffLoc]);
-  const isAirportOrigin = serviceType === "transfer" && isAirportPickup(booking.pickup);
-  const totalSteps = isAirportOrigin ? 4 : 3;
-  const detailsStepNumber = isAirportOrigin ? 3 : 2;
-  const checkoutStepNumber = isAirportOrigin ? 4 : 3;
-
-  // If the customer changes pickup to a non-airport while on the flight step, skip cleanly to Passenger details.
-  useEffect(() => {
-    if (stage === "flight" && !isAirportOrigin) {
-      goToStage("details", { replace: true, scroll: false });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage, isAirportOrigin]);
+  const totalSteps = 3;
 
   const upgradeCandidate = useMemo(() => {
     const currentPrice = quoteSummary?.prices[chosenVehicle.id]?.total ?? chosenVehicle.price;
@@ -1850,17 +1848,15 @@ export function BookingFlow({
 
   const mapView = stage === "vehicle" && (serviceType === "transfer" || Boolean(hourlyMap));
   const priceBar =
-    mapView || stage === "flight" || stage === "details" || stage === "payment" ? null : stage === "vehicle"
+    mapView || stage === "details" || stage === "payment" ? null : stage === "vehicle"
       ? {
           label: hasSelectedVehicle ? chosenVehicle.name : "Select a vehicle",
           action: !hasSelectedVehicle
             ? "Select a vehicle"
             : quoteRequest
               ? "Request a quote"
-              : isAirportOrigin
-                ? "Next: Add flight details"
-                : "Next: Passenger details",
-          onClick: () => { if (hasSelectedVehicle) goToStage(isAirportOrigin ? "flight" : "details"); },
+              : "Next: Passenger details",
+          onClick: () => { if (hasSelectedVehicle) goToStage("details"); },
           disabled: !hasSelectedVehicle || !chosenVehicle.fits
             ? true
             : quoteRequest
@@ -2638,8 +2634,8 @@ export function BookingFlow({
           giftVouchers={vouchers}
           onExtrasChange={(extras) => { setExchangeStop(extras.exchangeStop); setFerryHotel(extras.ferryHotelPeople); setBooking((current) => ({ ...current, childSeats: extras.childSeats })); }}
           totalSteps={totalSteps}
-          nextStepLabel={isAirportOrigin ? "Add flight details" : "Passenger details"}
-          onContinue={() => { if (hasSelectedVehicle) goToStage(isAirportOrigin ? "flight" : "details"); }}
+          nextStepLabel="Passenger details"
+          onContinue={() => { if (hasSelectedVehicle) goToStage("details"); }}
         /> : <section className="bg-white">
           <div className="mx-auto max-w-[760px] px-5 py-8 lg:py-12">
             <button
@@ -2724,32 +2720,6 @@ export function BookingFlow({
         </section>
       )}
 
-      {stage === "flight" && (
-        <FlightDetailsStep
-          pickup={booking.pickup}
-          dropoff={booking.dropoff}
-          date={booking.date}
-          time={booking.time}
-          passengers={booking.passengers}
-          luggage={booking.luggage}
-          vehicleName={chosenVehicle.name}
-          flightNumber={booking.flightNumber}
-          onFlightChange={(value) => change("flightNumber", value)}
-          total={quoteRequest && !demoRoute ? "Quote on request" : money(payable)}
-          totalSteps={totalSteps}
-          returnTrip={returnTrip}
-          returnDate={returnDate}
-          returnTime={returnTime}
-          quote={effectiveMapQuote}
-          area={hourlyMap}
-          onBack={() => goToStage("vehicle")}
-          onContinue={() => goToStage("details")}
-          onEditDate={() => setDateOpen(true)}
-          onEditRoute={() => setRouteEditOpen(true)}
-          onEditTrip={() => setPeopleOpen(true)}
-        />
-      )}
-
       {stage === "details" && (
         <BookingDetailsStep
           booking={booking}
@@ -2770,7 +2740,7 @@ export function BookingFlow({
             specialRequests: traveller.notes && !current.specialRequests ? traveller.notes : current.specialRequests,
           }))}
           total={quoteRequest && !demoRoute ? "Quote on request" : money(payable)}
-          stepNumber={detailsStepNumber}
+          stepNumber={2}
           totalSteps={totalSteps}
           vehicleName={chosenVehicle.name}
           returnTrip={returnTrip}
@@ -2816,7 +2786,8 @@ export function BookingFlow({
               ) : null}
             </>
           }
-          onBack={() => goToStage(isAirportOrigin ? "flight" : "vehicle")}
+          onBack={() => goToStage("vehicle")}
+          onValidateDetails={validateDetailsStep}
           onContinue={continueToPayment}
         />
       )}
@@ -2825,7 +2796,7 @@ export function BookingFlow({
           <BookingStepHeader
             title="Checkout"
             nextLabel={quoteRequest ? "Submit request" : "Confirmation"}
-            stepNumber={checkoutStepNumber}
+            stepNumber={3}
             totalSteps={totalSteps}
             onBack={() => goToStage("details")}
             pickup={booking.pickup}

@@ -1,22 +1,28 @@
 "use client";
 
 import { COUNTRIES, MAIN_COUNTRY } from "@/lib/country-codes";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
 import {
   ArrowLeft,
   CarFront,
   Check,
+  CheckCircle2,
   ChevronDown,
+  ChevronUp,
   CircleHelp,
+  Clock3,
+  Hourglass,
   Info,
   MessageSquareText,
   Minus,
+  Plane,
   Plus,
   Search,
   ShieldCheck,
   ThumbsUp,
+  Users,
   UsersRound,
   X,
 } from "lucide-react";
@@ -26,7 +32,7 @@ import type { Booking } from "./booking-flow";
 import { useI18n } from "@/components/i18n-provider";
 import { useCurrency } from "@/components/use-currency";
 import { fullName } from "@/lib/person-name";
-import { isAirportPickup } from "@/lib/waiting-policy";
+import { AIRPORT_FREE_WAIT_MINUTES, isAirportPickup } from "@/lib/waiting-policy";
 import {
   cancellationFareMinor,
   type CancellationConfig,
@@ -39,6 +45,52 @@ import type { Vehicle } from "@/components/booking-results-map";
 type Traveller = { id: string; name: string; surname: string; email: string | null; phone: string | null; notes: string | null };
 
 const DIAL_CODES = COUNTRIES;
+
+const COMMON_AIRLINES: Array<[string, string]> = [
+  ["TG", "Thai Airways"],
+  ["PG", "Bangkok Airways"],
+  ["FD", "Thai AirAsia"],
+  ["VZ", "Thai Vietjet Air"],
+  ["SQ", "Singapore Airlines"],
+  ["EK", "Emirates"],
+  ["QR", "Qatar Airways"],
+  ["EY", "Etihad Airways"],
+  ["CX", "Cathay Pacific"],
+  ["BR", "EVA Air"],
+  ["NH", "ANA"],
+  ["JL", "Japan Airlines"],
+  ["KE", "Korean Air"],
+  ["LH", "Lufthansa"],
+  ["BA", "British Airways"],
+  ["AF", "Air France"],
+];
+
+const FLIGHT_STATS = [
+  {
+    label: "Flights are delayed",
+    value: "38%",
+    percent: 38,
+    icon: Hourglass,
+    iconTone: "text-[#7C3AED]",
+    barTone: "bg-[#7C3AED]",
+  },
+  {
+    label: "Average delay time",
+    value: "45 minutes",
+    percent: 45,
+    icon: Clock3,
+    iconTone: "text-success",
+    barTone: "bg-success",
+  },
+  {
+    label: "Travelers track flights",
+    value: "92%",
+    percent: 92,
+    icon: Users,
+    iconTone: "text-brand-deep",
+    barTone: "bg-brand",
+  },
+] as const;
 
 const DEADLINE_DAY_FMT = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
@@ -94,13 +146,14 @@ export function BookingDetailsStep({
   applyTraveller,
   total,
   onBack,
+  onValidateDetails,
   onContinue,
   signedIn = false,
   savedBilling = [],
   saveBilling = false,
   onSaveBillingChange,
-  stepNumber = 3,
-  totalSteps = 4,
+  stepNumber = 2,
+  totalSteps = 3,
   vehicleName = "",
   returnTrip = false,
   returnDate,
@@ -129,6 +182,7 @@ export function BookingDetailsStep({
   applyTraveller: (traveller: Traveller) => void;
   total: string;
   onBack: () => void;
+  onValidateDetails?: () => boolean;
   onContinue: () => void;
   signedIn?: boolean;
   savedBilling?: { id: string; name: string; taxId: string; branch: string; address: string }[];
@@ -159,9 +213,32 @@ export function BookingDetailsStep({
   const { t } = useI18n();
   const { money } = useCurrency();
   const airport = isAirportPickup(booking.pickup);
+  const flightInputRef = useRef<HTMLInputElement>(null);
+  const focusFlightOnCloseRef = useRef(false);
+  const [airlineOpen, setAirlineOpen] = useState(false);
+  const [selectedAirline, setSelectedAirline] = useState("TG");
+  const [flightDigits, setFlightDigits] = useState("");
+  const [skipSheetOpen, setSkipSheetOpen] = useState(false);
+  const normalizedFlight = booking.flightNumber.trim().toUpperCase();
   const [specialOpen, setSpecialOpen] = useState(
     () => Boolean(booking.specialRequests || (!airport && booking.flightNumber)),
   );
+
+  function applyAirlineSearch() {
+    const digits = flightDigits.replace(/\D/g, "").slice(0, 5);
+    if (!digits) return;
+    change("flightNumber", `${selectedAirline} ${digits}`);
+    setAirlineOpen(false);
+  }
+
+  function handleContinueClick() {
+    if (onValidateDetails && !onValidateDetails()) return;
+    if (airport && !normalizedFlight) {
+      setSkipSheetOpen(true);
+      return;
+    }
+    onContinue();
+  }
   const phone = splitPhone(booking.phone);
   const [signHelp, setSignHelp] = useState(false);
 
@@ -221,6 +298,136 @@ export function BookingDetailsStep({
       />
 
       <div className="mx-auto max-w-[760px] space-y-2.5 px-3 py-2.5 sm:px-4 lg:space-y-3 lg:px-6 lg:pt-3">
+        {/* Flight details card (airport pickups only, visible by default) */}
+        {airport && (
+          <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-[20px] font-black tracking-[-.02em] text-ink sm:text-[22px]">
+                Flight details
+              </h2>
+              <span className="inline-flex items-center rounded-full bg-brand-soft/75 px-2.5 py-1 text-[12px] font-bold text-brand-deep">
+                Live tracking · {AIRPORT_FREE_WAIT_MINUTES} min free wait
+              </span>
+            </div>
+
+            <div className="mt-3.5">
+              <label htmlFor="flight-number-input" className="sr-only">
+                Flight number
+              </label>
+              <div className="relative flex items-center rounded-xl bg-[#F4F4F2] px-4 focus-within:ring-2 focus-within:ring-brand-deep">
+                <Plane size={20} className="shrink-0 text-ink" aria-hidden="true" />
+                <input
+                  ref={flightInputRef}
+                  id="flight-number-input"
+                  data-booking-field="flightNumber"
+                  type="text"
+                  maxLength={30}
+                  autoCapitalize="characters"
+                  value={booking.flightNumber}
+                  onChange={(e) => change("flightNumber", e.target.value.toUpperCase())}
+                  placeholder="Flight number (e.g. TG 911)"
+                  className="h-14 w-full bg-transparent px-3 text-[16px] font-medium uppercase text-ink outline-none placeholder:normal-case placeholder:font-normal placeholder:text-slate-400"
+                />
+                {booking.flightNumber && (
+                  <button
+                    type="button"
+                    onClick={() => change("flightNumber", "")}
+                    aria-label="Clear flight number"
+                    className="grid size-8 shrink-0 place-items-center rounded-full text-slate-400 hover:bg-slate-200 hover:text-ink"
+                  >
+                    <X size={16} />
+                  </button>
+                )}
+              </div>
+              <p className="mt-2 text-[13px] text-slate-500">
+                If your flight has connections, enter your final arrival flight.
+              </p>
+
+              {normalizedFlight && (
+                <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-success-soft px-3.5 py-3">
+                  <CheckCircle2 size={18} className="mt-0.5 shrink-0 text-success" aria-hidden="true" />
+                  <p className="text-[13px] leading-5 text-slate-700">
+                    <strong className="font-bold text-ink">Flight {normalizedFlight} added</strong> · Your driver will monitor arrival updates for{" "}
+                    <strong className="font-semibold text-ink">{booking.pickup}</strong> and includes{" "}
+                    <strong className="font-semibold text-ink">{AIRPORT_FREE_WAIT_MINUTES} minutes free waiting</strong> after landing.
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-3 border-t border-[#ECEAE4] pt-2.5">
+                <button
+                  type="button"
+                  onClick={() => setAirlineOpen((prev) => !prev)}
+                  aria-expanded={airlineOpen}
+                  className="flex w-full items-center justify-between rounded-lg py-1 text-[14px] font-bold text-brand-deep transition hover:text-brand-darker"
+                >
+                  <span>Search by airport and airline instead</span>
+                  {airlineOpen ? <ChevronUp size={17} aria-hidden="true" /> : <ChevronDown size={17} aria-hidden="true" />}
+                </button>
+
+                {airlineOpen && (
+                  <div className="mt-2.5 grid gap-3 rounded-xl border border-[#ECEAE4] bg-canvas p-3.5">
+                    <div>
+                      <label htmlFor="flight-airport-readonly" className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                        Arrival airport
+                      </label>
+                      <input
+                        id="flight-airport-readonly"
+                        type="text"
+                        readOnly
+                        value={booking.pickup}
+                        className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 text-sm font-medium text-slate-600"
+                      />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-[1fr_140px]">
+                      <div>
+                        <label htmlFor="flight-airline-select" className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Airline
+                        </label>
+                        <select
+                          id="flight-airline-select"
+                          value={selectedAirline}
+                          onChange={(e) => setSelectedAirline(e.target.value)}
+                          className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 text-base text-ink outline-none focus:border-brand"
+                        >
+                          {COMMON_AIRLINES.map(([code, name]) => (
+                            <option key={code} value={code}>
+                              {name} ({code})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="flight-digits-input" className="block text-xs font-bold uppercase tracking-wider text-slate-500">
+                          Number
+                        </label>
+                        <input
+                          id="flight-digits-input"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={5}
+                          value={flightDigits}
+                          onChange={(e) => setFlightDigits(e.target.value.replace(/\D/g, ""))}
+                          placeholder="e.g. 911"
+                          className="mt-1.5 h-11 w-full rounded-xl border border-[#E5E7EB] bg-white px-3 text-base text-ink outline-none focus:border-brand"
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!flightDigits.trim()}
+                      onClick={applyAirlineSearch}
+                      className="min-h-tap rounded-full bg-brand px-5 text-sm font-bold text-white transition hover:bg-brand-hover disabled:opacity-45"
+                    >
+                      Use {selectedAirline} {flightDigits || "…"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Booking details card */}
         <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -794,6 +1001,108 @@ export function BookingDetailsStep({
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
 
+      {/* "Skip flight tracking?" bottom sheet with average attributes bar table */}
+      <DialogPrimitive.Root open={skipSheetOpen} onOpenChange={setSkipSheetOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+          <DialogPrimitive.Content
+            onCloseAutoFocus={(event) => {
+              if (focusFlightOnCloseRef.current) {
+                focusFlightOnCloseRef.current = false;
+                event.preventDefault();
+                flightInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                flightInputRef.current?.focus({ preventScroll: true });
+              }
+            }}
+            className="font-home fixed inset-x-0 bottom-0 z-[81] flex max-h-[90dvh] flex-col rounded-t-[26px] bg-white text-ink shadow-2xl outline-none data-[state=open]:animate-in data-[state=open]:slide-in-from-bottom sm:inset-x-auto sm:left-1/2 sm:w-[500px] sm:-translate-x-1/2"
+          >
+            <div className="mx-auto mt-3 h-1.5 w-12 rounded-full bg-slate-300" aria-hidden="true" />
+            <div className="flex items-center justify-between px-5 pt-4">
+              <DialogPrimitive.Title className="text-[22px] font-black tracking-[-.02em] text-ink">
+                Skip flight tracking?
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Close
+                aria-label="Close"
+                className="grid size-9 place-items-center rounded-full bg-slate-100 text-slate-600 hover:bg-slate-200"
+              >
+                <X size={18} />
+              </DialogPrimitive.Close>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-4">
+              <div className="relative h-[165px] w-full overflow-hidden rounded-2xl bg-brand-soft">
+                <Image
+                  src="/skip-flight-tracking-airport.webp"
+                  alt="Commercial passenger airplane parked at an international airport terminal gate"
+                  fill
+                  unoptimized
+                  className="object-cover object-center"
+                />
+              </div>
+
+              <DialogPrimitive.Description className="mt-4 text-[14px] leading-6 text-slate-600">
+                Adding your flight helps us track delays and adjust your pickup time accordingly. You can still continue with a fixed pickup time if that works better for you.
+              </DialogPrimitive.Description>
+
+              <div
+                className="mt-4 divide-y divide-[#ECEAE4] rounded-2xl border border-[#ECEAE4] bg-[#F7F7F8] px-4 py-1"
+                role="table"
+                aria-label="Flight delay and tracking averages"
+              >
+                {FLIGHT_STATS.map((row) => {
+                  const Icon = row.icon;
+                  return (
+                    <div key={row.label} role="row" className="py-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <span role="cell" className="flex items-center gap-2.5 text-[14px] font-medium text-ink">
+                          <Icon size={17} className={`shrink-0 ${row.iconTone}`} aria-hidden="true" />
+                          {row.label}
+                        </span>
+                        <strong role="cell" className="shrink-0 text-[15px] font-black tabular-nums text-ink">
+                          {row.value}
+                        </strong>
+                      </div>
+                      <div
+                        className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-200/80"
+                        aria-hidden="true"
+                      >
+                        <div
+                          className={`h-full rounded-full ${row.barTone}`}
+                          style={{ width: `${row.percent}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 grid gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    focusFlightOnCloseRef.current = true;
+                    setSkipSheetOpen(false);
+                  }}
+                  className="flex min-h-[50px] w-full items-center justify-center rounded-full bg-brand px-6 text-[16px] font-black text-white transition hover:bg-brand-hover"
+                >
+                  Add flight details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSkipSheetOpen(false);
+                    onContinue();
+                  }}
+                  className="flex min-h-[50px] w-full items-center justify-center rounded-full bg-[#F3F4F6] px-6 text-[15px] font-bold text-ink transition hover:bg-slate-200"
+                >
+                  Continue without tracking
+                </button>
+              </div>
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+
       {/* Sticky bottom bar */}
       {mounted &&
         createPortal(
@@ -817,7 +1126,7 @@ export function BookingDetailsStep({
                 </button>
                 <button
                   type="button"
-                  onClick={onContinue}
+                  onClick={handleContinueClick}
                   className="h-[50px] flex-1 rounded-full bg-brand text-[16px] font-black text-white shadow-md shadow-orange-950/10 transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
                 >
                   {quoteRequired ? "Request a quote" : "Next: Payment"}

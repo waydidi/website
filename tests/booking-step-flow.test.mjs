@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -57,11 +58,15 @@ test("route map and booking results remove traffic color overlays, omit driving 
   assert.match(mapSrc, /waydidiDropoffPin/);
 });
 
-test("Step 4 checkout is Payso-only (not client-selectable) and skips flight step if origin changes to non-airport", async () => {
+test("3-step booking flow uses Payso-only Step 3 checkout and redirects legacy flight draft stage to details", async () => {
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
   assert.match(flowSrc, /Checkout · Payso/);
   assert.doesNotMatch(flowSrc, /role="radiogroup" aria-label="Payment method"/);
-  assert.match(flowSrc, /stage === "flight" && !isAirportOrigin/);
+  assert.equal(existsSync(`${root}/components/home/flight-details-step.tsx`), false);
+  assert.doesNotMatch(flowSrc, /FlightDetailsStep/);
+  assert.match(flowSrc, /const totalSteps = 3;/);
+  assert.match(flowSrc, /if \(raw === "flight"\) return "details";/);
+  assert.match(flowSrc, /nextStepLabel="Passenger details"/);
   assert.match(flowSrc, /pickup:\s*initialRoute\?\.pickup\s*\?\?\s*""/);
   assert.match(flowSrc, /dropoff:\s*initialRoute\?\.dropoff\s*\?\?\s*""/);
   assert.doesNotMatch(flowSrc, /Grande Centre Point Sukhumvit 55, Bangkok/);
@@ -71,16 +76,22 @@ test("Step 4 checkout is Payso-only (not client-selectable) and skips flight ste
   assert.doesNotMatch(flowSrc, /notice\.draftRestored/);
 });
 
-test("flight details step includes Skip flight tracking bottom sheet and average stats bar table", async () => {
-  const flightSrc = await readFile(`${root}/components/home/flight-details-step.tsx`, "utf8");
-  assert.match(flightSrc, /Skip flight tracking\?/);
-  assert.match(flightSrc, /Flights are delayed/);
-  assert.match(flightSrc, /38%/);
-  assert.match(flightSrc, /Average delay time/);
-  assert.match(flightSrc, /45 minutes/);
-  assert.match(flightSrc, /Travelers track flights/);
-  assert.match(flightSrc, /92%/);
-  assert.match(flightSrc, /Continue without tracking/);
+test("passenger details step includes visible Flight details input, airline search helper, and Skip flight tracking sheet with airport banner", async () => {
+  const detailsSrc = await readFile(`${root}/components/home/booking-details-step.tsx`, "utf8");
+  assert.equal(existsSync(`${root}/public/skip-flight-tracking-airport.webp`), true);
+  assert.match(detailsSrc, /id="flight-number-input"/);
+  assert.match(detailsSrc, /data-booking-field="flightNumber"/);
+  assert.match(detailsSrc, /Search by airport and airline instead/);
+  assert.match(detailsSrc, /Skip flight tracking\?/);
+  assert.match(detailsSrc, /\/skip-flight-tracking-airport\.webp/);
+  assert.match(detailsSrc, /Flights are delayed/);
+  assert.match(detailsSrc, /38%/);
+  assert.match(detailsSrc, /Average delay time/);
+  assert.match(detailsSrc, /45 minutes/);
+  assert.match(detailsSrc, /Travelers track flights/);
+  assert.match(detailsSrc, /92%/);
+  assert.match(detailsSrc, /Add flight details/);
+  assert.match(detailsSrc, /Continue without tracking/);
 });
 
 test("confirmation client implements 10-second account redirect and sign-in pre-fill without URL PII", async () => {
@@ -299,9 +310,9 @@ test("BookingStepHeader renders Distance and Approx. Driving time cleanly below 
   const { BookingStepHeader } = await vite.ssrLoadModule("/components/home/booking-step-header.tsx");
   const baseProps = {
     title: "Select your ride",
-    nextLabel: "Add flight details",
+    nextLabel: "Passenger details",
     stepNumber: 1,
-    totalSteps: 4,
+    totalSteps: 3,
     onBack: () => {},
     pickup: "Suvarnabhumi Airport (BKK), Samut Prakan",
     dropoff: "Hilton Pattaya, Chon Buri",
