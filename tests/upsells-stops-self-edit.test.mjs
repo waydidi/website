@@ -144,9 +144,9 @@ test("migration 0144_upsells_self_service.sql is idempotent and enforces CHECK c
 
 test("lib/addons.ts preserves legacy exports and calculates server-authoritative upsell pricing", () => {
   assert.equal(addons.CHILD_SEAT_THB, 300);
-  assert.equal(addons.EXCHANGE_STOP_THB, 200);
+  assert.equal(addons.EXCHANGE_STOP_THB, 300);
   assert.equal(addons.FERRY_HOTEL_THB, 600);
-  assert.equal(addons.addonsTotal(2, true, undefined, 1), 1400);
+  assert.equal(addons.addonsTotal(2, true, undefined, 1), 1500);
 
   assert.equal(addons.VIP_FAST_TRACK_THB, 1600);
   assert.equal(addons.VIP_BUGGY_ADDON_THB, 1200);

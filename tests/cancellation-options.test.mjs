@@ -13,7 +13,7 @@ const {tierDiscount,TIERS}=await vite.ssrLoadModule('/lib/member-tier-rules.ts')
 const {addonsTotal}=await vite.ssrLoadModule('/lib/addons.ts');
 test('all options compose with real promo, member, and add-on rules after combined-fare rounding',()=>{
  const config=rules.cancellationConfig({CANCELLATION_OPTIONS:'1'});
- for(const [option,expectedMinor] of [['standard',48220],['non_refundable',46719],['flexible',52523]]) {
+ for(const [option,expectedMinor] of [['standard',58220],['non_refundable',56719],['flexible',62523]]) {
   const fare=rules.cancellationFareMinor(10010+20010,option,config)/100;
   const promo=discountFor({discountType:'fixed',discountValue:10,maxDiscount:null},fare);
   const member=tierDiscount(TIERS[0],fare-promo);

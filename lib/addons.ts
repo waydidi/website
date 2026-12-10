@@ -1,6 +1,6 @@
 // Additional services chosen from the "+" (Add-ons) sheet, priced in THB per booking.
 export const CHILD_SEAT_THB = 300;
-export const EXCHANGE_STOP_THB = 200;
+export const EXCHANGE_STOP_THB = 300;
 /** Ferry & hotel transfer (Koh Kood, Koh Mak): per passenger. */
 export const FERRY_HOTEL_THB = 600;
 

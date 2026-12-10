@@ -56,8 +56,8 @@ test('checkout saves the exchange stop it charges even when the storefront sends
  const response=await checkout.POST(new Request('https://example.invalid/api/checkout',{method:'POST',headers:{origin:'https://example.invalid','content-type':'application/json'},body:JSON.stringify(payload)}));
  assert.equal(response.status,200);const reference=new URL((await response.json()).checkoutUrl).pathname.split('/').at(-1);
  const row=await d1.prepare('SELECT * FROM bookings WHERE reference=?').bind(reference).first();
- assert.equal(row.total,1600);assert.equal(row.special_requests,'Currency exchange stop requested.');
- assert.deepEqual((await bookingExtras({reference,childSeats:0,specialRequests:row.special_requests,createdAt:now})).addons,[{label:'Currency exchange stop',amount:200}]);
+ assert.equal(row.total,1700);assert.equal(row.special_requests,'Currency exchange stop requested.');
+ assert.deepEqual((await bookingExtras({reference,childSeats:0,specialRequests:row.special_requests,createdAt:now})).addons,[{label:'Currency exchange stop',amount:300}]);
 });
 test('canonical add-on notes preserve requests without duplicates or unpurchased extras',()=>{
  assert.equal(bookingAddonRequests(true,2,'Currency exchange stop requested. Ferry & hotel transfer requested for 2. Meet at lobby.'),'Currency exchange stop requested. Ferry & hotel transfer requested for 2. Meet at lobby.');
