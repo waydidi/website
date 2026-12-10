@@ -37,8 +37,8 @@ test.describe("owner", () => {
   });
 
   test("Chat's unread count pops in as a badge", async ({ page }) => {
-    // Three customer messages waiting (the bar checks /api/admin/chat?summary=1).
-    await page.route("**/api/admin/chat?summary=1", (route) => route.fulfill({ json: { items: [{ key: "chat:e2e", n: 3, text: "", href: "/admin/chat", urgent: true }] } }));
+    // Three customer messages waiting (the bar checks /api/admin/nav-counts).
+    await page.route("**/api/admin/nav-counts", (route) => route.fulfill({ json: { bookingsUnassignedSoon: 0, chatUnread: 3, costApprovalsPending: 0, quotationsWaiting: 0 } }));
     await page.goto("/admin");
     const chat = page.getByRole("navigation", { name: "Mobile admin sections" }).getByRole("link", { name: /Chat/ });
     await expect(chat.locator(".t-badge")).toHaveAttribute("data-open", "true");

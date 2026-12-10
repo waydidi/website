@@ -2,7 +2,7 @@
 
 import { RouteStopsDetails } from "@/components/route-stops-details";
 import { useCloseOutside } from "@/lib/use-close-outside";
-import { ArrowRight, ImagePlus, LoaderCircle, Luggage, Users, X } from "lucide-react";
+import { ArrowRight, ImagePlus, LoaderCircle, Luggage, Plane, Users, X } from "lucide-react";
 import { Modal, ModalTitle } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -13,11 +13,30 @@ import { paymentPill } from "@/lib/payment-pill";
 import { shrinkFormImages } from "@/lib/shrink-image";
 import { LegPriceSheet } from "@/components/bookings-admin/leg-price-sheet";
 import { ResendCardButton } from "@/components/bookings-admin/resend-card";
+import { SendEmailButton } from "@/components/bookings-admin/send-email-button";
 import { EvidenceSheet } from "@/components/drivers/evidence-sheet";
 import type { EditableBooking } from "@/components/bookings-admin/booking-edit";
 import { CopyTextButton } from "@/components/bookings-admin/copy-text";
 
-export type UpcomingRide = { routeStopsJson?: string | null; reference: string; pickupDate: string; pickupTime: string; pickup: string; dropoff: string; name: string; vehicle: string; passengers: number; luggage: number; total?: number; paymentStatus?: string; status: string; driver: string | null; driverId: string | null; driverStatus?: string | null; roundtrip?: boolean; leg?: "outbound" | "return"; /** Round trip: false for the booking's other journey, listed only by the Completed filter. */ primary?: boolean; /** This journey is done (its Drop is confirmed). */ legDone?: boolean; /** Round trip paid in two parts: the price to collect for each trip; `total` is then this trip's part. */ split?: { first: number; second: number } | null; /** The booking's whole price. */ bookingTotal?: number; /** The customer's ride-status page. */ rideUrl?: string | null; /** The assigned driver's job page. */ driverUrl?: string | null; /** Driver cost set in Telegram ("Set cost"); null until then. */ cost?: number | null; /** What "Edit" on the card changes (booking cards). */ edit?: EditableBooking };
+export type UpcomingRide = { routeStopsJson?: string | null; reference: string; pickupDate: string; pickupTime: string; pickup: string; dropoff: string; name: string; vehicle: string; passengers: number; luggage: number; total?: number; paymentStatus?: string; status: string; driver: string | null; driverId: string | null; driverStatus?: string | null; flightNumber?: string | null; flightStatus?: string | null; customerEmail?: string | null; emailStatus?: string | null; lastEmailSentAt?: string | null; roundtrip?: boolean; leg?: "outbound" | "return"; /** Round trip: false for the booking's other journey, listed only by the Completed filter. */ primary?: boolean; /** This journey is done (its Drop is confirmed). */ legDone?: boolean; /** Round trip paid in two parts: the price to collect for each trip; `total` is then this trip's part. */ split?: { first: number; second: number } | null; /** The booking's whole price. */ bookingTotal?: number; /** The customer's ride-status page. */ rideUrl?: string | null; /** The assigned driver's job page. */ driverUrl?: string | null; /** Driver cost set in Telegram ("Set cost"); null until then. */ cost?: number | null; /** What "Edit" on the card changes (booking cards). */ edit?: EditableBooking };
+
+/** Formats a flight status string into a compact label and color class for RideCard. */
+export function flightBadgeMeta(status?: string | null): { label: string | null; className: string } {
+  const raw = status?.trim() ?? "";
+  if (!raw) return { label: null, className: "border-slate-200 bg-slate-50 text-slate-700" };
+  const norm = raw.toLowerCase().replace(/[\s-]+/g, "_");
+  const label = raw.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  if (norm.includes("cancel") || norm.includes("divert")) {
+    return { label, className: "border-red-200 bg-red-50 text-red-700" };
+  }
+  if (norm.includes("delay")) {
+    return { label, className: "border-amber-200 bg-amber-50 text-amber-800" };
+  }
+  if (norm.includes("land") || norm.includes("on_time") || norm.includes("arriv") || norm.includes("sched") || norm.includes("active")) {
+    return { label, className: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+  }
+  return { label, className: "border-slate-200 bg-slate-50 text-slate-700" };
+}
 
 // The badge follows the driver's trip status once a driver is assigned.
 const STATUS: Record<string, [string, string]> = {
@@ -69,7 +88,7 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
     {evidence && <EvidenceSheet reference={r.reference} leg={r.leg} onClose={() => setEvidence(false)} />}
     <div className="min-w-0">
       <div className="flex items-start justify-between gap-2">
-      <p className="text-[12px] font-semibold text-slate-500">{day(r.pickupDate)} · {r.pickupTime} · <span className="font-mono">{r.reference}</span>{r.roundtrip && <span className="ml-1.5 rounded-full bg-line-green px-2 py-0.5 text-[10.5px] font-bold text-white">{r.leg === "return" ? "Second trip" : "First trip"}</span>}{r.status === "pending_payment" && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">Awaiting payment</span>}</p>
+      <p className="flex flex-wrap items-center gap-y-1 text-[12px] font-semibold text-slate-500"><span>{day(r.pickupDate)} · {r.pickupTime} · <span className="font-mono">{r.reference}</span></span>{r.roundtrip && <span className="ml-1.5 rounded-full bg-line-green px-2 py-0.5 text-[10.5px] font-bold text-white">{r.leg === "return" ? "Second trip" : "First trip"}</span>}{r.status === "pending_payment" && <span className="ml-1.5 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">Awaiting payment</span>}{r.flightNumber && (() => { const flight = flightBadgeMeta(r.flightStatus); return <span className={`ml-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${flight.className}`}><Plane size={11} className="shrink-0" aria-hidden="true" /><span className="font-mono">{r.flightNumber}</span>{flight.label && <span>· {flight.label}</span>}</span>; })()}</p>
       {actions && <div className="-mr-2 -mt-2 shrink-0">{actions}</div>}
       </div>
       <p className="mt-1 truncate text-[15px] font-black">{r.name}</p>
@@ -94,6 +113,7 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
           ...(r.rideUrl ? [["Customer link", <CopyTextButton key="ride" icon="link" text={r.rideUrl} label={`Copy customer link for ${r.reference}`} />] as [string, React.ReactNode]] : []),
           ...(r.driverUrl ? [["Driver link", <CopyTextButton key="drv" icon="link" text={r.driverUrl} label={`Copy driver link for ${r.reference}`} />] as [string, React.ReactNode]] : []),
           ...(r.status === "confirmed" ? [["Telegram", <ResendCardButton key="tg" reference={r.reference} />] as [string, React.ReactNode]] : []),
+          ...(r.status === "confirmed" || r.status === "completed" ? [["Send email", <SendEmailButton key="email" reference={r.reference} variant="link" lastSentAt={r.lastEmailSentAt} customerEmail={r.customerEmail} />] as [string, React.ReactNode]] : []),
           ["Evidence", <button key="ev" type="button" onClick={() => setEvidence(true)} className="font-semibold text-brand-darker underline underline-offset-4">See</button>],
           // Built from the booking's current details each time, so an edited booking downloads as a new PDF with the same reference.
           ["PDF", <a key="pdf" href={`/api/admin/bookings/${encodeURIComponent(r.reference)}/confirmation`} download className="font-semibold text-brand-darker underline underline-offset-4">Download</a>],
@@ -101,16 +121,22 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
       </dl>}
       {open && r.leg !== "return" && <RouteStopsDetails routeStopsJson={r.routeStopsJson} />}
     </div>
-    {!noAssign && <div className="flex min-w-0 items-center justify-between gap-2">
+    {!noAssign ? <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
       <DriverPicker reference={r.reference} leg={r.leg} drivers={drivers} current={r.driverId} canAssign={r.status === "confirmed"} onAddDriver={onAddDriver} />
-      <span className={`ml-auto shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-bold ${badge(r)[1]}`}>{badge(r)[0]}</span>
-    </div>}
+      <div className="ml-auto flex flex-wrap items-center gap-2">
+        {r.status === "confirmed" && <SendEmailButton reference={r.reference} variant="pill" lastSentAt={r.lastEmailSentAt} customerEmail={r.customerEmail} />}
+        <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11.5px] font-bold ${badge(r)[1]}`}>{badge(r)[0]}</span>
+      </div>
+    </div> : r.status === "confirmed" ? <div className="flex items-center justify-end">
+      <SendEmailButton reference={r.reference} variant="pill" lastSentAt={r.lastEmailSentAt} customerEmail={r.customerEmail} />
+    </div> : null}
   </div>;
 }
 
-// Upcoming rides: journey details only (no Edit, no driver picker; those live on Bookings).
+// Upcoming rides: actionable dispatch cards with direct driver assignment and 1-tap email.
 export function UpcomingRides({ rides, drivers }: { rides: UpcomingRide[]; drivers: PickerDriver[] }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [addFor, setAddFor] = useState<{ reference: string; leg?: "outbound" | "return" } | null>(null);
   // 3 rides at first; each "Show more" adds 2 (or the 1 that is left).
   const [shown, setShown] = useState(3);
   const left = rides.length - shown;
@@ -136,11 +162,15 @@ export function UpcomingRides({ rides, drivers }: { rides: UpcomingRide[]; drive
       <Link href="/admin/bookings" className="text-[13px] font-bold text-brand-darker hover:underline">See all →</Link>
     </div>
     {rides.length === 0 ? <p className="p-4 text-[14px] text-slate-500">No upcoming rides.</p> : <ul className="divide-y divide-slate-100">
-      {rides.slice(0, shown).map((r) => <li key={r.reference} className="px-4 py-3"><RideCard r={r} drivers={drivers} open={open === r.reference} onToggle={() => setOpen(open === r.reference ? null : r.reference)} onAddDriver={() => undefined} noAssign /></li>)}
+      {rides.slice(0, shown).map((r) => {
+        const key = `${r.reference}:${r.leg ?? "outbound"}`;
+        return <li key={key} className="px-4 py-3"><RideCard r={r} drivers={drivers} open={open === key} onToggle={() => setOpen(open === key ? null : key)} onAddDriver={() => setAddFor({ reference: r.reference, leg: r.leg })} /></li>;
+      })}
     </ul>}
     {left > 0 && <div ref={more} className="flex justify-center border-t border-slate-100 py-2.5">
       <button type="button" onClick={() => setShown((n) => n + Math.min(2, left))} className="rounded-full px-4 py-1.5 text-[13.5px] font-bold text-brand-darker hover:bg-brand-wash">Show more ({left} more {left === 1 ? "ride" : "rides"})</button>
     </div>}
+    {addFor && <AddDriverDialog reference={addFor.reference} leg={addFor.leg} onClose={() => setAddFor(null)} />}
   </section>;
 }
 

@@ -3,12 +3,17 @@ import { allowedStaffRoute, type StaffRole } from "@/lib/staff-security";
 
 import {
   BookOpen,
+  CalendarPlus,
+  FileText,
   MapPinned,
+  Plus,
+  UserPlus,
   Users, MessageCircle,
   Newspaper,
   TicketPercent, Gift, Route, Building2, LayoutDashboard, BarChart3, ChevronDown, ChevronLeft, ChevronRight, Search, Settings, Contrast } from "lucide-react";
 import Link from "next/link";
 import { ChatSectionPicker } from "@/components/chat-admin/section-picker";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { WaydidiLogo, WaydidiMark, WaydidiWordmark } from "@/components/waydidi-logo";
@@ -172,18 +177,79 @@ const FEATURES: { href: string; label: string; keywords: string }[] = [
 ];
 type Hit = { group: string; label: string; detail?: string; href: string };
 
-function PageSearch() {
+type NavCounts = {
+  bookingsUnassignedSoon: number;
+  chatUnread: number;
+  costApprovalsPending: number;
+  quotationsWaiting: number;
+};
+
+const QUICK_JUMPS: { href: string; label: string; detail: string }[] = [
+  { href: "/admin/bookings", label: "Bookings", detail: "Manage upcoming rides and assignments" },
+  { href: "/admin/operations", label: "Dispatch center", detail: "Live driver tracking and alerts" },
+  { href: "/admin/quotations", label: "Quotations", detail: "Pending customer quotes" },
+  { href: "/admin/trips", label: "Trip planner", detail: "Smart multi-day trips and packages" },
+];
+
+const QUICK_CREATE_ITEMS = [
+  { href: "/admin/bookings", label: "New booking", icon: CalendarPlus },
+  { href: "/admin/quotations", label: "New quotation", icon: FileText },
+  { href: "/admin/trips", label: "New smart trip", icon: Route },
+  { href: "/admin/drivers", label: "Add driver", icon: UserPlus },
+  { href: "/admin/promotions", label: "New promotion", icon: TicketPercent },
+] as const;
+
+const capCount = (n: number) => (n > 99 ? "99+" : String(n));
+
+function QuickCreateMenu({ role }: { role: StaffRole }) {
+  const items = QUICK_CREATE_ITEMS.filter((item) => allowedStaffRoute(role, item.href, "GET"));
+  if (items.length === 0) return null;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label="Quick create"
+          className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#FF8A05] px-2.5 text-[14px] font-semibold text-white transition-colors hover:bg-[#e97e00] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:px-3.5"
+        >
+          <Plus size={17} aria-hidden="true" />
+          <span className="hidden sm:inline">Create</span>
+          <ChevronDown size={14} className="hidden opacity-90 sm:inline" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        sideOffset={8}
+        className="w-52 rounded-xl border-slate-200 bg-white p-1.5 text-slate-900 shadow-lg"
+      >
+        {items.map(({ href, label, icon: Icon }) => (
+          <DropdownMenuItem key={href} asChild className="rounded-lg px-3 py-2.5 text-[14px] font-medium">
+            <Link href={href} className="flex w-full items-center gap-2.5">
+              <Icon size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
+              <span>{label}</span>
+            </Link>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function PageSearch({ role }: { role: StaffRole }) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [remote, setRemote] = useState<{ q: string; hits: Hit[] }>({ q: "", hits: [] });
   const term = q.trim().toLowerCase();
+  const quickJumps: Hit[] = QUICK_JUMPS
+    .filter((item) => allowedStaffRoute(role, item.href, "GET"))
+    .map((item) => ({ group: "Quick jumps", label: item.label, detail: item.detail, href: item.href }));
   const local: Hit[] = term ? [
     ...ALL_PAGES.filter((x) => x.label.toLowerCase().includes(term)).map((x) => ({ group: "Pages", label: x.label, href: x.href })),
     ...FEATURES.filter((f) => `${f.label} ${f.keywords}`.toLowerCase().includes(term)).map((f) => ({ group: "Actions", label: f.label, href: f.href })),
   ].slice(0, 8) : [];
-  const results = [...local, ...(remote.q === term ? remote.hits : [])];
+  const results = term ? [...local, ...(remote.q === term ? remote.hits : [])] : quickJumps;
   useEffect(() => {
     if (term.length < 2) return;
     const ctrl = new AbortController();
@@ -196,13 +262,22 @@ function PageSearch() {
   }, [term]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "/" && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement)) { e.preventDefault(); document.getElementById("admin-search")?.focus(); }
+      const isCmdK = (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k";
+      const inField = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+      if (isCmdK || (e.key === "/" && !inField)) {
+        e.preventDefault();
+        const input = document.getElementById("admin-search") as HTMLInputElement | null;
+        input?.focus();
+        setOpen(true);
+        setActive(0);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   const go = (href: string) => { setQ(""); setOpen(false); setActive(0); router.push(href); };
   const sel = Math.min(active, Math.max(0, results.length - 1));
+  const showDropdown = open && (Boolean(term) || quickJumps.length > 0);
   return <div className="relative w-full max-w-[460px]">
     <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500" aria-hidden="true" />
     <input id="admin-search" type="search" value={q} onChange={(e) => { setQ(e.target.value); setOpen(true); setActive(0); }} onFocus={() => setOpen(true)} onBlur={() => window.setTimeout(() => setOpen(false), 150)}
@@ -210,12 +285,12 @@ function PageSearch() {
         if (e.key === "ArrowDown") { e.preventDefault(); setActive((sel + 1) % Math.max(1, results.length)); }
         if (e.key === "ArrowUp") { e.preventDefault(); setActive((sel - 1 + results.length) % Math.max(1, results.length)); }
         if (e.key === "Enter" && results[sel]) go(results[sel].href);
-        if (e.key === "Escape") (e.target as HTMLInputElement).blur();
+        if (e.key === "Escape") { setOpen(false); (e.target as HTMLInputElement).blur(); }
       }}
-      placeholder="Search bookings, customers, drivers, pages…" aria-label="Search the admin panel" autoComplete="off" role="combobox" aria-expanded={open && results.length > 0} aria-controls="admin-search-results"
-      className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-14 text-[15px] outline-none placeholder:text-slate-500 focus:border-brand focus:ring-2 focus:ring-brand/15" />
-    <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[12px] text-slate-500">/</kbd>
-    {open && term && <ul id="admin-search-results" role="listbox" className="absolute inset-x-0 top-12 z-50 max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
+      placeholder="Search bookings, customers, drivers, pages…" aria-label="Search the admin panel" autoComplete="off" role="combobox" aria-expanded={showDropdown && results.length > 0} aria-controls="admin-search-results"
+      className="h-11 w-full rounded-xl border border-slate-200 bg-white pl-10 pr-16 text-[15px] outline-none placeholder:text-slate-500 focus:border-brand focus:ring-2 focus:ring-brand/15" />
+    <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-sans text-[11.5px] font-semibold tracking-[0.08em] text-slate-500">⌘K</kbd>
+    {showDropdown && <ul id="admin-search-results" role="listbox" className="absolute inset-x-0 top-12 z-50 max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg">
       {results.length === 0 && <li className="px-4 py-3 text-[14px] text-slate-500">{term.length < 2 ? "Keep typing…" : "No matches"}</li>}
       {results.map((r, i) => <li key={`${r.group}-${r.href}-${r.label}`} role="option" aria-selected={i === sel}>
         {(i === 0 || results[i - 1].group !== r.group) && <p className="px-4 pb-1 pt-2.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">{r.group}</p>}
@@ -241,15 +316,60 @@ export default function AdminShell({
   const params = useSearchParams();
   const tab = params?.get("tab") ?? params?.get("type") ?? params?.get("view") ?? null;
   const [collapsed, setCollapsed] = useState(false);
-  // Unread customer messages, for the red count on "Website chat" (checked every 20 s).
-  const [chatUnread, setChatUnread] = useState(0);
+  // Live sidebar badge counts polled every 25s (gracefully falls back to /api/admin/chat?summary=1 on 404).
+  const [navCounts, setNavCounts] = useState<NavCounts>({
+    bookingsUnassignedSoon: 0,
+    chatUnread: 0,
+    costApprovalsPending: 0,
+    quotationsWaiting: 0,
+  });
   useEffect(() => {
     let live = true;
-    const check = () => void fetch("/api/admin/chat?summary=1", { cache: "no-store" }).then((r) => (r.ok ? r.json() : { items: [] }))
-      .then((d: { items?: { n: number }[] }) => { if (live) setChatUnread((d.items ?? []).reduce((n, i) => n + (i.n || 0), 0)); }).catch(() => undefined);
-    check(); const t = window.setInterval(check, 20000);
+    const check = async () => {
+      try {
+        const res = await fetch("/api/admin/nav-counts", { cache: "no-store" });
+        if (res.ok) {
+          const d = (await res.json()) as Partial<NavCounts>;
+          if (live) {
+            setNavCounts({
+              bookingsUnassignedSoon: Number(d.bookingsUnassignedSoon) || 0,
+              chatUnread: Number(d.chatUnread) || 0,
+              costApprovalsPending: Number(d.costApprovalsPending) || 0,
+              quotationsWaiting: Number(d.quotationsWaiting) || 0,
+            });
+          }
+          return;
+        }
+        const fallback = await fetch("/api/admin/chat?summary=1", { cache: "no-store" });
+        if (fallback.ok) {
+          const d = (await fallback.json()) as { items?: { n: number }[] };
+          const unread = (d.items ?? []).reduce((n, i) => n + (i.n || 0), 0);
+          if (live) setNavCounts((prev) => ({ ...prev, chatUnread: unread }));
+        }
+      } catch {
+        // Ignore transient network errors
+      }
+    };
+    void check();
+    const t = window.setInterval(() => void check(), 25_000);
     return () => { live = false; window.clearInterval(t); };
   }, []);
+  const chatUnread = navCounts.chatUnread;
+  const navBadge = (href: string): { count: number; pill: string; dot: string; label: string } | null => {
+    if (href === "/admin/bookings" && navCounts.bookingsUnassignedSoon > 0) {
+      return { count: navCounts.bookingsUnassignedSoon, pill: "bg-[#E53935] text-white", dot: "bg-[#E53935]", label: `${navCounts.bookingsUnassignedSoon} unassigned soon` };
+    }
+    if (href === "/admin/chat" && navCounts.chatUnread > 0) {
+      return { count: navCounts.chatUnread, pill: "bg-[#E53935] text-white", dot: "bg-[#E53935]", label: `${navCounts.chatUnread} unread` };
+    }
+    if (href === "/admin/cost-approvals" && navCounts.costApprovalsPending > 0) {
+      return { count: navCounts.costApprovalsPending, pill: "bg-amber-600 text-white", dot: "bg-amber-500", label: `${navCounts.costApprovalsPending} pending cost approvals` };
+    }
+    if (href === "/admin/quotations" && navCounts.quotationsWaiting > 0) {
+      return { count: navCounts.quotationsWaiting, pill: "bg-[#C96100] text-white", dot: "bg-brand", label: `${navCounts.quotationsWaiting} waiting quotations` };
+    }
+    return null;
+  };
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -306,15 +426,17 @@ export default function AdminShell({
               {section.items.map((g) => {
                 const Icon = g.icon ?? BookOpen;
                 const on = groupActive(g, pathname, tab);
+                const itemBadge = navBadge(g.href);
                 const row = `flex h-10 w-full items-center gap-3 rounded-[10px] px-3 text-[15px] transition-colors ${on ? "bg-brand-tint font-semibold text-brand-darker" : "text-slate-700 hover:bg-slate-100/80 hover:text-night"} ${collapsed ? "justify-center" : ""}`;
-                if (!g.children || collapsed) return <li key={g.href}><Link href={g.children ? g.children[0].href : g.href} prefetch aria-current={on ? "page" : undefined} title={g.label} className={row}><span className="relative shrink-0"><Icon size={18} strokeWidth={on ? 2.4 : 1.9} />{collapsed && g.href === "/admin/chat" && chatUnread > 0 && <span className="absolute -right-1 -top-1 size-2.5 rounded-full bg-[#E53935] ring-2 ring-white" aria-hidden="true" />}</span>{!collapsed && <span className="flex-1 truncate">{g.label}</span>}
-                  {!collapsed && g.href === "/admin/chat" && chatUnread > 0 && <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-[#E53935] px-1.5 text-[11.5px] font-bold leading-none text-white" aria-label={`${chatUnread} unread`}>{chatUnread > 99 ? "99+" : chatUnread}</span>}</Link></li>;
+                if (!g.children || collapsed) return <li key={g.href}><Link href={g.children ? g.children[0].href : g.href} prefetch aria-current={on ? "page" : undefined} title={g.label} className={row}><span className="relative shrink-0"><Icon size={18} strokeWidth={on ? 2.4 : 1.9} />{collapsed && itemBadge && <span className={`absolute -right-1 -top-1 size-2.5 rounded-full ${itemBadge.dot} ring-2 ring-white`} aria-hidden="true" />}</span>{!collapsed && <span className="flex-1 truncate">{g.label}</span>}
+                  {!collapsed && itemBadge && <span className={`ml-auto grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11.5px] font-bold leading-none tabular-nums ${itemBadge.pill}`} aria-label={itemBadge.label}>{capCount(itemBadge.count)}</span>}</Link></li>;
                 const open = isOpen(g);
                 const id = `nav-${g.href.replaceAll("/", "-")}`;
                 return <li key={g.href}>
                   <button type="button" onClick={() => setOpenGroups((o) => ({ ...o, [g.href]: !open }))} aria-expanded={open} aria-controls={id} className={row}>
                     <Icon size={18} strokeWidth={on ? 2.4 : 1.9} className="shrink-0" />
                     <span className="flex-1 truncate text-left">{g.label}</span>
+                    {itemBadge && <span className={`grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[11.5px] font-bold leading-none tabular-nums ${itemBadge.pill}`} aria-label={itemBadge.label}>{capCount(itemBadge.count)}</span>}
                     <ChevronDown size={16} className={`shrink-0 text-slate-400 transition-transform ${open ? "rotate-180" : ""}`} />
                   </button>
                   <ul id={id} hidden={!open} className="relative mb-1 ml-[21px] mt-0.5 grid gap-0.5 border-l border-slate-200 pl-3">
@@ -344,8 +466,11 @@ export default function AdminShell({
             <span aria-hidden="true" className="text-[24px] font-light leading-none text-slate-300">|</span>
             <p className="min-w-0 truncate text-[20px] font-semibold tracking-[-.02em] text-night">{title}</p>
           </div>
-          <div className="hidden flex-1 md:block"><PageSearch /></div>
-          <NotificationBell />
+          <div className="hidden flex-1 md:block"><PageSearch role={role} /></div>
+          <div className="flex shrink-0 items-center gap-2">
+            <QuickCreateMenu role={role} />
+            <NotificationBell />
+          </div>
           <SettingsDialog dark={dark} onToggleDark={toggleDark} />
         </header>
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-6 gap-y-3 px-4 pt-5 sm:px-8 md:pt-6">
