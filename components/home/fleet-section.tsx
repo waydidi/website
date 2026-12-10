@@ -78,28 +78,14 @@ function scrollBehavior(): ScrollBehavior {
   return "smooth";
 }
 
-// Homepage vehicle class showcase: interactive category pills synced with a snap-scroll card carousel.
+// Homepage vehicle showcase matching HowItWorks header rhythm and card footprint.
 export function FleetSection() {
-  const [activeId, setActiveId] = useState<ClientVehicleId>(FLEET[0].id);
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(true);
 
   const trackRef = useRef<HTMLUListElement | null>(null);
-  const pillsRef = useRef<HTMLDivElement | null>(null);
   const cardRefs = useRef<Partial<Record<ClientVehicleId, HTMLLIElement | null>>>({});
-  const pillRefs = useRef<Partial<Record<ClientVehicleId, HTMLButtonElement | null>>>({});
-  const lockSyncUntilRef = useRef(0);
   const rafRef = useRef<number | null>(null);
-
-  const centerPillInBar = useCallback((id: ClientVehicleId) => {
-    const bar = pillsRef.current;
-    const pill = pillRefs.current[id];
-    if (!bar || !pill) return;
-    if (bar.scrollWidth <= bar.clientWidth + 1) return;
-    const targetLeft = pill.offsetLeft - (bar.clientWidth - pill.offsetWidth) / 2;
-    const clamped = Math.max(0, Math.min(targetLeft, bar.scrollWidth - bar.clientWidth));
-    bar.scrollTo({ left: clamped, behavior: scrollBehavior() });
-  }, []);
 
   const updateScrollBounds = useCallback(() => {
     const track = trackRef.current;
@@ -109,92 +95,43 @@ export function FleetSection() {
     setCanScrollNext(track.scrollLeft < maxScroll - 4);
   }, []);
 
-  const scrollToVehicle = useCallback(
-    (id: ClientVehicleId) => {
-      setActiveId(id);
-      centerPillInBar(id);
+  const stepCarousel = useCallback((delta: -1 | 1) => {
+    const track = trackRef.current;
+    if (!track) return;
+    const padLeft = Number.parseFloat(window.getComputedStyle(track).paddingLeft) || 0;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    const current = track.scrollLeft;
 
-      const track = trackRef.current;
-      const card = cardRefs.current[id];
-      if (!track || !card) return;
-
-      const styles = window.getComputedStyle(track);
-      const padLeft = Number.parseFloat(styles.paddingLeft) || 0;
-      const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
-      const targetLeft = Math.max(0, Math.min(card.offsetLeft - padLeft, maxScroll));
-
-      lockSyncUntilRef.current = Date.now() + 500;
-      track.scrollTo({ left: targetLeft, behavior: scrollBehavior() });
-    },
-    [centerPillInBar],
-  );
-
-  const stepCarousel = useCallback(
-    (delta: -1 | 1) => {
-      const track = trackRef.current;
-      if (!track) return;
-      const padLeft = Number.parseFloat(window.getComputedStyle(track).paddingLeft) || 0;
-      const current = track.scrollLeft;
-      if (delta === 1) {
-        const next = FLEET.find((car) => {
-          const card = cardRefs.current[car.id];
-          return card ? card.offsetLeft - padLeft > current + 8 : false;
-        });
-        scrollToVehicle((next ?? FLEET[FLEET.length - 1]).id);
-        return;
+    let targetLeft = delta === 1 ? maxScroll : 0;
+    if (delta === 1) {
+      const next = FLEET.find((car) => {
+        const card = cardRefs.current[car.id];
+        return card ? card.offsetLeft - padLeft > current + 8 : false;
+      });
+      if (next) {
+        const card = cardRefs.current[next.id];
+        if (card) targetLeft = Math.min(card.offsetLeft - padLeft, maxScroll);
       }
+    } else {
       for (let i = FLEET.length - 1; i >= 0; i--) {
         const card = cardRefs.current[FLEET[i].id];
         if (card && card.offsetLeft - padLeft < current - 8) {
-          scrollToVehicle(FLEET[i].id);
-          return;
+          targetLeft = Math.max(0, card.offsetLeft - padLeft);
+          break;
         }
       }
-      scrollToVehicle(FLEET[0].id);
-    },
-    [scrollToVehicle],
-  );
+    }
+
+    track.scrollTo({ left: targetLeft, behavior: scrollBehavior() });
+  }, []);
 
   const handleTrackScroll = useCallback(() => {
     if (rafRef.current !== null) return;
     rafRef.current = window.requestAnimationFrame(() => {
       rafRef.current = null;
       updateScrollBounds();
-
-      if (Date.now() < lockSyncUntilRef.current) return;
-      const track = trackRef.current;
-      if (!track) return;
-
-      const styles = window.getComputedStyle(track);
-      const padLeft = Number.parseFloat(styles.paddingLeft) || 0;
-      const isCompact = track.clientWidth < 768;
-      const anchor = isCompact
-        ? track.scrollLeft + track.clientWidth / 2
-        : track.scrollLeft + padLeft + 8;
-
-      let closestId: ClientVehicleId = FLEET[0].id;
-      let closestDist = Number.POSITIVE_INFINITY;
-
-      for (const car of FLEET) {
-        const card = cardRefs.current[car.id];
-        if (!card) continue;
-        const cardPoint = isCompact ? card.offsetLeft + card.offsetWidth / 2 : card.offsetLeft;
-        const dist = Math.abs(cardPoint - anchor);
-        if (dist < closestDist) {
-          closestDist = dist;
-          closestId = car.id;
-        }
-      }
-
-      setActiveId((prev) => {
-        if (prev !== closestId) {
-          centerPillInBar(closestId);
-          return closestId;
-        }
-        return prev;
-      });
     });
-  }, [centerPillInBar, updateScrollBounds]);
+  }, [updateScrollBounds]);
 
   useEffect(() => {
     updateScrollBounds();
@@ -209,105 +146,64 @@ export function FleetSection() {
   return (
     <section
       aria-labelledby="fleet-heading"
-      className="font-home overflow-x-clip bg-white py-12 sm:py-16"
+      className="font-home overflow-x-clip bg-white py-10 sm:py-14"
     >
-      <div className="mx-auto max-w-[1160px]">
-        <div className="mx-auto max-w-[640px] px-5 text-center">
-          <h2
-            id="fleet-heading"
-            className="text-[30px] font-bold leading-[1.12] tracking-[-.03em] text-plum sm:text-[38px]"
-          >
-            Maximum comfort and safety for your trip
-          </h2>
-          <div
-            aria-hidden="true"
-            className="mx-auto mt-4 h-[3px] w-12 rounded-full bg-brand"
-          />
-          <p className="mt-4 text-[16px] leading-relaxed text-grey-text sm:text-[17px]">
-            Licensed vehicles, professional drivers
-          </p>
-        </div>
+      <div className="mx-auto max-w-[1180px] px-5 lg:px-0">
+        <h2
+          id="fleet-heading"
+          className="text-[26px] font-semibold leading-[1.15] tracking-[-.02em] text-[#15161C] sm:text-[30px]"
+        >
+          Our fleets
+        </h2>
+      </div>
 
-        <div
-          ref={pillsRef}
-          role="group"
-          aria-label="Vehicle classes"
-          className="scrollbar-none mt-7 flex items-center gap-1.5 overflow-x-auto px-5 pb-1 sm:mt-8 md:justify-center md:gap-2"
+      <div className="relative mx-auto mt-6 max-w-[1180px]">
+        <button
+          type="button"
+          aria-label="Previous vehicle class"
+          disabled={!canScrollPrev}
+          onClick={() => stepCarousel(-1)}
+          className="hidden lg:flex absolute left-3 top-[calc(50%-6px)] z-20 h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#E6E6EC] bg-white/95 text-plum shadow-[0_4px_14px_rgba(33,23,38,0.08)] backdrop-blur-xs transition hover:border-plum/25 hover:bg-white disabled:pointer-events-none disabled:opacity-0"
+        >
+          <ChevronIcon direction="left" />
+        </button>
+
+        <ul
+          ref={trackRef}
+          tabIndex={0}
+          aria-label="Waydidi vehicle classes"
+          onScroll={handleTrackScroll}
+          className="scrollbar-none flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-pl-5 px-5 pb-3 lg:scroll-pl-0 lg:gap-6 lg:px-0"
         >
           {FLEET.map((car) => {
-            const isActive = activeId === car.id;
+            const v = CLIENT_VEHICLE_CAPACITY[car.id];
             return (
-              <button
+              <li
                 key={car.id}
                 ref={(el) => {
-                  pillRefs.current[car.id] = el;
+                  cardRefs.current[car.id] = el;
                 }}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => scrollToVehicle(car.id)}
-                className={`shrink-0 cursor-pointer whitespace-nowrap rounded-[10px] px-4 py-2 text-[15px] font-semibold leading-none transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-deep ${
-                  isActive
-                    ? "bg-plum text-white shadow-[0_2px_8px_rgba(33,23,38,0.16)]"
-                    : "bg-transparent text-grey-text hover:bg-[#F5F5F7] hover:text-plum"
-                }`}
+                data-vehicle-id={car.id}
+                className="flex w-[78%] max-w-[330px] shrink-0 snap-start flex-col overflow-hidden rounded-[20px] border border-[#EFEFF2] bg-[#F7F8FA] transition-[border-color,box-shadow] duration-200 hover:border-[#E2E2E8] lg:w-[calc((100%-3rem)/3)] lg:max-w-none"
               >
-                {car.name}
-              </button>
-            );
-          })}
-        </div>
+                <div className="relative flex aspect-[16/13] w-full items-center justify-center px-2 pt-2 lg:px-3">
+                  <Image
+                    src={`/vehicle-${car.id.replace(/_/g, "-")}.webp`}
+                    alt={car.name}
+                    width={420}
+                    height={220}
+                    unoptimized
+                    loading="eager"
+                    className="relative z-10 h-auto max-h-[172px] w-auto max-w-[96%] select-none object-contain sm:max-h-[186px] lg:max-h-[210px]"
+                  />
+                </div>
 
-        <div className="relative mt-6 sm:mt-7 md:px-5">
-          <button
-            type="button"
-            aria-label="Previous vehicle class"
-            disabled={!canScrollPrev}
-            onClick={() => stepCarousel(-1)}
-            className="hidden md:flex absolute left-1.5 top-[calc(50%-10px)] z-20 h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#E6E6EC] bg-white/95 text-plum shadow-[0_4px_14px_rgba(33,23,38,0.08)] backdrop-blur-xs transition hover:border-plum/25 hover:bg-white disabled:pointer-events-none disabled:opacity-0"
-          >
-            <ChevronIcon direction="left" />
-          </button>
-
-          <ul
-            ref={trackRef}
-            tabIndex={0}
-            aria-label="Waydidi vehicle classes"
-            onScroll={handleTrackScroll}
-            className="scrollbar-none flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-pl-5 px-5 pb-5 pt-1 md:scroll-pl-0 md:px-0 lg:gap-5"
-          >
-            {FLEET.map((car) => {
-              const v = CLIENT_VEHICLE_CAPACITY[car.id];
-              const isActive = activeId === car.id;
-              return (
-                <li
-                  key={car.id}
-                  ref={(el) => {
-                    cardRefs.current[car.id] = el;
-                  }}
-                  data-vehicle-id={car.id}
-                  data-active={isActive ? "true" : "false"}
-                  className={`flex w-[82vw] max-w-[332px] shrink-0 snap-start flex-col rounded-[20px] border bg-[#F7F8FA] px-6 pb-6 pt-5 transition-[border-color,box-shadow] duration-200 sm:w-[328px] lg:w-[calc((100%-2.5rem)/3)] lg:max-w-none ${
-                    isActive
-                      ? "border-[#DFDFE6] shadow-[0_6px_22px_rgba(33,23,38,0.06)]"
-                      : "border-[#EFEFF2] hover:border-[#E2E2E8]"
-                  }`}
-                >
-                  <div className="relative flex h-[176px] items-center justify-center sm:h-[188px]">
-                    <Image
-                      src={`/vehicle-${car.id.replace(/_/g, "-")}.webp`}
-                      alt={car.name}
-                      width={360}
-                      height={190}
-                      unoptimized
-                      className="relative z-10 max-h-[144px] w-auto max-w-[92%] select-none object-contain sm:max-h-[154px]"
-                    />
-                  </div>
-
-                  <div className="mt-4 flex items-center justify-between gap-3">
-                    <h3 className="text-[20px] font-bold leading-tight tracking-[-.015em] text-plum sm:text-[21px]">
+                <div className="flex flex-1 flex-col px-5 pb-6 pt-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-[18px] font-bold leading-[1.25] tracking-[-.015em] text-plum sm:text-[21px]">
                       {car.name}
                     </h3>
-                    <div className="flex shrink-0 items-center gap-4 text-[15px] font-medium tabular-nums text-plum">
+                    <div className="flex shrink-0 items-center gap-3 text-[15px] font-medium tabular-nums text-plum sm:gap-4">
                       <span className="inline-flex items-center gap-1.5">
                         <PersonIcon />
                         <span className="sr-only">Passengers:</span>
@@ -323,27 +219,27 @@ export function FleetSection() {
 
                   <div
                     aria-hidden="true"
-                    className="my-4 border-t border-[#E8E8EC]"
+                    className="my-3.5 border-t border-[#E8E8EC]"
                   />
 
-                  <p className="min-h-[42px] text-[14.5px] leading-[1.45] text-[#666775]">
+                  <p className="min-h-[44px] text-[15px] leading-[1.5] text-[#666775]">
                     {car.models}
                   </p>
-                </li>
-              );
-            })}
-          </ul>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
 
-          <button
-            type="button"
-            aria-label="Next vehicle class"
-            disabled={!canScrollNext}
-            onClick={() => stepCarousel(1)}
-            className="hidden md:flex absolute right-1.5 top-[calc(50%-10px)] z-20 h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#E6E6EC] bg-white/95 text-plum shadow-[0_4px_14px_rgba(33,23,38,0.08)] backdrop-blur-xs transition hover:border-plum/25 hover:bg-white disabled:pointer-events-none disabled:opacity-0"
-          >
-            <ChevronIcon direction="right" />
-          </button>
-        </div>
+        <button
+          type="button"
+          aria-label="Next vehicle class"
+          disabled={!canScrollNext}
+          onClick={() => stepCarousel(1)}
+          className="hidden lg:flex absolute right-3 top-[calc(50%-6px)] z-20 h-10 w-10 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-[#E6E6EC] bg-white/95 text-plum shadow-[0_4px_14px_rgba(33,23,38,0.08)] backdrop-blur-xs transition hover:border-plum/25 hover:bg-white disabled:pointer-events-none disabled:opacity-0"
+        >
+          <ChevronIcon direction="right" />
+        </button>
       </div>
     </section>
   );
