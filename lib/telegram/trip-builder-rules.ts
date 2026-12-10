@@ -324,6 +324,7 @@ export const TRIP_HELP = [
   "",
   "<b>ตัวอย่าง</b>",
   "<code>/add_trip 4 people, pickup graceland resort patong, big buddha, wat chalong, phuket old town, pickup 9:00 am, 20/12/2026, trip 8 hours</code>",
+  "<code>/add_trip Bangkok</code> — ดูรายการทริปในกรุงเทพแล้วกดเลือกสร้างได้เลย",
   "",
   "บอทหาจุดรับ/จุดส่งใน Google Maps แล้วส่งสรุปให้ตรวจ ตอบกลับสรุปเพื่อแก้ไข แล้วกด <b>สร้างทริป</b>",
   "สถานที่ที่มีแพ็กเกจ บอทจะถามให้เลือกแพ็กเกจก่อนสร้างทริป",

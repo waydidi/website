@@ -19,7 +19,7 @@ import { driverGroup, handleDriverCallback, handleDriverGroupMessage, handleDriv
 import { isDriverGroupChat } from "@/lib/telegram/driver-group-rules";
 import { answerPhotoLocation, isLocationQuestion } from "@/lib/telegram/photo-location";
 import { postJobCompleted } from "@/lib/telegram/trip-photos";
-import { handlePlacePhotoReply, handleTripBuilder, handleTripDraftCallbackRaw, handleTripEmailCallback, handleTripPackageChoice } from "@/lib/telegram/trip-builder";
+import { handlePlacePhotoReply, handleTripBuilder, handleTripDraftCallbackRaw, handleTripEmailCallback, handleTripPackageChoice, handleTripTemplatePickCallback } from "@/lib/telegram/trip-builder";
 import { verifyTripCompletion } from "@/lib/trip-completion";
 import { acknowledgeEdit, approveChange, cancelBookingFromTelegram, declineChange, editKeepDriver, editNewDriver, keepBooking } from "@/lib/telegram/booking-changes";
 import { postCallbackAllowed, postCommandRoute } from "@/lib/post-helper-rules";
@@ -98,9 +98,10 @@ async function handleCallback(q: NonNullable<Update["callback_query"]>) {
   if (!admin) return answerCallback(q.id, `You're not on the Waydidi Telegram team yet. Ask the owner to add your Telegram ID: ${q.from.id}`, true);
   // Quote drafts from the assistant: owner only, checked again inside (decision D13).
   if ((q.data ?? "").startsWith("sq_")) { const a = await handleQuoteCallback(q.data ?? "", q.from, q.message?.message_id ?? null); return answerCallback(q.id, a.text, Boolean(a.alert)); }
-  // /add_trip v2 draft quick-edits (tpd_*) and 2-step email itinerary (tpe_*): route raw q.data before 3-segment split.
+  // /add_trip v2 draft quick-edits (tpd_*), 2-step email itinerary (tpe_*), and city-list picks (tpt_*): route raw q.data before 3-segment split.
   if ((q.data ?? "").startsWith("tpd_")) return handleTripDraftCallbackRaw(q.data ?? "", admin, q);
   if ((q.data ?? "").startsWith("tpe_")) return handleTripEmailCallback(q.data ?? "", admin, q);
+  if ((q.data ?? "").startsWith("tpt_")) return handleTripTemplatePickCallback(q.data ?? "", admin, q);
   const [action, target, extra] = (q.data ?? "").split(":");
   if (!target || target.length > 60) return answerCallback(q.id, "Unknown action.");
   // A package choice under a /add_trip question (the team member is checked above).
