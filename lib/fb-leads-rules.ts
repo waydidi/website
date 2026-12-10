@@ -395,3 +395,314 @@ export function mergeReplyGroups(rows: readonly { key: string; name: string | nu
 
 /** The link the Telegram "Open in Chrome" button and the extension open: the post, marked with the lead it answers. */
 export const replyTabUrl = (postUrl: string, id: string) => `${postUrl.split("#")[0]}#waydidi-reply=${id}`;
+
+// ---- Telegram remote control for the Chrome extension (pure, unit tested in tests/fb-leads-remote-commands.test.mjs) ----
+
+export const REMOTE_CMD_PENDING_TTL_MIN = 10;
+export const REMOTE_CMD_REPLY_STALE_MIN = 2;
+export const REMOTE_CMD_COLLECT_STALE_MIN = 5;
+export const REMOTE_CMD_COLLECT_MAX_MIN = 45;
+export const REMOTE_CMD_RETENTION_DAYS = 30;
+export const REMOTE_CMD_SPAM_MAX = 10;
+export const REMOTE_CMD_SPAM_WINDOW_MIN = 10;
+export const REMOTE_ONLINE_WINDOW_SEC = 90;
+export const REMOTE_CMD_BODY_MAX = 4_096;
+export const REMOTE_RESULT_JSON_MAX = 1024;
+
+const REMOTE_FB_HOSTS = new Set(["www.facebook.com", "web.facebook.com"]);
+const RESERVED_GROUP_SLUGS = /^(?:feed|discover|joins|search|create|notifications|requests|settings|about)$/i;
+const REMOTE_CLIENT_ID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
+const REMOTE_CMD_ID_RE = /^[a-f0-9]{16}$/;
+
+export const REMOTE_CLIENT_STATES = ["idle", "collecting", "replying", "followup", "paused"] as const;
+export type RemoteClientState = (typeof REMOTE_CLIENT_STATES)[number];
+export type RemoteCommandKind = "collect_next" | "collect_group" | "reply_start" | "reply_stop";
+export type RemoteCallbackAction = "start" | "stop" | "status";
+
+export const REMOTE_FAIL_REASONS = [
+  "paused",
+  "busy",
+  "no_groups",
+  "daily_limit",
+  "login_required",
+  "unreadable",
+  "tab_closed",
+  "invalid_group",
+  "reply_off",
+  "timeout",
+  "error",
+] as const;
+export type RemoteFailReason = (typeof REMOTE_FAIL_REASONS)[number];
+
+export const REMOTE_COMPLETE_REASONS = [
+  "enough",
+  "end",
+  "looked",
+  "touched",
+  "hidden",
+  "left",
+  "stopped",
+  "steps",
+  "time",
+  "started",
+  "already_active",
+  "done",
+  "empty",
+  "limit",
+  "gap",
+] as const;
+export type RemoteCompleteReason = (typeof REMOTE_COMPLETE_REASONS)[number];
+
+const REMOTE_STATE_SET = new Set<string>(REMOTE_CLIENT_STATES);
+const REMOTE_FAIL_REASON_SET = new Set<string>(REMOTE_FAIL_REASONS);
+const REMOTE_COMPLETE_REASON_SET = new Set<string>(REMOTE_COMPLETE_REASONS);
+
+/** Strict Facebook group key validation matching WaydidiCollectPlan.validGroupKey. */
+export function validRemoteGroupKey(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const key = raw.trim();
+  if (!GROUP.test(key)) return "";
+  if (key === "." || key === ".." || key.includes("..")) return "";
+  if (RESERVED_GROUP_SLUGS.test(key)) return "";
+  return key;
+}
+
+export type CollectCommandParse =
+  | { kind: "collect_next" }
+  | { kind: "collect_group"; groupKey: string }
+  | { error: string };
+
+/**
+ * Parses /collect and /collect <fb-group-link> (with optional @BotName).
+ * Returns null if the message is not a /collect command.
+ * Accepts ONLY https://www.facebook.com/groups/<validGroupKey> or https://web.facebook.com/groups/<validGroupKey>.
+ */
+export function parseCollectCommand(text: string): CollectCommandParse | null {
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  const m = /^\/collect(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(trimmed);
+  if (!m) return null;
+  const arg = (m[1] ?? "").trim();
+  if (!arg) return { kind: "collect_next" };
+  if (arg.length > 2000 || /\s/.test(arg)) {
+    return { error: "Send one Facebook group link only, e.g. https://www.facebook.com/groups/yourgroup/" };
+  }
+  let u: URL;
+  try {
+    u = new URL(arg);
+  } catch {
+    return { error: "Not a valid Facebook group URL. Use https://www.facebook.com/groups/<group>/" };
+  }
+  if (u.protocol !== "https:" || u.username || u.password || u.port || /^https:\/\/[^/?#]*:\d+/i.test(arg)) {
+    return { error: "Use an https://www.facebook.com/groups/<group>/ link without credentials or port." };
+  }
+  if (!REMOTE_FB_HOSTS.has(u.hostname.toLowerCase())) {
+    return { error: "Only www.facebook.com or web.facebook.com group links are allowed." };
+  }
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (parts.length !== 2 || parts[0] !== "groups") {
+    return { error: "Link must point to a Facebook group root (/groups/<group>/), not a post or subpage." };
+  }
+  const groupKey = validRemoteGroupKey(parts[1]);
+  if (!groupKey) {
+    return { error: "Invalid or reserved Facebook group key." };
+  }
+  return { kind: "collect_group", groupKey };
+}
+
+/** True when text is /reply_queue (with optional @BotName). */
+export function parseReplyQueueCommand(text: string): boolean {
+  return typeof text === "string" && /^\/reply_queue(?:@\w+)?$/i.test(text.trim());
+}
+
+/** Strict callback_data parser for Telegram remote control buttons (<= 64 bytes). */
+export function parseRemoteCallback(data: string): RemoteCallbackAction | null {
+  if (typeof data !== "string") return null;
+  const m = /^fbrc_(start|stop|status)$/.exec(data);
+  return m ? (m[1] as RemoteCallbackAction) : null;
+}
+
+export type RemoteCompleteResult = {
+  groupKey?: string;
+  groupName?: string;
+  posts?: number;
+  leads?: number;
+  reason?: RemoteCompleteReason;
+  replyActive?: boolean;
+  postedToday?: number;
+  dailyCap?: number;
+  message?: string;
+};
+
+export type RemoteCommandRequest =
+  | {
+      action: "poll";
+      clientId: string;
+      state: RemoteClientState;
+      activeCommandId: string | null;
+      runsToday: number;
+      groupsEnabled: number;
+      replyActive: boolean;
+      replyMode: "telegram" | "direct";
+    }
+  | {
+      action: "complete";
+      clientId: string;
+      id: string;
+      result: RemoteCompleteResult;
+    }
+  | {
+      action: "fail";
+      clientId: string;
+      id: string;
+      reason: RemoteFailReason;
+      message?: string;
+    };
+
+const POLL_KEYS = new Set(["action", "clientId", "state", "activeCommandId", "runsToday", "groupsEnabled", "replyActive", "replyMode"]);
+const COMPLETE_KEYS = new Set(["action", "clientId", "id", "result"]);
+const COMPLETE_RESULT_KEYS = new Set(["groupKey", "groupName", "posts", "leads", "reason", "replyActive", "postedToday", "dailyCap", "message"]);
+const FAIL_KEYS = new Set(["action", "clientId", "id", "reason", "message"]);
+
+function hasUnknownKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  return Object.keys(obj).some((k) => !allowed.has(k));
+}
+
+function readBoundedInt(raw: unknown, max: number, label: string): { value?: number } | { error: string } {
+  if (raw === undefined || raw === null) return {};
+  if (typeof raw !== "number" || !Number.isInteger(raw) || raw < 0 || raw > max) return { error: `Invalid ${label}.` };
+  return { value: raw };
+}
+
+/** Strict validator for POST /api/integrations/fb-leads/commands (poll, complete, fail). */
+export function readRemoteCommandRequest(body: unknown): RemoteCommandRequest | { error: string } {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: "Send a JSON object." };
+  const rec = body as Record<string, unknown>;
+  const action = rec.action;
+  const clientId = typeof rec.clientId === "string" ? rec.clientId.trim() : "";
+  if (!REMOTE_CLIENT_ID_RE.test(clientId)) return { error: "Invalid clientId." };
+
+  if (action === "poll") {
+    if (hasUnknownKeys(rec, POLL_KEYS)) return { error: "Unknown field in poll request." };
+    const state = typeof rec.state === "string" ? rec.state : "";
+    if (!REMOTE_STATE_SET.has(state)) return { error: "Invalid state." };
+    let activeCommandId: string | null = null;
+    if (rec.activeCommandId !== undefined && rec.activeCommandId !== null && rec.activeCommandId !== "") {
+      if (typeof rec.activeCommandId !== "string" || !REMOTE_CMD_ID_RE.test(rec.activeCommandId)) {
+        return { error: "Invalid activeCommandId." };
+      }
+      activeCommandId = rec.activeCommandId;
+    }
+    const runsToday = readBoundedInt(rec.runsToday, 1000, "runsToday");
+    if ("error" in runsToday) return runsToday;
+    const groupsEnabled = readBoundedInt(rec.groupsEnabled, 500, "groupsEnabled");
+    if ("error" in groupsEnabled) return groupsEnabled;
+    if (rec.replyActive !== undefined && typeof rec.replyActive !== "boolean") return { error: "Invalid replyActive." };
+    let replyMode: "telegram" | "direct" = "telegram";
+    if (rec.replyMode !== undefined) {
+      if (rec.replyMode !== "telegram" && rec.replyMode !== "direct") return { error: "Invalid replyMode." };
+      replyMode = rec.replyMode;
+    }
+    return {
+      action: "poll",
+      clientId: clientId.toLowerCase(),
+      state: state as RemoteClientState,
+      activeCommandId,
+      runsToday: runsToday.value ?? 0,
+      groupsEnabled: groupsEnabled.value ?? 0,
+      replyActive: Boolean(rec.replyActive),
+      replyMode,
+    };
+  }
+
+  if (action === "complete") {
+    if (hasUnknownKeys(rec, COMPLETE_KEYS)) return { error: "Unknown field in complete request." };
+    const id = typeof rec.id === "string" ? rec.id : "";
+    if (!REMOTE_CMD_ID_RE.test(id)) return { error: "Invalid command id." };
+    const rawResult = rec.result;
+    if (!rawResult || typeof rawResult !== "object" || Array.isArray(rawResult)) return { error: "Missing result object." };
+    const r = rawResult as Record<string, unknown>;
+    if (hasUnknownKeys(r, COMPLETE_RESULT_KEYS)) return { error: "Unknown field in result." };
+    const result: RemoteCompleteResult = {};
+    if (r.groupKey !== undefined && r.groupKey !== null && r.groupKey !== "") {
+      const gk = validRemoteGroupKey(r.groupKey);
+      if (!gk) return { error: "Invalid groupKey." };
+      result.groupKey = gk;
+    }
+    if (r.groupName !== undefined && r.groupName !== null) {
+      if (typeof r.groupName !== "string") return { error: "Invalid groupName." };
+      const gn = clean(r.groupName).slice(0, MAX_GROUP_NAME);
+      if (gn) result.groupName = gn;
+    }
+    const posts = readBoundedInt(r.posts, 10_000, "posts");
+    if ("error" in posts) return posts;
+    if (posts.value !== undefined) result.posts = posts.value;
+    const leads = readBoundedInt(r.leads, 10_000, "leads");
+    if ("error" in leads) return leads;
+    if (leads.value !== undefined) result.leads = leads.value;
+    if (r.reason !== undefined && r.reason !== null && r.reason !== "") {
+      if (typeof r.reason !== "string" || !REMOTE_COMPLETE_REASON_SET.has(r.reason)) return { error: "Invalid result reason." };
+      result.reason = r.reason as RemoteCompleteReason;
+    }
+    if (r.replyActive !== undefined && r.replyActive !== null) {
+      if (typeof r.replyActive !== "boolean") return { error: "Invalid replyActive." };
+      result.replyActive = r.replyActive;
+    }
+    const postedToday = readBoundedInt(r.postedToday, 10_000, "postedToday");
+    if ("error" in postedToday) return postedToday;
+    if (postedToday.value !== undefined) result.postedToday = postedToday.value;
+    const dailyCap = readBoundedInt(r.dailyCap, 10_000, "dailyCap");
+    if ("error" in dailyCap) return dailyCap;
+    if (dailyCap.value !== undefined) result.dailyCap = dailyCap.value;
+    if (r.message !== undefined && r.message !== null) {
+      if (typeof r.message !== "string") return { error: "Invalid message." };
+      const msg = clean(r.message).slice(0, 200);
+      if (msg) result.message = msg;
+    }
+    if (new TextEncoder().encode(JSON.stringify(result)).byteLength > REMOTE_RESULT_JSON_MAX) {
+      return { error: "Result payload too large." };
+    }
+    return { action: "complete", clientId: clientId.toLowerCase(), id, result };
+  }
+
+  if (action === "fail") {
+    if (hasUnknownKeys(rec, FAIL_KEYS)) return { error: "Unknown field in fail request." };
+    const id = typeof rec.id === "string" ? rec.id : "";
+    if (!REMOTE_CMD_ID_RE.test(id)) return { error: "Invalid command id." };
+    const reason = typeof rec.reason === "string" ? rec.reason : "";
+    if (!REMOTE_FAIL_REASON_SET.has(reason)) return { error: "Invalid fail reason." };
+    let message: string | undefined;
+    if (rec.message !== undefined && rec.message !== null) {
+      if (typeof rec.message !== "string") return { error: "Invalid message." };
+      const cleaned = clean(rec.message).slice(0, 200);
+      if (cleaned) message = cleaned;
+    }
+    return { action: "fail", clientId: clientId.toLowerCase(), id, reason: reason as RemoteFailReason, ...(message ? { message } : {}) };
+  }
+
+  return { error: "Unknown action." };
+}
+
+/** Which command kinds a Chrome client in `state` may claim during a poll. */
+export function claimableRemoteKinds(state: RemoteClientState): RemoteCommandKind[] {
+  if (state === "idle" || state === "paused") return ["reply_stop", "collect_next", "collect_group", "reply_start"];
+  if (state === "replying") return ["reply_stop"];
+  return [];
+}
+
+/** Human-readable failure text mapped strictly from the fail reason enum (never raw DOM or stack traces). */
+export function remoteFailText(reason: RemoteFailReason): string {
+  switch (reason) {
+    case "paused": return "Chrome extension is paused. Unpause it in Chrome first.";
+    case "busy": return "Chrome is already running another Facebook task. Wait for it to finish and try again.";
+    case "no_groups": return "No enabled Facebook groups are in Chrome Collect rotation. Add one in the extension popup or pass a group link: /collect https://www.facebook.com/groups/...";
+    case "daily_limit": return "Chrome has reached today's Collect limit (4 runs/day).";
+    case "login_required": return "Facebook login or checkpoint is required in Chrome. Open Facebook in Chrome and sign in first.";
+    case "unreadable": return "Chrome could not read posts on that Facebook group page. Check that the group is open and you have access.";
+    case "tab_closed": return "The Facebook tab was closed before Collect finished.";
+    case "invalid_group": return "That Facebook group link is invalid or not allowed.";
+    case "reply_off": return "Reply Queue is switched off on the website (FB_LEADS_REPLY_QUEUE_ENABLED).";
+    case "timeout": return "Timed out waiting for Facebook to load in Chrome. Check that Chrome is awake and connected.";
+    case "error": return "Chrome hit an unexpected error running this command. Check the extension popup.";
+  }
+}

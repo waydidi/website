@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_FOLLOWUPS_PER_LEAD, REPLY_CLAIM_MIN, autoPostEnabled, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, reliability, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
+import { DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
 import { constantTimeEqual } from "@/lib/security";
 import { assistantFailure } from "@/lib/assistant-error-rules";
 import { esc } from "@/lib/telegram/cards";
@@ -55,6 +55,13 @@ export function ensureLeadTables() {
       "CREATE TABLE IF NOT EXISTS fb_lead_followups (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT NOT NULL, reply_hash TEXT NOT NULL, reply_snippet TEXT NOT NULL, telegram_message_id INTEGER, created_at TEXT NOT NULL, UNIQUE(lead_id, reply_hash))",
       "CREATE INDEX IF NOT EXISTS fb_lead_followups_lead ON fb_lead_followups(lead_id, created_at)",
       "CREATE INDEX IF NOT EXISTS fb_lead_followups_created ON fb_lead_followups(created_at)",
+      // Added later (drizzle/0154_fb_leads_remote_commands.sql): Telegram remote control commands & Chrome heartbeats (zero PII).
+      "CREATE TABLE IF NOT EXISTS fb_leads_remote_commands (id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('collect_next','collect_group','reply_start','reply_stop')), group_key TEXT, chat_id TEXT NOT NULL, reply_message_id INTEGER, status_message_id INTEGER, requested_by TEXT NOT NULL, requested_by_id TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('pending','claimed','completed','failed','expired')), client_id TEXT, result_json TEXT, expires_at TEXT NOT NULL, claimed_at TEXT, completed_at TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_rc_status_exp ON fb_leads_remote_commands(status, expires_at, created_at)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_rc_kind_status ON fb_leads_remote_commands(kind, status, created_at)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_rc_created ON fb_leads_remote_commands(created_at)",
+      "CREATE TABLE IF NOT EXISTS fb_leads_remote_clients (client_id TEXT PRIMARY KEY, last_seen_at TEXT NOT NULL, active_state TEXT NOT NULL CHECK(active_state IN ('idle','collecting','replying','followup','paused')), active_command_id TEXT, collect_runs_today INTEGER NOT NULL DEFAULT 0, collect_groups_enabled INTEGER NOT NULL DEFAULT 0, reply_active INTEGER NOT NULL DEFAULT 0, reply_mode TEXT NOT NULL DEFAULT 'telegram' CHECK(reply_mode IN ('telegram','direct')), updated_at TEXT NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_clients_seen ON fb_leads_remote_clients(last_seen_at)",
     ])
       await db().prepare(sql).bind().run();
   })().catch((e) => { ready = null; throw e; }));
@@ -507,11 +514,622 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
   return { wait: "empty", postedToday, dailyCap: cap };
 }
 
-/** Cron (hourly): post text and comments are cleared after 90 days; the link, group and status stay for the counts. */
+/** Cron (hourly): post text and comments are cleared after 90 days; remote commands/clients expire and purge after 30 days. */
 export async function purgeOldLeads(now = new Date()) {
   await ensureLeadTables();
   const before = new Date(now.getTime() - LEAD_KEEP_DAYS * 86_400_000).toISOString();
+  const remoteBefore = new Date(now.getTime() - REMOTE_CMD_RETENTION_DAYS * 86_400_000).toISOString();
   // A post still waiting by then is closed as failed (there is no text left to draft from).
   await db().prepare("UPDATE fb_leads SET post_text='',comment=NULL,details_html=NULL,keyboard_json=NULL,status=CASE WHEN status IN ('queued','drafting','drafted') THEN 'failed' ELSE status END WHERE created_at<? AND post_text!=''").bind(before).run();
   await db().prepare("UPDATE fb_lead_followups SET reply_snippet='' WHERE created_at<? AND reply_snippet!=''").bind(before).run();
+  await cleanupRemoteCommands(now).catch(() => undefined);
+  await db().prepare("DELETE FROM fb_leads_remote_commands WHERE created_at<?").bind(remoteBefore).run();
+  await db().prepare("DELETE FROM fb_leads_remote_clients WHERE last_seen_at<?").bind(remoteBefore).run();
+}
+
+// ---- Telegram remote control for the Chrome extension (fb_leads_remote_commands / fb_leads_remote_clients) ----
+
+type RemoteCommandRow = {
+  id: string;
+  kind: RemoteCommandKind;
+  group_key: string | null;
+  chat_id: string;
+  reply_message_id: number | null;
+  status_message_id: number | null;
+  requested_by: string;
+  requested_by_id: string;
+  status: string;
+  client_id: string | null;
+  result_json: string | null;
+  expires_at: string;
+  claimed_at: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type RemoteClientRow = {
+  client_id: string;
+  last_seen_at: string;
+  active_state: RemoteClientState;
+  active_command_id: string | null;
+  collect_runs_today: number;
+  collect_groups_enabled: number;
+  reply_active: number;
+  reply_mode: "telegram" | "direct";
+  updated_at: string;
+};
+
+export type RemoteDeps = {
+  now?: () => Date;
+  send?: (chatId: string, text: string, keyboard?: InlineKeyboard, replyTo?: number) => Promise<TelegramMessage>;
+  edit?: (chatId: string, messageId: number, text: string, keyboard?: InlineKeyboard) => Promise<unknown>;
+  answer?: (queryId: string, text?: string, alert?: boolean) => Promise<unknown>;
+  existingText?: string;
+};
+
+const REPLY_QUEUE_CARD_TITLE = "Facebook Leads · Reply Queue";
+
+function randomRemoteId(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+function remoteKindLabel(kind: RemoteCommandKind, groupKey?: string | null): string {
+  if (kind === "collect_group") return groupKey ? `Collect (${groupKey})` : "Collect";
+  if (kind === "collect_next") return "Collect (next group)";
+  if (kind === "reply_start") return "Start Reply Queue";
+  return "Stop Reply Queue";
+}
+
+function collectStopReasonLabel(reason: RemoteCompleteReason | undefined): string {
+  switch (reason) {
+    case "enough": return "target reached";
+    case "end": return "end of feed";
+    case "looked": return "no new posts";
+    case "touched": return "paused (scrolled by user)";
+    case "hidden": return "paused (tab hidden)";
+    case "left": return "paused (left group page)";
+    case "stopped": return "stopped";
+    case "steps": return "step limit reached";
+    case "time": return "time limit reached";
+    default: return "finished";
+  }
+}
+
+function replyQueueKeyboard(): InlineKeyboard {
+  return [
+    [
+      { text: "▶ Start Reply Queue", callback_data: "fbrc_start" },
+      { text: "⏹ Stop", callback_data: "fbrc_stop" },
+    ],
+    [{ text: "↻ Refresh Status", callback_data: "fbrc_status" }],
+  ];
+}
+
+function collectDoneKeyboard(): InlineKeyboard | undefined {
+  if (!replyQueueOn()) return undefined;
+  return [[
+    { text: "▶ Start Reply Queue", callback_data: "fbrc_start" },
+    { text: "↻ Status", callback_data: "fbrc_status" },
+  ]];
+}
+
+function formatAgeLabel(ageSec: number | null): string {
+  if (ageSec === null) return "never";
+  if (ageSec < 60) return `${ageSec}s ago`;
+  const mins = Math.floor(ageSec / 60);
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 48) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+async function latestRemoteClient(): Promise<RemoteClientRow | null> {
+  return db()
+    .prepare("SELECT * FROM fb_leads_remote_clients ORDER BY last_seen_at DESC LIMIT 1")
+    .bind()
+    .first<RemoteClientRow>();
+}
+
+function clientOnlineInfo(client: RemoteClientRow | null, now: Date) {
+  if (!client) return { online: false, ageSec: null as number | null };
+  const ms = Date.parse(client.last_seen_at);
+  if (!Number.isFinite(ms)) return { online: false, ageSec: null as number | null };
+  const ageSec = Math.max(0, Math.floor((now.getTime() - ms) / 1000));
+  return { online: ageSec <= REMOTE_ONLINE_WINDOW_SEC, ageSec };
+}
+
+/** Lazy pending TTL expiry + stale-claim failure (never re-queues a claimed command). */
+export async function cleanupRemoteCommands(now = new Date(), deps: RemoteDeps = {}) {
+  await ensureLeadTables();
+  const at = now.toISOString();
+  const send = deps.send ?? ((chatId: string, text: string, keyboard?: InlineKeyboard, replyTo?: number) => sendTo(chatId, text, keyboard, replyTo));
+
+  const { results: expired } = await db()
+    .prepare("UPDATE fb_leads_remote_commands SET status='expired',completed_at=?,updated_at=? WHERE status='pending' AND expires_at<=? RETURNING id,kind,group_key,chat_id,reply_message_id")
+    .bind(at, at, at)
+    .all<Pick<RemoteCommandRow, "id" | "kind" | "group_key" | "chat_id" | "reply_message_id">>();
+
+  for (const cmd of expired) {
+    await send(
+      cmd.chat_id,
+      `⏳ <b>${esc(remoteKindLabel(cmd.kind, cmd.group_key))} expired</b> after ${REMOTE_CMD_PENDING_TTL_MIN} min (Chrome did not pick it up). Make sure Chrome is open with "Allow Telegram remote commands" enabled in Settings.`,
+      undefined,
+      cmd.reply_message_id ?? undefined,
+    ).catch(() => undefined);
+  }
+
+  const replyStale = new Date(now.getTime() - REMOTE_CMD_REPLY_STALE_MIN * 60_000).toISOString();
+  const collectStale = new Date(now.getTime() - REMOTE_CMD_COLLECT_STALE_MIN * 60_000).toISOString();
+  const collectMax = new Date(now.getTime() - REMOTE_CMD_COLLECT_MAX_MIN * 60_000).toISOString();
+
+  const { results: lost } = await db()
+    .prepare(`UPDATE fb_leads_remote_commands
+      SET status='failed',result_json='{"reason":"client_lost"}',completed_at=?,updated_at=?
+      WHERE status='claimed' AND (
+        (kind IN ('reply_start','reply_stop') AND updated_at<?)
+        OR (kind IN ('collect_next','collect_group') AND (updated_at<? OR claimed_at<?))
+      )
+      RETURNING id,kind,group_key,chat_id,reply_message_id`)
+    .bind(at, at, replyStale, collectStale, collectMax)
+    .all<Pick<RemoteCommandRow, "id" | "kind" | "group_key" | "chat_id" | "reply_message_id">>();
+
+  for (const cmd of lost) {
+    await send(
+      cmd.chat_id,
+      `⚠️ <b>${esc(remoteKindLabel(cmd.kind, cmd.group_key))} stopped</b>: lost connection to Chrome while running. Check Chrome before retrying.`,
+      undefined,
+      cmd.reply_message_id ?? undefined,
+    ).catch(() => undefined);
+  }
+
+  return { expired: expired.length, lost: lost.length };
+}
+
+async function replyQueueQuotaAndWaiting(now: Date) {
+  const cap = replyDailyCap(vars().FB_LEADS_REPLY_DAILY_CAP);
+  const dayStart = thaiDayStart(now);
+  const lapsed = new Date(now.getTime() - REPLY_CLAIM_MIN * 60_000).toISOString();
+  const [waitingRow, postedRow] = await Promise.all([
+    db()
+      .prepare("SELECT COUNT(*) AS n FROM fb_leads WHERE status='sent' AND reliable=1 AND COALESCE(comment,'')<>'' AND (reply_claimed_at IS NULL OR reply_claimed_at<?)")
+      .bind(lapsed)
+      .first<{ n: number }>(),
+    db()
+      .prepare("SELECT COUNT(*) AS n FROM fb_leads WHERE status='posted' AND marked_at>=?")
+      .bind(dayStart)
+      .first<{ n: number }>(),
+  ]);
+  return {
+    waiting: Number(waitingRow?.n ?? 0),
+    postedToday: Number(postedRow?.n ?? 0),
+    dailyCap: cap,
+  };
+}
+
+async function buildReplyQueueCard(now: Date): Promise<{ text: string; keyboard: InlineKeyboard }> {
+  const [client, stats, activeCmds] = await Promise.all([
+    latestRemoteClient(),
+    replyQueueQuotaAndWaiting(now),
+    db()
+      .prepare("SELECT id,kind,group_key,status FROM fb_leads_remote_commands WHERE status IN ('pending','claimed') ORDER BY created_at ASC LIMIT 5")
+      .bind()
+      .all<Pick<RemoteCommandRow, "id" | "kind" | "group_key" | "status">>(),
+  ]);
+  const { online, ageSec } = clientOnlineInfo(client, now);
+  const statusLine = online && client
+    ? `🟢 Chrome online (${ageSec}s ago · ${esc(client.active_state)})`
+    : `🔴 Chrome offline (last seen ${formatAgeLabel(ageSec)})`;
+  const lines = [
+    `💬 <b>${REPLY_QUEUE_CARD_TITLE}</b>`,
+    statusLine,
+    `📋 Waiting drafts: <b>${stats.waiting}</b>`,
+    `📊 Posted today: <b>${stats.postedToday} / ${stats.dailyCap}</b>`,
+  ];
+  if (client && online) {
+    lines.push(`⚙️ Reply Queue: <b>${client.reply_active ? "Active" : "Idle"}</b> (${esc(client.reply_mode)})`);
+  }
+  if (activeCmds.results.length) {
+    const items = activeCmds.results.map((c) => `${esc(remoteKindLabel(c.kind, c.group_key))} [${esc(c.status)}]`).join(", ");
+    lines.push(`⏳ Active commands: ${items}`);
+  }
+  return { text: lines.join("\n"), keyboard: replyQueueKeyboard() };
+}
+
+/**
+ * Backend handler for POST /api/integrations/fb-leads/commands (poll, complete, fail).
+ * Atomic claim & idempotent terminal updates; escapes all Telegram text with esc().
+ */
+export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDeps = {}) {
+  await ensureLeadTables();
+  const now = (deps.now ?? (() => new Date()))(), at = now.toISOString();
+  const send = deps.send ?? ((chatId: string, text: string, keyboard?: InlineKeyboard, replyTo?: number) => sendTo(chatId, text, keyboard, replyTo));
+  const edit = deps.edit ?? ((chatId: string, messageId: number, text: string, keyboard?: InlineKeyboard) => editIn(chatId, messageId, text, keyboard));
+
+  if (req.action === "poll") {
+    await db()
+      .prepare(`INSERT INTO fb_leads_remote_clients(client_id,last_seen_at,active_state,active_command_id,collect_runs_today,collect_groups_enabled,reply_active,reply_mode,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(client_id) DO UPDATE SET
+          last_seen_at=excluded.last_seen_at,
+          active_state=excluded.active_state,
+          active_command_id=excluded.active_command_id,
+          collect_runs_today=excluded.collect_runs_today,
+          collect_groups_enabled=excluded.collect_groups_enabled,
+          reply_active=excluded.reply_active,
+          reply_mode=excluded.reply_mode,
+          updated_at=excluded.updated_at`)
+      .bind(
+        req.clientId,
+        at,
+        req.state,
+        req.activeCommandId,
+        req.runsToday,
+        req.groupsEnabled,
+        req.replyActive ? 1 : 0,
+        req.replyMode,
+        at,
+      )
+      .run();
+
+    // Renew active command heartbeat lease before stale cleanup (hard 45-min ceiling still enforced in cleanup).
+    if (req.activeCommandId) {
+      await db()
+        .prepare("UPDATE fb_leads_remote_commands SET updated_at=? WHERE id=? AND client_id=? AND status='claimed'")
+        .bind(at, req.activeCommandId, req.clientId)
+        .run();
+    }
+
+    await cleanupRemoteCommands(now, deps);
+
+    const kinds = claimableRemoteKinds(req.state);
+    if (!kinds.length) {
+      return { ok: true as const, command: null, serverTime: at };
+    }
+    const placeholders = kinds.map(() => "?").join(",");
+    const claimed = await db()
+      .prepare(`UPDATE fb_leads_remote_commands
+        SET status='claimed',client_id=?,claimed_at=?,updated_at=?
+        WHERE id=(
+          SELECT id FROM fb_leads_remote_commands
+          WHERE status='pending' AND expires_at>? AND kind IN (${placeholders})
+          ORDER BY CASE WHEN kind='reply_stop' THEN 0 ELSE 1 END, created_at ASC
+          LIMIT 1
+        ) AND status='pending'
+        RETURNING id,kind,group_key,created_at`)
+      .bind(req.clientId, at, at, at, ...kinds)
+      .first<{ id: string; kind: RemoteCommandKind; group_key: string | null; created_at: string }>();
+
+    return {
+      ok: true as const,
+      command: claimed ? { id: claimed.id, kind: claimed.kind, groupKey: claimed.group_key } : null,
+      serverTime: at,
+    };
+  }
+
+  if (req.action === "complete") {
+    const resultJson = JSON.stringify(req.result);
+    const updated = await db()
+      .prepare(`UPDATE fb_leads_remote_commands
+        SET status='completed',result_json=?,completed_at=?,updated_at=?
+        WHERE id=? AND client_id=? AND status='claimed'
+        RETURNING id,kind,group_key,chat_id,reply_message_id,status_message_id,requested_by`)
+      .bind(resultJson, at, at, req.id, req.clientId)
+      .first<Pick<RemoteCommandRow, "id" | "kind" | "group_key" | "chat_id" | "reply_message_id" | "status_message_id" | "requested_by">>();
+
+    if (!updated) {
+      const existing = await db()
+        .prepare("SELECT status FROM fb_leads_remote_commands WHERE id=?")
+        .bind(req.id)
+        .first<{ status: string }>();
+      if (!existing) return { error: "not_found" as const };
+      if (existing.status === "completed") return { ok: true as const, alreadyDone: true as const };
+      return { error: "conflict" as const };
+    }
+
+    const r = req.result;
+    if (updated.kind === "collect_next" || updated.kind === "collect_group") {
+      await db()
+        .prepare(`UPDATE fb_leads_remote_clients
+          SET active_command_id=NULL,
+              active_state=CASE WHEN active_state='paused' THEN 'paused' WHEN reply_active=1 THEN 'replying' ELSE 'idle' END,
+              last_seen_at=?,
+              updated_at=?
+          WHERE client_id=?`)
+        .bind(at, at, req.clientId)
+        .run();
+      const groupLabel = r.groupName || r.groupKey || updated.group_key || "Facebook group";
+      const posts = r.posts ?? 0;
+      const leads = r.leads ?? 0;
+      const reasonLabel = collectStopReasonLabel(r.reason);
+      const lines = [
+        `✅ <b>Collect finished</b> · ${esc(groupLabel)}`,
+        `Posts read: <b>${posts}</b> · Leads found: <b>${leads}</b>`,
+        `Status: ${esc(reasonLabel)}`,
+      ];
+      await send(updated.chat_id, lines.join("\n"), collectDoneKeyboard(), updated.reply_message_id ?? undefined).catch(() => undefined);
+    } else {
+      const stats = await replyQueueQuotaAndWaiting(now);
+      const postedToday = r.postedToday ?? stats.postedToday;
+      const dailyCap = r.dailyCap ?? stats.dailyCap;
+      const active = r.replyActive ?? (updated.kind === "reply_start");
+      await db()
+        .prepare(`UPDATE fb_leads_remote_clients
+          SET reply_active=?,
+              active_state=CASE
+                WHEN ?=1 THEN 'replying'
+                WHEN active_state='paused' THEN 'paused'
+                WHEN active_command_id IS NOT NULL THEN 'collecting'
+                ELSE 'idle'
+              END,
+              last_seen_at=?,
+              updated_at=?
+          WHERE client_id=?`)
+        .bind(active ? 1 : 0, active ? 1 : 0, at, at, req.clientId)
+        .run();
+      const lines = [
+        updated.kind === "reply_start"
+          ? `✅ <b>Reply Queue ${active ? "started" : "checked"}</b>`
+          : "⏹ <b>Reply Queue stopped</b>",
+        `State: <b>${active ? "Active" : "Stopped"}</b> · Posted today: <b>${postedToday} / ${dailyCap}</b>`,
+      ];
+      if (r.message) lines.push(esc(r.message));
+      const kb = replyQueueOn() ? replyQueueKeyboard() : undefined;
+      if (updated.status_message_id) {
+        const card = await buildReplyQueueCard(now);
+        await edit(updated.chat_id, updated.status_message_id, `${card.text}\n\n${lines.join("\n")}`, kb).catch(async () => {
+          await send(updated.chat_id, lines.join("\n"), kb, updated.reply_message_id ?? undefined).catch(() => undefined);
+        });
+      } else {
+        await send(updated.chat_id, lines.join("\n"), kb, updated.reply_message_id ?? undefined).catch(() => undefined);
+      }
+    }
+    return { ok: true as const };
+  }
+
+  // action === "fail"
+  const resultJson = JSON.stringify({ reason: req.reason, ...(req.message ? { message: req.message } : {}) });
+  const updated = await db()
+    .prepare(`UPDATE fb_leads_remote_commands
+      SET status='failed',result_json=?,completed_at=?,updated_at=?
+      WHERE id=? AND client_id=? AND status='claimed'
+      RETURNING id,kind,group_key,chat_id,reply_message_id,requested_by`)
+    .bind(resultJson, at, at, req.id, req.clientId)
+    .first<Pick<RemoteCommandRow, "id" | "kind" | "group_key" | "chat_id" | "reply_message_id" | "requested_by">>();
+
+  if (!updated) {
+    const existing = await db()
+      .prepare("SELECT status FROM fb_leads_remote_commands WHERE id=?")
+      .bind(req.id)
+      .first<{ status: string }>();
+    if (!existing) return { error: "not_found" as const };
+    if (existing.status === "failed") return { ok: true as const, alreadyDone: true as const };
+    return { error: "conflict" as const };
+  }
+
+  if (updated.kind === "collect_next" || updated.kind === "collect_group") {
+    await db()
+      .prepare(`UPDATE fb_leads_remote_clients
+        SET active_command_id=NULL,
+            active_state=CASE WHEN active_state='paused' THEN 'paused' WHEN reply_active=1 THEN 'replying' ELSE 'idle' END,
+            last_seen_at=?,
+            updated_at=?
+        WHERE client_id=?`)
+      .bind(at, at, req.clientId)
+      .run();
+  }
+
+  const label = remoteKindLabel(updated.kind, updated.group_key);
+  await send(
+    updated.chat_id,
+    `⚠️ <b>${esc(label)} failed</b>: ${esc(remoteFailText(req.reason))}`,
+    undefined,
+    updated.reply_message_id ?? undefined,
+  ).catch(() => undefined);
+  return { ok: true as const };
+}
+
+async function remoteSpamExceeded(now: Date): Promise<boolean> {
+  const cutoff = new Date(now.getTime() - REMOTE_CMD_SPAM_WINDOW_MIN * 60_000).toISOString();
+  const row = await db()
+    .prepare("SELECT COUNT(*) AS n FROM fb_leads_remote_commands WHERE created_at>?")
+    .bind(cutoff)
+    .first<{ n: number }>();
+  return Number(row?.n ?? 0) >= REMOTE_CMD_SPAM_MAX;
+}
+
+/** Handles /collect and /collect <fb-group-link> in Comment or Admin group (team-only auth verified by webhook). */
+export async function handleCollectCommand(
+  text: string,
+  chatId: string,
+  replyMessageId: number,
+  who: { name: string; telegramUserId: string },
+  deps: RemoteDeps = {},
+): Promise<boolean> {
+  const parsed = parseCollectCommand(text);
+  if (!parsed) return false;
+  const send = deps.send ?? ((c: string, t: string, kb?: InlineKeyboard, r?: number) => sendTo(c, t, kb, r));
+  if (!fbLeadsOn()) {
+    await send(chatId, "Facebook leads is switched off on the website (FB_LEADS_ENABLED).", undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+  if ("error" in parsed) {
+    await send(chatId, `⚠️ ${esc(parsed.error)}`, undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+
+  await ensureLeadTables();
+  const now = (deps.now ?? (() => new Date()))(), at = now.toISOString();
+  await cleanupRemoteCommands(now, deps);
+
+  if (await remoteSpamExceeded(now)) {
+    await send(chatId, `⚠️ Too many remote commands (max ${REMOTE_CMD_SPAM_MAX} per ${REMOTE_CMD_SPAM_WINDOW_MIN} minutes). Wait a bit and try again.`, undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+
+  const activeCollect = await db()
+    .prepare("SELECT id,status FROM fb_leads_remote_commands WHERE kind IN ('collect_next','collect_group') AND ((status='pending' AND expires_at>?) OR status='claimed') LIMIT 1")
+    .bind(at)
+    .first<{ id: string; status: string }>();
+  if (activeCollect) {
+    await send(chatId, "⏳ A Collect command is already pending or running in Chrome. Wait for it to finish.", undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+
+  const client = await latestRemoteClient();
+  const { online, ageSec } = clientOnlineInfo(client, now);
+  if (online && client?.active_state === "paused") {
+    await send(chatId, "⚠️ Chrome extension is paused. Unpause it in Chrome first.", undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+
+  const id = randomRemoteId();
+  const expiresAt = new Date(now.getTime() + REMOTE_CMD_PENDING_TTL_MIN * 60_000).toISOString();
+  const groupKey = parsed.kind === "collect_group" ? parsed.groupKey : null;
+  await db()
+    .prepare(`INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,status_message_id,requested_by,requested_by_id,status,expires_at,created_at,updated_at)
+      VALUES(?,?,?,?,?,NULL,?,?,'pending',?,?,?)`)
+    .bind(id, parsed.kind, groupKey, chatId, replyMessageId, who.name.slice(0, 80), who.telegramUserId, expiresAt, at, at)
+    .run();
+
+  if (online) {
+    const targetText = groupKey ? ` for <code>${esc(groupKey)}</code>` : " (next group in rotation)";
+    await send(chatId, `🚀 <b>Queued Collect</b>${targetText}. Chrome will pick it up within ~30s.`, undefined, replyMessageId).catch(() => undefined);
+  } else {
+    const seen = ageSec === null ? "never" : formatAgeLabel(ageSec);
+    await send(
+      chatId,
+      `⏳ Queued (expires in ${REMOTE_CMD_PENDING_TTL_MIN} min), but Chrome was last seen ${esc(seen)}. Keep Chrome open with 'Allow Telegram remote commands' enabled in Settings.`,
+      undefined,
+      replyMessageId,
+    ).catch(() => undefined);
+  }
+  return true;
+}
+
+/** Handles /reply_queue in Comment or Admin group (team-only auth verified by webhook). */
+export async function handleReplyQueueCommand(
+  text: string,
+  chatId: string,
+  replyMessageId: number,
+  deps: RemoteDeps = {},
+): Promise<boolean> {
+  if (!parseReplyQueueCommand(text)) return false;
+  const send = deps.send ?? ((c: string, t: string, kb?: InlineKeyboard, r?: number) => sendTo(c, t, kb, r));
+  if (!fbLeadsOn() || !replyQueueOn()) {
+    await send(chatId, "Reply Queue is switched off on the website (FB_LEADS_REPLY_QUEUE_ENABLED).", undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+  await ensureLeadTables();
+  const now = (deps.now ?? (() => new Date()))();
+  await cleanupRemoteCommands(now, deps);
+  const card = await buildReplyQueueCard(now);
+  await send(chatId, card.text, card.keyboard, replyMessageId).catch(() => undefined);
+  return true;
+}
+
+/** Handles fbrc_start / fbrc_stop / fbrc_status inline callbacks in Comment or Admin group (team-only auth verified by webhook). */
+export async function handleRemoteCallback(
+  rawData: string,
+  who: { name: string; telegramUserId: string },
+  queryId: string,
+  chatId: string,
+  messageId: number | undefined,
+  deps: RemoteDeps = {},
+) {
+  const answer = deps.answer ?? answerCallback;
+  const send = deps.send ?? ((c: string, t: string, kb?: InlineKeyboard, r?: number) => sendTo(c, t, kb, r));
+  const edit = deps.edit ?? ((c: string, mid: number, t: string, kb?: InlineKeyboard) => editIn(c, mid, t, kb));
+
+  const action = parseRemoteCallback(rawData);
+  if (!action) return answer(queryId, "Unknown action.", true);
+  if (!fbLeadsOn() || !replyQueueOn()) {
+    return answer(queryId, "Reply Queue is switched off on the website (FB_LEADS_REPLY_QUEUE_ENABLED).", true);
+  }
+
+  await ensureLeadTables();
+  const now = (deps.now ?? (() => new Date()))(), at = now.toISOString();
+  await cleanupRemoteCommands(now, deps);
+
+  const isStatusCard = Boolean(messageId && deps.existingText && deps.existingText.includes(REPLY_QUEUE_CARD_TITLE));
+
+  if (action === "status") {
+    const card = await buildReplyQueueCard(now);
+    if (isStatusCard && messageId) {
+      await edit(chatId, messageId, card.text, card.keyboard).catch(async () => {
+        await send(chatId, card.text, card.keyboard, messageId).catch(() => undefined);
+      });
+    } else {
+      await send(chatId, card.text, card.keyboard, messageId).catch(() => undefined);
+    }
+    return answer(queryId, "Status refreshed.");
+  }
+
+  if (await remoteSpamExceeded(now)) {
+    return answer(queryId, `Too many remote commands (max ${REMOTE_CMD_SPAM_MAX} per ${REMOTE_CMD_SPAM_WINDOW_MIN} min). Wait a bit.`, true);
+  }
+
+  const client = await latestRemoteClient();
+  const { online, ageSec } = clientOnlineInfo(client, now);
+  if (online && client?.active_state === "paused") {
+    return answer(queryId, "Chrome extension is paused. Unpause it in Chrome first.", true);
+  }
+
+  if (action === "start") {
+    const [existingStart, pendingStop, activeCollect] = await Promise.all([
+      db()
+        .prepare("SELECT id FROM fb_leads_remote_commands WHERE kind='reply_start' AND ((status='pending' AND expires_at>?) OR status='claimed') LIMIT 1")
+        .bind(at)
+        .first<{ id: string }>(),
+      db()
+        .prepare("SELECT id FROM fb_leads_remote_commands WHERE kind='reply_stop' AND ((status='pending' AND expires_at>?) OR status='claimed') LIMIT 1")
+        .bind(at)
+        .first<{ id: string }>(),
+      db()
+        .prepare("SELECT id FROM fb_leads_remote_commands WHERE kind IN ('collect_next','collect_group') AND status='claimed' LIMIT 1")
+        .bind()
+        .first<{ id: string }>(),
+    ]);
+    if (existingStart) return answer(queryId, "Reply Queue start is already queued or running.", true);
+    if (online && client?.reply_active === 1 && !pendingStop) return answer(queryId, "Reply Queue is already active in Chrome.", true);
+    if (activeCollect) return answer(queryId, "Collect is currently running in Chrome. Wait for it to finish first.", true);
+  } else {
+    const existingStop = await db()
+      .prepare("SELECT id FROM fb_leads_remote_commands WHERE kind='reply_stop' AND ((status='pending' AND expires_at>?) OR status='claimed') LIMIT 1")
+      .bind(at)
+      .first<{ id: string }>();
+    if (existingStop) return answer(queryId, "Reply Queue stop is already queued or running.", true);
+  }
+
+  const kind: RemoteCommandKind = action === "start" ? "reply_start" : "reply_stop";
+  const id = randomRemoteId();
+  const expiresAt = new Date(now.getTime() + REMOTE_CMD_PENDING_TTL_MIN * 60_000).toISOString();
+  await db()
+    .prepare(`INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,status_message_id,requested_by,requested_by_id,status,expires_at,created_at,updated_at)
+      VALUES(?,?,NULL,?,?,?,?,?,'pending',?,?,?)`)
+    .bind(id, kind, chatId, messageId ?? null, isStatusCard ? messageId ?? null : null, who.name.slice(0, 80), who.telegramUserId, expiresAt, at, at)
+    .run();
+
+  if (online) {
+    await send(
+      chatId,
+      kind === "reply_start"
+        ? "🚀 <b>Queued Start Reply Queue</b>. Chrome will pick it up within ~30s."
+        : "⏹ <b>Queued Stop Reply Queue</b>. Chrome will stop within ~30s.",
+      undefined,
+      messageId,
+    ).catch(() => undefined);
+    return answer(queryId, kind === "reply_start" ? "Queued Start Reply Queue." : "Queued Stop Reply Queue.");
+  }
+
+  const seen = ageSec === null ? "never" : formatAgeLabel(ageSec);
+  await send(
+    chatId,
+    `⏳ Queued (expires in ${REMOTE_CMD_PENDING_TTL_MIN} min), but Chrome was last seen ${esc(seen)}. Keep Chrome open with 'Allow Telegram remote commands' enabled in Settings.`,
+    undefined,
+    messageId,
+  ).catch(() => undefined);
+  return answer(queryId, "Queued (Chrome offline — expires in 10 min).");
 }
