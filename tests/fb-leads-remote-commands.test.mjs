@@ -535,6 +535,127 @@ test("paused fail-fast, offline warning with 10-min TTL, and 10-commands/10-min 
   assert.ok(tgCalls.some((c) => /max 10 per 10 minutes/.test(c.body.text)));
 });
 
+test("collect complete accepts runner.js reason='left' and syncs fb_leads_remote_clients on complete and fail", async () => {
+  const t0 = new Date("2026-12-10T10:30:00Z");
+  const t1 = new Date("2026-12-10T10:31:00Z");
+  const t2 = new Date("2026-12-10T10:32:00Z");
+  const exp = new Date(t0.getTime() + 10 * 60_000).toISOString();
+
+  // Schema parser accepts reason: "left"
+  const parsed = rules.readRemoteCommandRequest({
+    action: "complete",
+    clientId: CLIENT_A,
+    id: "aaaa000000000001",
+    result: { groupKey: "thaitravel", groupName: "Thai Travel", posts: 6, leads: 1, reason: "left" },
+  });
+  assert.ok(!("error" in parsed));
+  assert.equal(parsed.result.reason, "left");
+
+  // Seed client in collecting state with active_command_id set
+  await db
+    .prepare("INSERT INTO fb_leads_remote_clients(client_id,last_seen_at,active_state,active_command_id,collect_runs_today,collect_groups_enabled,reply_active,reply_mode,updated_at) VALUES(?,?,'collecting',?,1,2,0,'telegram',?)")
+    .bind(CLIENT_A, t0.toISOString(), "aaaa000000000001", t0.toISOString())
+    .run();
+  await db
+    .prepare("INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,requested_by,requested_by_id,status,client_id,expires_at,claimed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'claimed',?,?,?,?,?)")
+    .bind("aaaa000000000001", "collect_group", "thaitravel", COMMENT_CHAT, 41, "Anna", "101", CLIENT_A, exp, t0.toISOString(), t0.toISOString(), t0.toISOString())
+    .run();
+
+  const res = await fl.remoteCommandApi(parsed, { now: () => t1 });
+  assert.deepEqual(res, { ok: true });
+  assert.equal(tgCalls.length, 1);
+  assert.match(tgCalls[0].body.text, /Status: paused \(left group page\)/);
+
+  // Client state & active_command_id cleared immediately (no waiting for next 30s poll)
+  const clientAfterComplete = await db.prepare("SELECT active_state,active_command_id,last_seen_at FROM fb_leads_remote_clients WHERE client_id=?").bind(CLIENT_A).first();
+  assert.equal(clientAfterComplete.active_state, "idle");
+  assert.equal(clientAfterComplete.active_command_id, null);
+  assert.equal(clientAfterComplete.last_seen_at, t1.toISOString());
+
+  // Failing a collect command while reply_active=1 clears active_command_id and returns active_state='replying'
+  await db
+    .prepare("UPDATE fb_leads_remote_clients SET active_state='collecting',active_command_id=?,reply_active=1 WHERE client_id=?")
+    .bind("aaaa000000000002", CLIENT_A)
+    .run();
+  await db
+    .prepare("INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,requested_by,requested_by_id,status,client_id,expires_at,claimed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'claimed',?,?,?,?,?)")
+    .bind("aaaa000000000002", "collect_next", "phuket", COMMENT_CHAT, 42, "Anna", "101", CLIENT_A, exp, t1.toISOString(), t1.toISOString(), t1.toISOString())
+    .run();
+
+  const failRes = await fl.remoteCommandApi(
+    { action: "fail", clientId: CLIENT_A, id: "aaaa000000000002", reason: "tab_closed" },
+    { now: () => t2 },
+  );
+  assert.deepEqual(failRes, { ok: true });
+  const clientAfterFail = await db.prepare("SELECT active_state,active_command_id,last_seen_at FROM fb_leads_remote_clients WHERE client_id=?").bind(CLIENT_A).first();
+  assert.equal(clientAfterFail.active_state, "replying");
+  assert.equal(clientAfterFail.active_command_id, null);
+  assert.equal(clientAfterFail.last_seen_at, t2.toISOString());
+});
+
+test("completing reply_start and reply_stop syncs fb_leads_remote_clients before redrawing /reply_queue card", async () => {
+  const t0 = new Date("2026-12-10T11:00:00Z");
+  const tStart = new Date("2026-12-10T11:00:10Z");
+  const tStop = new Date("2026-12-10T11:00:20Z");
+  const exp = new Date(t0.getTime() + 10 * 60_000).toISOString();
+
+  // Seed online client initially idle with reply_active=0
+  await db
+    .prepare("INSERT INTO fb_leads_remote_clients(client_id,last_seen_at,active_state,active_command_id,collect_runs_today,collect_groups_enabled,reply_active,reply_mode,updated_at) VALUES(?,?,'idle',NULL,0,2,0,'telegram',?)")
+    .bind(CLIENT_A, t0.toISOString(), t0.toISOString())
+    .run();
+
+  // Claimed reply_start linked to status_message_id 555
+  await db
+    .prepare("INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,status_message_id,requested_by,requested_by_id,status,client_id,expires_at,claimed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'claimed',?,?,?,?,?)")
+    .bind("bbbb000000000001", "reply_start", null, COMMENT_CHAT, 555, 555, "Anna", "101", CLIENT_A, exp, t0.toISOString(), t0.toISOString(), t0.toISOString())
+    .run();
+
+  tgCalls = [];
+  const startDone = await fl.remoteCommandApi(
+    { action: "complete", clientId: CLIENT_A, id: "bbbb000000000001", result: { replyActive: true, postedToday: 2, dailyCap: 15, reason: "started" } },
+    { now: () => tStart },
+  );
+  assert.deepEqual(startDone, { ok: true });
+
+  const clientStarted = await db.prepare("SELECT reply_active,active_state,last_seen_at FROM fb_leads_remote_clients WHERE client_id=?").bind(CLIENT_A).first();
+  assert.equal(clientStarted.reply_active, 1);
+  assert.equal(clientStarted.active_state, "replying");
+  assert.equal(clientStarted.last_seen_at, tStart.toISOString());
+
+  const startEdit = tgCalls.find((c) => c.method === "editMessageText");
+  assert.ok(startEdit, "reply_start must edit the /reply_queue status card");
+  assert.equal(startEdit.body.message_id, 555);
+  assert.match(startEdit.body.text, /Reply Queue: <b>Active<\/b>/);
+  assert.doesNotMatch(startEdit.body.text, /Reply Queue: <b>Idle<\/b>/);
+  assert.match(startEdit.body.text, /replying/);
+
+  // Claimed reply_stop linked to status_message_id 555
+  await db
+    .prepare("INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,status_message_id,requested_by,requested_by_id,status,client_id,expires_at,claimed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,'claimed',?,?,?,?,?)")
+    .bind("bbbb000000000002", "reply_stop", null, COMMENT_CHAT, 555, 555, "Anna", "101", CLIENT_A, exp, tStart.toISOString(), tStart.toISOString(), tStart.toISOString())
+    .run();
+
+  tgCalls = [];
+  const stopDone = await fl.remoteCommandApi(
+    { action: "complete", clientId: CLIENT_A, id: "bbbb000000000002", result: { replyActive: false, postedToday: 2, dailyCap: 15, reason: "stopped" } },
+    { now: () => tStop },
+  );
+  assert.deepEqual(stopDone, { ok: true });
+
+  const clientStopped = await db.prepare("SELECT reply_active,active_state,last_seen_at FROM fb_leads_remote_clients WHERE client_id=?").bind(CLIENT_A).first();
+  assert.equal(clientStopped.reply_active, 0);
+  assert.equal(clientStopped.active_state, "idle");
+  assert.equal(clientStopped.last_seen_at, tStop.toISOString());
+
+  const stopEdit = tgCalls.find((c) => c.method === "editMessageText");
+  assert.ok(stopEdit, "reply_stop must edit the /reply_queue status card");
+  assert.equal(stopEdit.body.message_id, 555);
+  assert.match(stopEdit.body.text, /Reply Queue: <b>Idle<\/b>/);
+  assert.doesNotMatch(stopEdit.body.text, /Reply Queue: <b>Active<\/b>/);
+  assert.match(stopEdit.body.text, /idle/);
+});
+
 // ---- 4. Chrome Extension VM logic tests (background.js & content.js) ----
 
 test("extension background.js: opt-in disabled does not poll, collect_group uses buildCollectGroupUrl + MV3 hardening, reply_stop releases all replyTabs", async () => {

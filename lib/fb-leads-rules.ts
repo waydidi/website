@@ -440,6 +440,7 @@ export const REMOTE_COMPLETE_REASONS = [
   "looked",
   "touched",
   "hidden",
+  "left",
   "stopped",
   "steps",
   "time",

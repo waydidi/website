@@ -590,6 +590,7 @@ function collectStopReasonLabel(reason: RemoteCompleteReason | undefined): strin
     case "looked": return "no new posts";
     case "touched": return "paused (scrolled by user)";
     case "hidden": return "paused (tab hidden)";
+    case "left": return "paused (left group page)";
     case "stopped": return "stopped";
     case "steps": return "step limit reached";
     case "time": return "time limit reached";
@@ -830,6 +831,15 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
 
     const r = req.result;
     if (updated.kind === "collect_next" || updated.kind === "collect_group") {
+      await db()
+        .prepare(`UPDATE fb_leads_remote_clients
+          SET active_command_id=NULL,
+              active_state=CASE WHEN active_state='paused' THEN 'paused' WHEN reply_active=1 THEN 'replying' ELSE 'idle' END,
+              last_seen_at=?,
+              updated_at=?
+          WHERE client_id=?`)
+        .bind(at, at, req.clientId)
+        .run();
       const groupLabel = r.groupName || r.groupKey || updated.group_key || "Facebook group";
       const posts = r.posts ?? 0;
       const leads = r.leads ?? 0;
@@ -845,6 +855,20 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
       const postedToday = r.postedToday ?? stats.postedToday;
       const dailyCap = r.dailyCap ?? stats.dailyCap;
       const active = r.replyActive ?? (updated.kind === "reply_start");
+      await db()
+        .prepare(`UPDATE fb_leads_remote_clients
+          SET reply_active=?,
+              active_state=CASE
+                WHEN ?=1 THEN 'replying'
+                WHEN active_state='paused' THEN 'paused'
+                WHEN active_command_id IS NOT NULL THEN 'collecting'
+                ELSE 'idle'
+              END,
+              last_seen_at=?,
+              updated_at=?
+          WHERE client_id=?`)
+        .bind(active ? 1 : 0, active ? 1 : 0, at, at, req.clientId)
+        .run();
       const lines = [
         updated.kind === "reply_start"
           ? `✅ <b>Reply Queue ${active ? "started" : "checked"}</b>`
@@ -883,6 +907,18 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
     if (!existing) return { error: "not_found" as const };
     if (existing.status === "failed") return { ok: true as const, alreadyDone: true as const };
     return { error: "conflict" as const };
+  }
+
+  if (updated.kind === "collect_next" || updated.kind === "collect_group") {
+    await db()
+      .prepare(`UPDATE fb_leads_remote_clients
+        SET active_command_id=NULL,
+            active_state=CASE WHEN active_state='paused' THEN 'paused' WHEN reply_active=1 THEN 'replying' ELSE 'idle' END,
+            last_seen_at=?,
+            updated_at=?
+        WHERE client_id=?`)
+      .bind(at, at, req.clientId)
+      .run();
   }
 
   const label = remoteKindLabel(updated.kind, updated.group_key);
