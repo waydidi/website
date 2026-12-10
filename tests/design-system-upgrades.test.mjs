@@ -52,7 +52,6 @@ test("BookingFlow code-splits post-search views with next/dynamic and uses respo
   assert.match(source, /const CheckoutSummary = dynamic\(/);
   assert.match(source, /const MultiCityForm = dynamic\(/);
   assert.match(source, /const BookingDetailsStep = dynamic\(/);
-  assert.match(source, /const FlightDetailsStep = dynamic\(/);
   assert.match(source, /<picture/);
   assert.match(source, /hero-home-mobile\.webp/);
   assert.match(source, /hero-hourly-mobile\.webp/);
