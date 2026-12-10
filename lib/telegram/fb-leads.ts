@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
+import { COLLECT_TARGET_DEFAULT, DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_COLLECT_RUNS_PER_DAY, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseCollectSwitchCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
 import { constantTimeEqual } from "@/lib/security";
 import { assistantFailure } from "@/lib/assistant-error-rules";
 import { esc } from "@/lib/telegram/cards";
@@ -62,8 +62,12 @@ export function ensureLeadTables() {
       "CREATE INDEX IF NOT EXISTS fb_leads_rc_created ON fb_leads_remote_commands(created_at)",
       "CREATE TABLE IF NOT EXISTS fb_leads_remote_clients (client_id TEXT PRIMARY KEY, last_seen_at TEXT NOT NULL, active_state TEXT NOT NULL CHECK(active_state IN ('idle','collecting','replying','followup','paused')), active_command_id TEXT, collect_runs_today INTEGER NOT NULL DEFAULT 0, collect_groups_enabled INTEGER NOT NULL DEFAULT 0, reply_active INTEGER NOT NULL DEFAULT 0, reply_mode TEXT NOT NULL DEFAULT 'telegram' CHECK(reply_mode IN ('telegram','direct')), updated_at TEXT NOT NULL)",
       "CREATE INDEX IF NOT EXISTS fb_leads_clients_seen ON fb_leads_remote_clients(last_seen_at)",
+      // Added later (drizzle/0155_fb_leads_remote_settings.sql): singleton /collect_switch settings (zero PII, never purged).
+      "CREATE TABLE IF NOT EXISTS fb_leads_remote_settings (id INTEGER PRIMARY KEY CHECK(id = 1), collect_auto_switch INTEGER NOT NULL DEFAULT 0 CHECK(collect_auto_switch IN (0, 1)), collect_target INTEGER NOT NULL DEFAULT 50 CHECK(collect_target BETWEEN 5 AND 100), revision INTEGER NOT NULL DEFAULT 0, updated_by TEXT, updated_at TEXT NOT NULL)",
     ])
       await db().prepare(sql).bind().run();
+    for (const col of ["collect_auto_switch INTEGER", "collect_target INTEGER", "settings_revision INTEGER NOT NULL DEFAULT 0"])
+      await db().prepare(`ALTER TABLE fb_leads_remote_clients ADD COLUMN ${col}`).bind().run().catch(() => undefined);
   })().catch((e) => { ready = null; throw e; }));
 }
 
@@ -557,7 +561,25 @@ type RemoteClientRow = {
   collect_groups_enabled: number;
   reply_active: number;
   reply_mode: "telegram" | "direct";
+  collect_auto_switch: number | null;
+  collect_target: number | null;
+  settings_revision: number | null;
   updated_at: string;
+};
+
+type RemoteSettingsRow = {
+  collect_auto_switch: number;
+  collect_target: number;
+  revision: number;
+  updated_by: string | null;
+  updated_at: string;
+};
+
+export type RemoteSettings = {
+  collectAutoSwitch: boolean;
+  collectTarget: number;
+  revision: number;
+  updatedAt: string | null;
 };
 
 export type RemoteDeps = {
@@ -594,6 +616,13 @@ function collectStopReasonLabel(reason: RemoteCompleteReason | undefined): strin
     case "stopped": return "stopped";
     case "steps": return "step limit reached";
     case "time": return "time limit reached";
+    case "rotation_done": return "all enabled groups collected";
+    case "limit": return `daily limit reached (${MAX_COLLECT_RUNS_PER_DAY} runs/day)`;
+    case "unreadable": return "stopped (page unreadable)";
+    case "login_required": return "stopped (Facebook login required)";
+    case "tab_closed": return "stopped (tab closed)";
+    case "timeout": return "stopped (timed out loading next group)";
+    case "error": return "stopped (unexpected error)";
     default: return "finished";
   }
 }
@@ -631,6 +660,22 @@ async function latestRemoteClient(): Promise<RemoteClientRow | null> {
     .prepare("SELECT * FROM fb_leads_remote_clients ORDER BY last_seen_at DESC LIMIT 1")
     .bind()
     .first<RemoteClientRow>();
+}
+
+async function readRemoteSettings(): Promise<RemoteSettings> {
+  const row = await db()
+    .prepare("SELECT collect_auto_switch,collect_target,revision,updated_by,updated_at FROM fb_leads_remote_settings WHERE id=1")
+    .bind()
+    .first<RemoteSettingsRow>();
+  if (!row) {
+    return { collectAutoSwitch: false, collectTarget: COLLECT_TARGET_DEFAULT, revision: 0, updatedAt: null };
+  }
+  return {
+    collectAutoSwitch: Boolean(row.collect_auto_switch),
+    collectTarget: Number(row.collect_target) || COLLECT_TARGET_DEFAULT,
+    revision: Number(row.revision) || 0,
+    updatedAt: row.updated_at || null,
+  };
 }
 
 function clientOnlineInfo(client: RemoteClientRow | null, now: Date) {
@@ -749,9 +794,12 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
   const edit = deps.edit ?? ((chatId: string, messageId: number, text: string, keyboard?: InlineKeyboard) => editIn(chatId, messageId, text, keyboard));
 
   if (req.action === "poll") {
+    const autoSwitchCol = req.collectAutoSwitch === undefined ? null : (req.collectAutoSwitch ? 1 : 0);
+    const targetCol = req.collectTarget ?? null;
+    const revCol = req.settingsRevision ?? null;
     await db()
-      .prepare(`INSERT INTO fb_leads_remote_clients(client_id,last_seen_at,active_state,active_command_id,collect_runs_today,collect_groups_enabled,reply_active,reply_mode,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?)
+      .prepare(`INSERT INTO fb_leads_remote_clients(client_id,last_seen_at,active_state,active_command_id,collect_runs_today,collect_groups_enabled,reply_active,reply_mode,collect_auto_switch,collect_target,settings_revision,updated_at)
+        VALUES(?,?,?,?,?,?,?,?,?,?,COALESCE(?,0),?)
         ON CONFLICT(client_id) DO UPDATE SET
           last_seen_at=excluded.last_seen_at,
           active_state=excluded.active_state,
@@ -760,6 +808,9 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
           collect_groups_enabled=excluded.collect_groups_enabled,
           reply_active=excluded.reply_active,
           reply_mode=excluded.reply_mode,
+          collect_auto_switch=COALESCE(excluded.collect_auto_switch, fb_leads_remote_clients.collect_auto_switch),
+          collect_target=COALESCE(excluded.collect_target, fb_leads_remote_clients.collect_target),
+          settings_revision=CASE WHEN ? IS NOT NULL THEN ? ELSE fb_leads_remote_clients.settings_revision END,
           updated_at=excluded.updated_at`)
       .bind(
         req.clientId,
@@ -770,11 +821,16 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
         req.groupsEnabled,
         req.replyActive ? 1 : 0,
         req.replyMode,
+        autoSwitchCol,
+        targetCol,
+        revCol,
         at,
+        revCol,
+        revCol,
       )
       .run();
 
-    // Renew active command heartbeat lease before stale cleanup (hard 45-min ceiling still enforced in cleanup).
+    // Renew active command heartbeat lease before stale cleanup (hard 120-min ceiling still enforced in cleanup).
     if (req.activeCommandId) {
       await db()
         .prepare("UPDATE fb_leads_remote_commands SET updated_at=? WHERE id=? AND client_id=? AND status='claimed'")
@@ -783,10 +839,11 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
     }
 
     await cleanupRemoteCommands(now, deps);
+    const settings = await readRemoteSettings();
 
     const kinds = claimableRemoteKinds(req.state);
     if (!kinds.length) {
-      return { ok: true as const, command: null, serverTime: at };
+      return { ok: true as const, command: null, settings, serverTime: at };
     }
     const placeholders = kinds.map(() => "?").join(",");
     const claimed = await db()
@@ -805,8 +862,47 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
     return {
       ok: true as const,
       command: claimed ? { id: claimed.id, kind: claimed.kind, groupKey: claimed.group_key } : null,
+      settings,
       serverTime: at,
     };
+  }
+
+  if (req.action === "progress") {
+    const updated = await db()
+      .prepare(`UPDATE fb_leads_remote_commands
+        SET updated_at=?
+        WHERE id=? AND client_id=? AND status='claimed'
+        RETURNING id,kind,group_key,chat_id,reply_message_id,status_message_id`)
+      .bind(at, req.id, req.clientId)
+      .first<Pick<RemoteCommandRow, "id" | "kind" | "group_key" | "chat_id" | "reply_message_id" | "status_message_id">>();
+
+    if (!updated) {
+      const existing = await db()
+        .prepare("SELECT status FROM fb_leads_remote_commands WHERE id=?")
+        .bind(req.id)
+        .first<{ status: string }>();
+      if (!existing) return { error: "not_found" as const };
+      return { error: "conflict" as const };
+    }
+
+    await db()
+      .prepare("UPDATE fb_leads_remote_clients SET last_seen_at=?,updated_at=? WHERE client_id=?")
+      .bind(at, at, req.clientId)
+      .run();
+
+    if (updated.status_message_id) {
+      const groupLabel = req.groupName || req.groupKey;
+      const reasonLabel = collectStopReasonLabel(req.reason);
+      const lines = [
+        "🔄 <b>Collect rotation in progress</b>",
+        `Finished group <b>${req.groupIndex}</b>: ${esc(groupLabel)} — <b>${req.leads}</b> leads (${req.posts} posts · ${esc(reasonLabel)})`,
+      ];
+      if (req.nextGroupName) {
+        lines.push(`⏳ Switching to <b>${esc(req.nextGroupName)}</b>…`);
+      }
+      await edit(updated.chat_id, updated.status_message_id, lines.join("\n")).catch(() => undefined);
+    }
+    return { ok: true as const };
   }
 
   if (req.action === "complete") {
@@ -840,16 +936,30 @@ export async function remoteCommandApi(req: RemoteCommandRequest, deps: RemoteDe
           WHERE client_id=?`)
         .bind(at, at, req.clientId)
         .run();
-      const groupLabel = r.groupName || r.groupKey || updated.group_key || "Facebook group";
-      const posts = r.posts ?? 0;
-      const leads = r.leads ?? 0;
-      const reasonLabel = collectStopReasonLabel(r.reason);
-      const lines = [
-        `✅ <b>Collect finished</b> · ${esc(groupLabel)}`,
-        `Posts read: <b>${posts}</b> · Leads found: <b>${leads}</b>`,
-        `Status: ${esc(reasonLabel)}`,
-      ];
-      await send(updated.chat_id, lines.join("\n"), collectDoneKeyboard(), updated.reply_message_id ?? undefined).catch(() => undefined);
+      if (r.groups && r.groups.length >= 2) {
+        const totalPosts = r.posts ?? r.groups.reduce((sum, g) => sum + g.posts, 0);
+        const totalLeads = r.leads ?? r.groups.reduce((sum, g) => sum + g.leads, 0);
+        const lines = [`✅ <b>Collect rotation finished</b> · ${r.groups.length} groups`];
+        r.groups.forEach((g, idx) => {
+          const gName = g.groupName || g.groupKey;
+          const gReason = collectStopReasonLabel(g.reason);
+          lines.push(`${idx + 1}. ${esc(gName)} — <b>${g.leads}</b> leads (${g.posts} posts · ${esc(gReason)})`);
+        });
+        lines.push(`Total: <b>${totalPosts}</b> posts read · <b>${totalLeads}</b> leads found`);
+        lines.push(`Status: ${esc(collectStopReasonLabel(r.reason))}`);
+        await send(updated.chat_id, lines.join("\n"), collectDoneKeyboard(), updated.reply_message_id ?? undefined).catch(() => undefined);
+      } else {
+        const groupLabel = r.groupName || r.groupKey || updated.group_key || "Facebook group";
+        const posts = r.posts ?? 0;
+        const leads = r.leads ?? 0;
+        const reasonLabel = collectStopReasonLabel(r.reason);
+        const lines = [
+          `✅ <b>Collect finished</b> · ${esc(groupLabel)}`,
+          `Posts read: <b>${posts}</b> · Leads found: <b>${leads}</b>`,
+          `Status: ${esc(reasonLabel)}`,
+        ];
+        await send(updated.chat_id, lines.join("\n"), collectDoneKeyboard(), updated.reply_message_id ?? undefined).catch(() => undefined);
+      }
     } else {
       const stats = await replyQueueQuotaAndWaiting(now);
       const postedToday = r.postedToday ?? stats.postedToday;
@@ -994,18 +1104,114 @@ export async function handleCollectCommand(
     .bind(id, parsed.kind, groupKey, chatId, replyMessageId, who.name.slice(0, 80), who.telegramUserId, expiresAt, at, at)
     .run();
 
+  let receipt: TelegramMessage | undefined;
   if (online) {
     const targetText = groupKey ? ` for <code>${esc(groupKey)}</code>` : " (next group in rotation)";
-    await send(chatId, `🚀 <b>Queued Collect</b>${targetText}. Chrome will pick it up within ~30s.`, undefined, replyMessageId).catch(() => undefined);
+    receipt = await send(chatId, `🚀 <b>Queued Collect</b>${targetText}. Chrome will pick it up within ~30s.`, undefined, replyMessageId).catch(() => undefined);
   } else {
     const seen = ageSec === null ? "never" : formatAgeLabel(ageSec);
-    await send(
+    receipt = await send(
       chatId,
       `⏳ Queued (expires in ${REMOTE_CMD_PENDING_TTL_MIN} min), but Chrome was last seen ${esc(seen)}. Keep Chrome open with 'Allow Telegram remote commands' enabled in Settings.`,
       undefined,
       replyMessageId,
     ).catch(() => undefined);
   }
+  if (parsed.kind === "collect_next" && receipt && typeof receipt.message_id === "number") {
+    await db()
+      .prepare("UPDATE fb_leads_remote_commands SET status_message_id=? WHERE id=?")
+      .bind(receipt.message_id, id)
+      .run()
+      .catch(() => undefined);
+  }
+  return true;
+}
+
+/** Handles /collect_switch [5-100 | on | off] in Comment or Admin group (team-only auth verified by webhook). */
+export async function handleCollectSwitchCommand(
+  text: string,
+  chatId: string,
+  replyMessageId: number,
+  who: { name: string; telegramUserId: string },
+  deps: RemoteDeps = {},
+): Promise<boolean> {
+  const parsed = parseCollectSwitchCommand(text);
+  if (!parsed) return false;
+  const send = deps.send ?? ((c: string, t: string, kb?: InlineKeyboard, r?: number) => sendTo(c, t, kb, r));
+  if (!fbLeadsOn()) {
+    await send(chatId, "Facebook leads is switched off on the website (FB_LEADS_ENABLED).", undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+  if ("error" in parsed) {
+    await send(chatId, `⚠️ ${esc(parsed.error)}`, undefined, replyMessageId).catch(() => undefined);
+    return true;
+  }
+
+  await ensureLeadTables();
+  const now = (deps.now ?? (() => new Date()))(), at = now.toISOString();
+
+  if (parsed.action === "set") {
+    const targetVal = parsed.target ?? null;
+    await db()
+      .prepare(`INSERT INTO fb_leads_remote_settings(id,collect_auto_switch,collect_target,revision,updated_by,updated_at)
+        VALUES(1,?,?,1,?,?)
+        ON CONFLICT(id) DO UPDATE SET
+          collect_auto_switch=excluded.collect_auto_switch,
+          collect_target=CASE WHEN ? IS NOT NULL THEN ? ELSE fb_leads_remote_settings.collect_target END,
+          revision=fb_leads_remote_settings.revision + 1,
+          updated_by=excluded.updated_by,
+          updated_at=excluded.updated_at`)
+      .bind(
+        parsed.autoSwitch ? 1 : 0,
+        targetVal ?? COLLECT_TARGET_DEFAULT,
+        who.name.slice(0, 80),
+        at,
+        targetVal,
+        targetVal,
+      )
+      .run();
+  }
+
+  const [settings, client] = await Promise.all([readRemoteSettings(), latestRemoteClient()]);
+  const { online, ageSec } = clientOnlineInfo(client, now);
+
+  let autoSwitchLine = `Auto-switch: <b>${settings.collectAutoSwitch ? "ON" : "OFF"}</b>`;
+  if (
+    online
+    && client
+    && (client.settings_revision ?? 0) >= settings.revision
+    && client.collect_auto_switch !== null
+    && client.collect_auto_switch !== undefined
+  ) {
+    const localAuto = Boolean(client.collect_auto_switch);
+    const localTarget = client.collect_target ?? settings.collectTarget;
+    if (localAuto !== settings.collectAutoSwitch || localTarget !== settings.collectTarget) {
+      autoSwitchLine += ` (Chrome local: ${localAuto ? "ON" : "OFF"}, ${localTarget} leads/group)`;
+    }
+  }
+
+  const dayStart = thaiDayStart(now);
+  const runsLine = client && client.last_seen_at >= dayStart
+    ? `Remaining daily runs: <b>${Math.max(0, MAX_COLLECT_RUNS_PER_DAY - (client.collect_runs_today ?? 0))} / ${MAX_COLLECT_RUNS_PER_DAY}</b>`
+    : `Remaining daily runs: unknown (Chrome last seen ${esc(formatAgeLabel(ageSec))})`;
+
+  const syncLine = online && client
+    ? `🟢 Chrome online (${ageSec}s ago)`
+    : "🔴 Chrome offline (will apply when Chrome reconnects)";
+
+  const header = parsed.action === "set"
+    ? "⚙️ <b>Collect auto-switch updated</b>"
+    : "⚙️ <b>Collect auto-switch settings</b>";
+
+  const lines = [
+    header,
+    autoSwitchLine,
+    `Per-group limit: <b>${settings.collectTarget}</b> lead posts/group`,
+    runsLine,
+    syncLine,
+    "Usage: /collect_switch 50 · /collect_switch on · /collect_switch off",
+  ];
+  await send(chatId, lines.join("\n"), undefined, replyMessageId).catch(() => undefined);
   return true;
 }
 

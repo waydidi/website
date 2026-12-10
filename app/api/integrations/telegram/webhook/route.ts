@@ -24,8 +24,8 @@ import { verifyTripCompletion } from "@/lib/trip-completion";
 import { acknowledgeEdit, approveChange, cancelBookingFromTelegram, declineChange, editKeepDriver, editNewDriver, keepBooking } from "@/lib/telegram/booking-changes";
 import { postCallbackAllowed, postCommandRoute } from "@/lib/post-helper-rules";
 import { handlePostCallback, handlePostCommand } from "@/lib/telegram/post-helper";
-import { parseCollectCommand, parseLeadCallback, parseReplyQueueCommand } from "@/lib/fb-leads-rules";
-import { handleCollectCommand, handleLeadApprove, handleLeadCallback, handleRemoteCallback, handleReplyQueueCommand } from "@/lib/telegram/fb-leads";
+import { parseCollectCommand, parseCollectSwitchCommand, parseLeadCallback, parseReplyQueueCommand } from "@/lib/fb-leads-rules";
+import { handleCollectCommand, handleCollectSwitchCommand, handleLeadApprove, handleLeadCallback, handleRemoteCallback, handleReplyQueueCommand } from "@/lib/telegram/fb-leads";
 import { letAiAnswer } from "@/lib/cee/ask-first";
 import { addStaffMessage, assign, conversationById, conversationForPrivateMessage, conversationForTelegramMessage, refreshCard, setStatus, telegramClientId } from "@/lib/website-chat";
 
@@ -252,13 +252,15 @@ async function handleMessage(m: TelegramMessage) {
   const commentChat = telegramCommentChatId();
   if (commentChat && String(m.chat.id) === commentChat) {
     const commentText = (m.text ?? "").trim();
-    if (parseCollectCommand(commentText) !== null || parseReplyQueueCommand(commentText)) {
+    if (parseCollectCommand(commentText) !== null || parseCollectSwitchCommand(commentText) !== null || parseReplyQueueCommand(commentText)) {
       const member = await approved(m.from);
       if (!member) {
         if (!m.from?.is_bot) await sendTo(commentChat, `Only the Waydidi Telegram team can run remote commands. Your Telegram ID is <code>${m.from?.id ?? "unknown"}</code>.`, undefined, m.message_id).catch(() => undefined);
         return;
       }
-      if (await handleCollectCommand(commentText, commentChat, m.message_id, { name: member.display_name, telegramUserId: String(m.from!.id) })) return;
+      const who = { name: member.display_name, telegramUserId: String(m.from!.id) };
+      if (await handleCollectCommand(commentText, commentChat, m.message_id, who)) return;
+      if (await handleCollectSwitchCommand(commentText, commentChat, m.message_id, who)) return;
       await handleReplyQueueCommand(commentText, commentChat, m.message_id);
       return;
     }
@@ -275,13 +277,15 @@ async function handleMessage(m: TelegramMessage) {
   }
   // Answers to "Set cost" / "Add driver information" questions on booking cards.
   const teamMember = await approved(m.from);
-  // Facebook Leads remote control (/collect, /reply_queue): allowed in Admin group too, strictly team only.
-  if (parseCollectCommand(text) !== null || parseReplyQueueCommand(text)) {
+  // Facebook Leads remote control (/collect, /collect_switch, /reply_queue): allowed in Admin group too, strictly team only.
+  if (parseCollectCommand(text) !== null || parseCollectSwitchCommand(text) !== null || parseReplyQueueCommand(text)) {
     if (!teamMember) {
       if (!m.from?.is_bot) await sendCard(`Only the Waydidi Telegram team can run remote commands. Your Telegram ID is <code>${m.from?.id ?? "unknown"}</code>.`, undefined, m.message_id).catch(() => undefined);
       return;
     }
-    if (await handleCollectCommand(text, telegramChatId(), m.message_id, { name: teamMember.display_name, telegramUserId: String(m.from!.id) })) return;
+    const who = { name: teamMember.display_name, telegramUserId: String(m.from!.id) };
+    if (await handleCollectCommand(text, telegramChatId(), m.message_id, who)) return;
+    if (await handleCollectSwitchCommand(text, telegramChatId(), m.message_id, who)) return;
     await handleReplyQueueCommand(text, telegramChatId(), m.message_id);
     return;
   }

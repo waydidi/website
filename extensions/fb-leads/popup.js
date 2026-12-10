@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var enabled = document.getElementById("enabled"), collect = document.getElementById("collect"), stopButton = document.getElementById("stop");
-  var target = document.getElementById("target");
+  var target = document.getElementById("target"), collectAutoSwitch = document.getElementById("collectAutoSwitch");
   var REASONS = {
     enough: "Done: reached your lead target.",
     looked: "Stopped: looked at 1,000 posts in this run without reaching the target (safety stop).",
@@ -17,6 +17,10 @@
     problem: "Stopped: posts could not be sent. See the message above.",
     limit: "No runs left today.",
     notgroup: "Open a Facebook group page first.",
+    no_groups: "Add an enabled group to Group rotation first, or open a Facebook group page.",
+    rotation_done: "Done: collected all enabled groups.",
+    busy: "Another task is already running.",
+    paused: "Collection is paused.",
   };
 
   var collectDue = document.getElementById("collectDue"), collectAdd = document.getElementById("collectAdd"), collectNext = document.getElementById("collectNext");
@@ -46,7 +50,8 @@
   var rows = [], waiting = null, waitingNote = "", running = false, plan = null;
   var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
   var nextAt = null, countdownTimer = null;
-  var collectGroups = [], activeTab = null;
+  var collectGroups = [], activeTab = null, autoSwitchOn = false;
+  var switchRun = null, switchTimer = null;
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
@@ -61,6 +66,12 @@
   function applyCollectGroups(list) {
     collectGroups = CollectPlan ? CollectPlan.sortCollectGroups(list) : [];
     drawCollectRotation();
+  }
+
+  function updateCollectButtonLabel() {
+    var tabKey = CollectPlan && activeTab && activeTab.url ? CollectPlan.extractGroupKeyFromUrl(activeTab.url) : "";
+    var hasEnabledGroup = Boolean(CollectPlan && CollectPlan.nextCollectGroup(collectGroups));
+    collect.textContent = !tabKey && autoSwitchOn && hasEnabledGroup ? "Collect rotation" : "Collect from this group";
   }
 
   function drawCollectRotation() {
@@ -79,6 +90,7 @@
     var next = CollectPlan.nextCollectGroup(sorted);
     collectNext.disabled = !next;
     collectNext.title = next ? "Open " + next.name + " (chronological)" : "Add an enabled group below first";
+    updateCollectButtonLabel();
 
     collectGroupsBox.textContent = "";
     if (!sorted.length) {
@@ -351,11 +363,41 @@
     }
   }
 
+  function stopSwitchCountdown() {
+    if (switchTimer !== null) { clearInterval(switchTimer); switchTimer = null; }
+  }
+  function formatSwitchText(r) {
+    var sec = typeof r.nextAt === "number" ? Math.max(0, Math.ceil((r.nextAt - Date.now()) / 1000)) : 0;
+    var groupNum = typeof r.groupIndex === "number" && r.groupIndex > 0 ? r.groupIndex : 1;
+    var nextName = r.nextGroupName ? String(r.nextGroupName) : "next group";
+    return "Group " + groupNum + " done · Switching to " + nextName + " in " + sec + "s…";
+  }
+  function updateSwitchCountdown() {
+    if (!switchRun || switchRun.state !== "switching" || Date.now() - switchRun.at >= 5 * 60000) {
+      stopSwitchCountdown();
+      return;
+    }
+    document.getElementById("run").textContent = formatSwitchText(switchRun);
+  }
+  function syncSwitchCountdown(active, r) {
+    if (!active || !r) {
+      switchRun = null;
+      stopSwitchCountdown();
+      return;
+    }
+    switchRun = r;
+    updateSwitchCountdown();
+    if (switchTimer === null) switchTimer = setInterval(updateSwitchCountdown, 1000);
+  }
+  window.addEventListener("pagehide", stopSwitchCountdown);
+
   function render() {
     renderReply();
-    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectGroups: null, followupRun: {} }, function (s) {
+    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
       enabled.checked = s.enabled;
       if (document.activeElement !== target) target.value = s.target;
+      autoSwitchOn = Boolean(s.collectAutoSwitch);
+      if (collectAutoSwitch) collectAutoSwitch.checked = autoSwitchOn;
       document.getElementById("problem").textContent = s.problem || "";
       var n = s.stats || {};
       var d = new Date(), two = function (x) { return String(x).padStart(2, "0"); };
@@ -363,21 +405,40 @@
       document.getElementById("stats").textContent = n.day === today
         ? "Today: " + (n.accepted - n.skipped) + " new posts sent, " + n.skipped + " ignored (not a request, an advert or a long stay), " + n.duplicates + " already known."
         : "Nothing sent yet today.";
-      var run = s.run, isCollecting = Boolean(run && run.state === "running" && Date.now() - run.at < 5 * 60000);
+      var run = s.run;
+      var isFreshRun = Boolean(run && typeof run.at === "number" && Date.now() - run.at < 5 * 60000);
+      var isSwitching = Boolean(isFreshRun && run.state === "switching");
+      var isCollecting = Boolean(isFreshRun && (run.state === "running" || run.state === "switching"));
       collect.hidden = isCollecting; stopButton.hidden = !isCollecting;
       target.disabled = isCollecting;
-      // Leads are posts the website's free filter keeps; the rest of the posts looked at were ignored.
-      // While running: "7 of 50 leads"; at the end: "52 leads (target 50)" (the last batch can go a little past it).
-      var leadText = run ? (isCollecting ? run.leads + (run.target ? " of " + run.target : "") + " leads" : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "")) : "";
-      var progress = run ? leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored" : "";
-      var text = !run ? "" : isCollecting ? "Collecting… " + progress
-        : (REASONS[run.reason] || "Done.") + (run.posts ? " " + progress + "." : "");
-      if (run && !isCollecting && run.free) text += " This run did not count towards today's 4.";
-      if (run && !isCollecting && run.diag && (run.reason === "unreadable" || run.reason === "end") && run.posts === 0) {
-        text += " On the page: " + run.diag.articles + " posts, " + run.diag.withLink + " with a post link, " + run.diag.withText + " with text" +
-          (run.diag.hidden !== undefined ? ", " + run.diag.hidden + " hidden links, " + run.diag.tried + " tries, " + run.diag.pageData + " found in page data" : "") + ".";
+      if (collectAutoSwitch) collectAutoSwitch.disabled = isCollecting;
+      if (isSwitching) {
+        syncSwitchCountdown(true, run);
+      } else {
+        syncSwitchCountdown(false, null);
+        // Leads are posts the website's free filter keeps; the rest of the posts looked at were ignored.
+        // While running: "7 of 50 leads"; at the end: "52 leads (target 50)" (the last batch can go a little past it).
+        var leadText = run ? (isCollecting ? run.leads + (run.target ? " of " + run.target : "") + " leads" : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "")) : "";
+        var progress = run ? leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored" : "";
+        var text = "";
+        if (run) {
+          if (isCollecting) {
+            text = "Collecting… " + progress;
+          } else if (typeof run.groupsCount === "number" && run.groupsCount >= 2) {
+            text = "Done: collected " + run.groupsCount + " groups (" + run.leads + " leads · " + run.posts + " posts looked at).";
+            if (run.reason === "limit") text += " Daily limit reached.";
+            else if (run.reason && run.reason !== "rotation_done" && run.reason !== "enough" && run.reason !== "end" && REASONS[run.reason]) text += " " + REASONS[run.reason];
+          } else {
+            text = (REASONS[run.reason] || "Done.") + (run.posts ? " " + progress + "." : "");
+          }
+        }
+        if (run && !isCollecting && run.free) text += " This run did not count towards today's 4.";
+        if (run && !isCollecting && run.diag && (run.reason === "unreadable" || run.reason === "end") && run.posts === 0) {
+          text += " On the page: " + run.diag.articles + " posts, " + run.diag.withLink + " with a post link, " + run.diag.withText + " with text" +
+            (run.diag.hidden !== undefined ? ", " + run.diag.hidden + " hidden links, " + run.diag.tried + " tries, " + run.diag.pageData + " found in page data" : "") + ".";
+        }
+        document.getElementById("run").textContent = text;
       }
-      document.getElementById("run").textContent = text;
       if (Array.isArray(s.collectGroups)) applyCollectGroups(s.collectGroups);
       else drawCollectRotation();
       renderFollowup(s.followupRun);
@@ -389,6 +450,13 @@
     target.value = value;
     chrome.storage.local.set({ target: value });
   });
+  if (collectAutoSwitch) {
+    collectAutoSwitch.addEventListener("change", function () {
+      autoSwitchOn = collectAutoSwitch.checked;
+      updateCollectButtonLabel();
+      chrome.storage.local.set({ collectAutoSwitch: autoSwitchOn });
+    });
+  }
   enabled.addEventListener("change", function () { chrome.storage.local.set({ enabled: enabled.checked }); });
   document.getElementById("settings").addEventListener("click", function () { chrome.runtime.openOptionsPage(); });
 
@@ -423,14 +491,6 @@
     });
   }
 
-  function tellTab(type) {
-    withTab(function (tab) {
-      if (!tab) return;
-      sendToTab(tab, { type: type }, function (res, failed) {
-        if (failed) chrome.storage.local.set({ run: { state: "done", reason: "notgroup", posts: 0, leads: 0, at: Date.now() } });
-      });
-    });
-  }
   // The outline has no words, names or ids: only the page's structure and link shapes, so it is safe to paste in a chat.
   document.getElementById("sample").addEventListener("click", function () {
     var note = document.getElementById("sampleNote");
@@ -444,8 +504,8 @@
       });
     });
   });
-  collect.addEventListener("click", function () { tellTab("collect"); });
-  stopButton.addEventListener("click", function () { tellTab("stop"); });
+  collect.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "collect-start" }); });
+  stopButton.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "collect-stop" }); });
   chrome.storage.onChanged.addListener(render);
   loadCollectGroups();
   refreshActiveTab();

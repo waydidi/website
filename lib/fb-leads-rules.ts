@@ -401,7 +401,11 @@ export const replyTabUrl = (postUrl: string, id: string) => `${postUrl.split("#"
 export const REMOTE_CMD_PENDING_TTL_MIN = 10;
 export const REMOTE_CMD_REPLY_STALE_MIN = 2;
 export const REMOTE_CMD_COLLECT_STALE_MIN = 5;
-export const REMOTE_CMD_COLLECT_MAX_MIN = 45;
+export const COLLECT_TARGET_MIN = 5;
+export const COLLECT_TARGET_MAX = 100;
+export const COLLECT_TARGET_DEFAULT = 50;
+export const MAX_COLLECT_RUNS_PER_DAY = 4;
+export const REMOTE_CMD_COLLECT_MAX_MIN = 120;
 export const REMOTE_CMD_RETENTION_DAYS = 30;
 export const REMOTE_CMD_SPAM_MAX = 10;
 export const REMOTE_CMD_SPAM_WINDOW_MIN = 10;
@@ -450,6 +454,12 @@ export const REMOTE_COMPLETE_REASONS = [
   "empty",
   "limit",
   "gap",
+  "rotation_done",
+  "unreadable",
+  "login_required",
+  "tab_closed",
+  "timeout",
+  "error",
 ] as const;
 export type RemoteCompleteReason = (typeof REMOTE_COMPLETE_REASONS)[number];
 
@@ -510,6 +520,38 @@ export function parseCollectCommand(text: string): CollectCommandParse | null {
   return { kind: "collect_group", groupKey };
 }
 
+export type CollectSwitchCommandParse =
+  | { action: "show" }
+  | { action: "set"; autoSwitch: boolean; target?: number }
+  | { error: string };
+
+const COLLECT_SWITCH_USAGE =
+  "Usage: /collect_switch [5-100 | on | off]\nExample: /collect_switch 50 (switches to the next group after 50 lead posts).";
+
+/**
+ * Parses /collect_switch [5-100 | on | off] (with optional @BotName).
+ * Returns null if the message is not a /collect_switch command.
+ */
+export function parseCollectSwitchCommand(text: string): CollectSwitchCommandParse | null {
+  if (typeof text !== "string") return null;
+  const trimmed = text.trim();
+  const m = /^\/collect_switch(?:@\w+)?(?:\s+([\s\S]*))?$/i.exec(trimmed);
+  if (!m) return null;
+  const arg = (m[1] ?? "").trim();
+  if (!arg) return { action: "show" };
+  if (arg.length > 32 || /\s/.test(arg)) return { error: COLLECT_SWITCH_USAGE };
+  if (/^on$/i.test(arg)) return { action: "set", autoSwitch: true };
+  if (/^(?:off|0)$/i.test(arg)) return { action: "set", autoSwitch: false };
+  if (/^\d+$/.test(arg)) {
+    const n = Number.parseInt(arg, 10);
+    if (n >= COLLECT_TARGET_MIN && n <= COLLECT_TARGET_MAX) {
+      return { action: "set", autoSwitch: true, target: n };
+    }
+    return { error: "Use a whole number from 5 to 100 (e.g. /collect_switch 50), or on / off." };
+  }
+  return { error: COLLECT_SWITCH_USAGE };
+}
+
 /** True when text is /reply_queue (with optional @BotName). */
 export function parseReplyQueueCommand(text: string): boolean {
   return typeof text === "string" && /^\/reply_queue(?:@\w+)?$/i.test(text.trim());
@@ -522,6 +564,14 @@ export function parseRemoteCallback(data: string): RemoteCallbackAction | null {
   return m ? (m[1] as RemoteCallbackAction) : null;
 }
 
+export type RemoteCompleteGroup = {
+  groupKey: string;
+  groupName?: string;
+  posts: number;
+  leads: number;
+  reason?: RemoteCompleteReason;
+};
+
 export type RemoteCompleteResult = {
   groupKey?: string;
   groupName?: string;
@@ -532,6 +582,8 @@ export type RemoteCompleteResult = {
   postedToday?: number;
   dailyCap?: number;
   message?: string;
+  groupsVisited?: number;
+  groups?: RemoteCompleteGroup[];
 };
 
 export type RemoteCommandRequest =
@@ -544,6 +596,21 @@ export type RemoteCommandRequest =
       groupsEnabled: number;
       replyActive: boolean;
       replyMode: "telegram" | "direct";
+      collectAutoSwitch?: boolean;
+      collectTarget?: number;
+      settingsRevision?: number;
+    }
+  | {
+      action: "progress";
+      clientId: string;
+      id: string;
+      groupKey: string;
+      groupName?: string;
+      posts: number;
+      leads: number;
+      reason: RemoteCompleteReason;
+      groupIndex: number;
+      nextGroupName?: string;
     }
   | {
       action: "complete";
@@ -559,9 +626,46 @@ export type RemoteCommandRequest =
       message?: string;
     };
 
-const POLL_KEYS = new Set(["action", "clientId", "state", "activeCommandId", "runsToday", "groupsEnabled", "replyActive", "replyMode"]);
+const POLL_KEYS = new Set([
+  "action",
+  "clientId",
+  "state",
+  "activeCommandId",
+  "runsToday",
+  "groupsEnabled",
+  "replyActive",
+  "replyMode",
+  "collectAutoSwitch",
+  "collectTarget",
+  "settingsRevision",
+]);
+const PROGRESS_KEYS = new Set([
+  "action",
+  "clientId",
+  "id",
+  "groupKey",
+  "groupName",
+  "posts",
+  "leads",
+  "reason",
+  "groupIndex",
+  "nextGroupName",
+]);
 const COMPLETE_KEYS = new Set(["action", "clientId", "id", "result"]);
-const COMPLETE_RESULT_KEYS = new Set(["groupKey", "groupName", "posts", "leads", "reason", "replyActive", "postedToday", "dailyCap", "message"]);
+const COMPLETE_RESULT_KEYS = new Set([
+  "groupKey",
+  "groupName",
+  "posts",
+  "leads",
+  "reason",
+  "replyActive",
+  "postedToday",
+  "dailyCap",
+  "message",
+  "groupsVisited",
+  "groups",
+]);
+const COMPLETE_GROUP_KEYS = new Set(["groupKey", "groupName", "posts", "leads", "reason"]);
 const FAIL_KEYS = new Set(["action", "clientId", "id", "reason", "message"]);
 
 function hasUnknownKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
@@ -603,6 +707,25 @@ export function readRemoteCommandRequest(body: unknown): RemoteCommandRequest | 
       if (rec.replyMode !== "telegram" && rec.replyMode !== "direct") return { error: "Invalid replyMode." };
       replyMode = rec.replyMode;
     }
+    let collectAutoSwitch: boolean | undefined;
+    if (rec.collectAutoSwitch !== undefined && rec.collectAutoSwitch !== null) {
+      if (typeof rec.collectAutoSwitch !== "boolean") return { error: "Invalid collectAutoSwitch." };
+      collectAutoSwitch = rec.collectAutoSwitch;
+    }
+    let collectTarget: number | undefined;
+    if (rec.collectTarget !== undefined && rec.collectTarget !== null) {
+      if (
+        typeof rec.collectTarget !== "number"
+        || !Number.isInteger(rec.collectTarget)
+        || rec.collectTarget < COLLECT_TARGET_MIN
+        || rec.collectTarget > COLLECT_TARGET_MAX
+      ) {
+        return { error: "Invalid collectTarget." };
+      }
+      collectTarget = rec.collectTarget;
+    }
+    const settingsRevision = readBoundedInt(rec.settingsRevision, 1_000_000, "settingsRevision");
+    if ("error" in settingsRevision) return settingsRevision;
     return {
       action: "poll",
       clientId: clientId.toLowerCase(),
@@ -612,6 +735,57 @@ export function readRemoteCommandRequest(body: unknown): RemoteCommandRequest | 
       groupsEnabled: groupsEnabled.value ?? 0,
       replyActive: Boolean(rec.replyActive),
       replyMode,
+      ...(collectAutoSwitch !== undefined ? { collectAutoSwitch } : {}),
+      ...(collectTarget !== undefined ? { collectTarget } : {}),
+      ...(settingsRevision.value !== undefined ? { settingsRevision: settingsRevision.value } : {}),
+    };
+  }
+
+  if (action === "progress") {
+    if (hasUnknownKeys(rec, PROGRESS_KEYS)) return { error: "Unknown field in progress request." };
+    const id = typeof rec.id === "string" ? rec.id : "";
+    if (!REMOTE_CMD_ID_RE.test(id)) return { error: "Invalid command id." };
+    const groupKey = validRemoteGroupKey(rec.groupKey);
+    if (!groupKey) return { error: "Invalid groupKey." };
+    let groupName: string | undefined;
+    if (rec.groupName !== undefined && rec.groupName !== null) {
+      if (typeof rec.groupName !== "string") return { error: "Invalid groupName." };
+      const gn = clean(rec.groupName).slice(0, 60);
+      if (gn) groupName = gn;
+    }
+    if (rec.posts === undefined || rec.posts === null) return { error: "Invalid posts." };
+    const posts = readBoundedInt(rec.posts, 10_000, "posts");
+    if ("error" in posts) return posts;
+    if (rec.leads === undefined || rec.leads === null) return { error: "Invalid leads." };
+    const leads = readBoundedInt(rec.leads, 10_000, "leads");
+    if ("error" in leads) return leads;
+    const reason = typeof rec.reason === "string" ? rec.reason : "";
+    if (!REMOTE_COMPLETE_REASON_SET.has(reason)) return { error: "Invalid progress reason." };
+    if (
+      typeof rec.groupIndex !== "number"
+      || !Number.isInteger(rec.groupIndex)
+      || rec.groupIndex < 1
+      || rec.groupIndex > MAX_COLLECT_RUNS_PER_DAY
+    ) {
+      return { error: "Invalid groupIndex." };
+    }
+    let nextGroupName: string | undefined;
+    if (rec.nextGroupName !== undefined && rec.nextGroupName !== null) {
+      if (typeof rec.nextGroupName !== "string") return { error: "Invalid nextGroupName." };
+      const ng = clean(rec.nextGroupName).slice(0, 60);
+      if (ng) nextGroupName = ng;
+    }
+    return {
+      action: "progress",
+      clientId: clientId.toLowerCase(),
+      id,
+      groupKey,
+      ...(groupName ? { groupName } : {}),
+      posts: posts.value ?? 0,
+      leads: leads.value ?? 0,
+      reason: reason as RemoteCompleteReason,
+      groupIndex: rec.groupIndex,
+      ...(nextGroupName ? { nextGroupName } : {}),
     };
   }
 
@@ -658,6 +832,54 @@ export function readRemoteCommandRequest(body: unknown): RemoteCommandRequest | 
       if (typeof r.message !== "string") return { error: "Invalid message." };
       const msg = clean(r.message).slice(0, 200);
       if (msg) result.message = msg;
+    }
+    if (r.groupsVisited !== undefined && r.groupsVisited !== null) {
+      if (
+        typeof r.groupsVisited !== "number"
+        || !Number.isInteger(r.groupsVisited)
+        || r.groupsVisited < 1
+        || r.groupsVisited > 10
+      ) {
+        return { error: "Invalid groupsVisited." };
+      }
+      result.groupsVisited = r.groupsVisited;
+    }
+    if (r.groups !== undefined && r.groups !== null) {
+      if (!Array.isArray(r.groups) || r.groups.length > MAX_COLLECT_RUNS_PER_DAY) {
+        return { error: "Invalid groups." };
+      }
+      const parsedGroups: RemoteCompleteGroup[] = [];
+      for (const item of r.groups) {
+        if (!item || typeof item !== "object" || Array.isArray(item)) return { error: "Invalid group entry." };
+        const g = item as Record<string, unknown>;
+        if (hasUnknownKeys(g, COMPLETE_GROUP_KEYS)) return { error: "Unknown field in group entry." };
+        const gKey = validRemoteGroupKey(g.groupKey);
+        if (!gKey) return { error: "Invalid group entry groupKey." };
+        if (g.posts === undefined || g.posts === null) return { error: "Invalid group entry posts." };
+        const gPosts = readBoundedInt(g.posts, 10_000, "group posts");
+        if ("error" in gPosts) return gPosts;
+        if (g.leads === undefined || g.leads === null) return { error: "Invalid group entry leads." };
+        const gLeads = readBoundedInt(g.leads, 10_000, "group leads");
+        if ("error" in gLeads) return gLeads;
+        const entry: RemoteCompleteGroup = {
+          groupKey: gKey,
+          posts: gPosts.value ?? 0,
+          leads: gLeads.value ?? 0,
+        };
+        if (g.groupName !== undefined && g.groupName !== null) {
+          if (typeof g.groupName !== "string") return { error: "Invalid group entry groupName." };
+          const gn = clean(g.groupName).slice(0, 60);
+          if (gn) entry.groupName = gn;
+        }
+        if (g.reason !== undefined && g.reason !== null && g.reason !== "") {
+          if (typeof g.reason !== "string" || !REMOTE_COMPLETE_REASON_SET.has(g.reason)) {
+            return { error: "Invalid group entry reason." };
+          }
+          entry.reason = g.reason as RemoteCompleteReason;
+        }
+        parsedGroups.push(entry);
+      }
+      result.groups = parsedGroups;
     }
     if (new TextEncoder().encode(JSON.stringify(result)).byteLength > REMOTE_RESULT_JSON_MAX) {
       return { error: "Result payload too large." };
