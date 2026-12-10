@@ -4,6 +4,7 @@ import { getDb } from "@/db";
 import { bookings } from "@/db/schema";
 import { bookingExtras } from "@/lib/booking-extras";
 import { createConfirmationPdf } from "@/lib/confirmation-pdf";
+import { loadBookingRouteStopsJson } from "@/lib/route-stops-db";
 
 /**
  * After an admin (or an approved customer change) edits a booking: the stored confirmation PDF is made again
@@ -16,7 +17,15 @@ export async function refreshStoredConfirmationPdf(reference: string) {
     if (!env.BUCKET) return false;
     const [booking] = await getDb().select().from(bookings).where(eq(bookings.reference, reference)).limit(1);
     if (!booking || booking.status !== "confirmed" || !booking.pdfKey) return false;
-    await env.BUCKET.put(booking.pdfKey, await createConfirmationPdf(booking, await bookingExtras(booking)), { httpMetadata: { contentType: "application/pdf" } });
+    const [extras, routeStopsJson] = await Promise.all([
+      bookingExtras(booking),
+      loadBookingRouteStopsJson(reference),
+    ]);
+    await env.BUCKET.put(
+      booking.pdfKey,
+      await createConfirmationPdf({ ...booking, routeStopsJson }, extras),
+      { httpMetadata: { contentType: "application/pdf" } },
+    );
     return true;
   } catch (error) {
     console.error("confirmation pdf refresh failed", reference, error instanceof Error ? error.message : "unknown");

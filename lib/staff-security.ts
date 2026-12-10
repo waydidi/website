@@ -84,6 +84,7 @@ export function allowedStaffRoute(role: StaffRole, rawPath: string, method: stri
   // check it as the page itself, or every in-app link is refused and the phone menu appears stuck.
   const path=rawPath.replace(/\.rsc$/,"");
   if(path==="/api/admin/session") return true;
+  if(path==="/api/admin/nav-counts") return method==="GET";
   if(path==="/admin/profile" || path==="/api/admin/profile" || path==="/api/admin/avatar") return true;
   if(path==="/admin/financials") return role==="finance" || role==="operations";
   if(path==="/admin/partners") return role==="operations";
