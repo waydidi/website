@@ -307,3 +307,19 @@ test('background.js v2.0: serialized collect rotation, strict URL construction, 
   assert.match(localStore.followupRun.message, /Stopped/);
   assert.equal(alarmsCreated.length, 0, 'still zero chrome.alarms');
 });
+
+test('collect-plan: nextCollectGroupExcluding skips visited keys case-insensitively and returns null when exhausted', () => {
+  const groups = [
+    { key: 'KhaoLakGroup', name: 'Khao Lak Community', lastCollectedAt: null, enabled: true },
+    { key: 'phuket.tips', name: 'Phuket Travel Tips', lastCollectedAt: 1000, enabled: true },
+    { key: 'krabi_expats', name: 'Krabi Expats', lastCollectedAt: 2000, enabled: true },
+    { key: 'disabled_group', name: 'Disabled Group', lastCollectedAt: null, enabled: false },
+  ];
+
+  assert.equal(CP.nextCollectGroup(groups).key, 'KhaoLakGroup');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['khaolakgroup']).key, 'phuket.tips');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['KHAOLAKGROUP', 'PHUKET.TIPS']).key, 'krabi_expats');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['khaolakgroup', 'phuket.tips', 'krabi_expats']), null);
+  // Ignores invalid keys in excludedKeys safely
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['', '../evil', 'feed']).key, 'KhaoLakGroup');
+});

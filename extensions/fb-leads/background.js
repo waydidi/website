@@ -483,17 +483,46 @@ async function followupPassiveMatch(rawUrl) {
   return { lead: null };
 }
 
-// ---- Telegram remote control (opt-in via Settings: remoteControlEnabled, default false) ----
+// ---- Telegram remote control (opt-in via Settings: remoteControlEnabled, default false) & Auto-Switch Collect ----
 var REMOTE_ENDPOINT = ENDPOINT + "/commands";
 var REMOTE_POLL_ALARM = "remote-poll";
 var REMOTE_COLLECT_TIMEOUT_ALARM = "remote-collect-timeout";
+var COLLECT_SWITCH_ALARM = "collect-switch-next";
 var REMOTE_MAX_RUNS_PER_DAY = 4;
+var COLLECT_TARGET_MIN = 5;
+var COLLECT_TARGET_MAX = 100;
+var COLLECT_TARGET_DEFAULT = 50;
+var COLLECT_SWITCH_MIN_MS = 30000;
+var COLLECT_SWITCH_MAX_MS = 45000;
 var REMOTE_UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 var REMOTE_CMD_ID_RE = /^[a-f0-9]{16}$/;
 var REMOTE_TRIGGER_RETRY_MS = 1500;
 var REMOTE_TRIGGER_MAX_ATTEMPTS = 3;
+var NORMAL_END_REASONS = { enough: true, looked: true, end: true, steps: true, time: true };
 var remotePolling = false;
 
+function clampCollectTarget(v) {
+  var n = parseInt(v, 10);
+  if (!Number.isFinite(n)) return COLLECT_TARGET_DEFAULT;
+  return Math.min(COLLECT_TARGET_MAX, Math.max(COLLECT_TARGET_MIN, n));
+}
+function randomSweepId() {
+  var bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  var out = "";
+  for (var i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, "0");
+  return out;
+}
+function safeRemoveTab(tabId) {
+  if (typeof tabId !== "number" || !chrome.tabs || typeof chrome.tabs.remove !== "function") return;
+  try {
+    var r = chrome.tabs.remove(tabId);
+    if (r && typeof r.catch === "function") r.catch(function () {});
+  } catch { /* ignore */ }
+}
+function setLocalRun(run) {
+  return chrome.storage.local.set({ run: Object.assign({ at: Date.now() }, run) });
+}
 async function getRemoteCollectJob() {
   var s = await chrome.storage.session.get({ remoteCollectJob: null });
   return s.remoteCollectJob || null;
@@ -522,6 +551,9 @@ async function remoteCall(body) {
     return { status: 0, data: {} };
   }
 }
+function remoteReportProgress(clientId, commandId, payload) {
+  return remoteCall(Object.assign({ action: "progress", clientId: clientId, id: commandId }, payload));
+}
 function remoteReportComplete(clientId, commandId, result) {
   return remoteCall({ action: "complete", clientId: clientId, id: commandId, result: result || {} });
 }
@@ -541,19 +573,99 @@ async function syncRemotePollAlarm(runNow) {
 }
 
 function isLocalRunActive(run) {
-  return Boolean(run && run.state === "running" && Date.now() - (run.at || 0) < 2 * 60000);
+  return Boolean(run && (run.state === "running" || run.state === "switching") && Date.now() - (run.at || 0) < 2 * 60000);
+}
+
+async function finalizeCollectJob(job, outcome) {
+  var opts = outcome || {};
+  await setRemoteCollectJob(null);
+  chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
+  chrome.alarms.clear(COLLECT_SWITCH_ALARM);
+
+  var done = Array.isArray(job.groupsDone) ? job.groupsDone : [];
+  var totalPosts = Number(job.totalPosts) || 0;
+  var totalLeads = Number(job.totalLeads) || 0;
+
+  if (done.length >= 2) {
+    var st = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
+    await setLocalRun({
+      state: "done",
+      reason: opts.reason || "rotation_done",
+      posts: totalPosts,
+      leads: totalLeads,
+      target: clampCollectTarget(st.target),
+      groupsCount: done.length,
+    });
+  } else if (job.source === "local" && opts.writeRun) {
+    var stLocal = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
+    await setLocalRun({
+      state: "done",
+      reason: opts.reason || "stopped",
+      posts: totalPosts,
+      leads: totalLeads,
+      target: clampCollectTarget(stLocal.target),
+    });
+  }
+
+  if (job.source !== "remote" || !job.commandId) return;
+
+  if (opts.failReason && done.length === 0) {
+    await remoteReportFail(job.clientId, job.commandId, opts.failReason);
+    return;
+  }
+  if (done.length >= 2) {
+    var compactGroups = done.slice(0, REMOTE_MAX_RUNS_PER_DAY).map(function (g) {
+      return {
+        groupKey: g.groupKey,
+        groupName: String(g.groupName || g.groupKey).slice(0, 60),
+        posts: g.posts || 0,
+        leads: g.leads || 0,
+        reason: g.reason || "end",
+      };
+    });
+    var lastGroup = compactGroups[compactGroups.length - 1];
+    await remoteReportComplete(job.clientId, job.commandId, {
+      groupKey: lastGroup.groupKey,
+      groupName: lastGroup.groupName,
+      posts: totalPosts,
+      leads: totalLeads,
+      reason: opts.reason || "rotation_done",
+      groupsVisited: done.length,
+      groups: compactGroups,
+    });
+    return;
+  }
+  if (done.length === 1) {
+    var single = done[0];
+    await remoteReportComplete(job.clientId, job.commandId, {
+      groupKey: single.groupKey,
+      groupName: String(single.groupName || single.groupKey).slice(0, 120),
+      posts: single.posts || 0,
+      leads: single.leads || 0,
+      reason: opts.reason || single.reason || "end",
+    });
+    return;
+  }
+  await remoteReportComplete(job.clientId, job.commandId, {
+    groupKey: job.groupKey,
+    groupName: String(job.groupName || job.groupKey).slice(0, 120),
+    posts: opts.posts || 0,
+    leads: opts.leads || 0,
+    reason: opts.reason || "stopped",
+  });
 }
 
 async function verifyActiveRemoteJobTab(clientId) {
   var job = await getRemoteCollectJob();
   if (!job) return null;
+  // Never falsely emit tab_closed during inter-group cooldown (tabId is null and prevTabId may be closed by user).
+  if (job.phase === "cooldown") return job;
   if (typeof job.tabId === "number") {
     try {
       await chrome.tabs.get(job.tabId);
     } catch {
-      await setRemoteCollectJob(null);
-      chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
-      await remoteReportFail(job.clientId || clientId, job.commandId, "tab_closed");
+      if (!job.clientId && clientId) job.clientId = clientId;
+      await finalizeCollectJob(job, { reason: "tab_closed", failReason: "tab_closed", writeRun: job.source === "local" });
       return null;
     }
   }
@@ -569,6 +681,9 @@ async function computeRemoteStatus(clientId) {
     replyRun: {},
     replyMode: "telegram",
     collectGroups: [],
+    collectAutoSwitch: false,
+    target: COLLECT_TARGET_DEFAULT,
+    remoteSettingsRevision: 0,
   });
   var groups = WaydidiCollectPlan.sanitizeCollectGroups(s.collectGroups);
   var groupsEnabled = groups.filter(function (g) { return g.enabled !== false; }).length;
@@ -579,13 +694,17 @@ async function computeRemoteStatus(clientId) {
   else if (job || isLocalRunActive(s.run)) state = "collecting";
   else if (followupActive) state = "followup";
   else if (replyActive) state = "replying";
+  var rev = parseInt(s.remoteSettingsRevision, 10);
   return {
     state: state,
-    activeCommandId: job ? job.commandId : null,
+    activeCommandId: job && job.commandId ? job.commandId : null,
     runsToday: runsToday,
     groupsEnabled: groupsEnabled,
     replyActive: replyActive,
     replyMode: getReplyMode(s.replyMode),
+    collectAutoSwitch: Boolean(s.collectAutoSwitch),
+    collectTarget: clampCollectTarget(s.target),
+    settingsRevision: Number.isFinite(rev) && rev >= 0 ? rev : 0,
   };
 }
 
@@ -600,16 +719,19 @@ function isHostPermissionError(err) {
   return /cannot access|permission|missing host|extensions gallery|chrome:\/\//i.test(msg);
 }
 
+function jobMatchId(job) {
+  return job ? (job.sweepId || job.commandId || "") : "";
+}
+
 async function triggerRemoteCollect(tab) {
   if (!tab || typeof tab.id !== "number") return;
   var job = await getRemoteCollectJob();
   if (!job || job.tabId !== tab.id || job.phase !== "loading") return;
+  var activeId = jobMatchId(job);
 
   // MV3 Hardening 1: if tab.url is present and redirected off /groups/ (e.g. login/checkpoint), fail immediately.
   if (typeof tab.url === "string" && tab.url && isLoginOrNonGroupUrl(tab.url)) {
-    await setRemoteCollectJob(null);
-    chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
-    await remoteReportFail(job.clientId, job.commandId, "login_required");
+    await finalizeCollectJob(job, { reason: "login_required", failReason: "login_required", writeRun: job.source === "local" });
     return;
   }
 
@@ -618,13 +740,13 @@ async function triggerRemoteCollect(tab) {
 
   for (var attempt = 1; attempt <= REMOTE_TRIGGER_MAX_ATTEMPTS; attempt++) {
     var current = await getRemoteCollectJob();
-    if (!current || current.commandId !== job.commandId) return;
+    if (!current || jobMatchId(current) !== activeId || current.tabId !== tab.id) return;
     current.triggerAttempts = attempt;
     await setRemoteCollectJob(current);
 
     var resp = null;
     try {
-      resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: job.commandId });
+      resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
     } catch {
       // Content script not ready or missing: inject safely (idempotent via window.__waydidiLeadsContent).
       try {
@@ -635,14 +757,12 @@ async function triggerRemoteCollect(tab) {
       } catch (injErr) {
         // MV3 Hardening 1: redirect outside host_permissions (e.g. m.facebook.com/login) causes executeScript host error.
         if (isHostPermissionError(injErr)) {
-          await setRemoteCollectJob(null);
-          chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
-          await remoteReportFail(job.clientId, job.commandId, "login_required");
+          await finalizeCollectJob(current, { reason: "login_required", failReason: "login_required", writeRun: current.source === "local" });
           return;
         }
       }
       try {
-        resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: job.commandId });
+        resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
       } catch {
         resp = null;
       }
@@ -650,7 +770,7 @@ async function triggerRemoteCollect(tab) {
 
     if (resp && resp.ok && resp.started === true) {
       var latest = await getRemoteCollectJob();
-      if (latest && latest.commandId === job.commandId) {
+      if (latest && jobMatchId(latest) === activeId && latest.tabId === tab.id) {
         latest.phase = "running";
         await setRemoteCollectJob(latest);
       }
@@ -659,13 +779,14 @@ async function triggerRemoteCollect(tab) {
     }
 
     if (resp && resp.ok && resp.started === false) {
-      await setRemoteCollectJob(null);
-      chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
       var failReason = resp.reason === "notgroup" ? "login_required"
         : resp.reason === "limit" ? "daily_limit"
         : resp.reason === "busy" ? "busy"
         : "error";
-      await remoteReportFail(job.clientId, job.commandId, failReason);
+      var completeReason = resp.reason === "notgroup" ? "login_required"
+        : resp.reason === "limit" ? "limit"
+        : "error";
+      await finalizeCollectJob(current, { reason: completeReason, failReason: failReason, writeRun: current.source === "local" });
       return;
     }
 
@@ -675,40 +796,338 @@ async function triggerRemoteCollect(tab) {
   }
 
   var afterTries = await getRemoteCollectJob();
-  if (afterTries && afterTries.commandId === job.commandId && afterTries.phase !== "running") {
-    await setRemoteCollectJob(null);
-    chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
-    await remoteReportFail(job.clientId, job.commandId, "timeout");
+  if (afterTries && jobMatchId(afterTries) === activeId && afterTries.tabId === tab.id && afterTries.phase !== "running") {
+    await finalizeCollectJob(afterTries, { reason: "timeout", failReason: "timeout", writeRun: afterTries.source === "local" });
   }
 }
 
 async function handleRemoteCollectResult(message) {
   if (!message || typeof message.commandId !== "string" || !REMOTE_CMD_ID_RE.test(message.commandId)) return { ok: true };
   var job = await getRemoteCollectJob();
-  if (!job || job.commandId !== message.commandId) return { ok: true };
-  await setRemoteCollectJob(null);
+  if (!job || jobMatchId(job) !== message.commandId) return { ok: true };
   chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
 
+  var groupKey = WaydidiCollectPlan.validGroupKey(message.groupKey) || job.groupKey;
+  var groupName = String(message.groupName || job.groupName || groupKey).slice(0, 120);
+  var posts = Math.max(0, Math.min(10000, parseInt(message.posts, 10) || 0));
+  var leads = Math.max(0, Math.min(10000, parseInt(message.leads, 10) || 0));
   var reason = typeof message.reason === "string" ? message.reason : "end";
-  if (reason === "limit") { await remoteReportFail(job.clientId, job.commandId, "daily_limit"); return { ok: true }; }
-  if (reason === "unreadable") { await remoteReportFail(job.clientId, job.commandId, "unreadable"); return { ok: true }; }
-  if (reason === "notgroup") { await remoteReportFail(job.clientId, job.commandId, "login_required"); return { ok: true }; }
-  if (reason === "busy") { await remoteReportFail(job.clientId, job.commandId, "busy"); return { ok: true }; }
-  if (reason === "problem") { await remoteReportFail(job.clientId, job.commandId, "error"); return { ok: true }; }
+  var read = Boolean(message.read);
 
-  await remoteReportComplete(job.clientId, job.commandId, {
-    groupKey: WaydidiCollectPlan.validGroupKey(message.groupKey) || job.groupKey,
-    groupName: String(message.groupName || job.groupName || job.groupKey).slice(0, 120),
-    posts: Math.max(0, Math.min(10000, parseInt(message.posts, 10) || 0)),
-    leads: Math.max(0, Math.min(10000, parseInt(message.leads, 10) || 0)),
+  // Ensure lastCollectedAt is updated in storage before selecting the next group in rotation.
+  if (read && reason !== "problem" && reason !== "notgroup") {
+    await collectTouch("run", groupKey, groupName, leads);
+  }
+
+  // Hard-stop failures (never switch to another group).
+  if (reason === "limit") { await finalizeCollectJob(job, { reason: "limit", failReason: "daily_limit" }); return { ok: true }; }
+  if (reason === "unreadable") { await finalizeCollectJob(job, { reason: "unreadable", failReason: "unreadable" }); return { ok: true }; }
+  if (reason === "notgroup") { await finalizeCollectJob(job, { reason: "login_required", failReason: "login_required" }); return { ok: true }; }
+  if (reason === "busy") { await finalizeCollectJob(job, { reason: "error", failReason: "busy" }); return { ok: true }; }
+  if (reason === "problem") { await finalizeCollectJob(job, { reason: "error", failReason: "error" }); return { ok: true }; }
+
+  var groupsDone = Array.isArray(job.groupsDone) ? job.groupsDone.slice() : [];
+  groupsDone.push({
+    groupKey: groupKey,
+    groupName: groupName.slice(0, 60),
+    posts: posts,
+    leads: leads,
     reason: reason,
   });
+  var visited = Array.isArray(job.visitedKeys) ? job.visitedKeys.slice() : [];
+  var lowerKey = groupKey.toLowerCase();
+  if (visited.indexOf(lowerKey) === -1) visited.push(lowerKey);
+
+  job.groupsDone = groupsDone;
+  job.visitedKeys = visited;
+  job.totalPosts = (Number(job.totalPosts) || 0) + posts;
+  job.totalLeads = (Number(job.totalLeads) || 0) + leads;
+
+  // Hard-stop human/environment reasons (stopped, touched, hidden, left) or unreadable normal ends never switch.
+  var isNormalEnd = Boolean(NORMAL_END_REASONS[reason]) && read === true;
+  if (!isNormalEnd || !job.autoSwitch) {
+    await finalizeCollectJob(job, { reason: reason });
+    return { ok: true };
+  }
+
+  var s = await chrome.storage.local.get({ enabled: true, runs: {}, replyRun: {}, target: COLLECT_TARGET_DEFAULT });
+  var runsToday = s.runs && s.runs.day === today() ? Number(s.runs.count) || 0 : 0;
+  if (!s.enabled || (s.replyRun && s.replyRun.active) || followupActive) {
+    await finalizeCollectJob(job, { reason: "stopped" });
+    return { ok: true };
+  }
+  if (runsToday >= REMOTE_MAX_RUNS_PER_DAY || groupsDone.length >= REMOTE_MAX_RUNS_PER_DAY) {
+    await finalizeCollectJob(job, { reason: "limit" });
+    return { ok: true };
+  }
+
+  var groups = await serializeCollect(readCollectGroups);
+  var next = WaydidiCollectPlan.nextCollectGroupExcluding(groups, visited);
+  if (!next) {
+    await finalizeCollectJob(job, { reason: groupsDone.length >= 2 ? "rotation_done" : reason });
+    return { ok: true };
+  }
+
+  // Enter MV3 sleep-safe randomized 30-45s cooldown before opening the next group.
+  var gapMs = COLLECT_SWITCH_MIN_MS + Math.floor(Math.random() * (COLLECT_SWITCH_MAX_MS - COLLECT_SWITCH_MIN_MS + 1));
+  var cooldownUntil = Date.now() + gapMs;
+  job.prevTabId = job.tabId;
+  job.prevTabAutoOpened = Boolean(job.tabAutoOpened);
+  job.tabId = null;
+  job.phase = "cooldown";
+  job.nextGroupKey = next.key;
+  job.nextGroupName = next.name || next.key;
+  job.cooldownUntil = cooldownUntil;
+  await setRemoteCollectJob(job);
+  chrome.alarms.create(COLLECT_SWITCH_ALARM, { when: cooldownUntil });
+
+  await setLocalRun({
+    state: "switching",
+    groupIndex: groupsDone.length,
+    nextGroupName: job.nextGroupName,
+    nextAt: cooldownUntil,
+    posts: job.totalPosts,
+    leads: job.totalLeads,
+  });
+
+  if (job.source === "remote" && job.commandId) {
+    await remoteReportProgress(job.clientId, job.commandId, {
+      groupKey: groupKey,
+      groupName: groupName.slice(0, 60),
+      posts: posts,
+      leads: leads,
+      reason: reason,
+      groupIndex: groupsDone.length,
+      nextGroupName: String(job.nextGroupName || next.key).slice(0, 60),
+    });
+  }
+  return { ok: true };
+}
+
+async function handleCollectSwitchAlarm() {
+  var job = await getRemoteCollectJob();
+  if (!job || job.phase !== "cooldown") return;
+
+  var s = await chrome.storage.local.get({ enabled: true, runs: {}, replyRun: {}, target: COLLECT_TARGET_DEFAULT });
+  var runsToday = s.runs && s.runs.day === today() ? Number(s.runs.count) || 0 : 0;
+  if (!s.enabled || (s.replyRun && s.replyRun.active) || followupActive) {
+    await finalizeCollectJob(job, { reason: "stopped", writeRun: true });
+    return;
+  }
+  if (runsToday >= REMOTE_MAX_RUNS_PER_DAY) {
+    await finalizeCollectJob(job, { reason: "limit", writeRun: true });
+    return;
+  }
+
+  var nextKey = WaydidiCollectPlan.validGroupKey(job.nextGroupKey);
+  var nextUrl = nextKey ? WaydidiCollectPlan.buildCollectGroupUrl(nextKey) : null;
+  if (!nextKey || !nextUrl) {
+    await finalizeCollectJob(job, { reason: "rotation_done", writeRun: true });
+    return;
+  }
+
+  // Open new group tab FIRST so we never close the last Chrome window.
+  var newTab;
+  try {
+    newTab = await chrome.tabs.create({ url: nextUrl, active: true });
+  } catch {
+    await finalizeCollectJob(job, { reason: "error", failReason: "error", writeRun: true });
+    return;
+  }
+
+  var prevTabId = job.prevTabId;
+  var prevTabAutoOpened = Boolean(job.prevTabAutoOpened);
+  var visited = Array.isArray(job.visitedKeys) ? job.visitedKeys.slice() : [];
+  if (visited.indexOf(nextKey.toLowerCase()) === -1) visited.push(nextKey.toLowerCase());
+
+  job.tabId = newTab.id;
+  job.tabAutoOpened = true;
+  job.prevTabId = null;
+  job.prevTabAutoOpened = false;
+  job.phase = "loading";
+  job.groupKey = nextKey;
+  job.groupName = job.nextGroupName || nextKey;
+  job.nextGroupKey = null;
+  job.nextGroupName = null;
+  job.cooldownUntil = null;
+  job.visitedKeys = visited;
+  job.triggerAttempts = 0;
+  await setRemoteCollectJob(job);
+  chrome.alarms.create(REMOTE_COLLECT_TIMEOUT_ALARM, { delayInMinutes: 1.5 });
+
+  // Close previous tab ONLY AFTER persisting newTab.id and ONLY if we auto-opened it (never close user-owned tabs).
+  if (prevTabAutoOpened && typeof prevTabId === "number" && prevTabId !== newTab.id) {
+    safeRemoveTab(prevTabId);
+  }
+
+  // MV3 Hardening 2: trigger immediately if the tab already reached status === "complete".
+  try {
+    var currentTab = await chrome.tabs.get(newTab.id);
+    if (currentTab && currentTab.status === "complete") {
+      await triggerRemoteCollect(currentTab);
+    }
+  } catch { /* onRemoved or next poll handles it */ }
+}
+
+async function collectStart() {
+  var s = await chrome.storage.local.get({
+    enabled: true,
+    run: null,
+    runs: {},
+    replyRun: {},
+    collectAutoSwitch: false,
+    target: COLLECT_TARGET_DEFAULT,
+  });
+  if (!s.enabled) {
+    await setLocalRun({ state: "done", reason: "paused", posts: 0, leads: 0 });
+    return { ok: true, started: false, reason: "paused" };
+  }
+  var existingJob = await getRemoteCollectJob();
+  if (existingJob || isLocalRunActive(s.run) || (s.replyRun && s.replyRun.active) || followupActive) {
+    return { ok: true, started: false, reason: "busy" };
+  }
+  var runsToday = s.runs && s.runs.day === today() ? Number(s.runs.count) || 0 : 0;
+  if (runsToday >= REMOTE_MAX_RUNS_PER_DAY) {
+    await setLocalRun({ state: "done", reason: "limit", posts: 0, leads: 0 });
+    return { ok: true, started: false, reason: "limit" };
+  }
+
+  var activeTab = null;
+  if (chrome.tabs && typeof chrome.tabs.query === "function") {
+    try {
+      var tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      activeTab = tabs && tabs[0] ? tabs[0] : null;
+    } catch { activeTab = null; }
+  }
+  var activeKey = activeTab && typeof activeTab.url === "string"
+    ? WaydidiCollectPlan.extractGroupKeyFromUrl(activeTab.url)
+    : "";
+  var autoSwitch = Boolean(s.collectAutoSwitch);
+  var groups = await serializeCollect(readCollectGroups);
+
+  if (activeTab && typeof activeTab.id === "number" && activeKey) {
+    var known = groups.find(function (g) { return g.key.toLowerCase() === activeKey.toLowerCase(); });
+    var sweepId = randomSweepId();
+    var localJob = {
+      sweepId: sweepId,
+      source: "local",
+      commandId: null,
+      clientId: null,
+      autoSwitch: autoSwitch,
+      phase: "loading",
+      tabId: activeTab.id,
+      tabAutoOpened: false,
+      prevTabId: null,
+      prevTabAutoOpened: false,
+      groupKey: activeKey,
+      groupName: known && known.name ? known.name : activeKey,
+      visitedKeys: [activeKey.toLowerCase()],
+      groupsDone: [],
+      totalPosts: 0,
+      totalLeads: 0,
+      nextGroupKey: null,
+      nextGroupName: null,
+      cooldownUntil: null,
+      startedAt: Date.now(),
+      triggerAttempts: 0,
+    };
+    await setRemoteCollectJob(localJob);
+    chrome.alarms.create(REMOTE_COLLECT_TIMEOUT_ALARM, { delayInMinutes: 1.5 });
+    await triggerRemoteCollect(activeTab);
+    return { ok: true, started: true };
+  }
+
+  if (autoSwitch) {
+    var next = WaydidiCollectPlan.nextCollectGroup(groups);
+    if (!next) {
+      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0 });
+      return { ok: true, started: false, reason: "no_groups" };
+    }
+    var nextUrl = WaydidiCollectPlan.buildCollectGroupUrl(next.key);
+    if (!nextUrl) {
+      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0 });
+      return { ok: true, started: false, reason: "no_groups" };
+    }
+    var newTab;
+    try {
+      newTab = await chrome.tabs.create({ url: nextUrl, active: true });
+    } catch {
+      await setLocalRun({ state: "done", reason: "problem", posts: 0, leads: 0 });
+      return { ok: true, started: false, reason: "problem" };
+    }
+    var rotJob = {
+      sweepId: randomSweepId(),
+      source: "local",
+      commandId: null,
+      clientId: null,
+      autoSwitch: true,
+      phase: "loading",
+      tabId: newTab.id,
+      tabAutoOpened: true,
+      prevTabId: null,
+      prevTabAutoOpened: false,
+      groupKey: next.key,
+      groupName: next.name || next.key,
+      visitedKeys: [next.key.toLowerCase()],
+      groupsDone: [],
+      totalPosts: 0,
+      totalLeads: 0,
+      nextGroupKey: null,
+      nextGroupName: null,
+      cooldownUntil: null,
+      startedAt: Date.now(),
+      triggerAttempts: 0,
+    };
+    await setRemoteCollectJob(rotJob);
+    chrome.alarms.create(REMOTE_COLLECT_TIMEOUT_ALARM, { delayInMinutes: 1.5 });
+    try {
+      var curTab = await chrome.tabs.get(newTab.id);
+      if (curTab && curTab.status === "complete") {
+        await triggerRemoteCollect(curTab);
+      }
+    } catch { /* onRemoved or next poll handles it */ }
+    return { ok: true, started: true };
+  }
+
+  await setLocalRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
+  return { ok: true, started: false, reason: "notgroup" };
+}
+
+async function collectStop() {
+  chrome.alarms.clear(COLLECT_SWITCH_ALARM);
+  chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
+  var job = await getRemoteCollectJob();
+  if (job) {
+    if (job.phase === "cooldown") {
+      await finalizeCollectJob(job, { reason: "stopped", writeRun: true });
+      return { ok: true };
+    }
+    var stoppedInTab = false;
+    if (typeof job.tabId === "number") {
+      try {
+        await chrome.tabs.sendMessage(job.tabId, { type: "stop" });
+        stoppedInTab = true;
+      } catch { stoppedInTab = false; }
+    }
+    if (job.phase !== "running" || !stoppedInTab) {
+      await finalizeCollectJob(job, { reason: "stopped", writeRun: true });
+    }
+    return { ok: true };
+  }
+  if (chrome.tabs && typeof chrome.tabs.query === "function") {
+    try {
+      var tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tabs && tabs[0] && typeof tabs[0].id === "number") {
+        await chrome.tabs.sendMessage(tabs[0].id, { type: "stop" }).catch(function () {});
+      }
+    } catch { /* ignore */ }
+  }
   return { ok: true };
 }
 
 async function executeRemoteCommand(clientId, cmd) {
   if (!cmd || typeof cmd.id !== "string" || !REMOTE_CMD_ID_RE.test(cmd.id)) return;
-  var s = await chrome.storage.local.get({ enabled: true, run: null, runs: {}, replyRun: {}, collectGroups: [] });
+  var s = await chrome.storage.local.get({ enabled: true, run: null, runs: {}, replyRun: {}, collectGroups: [], collectAutoSwitch: false });
   if (!s.enabled) {
     await remoteReportFail(clientId, cmd.id, "paused");
     return;
@@ -773,7 +1192,7 @@ async function executeRemoteCommand(clientId, cmd) {
         await remoteReportFail(clientId, cmd.id, "invalid_group");
         return;
       }
-      var known = groups.find(function (g) { return g.key === groupKey; });
+      var known = groups.find(function (g) { return g.key.toLowerCase() === groupKey.toLowerCase(); });
       groupName = known && known.name ? known.name : groupKey;
     }
 
@@ -791,13 +1210,27 @@ async function executeRemoteCommand(clientId, cmd) {
       return;
     }
 
+    // Specific-link /collect <link> (collect_group) NEVER auto-switches, even if collectAutoSwitch is ON.
     var job = {
+      sweepId: cmd.id,
+      source: "remote",
       commandId: cmd.id,
       clientId: clientId,
+      autoSwitch: cmd.kind === "collect_next" && Boolean(s.collectAutoSwitch),
+      phase: "loading",
       tabId: tab.id,
+      tabAutoOpened: true,
+      prevTabId: null,
+      prevTabAutoOpened: false,
       groupKey: groupKey,
       groupName: groupName,
-      phase: "loading",
+      visitedKeys: [groupKey.toLowerCase()],
+      groupsDone: [],
+      totalPosts: 0,
+      totalLeads: 0,
+      nextGroupKey: null,
+      nextGroupName: null,
+      cooldownUntil: null,
       startedAt: Date.now(),
       triggerAttempts: 0,
     };
@@ -834,9 +1267,23 @@ async function remotePoll() {
       groupsEnabled: status.groupsEnabled,
       replyActive: status.replyActive,
       replyMode: status.replyMode,
+      collectAutoSwitch: status.collectAutoSwitch,
+      collectTarget: status.collectTarget,
+      settingsRevision: status.settingsRevision,
     });
-    if (r.status === 200 && r.data && r.data.command) {
-      await executeRemoteCommand(clientId, r.data.command);
+    if (r.status === 200 && r.data) {
+      // CRITICAL ordering: apply server settings when revision > remoteSettingsRevision BEFORE executing command.
+      var srvSettings = r.data.settings;
+      if (srvSettings && typeof srvSettings.revision === "number" && srvSettings.revision > status.settingsRevision) {
+        await chrome.storage.local.set({
+          collectAutoSwitch: Boolean(srvSettings.collectAutoSwitch),
+          target: clampCollectTarget(srvSettings.collectTarget),
+          remoteSettingsRevision: srvSettings.revision,
+        });
+      }
+      if (r.data.command) {
+        await executeRemoteCommand(clientId, r.data.command);
+      }
     }
   } finally {
     remotePolling = false;
@@ -855,17 +1302,24 @@ if (chrome.storage.onChanged) {
       var runNow = Boolean(changes.remoteControlEnabled && changes.remoteControlEnabled.newValue);
       syncRemotePollAlarm(runNow);
     }
+    if (area === "local" && changes.enabled && changes.enabled.newValue === false) {
+      getRemoteCollectJob().then(function (job) {
+        if (job && job.phase === "cooldown") {
+          finalizeCollectJob(job, { reason: "stopped", writeRun: true });
+        }
+      });
+    }
   });
 }
 
 chrome.alarms.onAlarm.addListener(function (alarm) {
-  if (alarm.name === ALARM) openNext();
-  else if (alarm.name === REMOTE_POLL_ALARM) remotePoll();
-  else if (alarm.name === REMOTE_COLLECT_TIMEOUT_ALARM) {
-    getRemoteCollectJob().then(async function (job) {
-      if (job && job.phase !== "running") {
-        await setRemoteCollectJob(null);
-        await remoteReportFail(job.clientId, job.commandId, "timeout");
+  if (alarm.name === ALARM) return openNext();
+  if (alarm.name === REMOTE_POLL_ALARM) return remotePoll();
+  if (alarm.name === COLLECT_SWITCH_ALARM) return handleCollectSwitchAlarm();
+  if (alarm.name === REMOTE_COLLECT_TIMEOUT_ALARM) {
+    return getRemoteCollectJob().then(async function (job) {
+      if (job && job.phase !== "running" && job.phase !== "cooldown") {
+        await finalizeCollectJob(job, { reason: "timeout", failReason: "timeout", writeRun: job.source === "local" });
       }
     });
   }
@@ -886,10 +1340,8 @@ if (chrome.tabs.onUpdated) {
 // Closed after ส่ง Comment was tapped (while Chrome was about to send): counted as failed, so the team posts it by hand.
 chrome.tabs.onRemoved.addListener(async function (tabId) {
   var rJob = await getRemoteCollectJob();
-  if (rJob && rJob.tabId === tabId) {
-    await setRemoteCollectJob(null);
-    chrome.alarms.clear(REMOTE_COLLECT_TIMEOUT_ALARM);
-    await remoteReportFail(rJob.clientId, rJob.commandId, "tab_closed");
+  if (rJob && rJob.phase !== "cooldown" && rJob.tabId === tabId) {
+    await finalizeCollectJob(rJob, { reason: "tab_closed", failReason: "tab_closed", writeRun: rJob.source === "local" });
   }
   var fEntry = (await followupTabs())[tabId];
   if (fEntry) {
@@ -930,6 +1382,8 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   else if (message.type === "collect-touch") job = collectTouch(message.mode, message.key, message.name, message.leads);
   else if (message.type === "collect-open-group") job = collectOpenGroup(message.key);
   else if (message.type === "collect-open-next") job = collectOpenNext();
+  else if (message.type === "collect-start") job = collectStart();
+  else if (message.type === "collect-stop") job = collectStop();
   else if (message.type === "followup-start") job = followupStart();
   else if (message.type === "followup-stop") job = followupStop(tabId);
   else if (message.type === "followup-hit") job = followupHit(message.id, message.snippet);

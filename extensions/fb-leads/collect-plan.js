@@ -102,10 +102,23 @@
     });
   }
 
+  function nextCollectGroupExcluding(groups, excludedKeys) {
+    var skip = {};
+    if (Array.isArray(excludedKeys)) {
+      for (var i = 0; i < excludedKeys.length; i++) {
+        var k = validGroupKey(excludedKeys[i]);
+        if (k) skip[k.toLowerCase()] = true;
+      }
+    }
+    var eligible = sanitizeCollectGroups(groups).filter(function (g) {
+      return g.enabled && !skip[g.key.toLowerCase()];
+    });
+    if (!eligible.length) return null;
+    return sortCollectGroups(eligible)[0] || null;
+  }
+
   function nextCollectGroup(groups) {
-    var enabled = sanitizeCollectGroups(groups).filter(function (g) { return g.enabled; });
-    if (!enabled.length) return null;
-    return sortCollectGroups(enabled)[0] || null;
+    return nextCollectGroupExcluding(groups, null);
   }
 
   function isStale(lastCollectedAt, now) {
@@ -223,6 +236,7 @@
     sanitizeCollectGroups: sanitizeCollectGroups,
     sortCollectGroups: sortCollectGroups,
     nextCollectGroup: nextCollectGroup,
+    nextCollectGroupExcluding: nextCollectGroupExcluding,
     isStale: isStale,
     countDue: countDue,
     formatAge: formatAge,

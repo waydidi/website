@@ -73,7 +73,10 @@ const webhookRoute = await vite.ssrLoadModule("/app/api/integrations/telegram/we
 const mig0154 = migrationStatements(await readFile(root + "/drizzle/0154_fb_leads_remote_commands.sql", "utf8"))
   .map((s) => s.trim())
   .filter(Boolean);
-await db.batch(mig0154.map((s) => db.prepare(s)));
+const mig0155 = migrationStatements(await readFile(root + "/drizzle/0155_fb_leads_remote_settings.sql", "utf8"))
+  .map((s) => s.trim())
+  .filter(Boolean);
+await db.batch([...mig0154, ...mig0155].map((s) => db.prepare(s)));
 await db.prepare("CREATE TABLE IF NOT EXISTS telegram_events (update_id INTEGER PRIMARY KEY, event_type TEXT NOT NULL, processing_status TEXT NOT NULL, processed_at TEXT NOT NULL)").run();
 await db.prepare("CREATE TABLE IF NOT EXISTS telegram_admins (telegram_user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, staff_id TEXT, enabled INTEGER NOT NULL DEFAULT 1)").run();
 
@@ -119,6 +122,7 @@ beforeEach(async () => {
   await db.prepare("DELETE FROM fb_leads").run();
   await db.prepare("DELETE FROM fb_leads_remote_commands").run();
   await db.prepare("DELETE FROM fb_leads_remote_clients").run();
+  await db.prepare("DELETE FROM fb_leads_remote_settings").run();
   await db.prepare("DELETE FROM telegram_events").run();
   await db.prepare("DELETE FROM telegram_admins").run();
   await db.prepare("INSERT INTO telegram_admins(telegram_user_id,display_name,staff_id,enabled) VALUES('101','Anna','staff-1',1)").run();
@@ -906,4 +910,700 @@ test("extension content.js: sentLoaded race fix waits for sent cache before scan
   assert.equal(resultMsg.posts, 1);
   assert.equal(resultMsg.leads, 2);
   assert.equal(resultMsg.read, true);
+});
+
+// ---- 5. Auto-Switch Collect Rotation & /collect_switch tests (Spec Section 4.2) ----
+
+test("parseCollectSwitchCommand parses valid targets/toggles, rejects invalid inputs, and never collides with parseCollectCommand", () => {
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch"), { action: "show" });
+  assert.deepEqual(rules.parseCollectSwitchCommand("  /collect_switch@WaydidiBot  "), { action: "show" });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch 5"), { action: "set", autoSwitch: true, target: 5 });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch 50"), { action: "set", autoSwitch: true, target: 50 });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch 100"), { action: "set", autoSwitch: true, target: 100 });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch on"), { action: "set", autoSwitch: true });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch ON"), { action: "set", autoSwitch: true });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch off"), { action: "set", autoSwitch: false });
+  assert.deepEqual(rules.parseCollectSwitchCommand("/collect_switch 0"), { action: "set", autoSwitch: false });
+
+  for (const bad of [
+    "/collect_switch 4",
+    "/collect_switch 101",
+    "/collect_switch -5",
+    "/collect_switch 12.5",
+    "/collect_switch 50 extra",
+    "/collect_switch abc",
+    "/collect_switch 50px",
+  ]) {
+    const parsed = rules.parseCollectSwitchCommand(bad);
+    assert.ok(parsed && "error" in parsed, `expected error for: ${bad}`);
+  }
+
+  assert.equal(rules.parseCollectSwitchCommand("/collect"), null);
+  assert.equal(rules.parseCollectSwitchCommand("hello"), null);
+  assert.equal(rules.parseCollectCommand("/collect_switch 50"), null);
+  assert.equal(rules.REMOTE_CMD_COLLECT_MAX_MIN, 120);
+});
+
+test("webhook routes /collect_switch strictly for approved admins in Comment & Admin groups and gates on FB_LEADS_ENABLED", async () => {
+  // Approved admin in Comment group succeeds even when Reply Queue is OFF
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = "";
+  const r1 = await postWebhook({
+    message: { message_id: 301, chat: { id: Number(COMMENT_CHAT) }, from: { id: 101, first_name: "Anna" }, text: "/collect_switch 50" },
+  });
+  assert.equal(r1.status, 200);
+  const s1 = await db.prepare("SELECT collect_auto_switch,collect_target,revision FROM fb_leads_remote_settings WHERE id=1").first();
+  assert.equal(s1.collect_auto_switch, 1);
+  assert.equal(s1.collect_target, 50);
+  assert.equal(s1.revision, 1);
+
+  // Approved admin in Admin group succeeds
+  const r2 = await postWebhook({
+    message: { message_id: 302, chat: { id: Number(ADMIN_CHAT) }, from: { id: 101, first_name: "Anna" }, text: "/collect_switch 35" },
+  });
+  assert.equal(r2.status, 200);
+  const s2 = await db.prepare("SELECT collect_auto_switch,collect_target,revision FROM fb_leads_remote_settings WHERE id=1").first();
+  assert.equal(s2.collect_target, 35);
+  assert.equal(s2.revision, 2);
+
+  // Non-admin, disabled admin, bot, Driver group, private chat -> all rejected (revision stays 2)
+  for (const update of [
+    { message: { message_id: 303, chat: { id: Number(COMMENT_CHAT) }, from: { id: 999, first_name: "Stranger" }, text: "/collect_switch 80" } },
+    { message: { message_id: 304, chat: { id: Number(ADMIN_CHAT) }, from: { id: 102, first_name: "DisabledBob" }, text: "/collect_switch 80" } },
+    { message: { message_id: 305, chat: { id: Number(COMMENT_CHAT) }, from: { id: 101, first_name: "Bot", is_bot: true }, text: "/collect_switch 80" } },
+    { message: { message_id: 306, chat: { id: Number(DRIVER_CHAT) }, from: { id: 101, first_name: "Anna" }, text: "/collect_switch 80" } },
+    { message: { message_id: 307, chat: { id: 777777 }, from: { id: 101, first_name: "Anna" }, text: "/collect_switch 80" } },
+  ]) {
+    await postWebhook(update);
+  }
+  const s3 = await db.prepare("SELECT collect_target,revision FROM fb_leads_remote_settings WHERE id=1").first();
+  assert.equal(s3.collect_target, 35);
+  assert.equal(s3.revision, 2);
+
+  // When FB_LEADS_ENABLED is off -> refuses without mutating settings
+  env.FB_LEADS_ENABLED = "";
+  tgCalls = [];
+  await postWebhook({
+    message: { message_id: 308, chat: { id: Number(COMMENT_CHAT) }, from: { id: 101, first_name: "Anna" }, text: "/collect_switch off" },
+  });
+  assert.ok(tgCalls.some((c) => /FB_LEADS_ENABLED/.test(c.body.text)));
+  const s4 = await db.prepare("SELECT collect_auto_switch,revision FROM fb_leads_remote_settings WHERE id=1").first();
+  assert.equal(s4.collect_auto_switch, 1);
+  assert.equal(s4.revision, 2);
+});
+
+test("/collect_switch offline persistence, revision sync on poll, target preservation on off, and purgeOldLeads retention", async () => {
+  const t0 = new Date("2026-12-10T10:00:00Z");
+
+  // 0 clients exist; /collect_switch 50 persists revision = 1 and shows offline warning
+  await fl.handleCollectSwitchCommand("/collect_switch 50", COMMENT_CHAT, 401, { name: "Anna", telegramUserId: "101" }, { now: () => t0 });
+  assert.equal(tgCalls.length, 1);
+  assert.match(tgCalls[0].body.text, /Auto-switch: <b>ON<\/b>/);
+  assert.match(tgCalls[0].body.text, /Per-group limit: <b>50<\/b>/);
+  assert.match(tgCalls[0].body.text, /Chrome offline/);
+  assert.match(tgCalls[0].body.text, /Remaining daily runs: unknown/);
+
+  // Poll returns settings (revision = 1) and persists client telemetry
+  const p1 = await postCmd({
+    action: "poll",
+    clientId: CLIENT_A,
+    state: "idle",
+    activeCommandId: null,
+    runsToday: 1,
+    groupsEnabled: 3,
+    replyActive: false,
+    replyMode: "telegram",
+    collectAutoSwitch: false,
+    collectTarget: 50,
+    settingsRevision: 0,
+  });
+  assert.equal(p1.status, 200);
+  const d1 = await p1.json();
+  assert.deepEqual(d1.settings, {
+    collectAutoSwitch: true,
+    collectTarget: 50,
+    revision: 1,
+    updatedAt: t0.toISOString(),
+  });
+
+  // Subsequent /collect_switch off increments revision = 2 while preserving collectTarget = 50
+  tgCalls = [];
+  await fl.handleCollectSwitchCommand("/collect_switch off", COMMENT_CHAT, 402, { name: "Anna", telegramUserId: "101" }, { now: () => t0 });
+  const p2 = await postCmd({
+    action: "poll",
+    clientId: CLIENT_A,
+    state: "idle",
+    activeCommandId: null,
+    runsToday: 1,
+    groupsEnabled: 3,
+    replyActive: false,
+    replyMode: "telegram",
+    collectAutoSwitch: true,
+    collectTarget: 50,
+    settingsRevision: 1,
+  });
+  const d2 = await p2.json();
+  assert.equal(d2.settings.collectAutoSwitch, false);
+  assert.equal(d2.settings.collectTarget, 50);
+  assert.equal(d2.settings.revision, 2);
+
+  // purgeOldLeads() MUST NOT delete fb_leads_remote_settings even after > 30 days
+  const future = new Date("2027-06-01T00:00:00Z");
+  await fl.purgeOldLeads(future);
+  const stillThere = await db.prepare("SELECT collect_auto_switch,collect_target,revision FROM fb_leads_remote_settings WHERE id=1").first();
+  assert.deepEqual(stillThere, { collect_auto_switch: 0, collect_target: 50, revision: 2 });
+});
+
+test("progress & multi-group complete: strict validation, lease renewal, in-place HTML-escaped edit, 1024B cap, and button gating", async () => {
+  const t0 = new Date("2026-12-10T10:00:00Z");
+  const t1 = new Date("2026-12-10T10:04:00Z");
+
+  // Validation rejects unknown keys, out-of-range groupIndex, and >1024B result_json
+  assert.equal((await postCmd({ action: "progress", clientId: CLIENT_A, id: "cccc000000000001", groupKey: "phuket", posts: 10, leads: 2, reason: "enough", groupIndex: 1, extra: 1 })).status, 400);
+  assert.equal((await postCmd({ action: "progress", clientId: CLIENT_A, id: "cccc000000000001", groupKey: "phuket", posts: 10, leads: 2, reason: "enough", groupIndex: 5 })).status, 400);
+  assert.equal((await postCmd({
+    action: "complete",
+    clientId: CLIENT_A,
+    id: "cccc000000000001",
+    result: {
+      groupKey: "phuket",
+      groupName: "A".repeat(120),
+      message: "M".repeat(200),
+      groupsVisited: 4,
+      groups: [
+        { groupKey: "g1".padEnd(90, "a"), groupName: "N".repeat(60), posts: 100, leads: 50, reason: "enough" },
+        { groupKey: "g2".padEnd(90, "b"), groupName: "N".repeat(60), posts: 100, leads: 50, reason: "enough" },
+        { groupKey: "g3".padEnd(90, "c"), groupName: "N".repeat(60), posts: 100, leads: 50, reason: "enough" },
+        { groupKey: "g4".padEnd(90, "d"), groupName: "N".repeat(60), posts: 100, leads: 50, reason: "enough" },
+      ],
+    },
+  })).status, 400);
+
+  // Queue /collect via handleCollectCommand -> saves status_message_id on collect_next
+  await db
+    .prepare("INSERT INTO fb_leads_remote_clients(client_id,last_seen_at,active_state,active_command_id,collect_runs_today,collect_groups_enabled,reply_active,reply_mode,updated_at) VALUES(?,?,'idle',NULL,0,3,0,'telegram',?)")
+    .bind(CLIENT_A, t0.toISOString(), t0.toISOString())
+    .run();
+  tgCalls = [];
+  await fl.handleCollectCommand("/collect", COMMENT_CHAT, 410, { name: "Anna", telegramUserId: "101" }, { now: () => t0 });
+  const receiptId = tgCalls[0].id;
+  const cmdRow = await db.prepare("SELECT id,status_message_id FROM fb_leads_remote_commands LIMIT 1").first();
+  assert.equal(cmdRow.status_message_id, receiptId);
+
+  // Claim via poll
+  const claim = await fl.remoteCommandApi(
+    { action: "poll", clientId: CLIENT_A, state: "idle", activeCommandId: null, runsToday: 0, groupsEnabled: 3, replyActive: false, replyMode: "telegram" },
+    { now: () => t0 },
+  );
+  assert.equal(claim.command?.id, cmdRow.id);
+
+  // Send progress with HTML characters -> edits status_message_id in-place, escapes HTML, renews lease
+  tgCalls = [];
+  const prog = await fl.remoteCommandApi(
+    {
+      action: "progress",
+      clientId: CLIENT_A,
+      id: cmdRow.id,
+      groupKey: "khaolak",
+      groupName: "Khao Lak <script>x</script>",
+      posts: 85,
+      leads: 50,
+      reason: "enough",
+      groupIndex: 1,
+      nextGroupName: "Phuket <b>Tips</b>",
+    },
+    { now: () => t1 },
+  );
+  assert.deepEqual(prog, { ok: true });
+  const renewed = await db.prepare("SELECT updated_at FROM fb_leads_remote_commands WHERE id=?").bind(cmdRow.id).first();
+  assert.equal(renewed.updated_at, t1.toISOString());
+  const editCall = tgCalls.find((c) => c.method === "editMessageText");
+  assert.ok(editCall);
+  assert.equal(editCall.body.message_id, receiptId);
+  assert.match(editCall.body.text, /Khao Lak &lt;script&gt;x&lt;\/script&gt;/);
+  assert.match(editCall.body.text, /Phuket &lt;b&gt;Tips&lt;\/b&gt;/);
+
+  // Complete with multi-group payload when replyQueueOn() === true -> formatted rotation summary + Start Reply Queue button
+  tgCalls = [];
+  const done = await fl.remoteCommandApi(
+    {
+      action: "complete",
+      clientId: CLIENT_A,
+      id: cmdRow.id,
+      result: {
+        groupKey: "krabi",
+        groupName: "Krabi Travelers",
+        posts: 259,
+        leads: 100,
+        reason: "rotation_done",
+        groupsVisited: 3,
+        groups: [
+          { groupKey: "khaolak", groupName: "Khao Lak <Community>", posts: 85, leads: 50, reason: "enough" },
+          { groupKey: "phuket", groupName: "Phuket Travel Tips", posts: 110, leads: 32, reason: "end" },
+          { groupKey: "krabi", groupName: "Krabi Travelers", posts: 64, leads: 18, reason: "end" },
+        ],
+      },
+    },
+    { now: () => t1 },
+  );
+  assert.deepEqual(done, { ok: true });
+  assert.equal(tgCalls.length, 1);
+  assert.match(tgCalls[0].body.text, /Collect rotation finished<\/b> · 3 groups/);
+  assert.match(tgCalls[0].body.text, /1\. Khao Lak &lt;Community&gt; — <b>50<\/b> leads \(85 posts · target reached\)/);
+  assert.match(tgCalls[0].body.text, /Total: <b>259<\/b> posts read · <b>100<\/b> leads found/);
+  assert.match(tgCalls[0].body.text, /Status: all enabled groups collected/);
+  assert.deepEqual(tgCalls[0].body.reply_markup?.inline_keyboard, [
+    [{ text: "▶ Start Reply Queue", callback_data: "fbrc_start" }, { text: "↻ Status", callback_data: "fbrc_status" }],
+  ]);
+
+  // Multi-group complete when replyQueueOn() === false -> omits Start Reply Queue button
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = "";
+  const exp = new Date(t1.getTime() + 10 * 60_000).toISOString();
+  await db
+    .prepare("INSERT INTO fb_leads_remote_commands(id,kind,group_key,chat_id,reply_message_id,requested_by,requested_by_id,status,client_id,expires_at,claimed_at,created_at,updated_at) VALUES(?,?,?,?,?,?,?,'claimed',?,?,?,?,?)")
+    .bind("cccc000000000002", "collect_next", null, COMMENT_CHAT, 411, "Anna", "101", CLIENT_A, exp, t1.toISOString(), t1.toISOString(), t1.toISOString())
+    .run();
+  tgCalls = [];
+  await fl.remoteCommandApi(
+    {
+      action: "complete",
+      clientId: CLIENT_A,
+      id: "cccc000000000002",
+      result: {
+        posts: 40,
+        leads: 10,
+        reason: "rotation_done",
+        groupsVisited: 2,
+        groups: [
+          { groupKey: "khaolak", groupName: "Khao Lak", posts: 20, leads: 5, reason: "end" },
+          { groupKey: "phuket", groupName: "Phuket", posts: 20, leads: 5, reason: "end" },
+        ],
+      },
+    },
+    { now: () => t1 },
+  );
+  assert.equal(tgCalls.length, 1);
+  assert.equal(tgCalls[0].body.reply_markup, undefined);
+});
+
+test("extension background.js auto-switch: revision sync before command, multi-group sweep + tab cleanup, collect_group non-switch, hard-stop abort, and local collect-start/stop", async () => {
+  const queuePlanSrc = await readFile(root + "/extensions/fb-leads/queue-plan.js", "utf8");
+  const collectPlanSrc = await readFile(root + "/extensions/fb-leads/collect-plan.js", "utf8");
+  const bgSrc = await readFile(root + "/extensions/fb-leads/background.js", "utf8");
+
+  function createBgHarness(initialLocal = {}) {
+    const localStore = {
+      token: TOKEN,
+      enabled: true,
+      remoteControlEnabled: true,
+      remoteClientId: CLIENT_A,
+      collectAutoSwitch: false,
+      target: 50,
+      remoteSettingsRevision: 0,
+      runs: {},
+      run: null,
+      replyRun: {},
+      collectGroups: [
+        { key: "khaolak", name: "Khao Lak", lastCollectedAt: null, enabled: true },
+        { key: "phuket", name: "Phuket Tips", lastCollectedAt: 1000, enabled: true },
+        { key: "krabi", name: "Krabi Group", lastCollectedAt: 2000, enabled: true },
+      ],
+      ...initialLocal,
+    };
+    const sessionStore = { replyTabs: {}, followupTabs: {}, remoteCollectJob: null };
+    const alarmsCreated = [];
+    const alarmsCleared = [];
+    const tabsCreated = [];
+    const tabsRemoved = [];
+    const fetchCalls = [];
+    const tabMessages = [];
+    const openTabs = new Map();
+    let activeTabForQuery = null;
+    let nextTabId = 100;
+    let alarmHandler = null;
+    let onRemovedHandler = null;
+    let onMessageHandler = null;
+    let nextPollResp = null;
+
+    const makeStorage = (store) => ({
+      get: async (defaults) => {
+        const out = {};
+        for (const [k, v] of Object.entries(defaults)) out[k] = k in store ? structuredClone(store[k]) : v;
+        return out;
+      },
+      set: async (patch) => { Object.assign(store, structuredClone(patch)); },
+    });
+
+    const sandbox = {
+      console,
+      URL,
+      Date,
+      Math,
+      Promise,
+      Set,
+      Map,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      JSON,
+      TextEncoder,
+      Uint8Array,
+      crypto,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      importScripts: () => {},
+      fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body ?? "{}"));
+        fetchCalls.push({ url: String(url), body });
+        if (String(url).endsWith("/commands") && body.action === "poll" && nextPollResp) {
+          const resp = nextPollResp;
+          nextPollResp = null;
+          return Response.json(resp);
+        }
+        return Response.json({ ok: true });
+      },
+      chrome: {
+        runtime: {
+          id: "ext-test",
+          onInstalled: { addListener: () => {} },
+          onStartup: { addListener: () => {} },
+          onMessage: { addListener: (fn) => { onMessageHandler = fn; } },
+        },
+        storage: {
+          local: makeStorage(localStore),
+          session: makeStorage(sessionStore),
+          onChanged: { addListener: () => {} },
+        },
+        action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+        alarms: {
+          create: (name, opts) => { alarmsCreated.push({ name, opts }); },
+          clear: (name) => { alarmsCleared.push(name); },
+          onAlarm: { addListener: (fn) => { alarmHandler = fn; } },
+        },
+        tabs: {
+          query: async () => (activeTabForQuery ? [activeTabForQuery] : []),
+          create: async (opts) => {
+            const id = ++nextTabId;
+            const tab = { id, url: opts.url, status: "complete" };
+            openTabs.set(id, tab);
+            tabsCreated.push({ id, ...opts });
+            return tab;
+          },
+          get: async (id) => {
+            if (!openTabs.has(id)) throw new Error("No tab with id");
+            return openTabs.get(id);
+          },
+          remove: async (id) => {
+            openTabs.delete(id);
+            tabsRemoved.push(id);
+          },
+          sendMessage: async (tabId, msg) => {
+            tabMessages.push({ tabId, msg });
+            return { ok: true, started: true };
+          },
+          onUpdated: { addListener: () => {} },
+          onRemoved: { addListener: (fn) => { onRemovedHandler = fn; } },
+        },
+        scripting: { executeScript: async () => {} },
+      },
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(queuePlanSrc, sandbox);
+    vm.runInContext(collectPlanSrc, sandbox);
+    vm.runInContext(bgSrc, sandbox);
+
+    const dispatchMsg = (msg) => new Promise((resolve) => {
+      onMessageHandler(msg, { id: "ext-test" }, (r) => resolve(structuredClone(r)));
+    });
+
+    return {
+      sandbox,
+      localStore,
+      sessionStore,
+      alarmsCreated,
+      alarmsCleared,
+      tabsCreated,
+      tabsRemoved,
+      fetchCalls,
+      tabMessages,
+      openTabs,
+      setActiveTab: (t) => { activeTabForQuery = t; if (t) openTabs.set(t.id, t); },
+      setNextPoll: (r) => { nextPollResp = r; },
+      fireAlarm: async (name) => { await alarmHandler({ name }); },
+      fireRemoved: async (id) => { await onRemovedHandler(id); },
+      dispatchMsg,
+    };
+  }
+
+  // 1) Settings revision > remoteSettingsRevision applies BEFORE executing collect_next in the same poll;
+  //    equal revision does NOT clobber local edits.
+  {
+    const h = createBgHarness({ collectAutoSwitch: false, target: 50, remoteSettingsRevision: 0 });
+    h.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 30, revision: 1, updatedAt: new Date().toISOString() },
+      command: { id: "dddd000000000001", kind: "collect_next", groupKey: null },
+      serverTime: new Date().toISOString(),
+    });
+    await h.sandbox.remotePoll();
+    assert.equal(h.localStore.collectAutoSwitch, true);
+    assert.equal(h.localStore.target, 30);
+    assert.equal(h.localStore.remoteSettingsRevision, 1);
+    assert.equal(h.sessionStore.remoteCollectJob.autoSwitch, true, "collect_next must see newly applied collectAutoSwitch=true");
+
+    // Local user changes target to 20 without changing revision -> poll with same revision=1 must NOT overwrite
+    h.sessionStore.remoteCollectJob = null;
+    h.localStore.target = 20;
+    h.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 30, revision: 1, updatedAt: new Date().toISOString() },
+      command: null,
+      serverTime: new Date().toISOString(),
+    });
+    await h.sandbox.remotePoll();
+    assert.equal(h.localStore.target, 20, "same revision must preserve local popup edit");
+  }
+
+  // 2) Full multi-group /collect (collect_next) sweep: Group 1 -> 30-45s cooldown -> poll keeps collecting + activeCommandId ->
+  //    Group 2 opens via buildCollectGroupUrl -> Group 1 auto-opened tab closed AFTER Group 2 opens -> Group 3 -> completes
+  {
+    const h = createBgHarness({
+      collectAutoSwitch: true,
+      target: 50,
+      collectGroups: [
+        { key: "khaolak", name: "Khao Lak", lastCollectedAt: null, enabled: true },
+        { key: "phuket", name: "Phuket Tips", lastCollectedAt: 1000, enabled: true },
+      ],
+    });
+    h.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+      command: { id: "eeee000000000001", kind: "collect_next", groupKey: null },
+      serverTime: new Date().toISOString(),
+    });
+    await h.sandbox.remotePoll();
+    const tab1Id = h.tabsCreated[0].id;
+    assert.equal(h.tabsCreated[0].url, "https://www.facebook.com/groups/khaolak/?sorting_setting=CHRONOLOGICAL");
+
+    // Finish Group 1 normally (read: true)
+    const beforeCooldown = Date.now();
+    await h.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "eeee000000000001",
+      groupKey: "khaolak",
+      groupName: "Khao Lak",
+      reason: "enough",
+      posts: 85,
+      leads: 50,
+      read: true,
+    });
+    assert.equal(h.sessionStore.remoteCollectJob.phase, "cooldown");
+    assert.equal(h.sessionStore.remoteCollectJob.tabId, null);
+    assert.equal(h.tabsRemoved.length, 0, "must NOT close Group 1 tab during cooldown");
+    const switchAlarm = h.alarmsCreated.find((a) => a.name === "collect-switch-next");
+    assert.ok(switchAlarm, "must schedule collect-switch-next alarm");
+    const deltaMs = switchAlarm.opts.when - beforeCooldown;
+    assert.ok(deltaMs >= 29_000 && deltaMs <= 46_000, `cooldown must be 30-45s, got ${deltaMs}ms`);
+    assert.equal(h.localStore.run.state, "switching");
+    assert.equal(h.localStore.run.nextGroupName, "Phuket Tips");
+    assert.ok(h.fetchCalls.some((f) => f.body.action === "progress" && f.body.groupIndex === 1 && f.body.nextGroupName === "Phuket Tips"));
+
+    // Poll during cooldown keeps state === "collecting" & activeCommandId alive (does NOT emit tab_closed)
+    const statusDuringCooldown = await h.sandbox.computeRemoteStatus(CLIENT_A);
+    assert.equal(statusDuringCooldown.state, "collecting");
+    assert.equal(statusDuringCooldown.activeCommandId, "eeee000000000001");
+    assert.ok(!h.fetchCalls.some((f) => f.body.action === "fail"));
+
+    // Fire cooldown alarm -> opens Group 2 via buildCollectGroupUrl, closes auto-opened Group 1 tab AFTER opening Group 2
+    await h.fireAlarm("collect-switch-next");
+    assert.equal(h.tabsCreated.length, 2);
+    assert.equal(h.tabsCreated[1].url, "https://www.facebook.com/groups/phuket/?sorting_setting=CHRONOLOGICAL");
+    assert.deepEqual(h.tabsRemoved, [tab1Id], "Group 1 auto-opened tab closed only after Group 2 opened");
+    assert.equal(h.sessionStore.remoteCollectJob.groupKey, "phuket");
+
+    // Finish Group 2 -> all enabled groups visited (never revisits Group 1) -> completes with multi-group totals
+    await h.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "eeee000000000001",
+      groupKey: "phuket",
+      groupName: "Phuket Tips",
+      reason: "end",
+      posts: 40,
+      leads: 12,
+      read: true,
+    });
+    assert.equal(h.sessionStore.remoteCollectJob, null);
+    assert.equal(h.tabsCreated.length, 2, "must never revisit Group 1");
+    const completeCall = h.fetchCalls.find((f) => f.body.action === "complete" && f.body.id === "eeee000000000001");
+    assert.ok(completeCall);
+    assert.equal(completeCall.body.result.reason, "rotation_done");
+    assert.equal(completeCall.body.result.posts, 125);
+    assert.equal(completeCall.body.result.leads, 62);
+    assert.equal(completeCall.body.result.groupsVisited, 2);
+    assert.equal(completeCall.body.result.groups.length, 2);
+    assert.equal(h.localStore.run.state, "done");
+    assert.equal(h.localStore.run.groupsCount, 2);
+  }
+
+  // 3) /collect <link> (collect_group) NEVER auto-switches even when collectAutoSwitch === true
+  {
+    const h = createBgHarness({ collectAutoSwitch: true });
+    h.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+      command: { id: "ffff000000000001", kind: "collect_group", groupKey: "khaolak" },
+      serverTime: new Date().toISOString(),
+    });
+    await h.sandbox.remotePoll();
+    assert.equal(h.sessionStore.remoteCollectJob.autoSwitch, false);
+    await h.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "ffff000000000001",
+      groupKey: "khaolak",
+      groupName: "Khao Lak",
+      reason: "enough",
+      posts: 20,
+      leads: 5,
+      read: true,
+    });
+    assert.equal(h.sessionStore.remoteCollectJob, null);
+    assert.ok(!h.alarmsCreated.some((a) => a.name === "collect-switch-next"));
+    assert.equal(h.tabsCreated.length, 1);
+  }
+
+  // 4) Hard-stop reasons (touched, hidden, stopped, unreadable, tab_closed) abort sweep immediately; MAX_RUNS_PER_DAY=4 stops switch
+  {
+    for (const hardReason of ["touched", "hidden", "stopped", "unreadable"]) {
+      const h = createBgHarness({ collectAutoSwitch: true });
+      h.setNextPoll({
+        ok: true,
+        settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+        command: { id: "1234000000000001", kind: "collect_next", groupKey: null },
+        serverTime: new Date().toISOString(),
+      });
+      await h.sandbox.remotePoll();
+      await h.dispatchMsg({
+        type: "remote-collect-result",
+        commandId: "1234000000000001",
+        groupKey: "khaolak",
+        groupName: "Khao Lak",
+        reason: hardReason,
+        posts: 5,
+        leads: 1,
+        read: hardReason !== "unreadable",
+      });
+      assert.equal(h.sessionStore.remoteCollectJob, null, `hard-stop ${hardReason} must clear job`);
+      assert.ok(!h.alarmsCreated.some((a) => a.name === "collect-switch-next"), `hard-stop ${hardReason} must never schedule next group`);
+    }
+
+    // tab_closed after Group 1 already succeeded -> calls complete (not fail) with Group 1 totals and reason="tab_closed"
+    const hTab = createBgHarness({ collectAutoSwitch: true });
+    hTab.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+      command: { id: "1234000000000002", kind: "collect_next", groupKey: null },
+      serverTime: new Date().toISOString(),
+    });
+    await hTab.sandbox.remotePoll();
+    await hTab.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "1234000000000002",
+      groupKey: "khaolak",
+      groupName: "Khao Lak",
+      reason: "enough",
+      posts: 30,
+      leads: 10,
+      read: true,
+    });
+    await hTab.fireAlarm("collect-switch-next");
+    const tab2Id = hTab.tabsCreated[1].id;
+    await hTab.fireRemoved(tab2Id);
+    assert.equal(hTab.sessionStore.remoteCollectJob, null);
+    assert.ok(hTab.fetchCalls.some((f) => f.body.action === "complete" && f.body.id === "1234000000000002" && f.body.result.reason === "tab_closed" && f.body.result.leads === 10));
+
+    // Daily limit (runsToday === 4) stops switching after Group 1
+    const nowDay = (() => {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    })();
+    const hLim = createBgHarness({ collectAutoSwitch: true, runs: { day: nowDay, count: 3 } });
+    hLim.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+      command: { id: "1234000000000003", kind: "collect_next", groupKey: null },
+      serverTime: new Date().toISOString(),
+    });
+    await hLim.sandbox.remotePoll();
+    hLim.localStore.runs = { day: nowDay, count: 4 };
+    await hLim.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "1234000000000003",
+      groupKey: "khaolak",
+      groupName: "Khao Lak",
+      reason: "enough",
+      posts: 25,
+      leads: 10,
+      read: true,
+    });
+    assert.equal(hLim.sessionStore.remoteCollectJob, null);
+    assert.ok(!hLim.alarmsCreated.some((a) => a.name === "collect-switch-next"));
+    assert.ok(hLim.fetchCalls.some((f) => f.body.action === "complete" && f.body.result.reason === "limit"));
+  }
+
+  // 5) Local collect-start on non-group tab with collectAutoSwitch=true opens next rotation group;
+  //    on existing group tab leaves user-owned tab open (tabAutoOpened=false); collect-stop aborts cooldown cleanly.
+  {
+    const hNonGroup = createBgHarness({ collectAutoSwitch: true });
+    hNonGroup.setActiveTab({ id: 50, url: "https://www.google.com/", status: "complete" });
+    const startRes = await hNonGroup.dispatchMsg({ type: "collect-start" });
+    assert.deepEqual(startRes, { ok: true, started: true });
+    assert.equal(hNonGroup.tabsCreated.length, 1);
+    assert.equal(hNonGroup.tabsCreated[0].url, "https://www.facebook.com/groups/khaolak/?sorting_setting=CHRONOLOGICAL");
+    assert.equal(hNonGroup.sessionStore.remoteCollectJob.source, "local");
+    assert.equal(hNonGroup.sessionStore.remoteCollectJob.tabAutoOpened, true);
+
+    // Local collect-start on user-owned Facebook group tab keeps tabAutoOpened=false and NEVER closes user tab on switch
+    const hUserTab = createBgHarness({ collectAutoSwitch: true });
+    hUserTab.setActiveTab({ id: 77, url: "https://www.facebook.com/groups/khaolak/", status: "complete" });
+    const startUser = await hUserTab.dispatchMsg({ type: "collect-start" });
+    assert.deepEqual(startUser, { ok: true, started: true });
+    assert.equal(hUserTab.tabsCreated.length, 0);
+    assert.equal(hUserTab.sessionStore.remoteCollectJob.tabAutoOpened, false);
+    const localSweepId = hUserTab.sessionStore.remoteCollectJob.sweepId;
+    await hUserTab.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: localSweepId,
+      groupKey: "khaolak",
+      groupName: "Khao Lak",
+      reason: "enough",
+      posts: 20,
+      leads: 10,
+      read: true,
+    });
+    await hUserTab.fireAlarm("collect-switch-next");
+    assert.equal(hUserTab.tabsCreated.length, 1, "opened Group 2");
+    assert.deepEqual(hUserTab.tabsRemoved, [], "must NEVER close user-owned Group 1 tab");
+
+    // Stop during cooldown aborts cleanly and writes done run state
+    await hUserTab.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: localSweepId,
+      groupKey: "phuket",
+      groupName: "Phuket Tips",
+      reason: "enough",
+      posts: 15,
+      leads: 8,
+      read: true,
+    });
+    assert.equal(hUserTab.sessionStore.remoteCollectJob.phase, "cooldown");
+    await hUserTab.dispatchMsg({ type: "collect-stop" });
+    assert.equal(hUserTab.sessionStore.remoteCollectJob, null);
+    assert.ok(hUserTab.alarmsCleared.includes("collect-switch-next"));
+    assert.equal(hUserTab.localStore.run.state, "done");
+    assert.equal(hUserTab.localStore.run.reason, "stopped");
+    assert.equal(hUserTab.localStore.run.groupsCount, 2);
+  }
 });

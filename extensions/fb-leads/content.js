@@ -63,11 +63,12 @@
   }
   function touchCollectGroup(mode, leads, fallbackName) {
     var gKey = currentGroupKey();
-    if (!gKey) return;
+    if (!gKey) return Promise.resolve();
     try {
       var r = chrome.runtime.sendMessage({ type: "collect-touch", mode: mode, key: gKey, name: currentGroupName(fallbackName), leads: leads || 0 });
-      if (r && typeof r.catch === "function") r.catch(function () {});
+      if (r && typeof r.catch === "function") return r.catch(function () {});
     } catch { /* ignore */ }
+    return Promise.resolve();
   }
 
   async function doScan(expand) {
@@ -189,7 +190,7 @@
       finalPosts = result.posts || 0;
       finalLeads = result.leads || 0;
       setRun({ state: "done", reason: finalReason, posts: finalPosts, leads: finalLeads, target: target, diag: window.WaydidiLeads.diagnose(document), free: !read });
-      if (result.read === true && finalReason !== "problem" && finalReason !== "notgroup") touchCollectGroup("run", finalLeads, "");
+      if (result.read === true && finalReason !== "problem" && finalReason !== "notgroup") await touchCollectGroup("run", finalLeads, "");
     } catch {
       finalReason = "problem";
       finalPosts = 0;
