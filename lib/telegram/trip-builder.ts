@@ -5,7 +5,7 @@ import { attractions } from "@/db/schema";
 import { attractionSchema, attractionsById, attractionView, listAttractions, saveAttraction } from "@/lib/attractions";
 import { findPlace } from "@/lib/cee/quotes";
 import { sendTripEmail } from "@/lib/email";
-import { MAX_GALLERY_PHOTOS } from "@/lib/place-taxonomy";
+import { MAX_GALLERY_PHOTOS, type PlaceArea } from "@/lib/place-taxonomy";
 import { putFile } from "@/lib/file-store";
 import { publicSiteUrl } from "@/lib/site";
 import { HOURLY_MIN_HOURS } from "@/lib/hourly-area-pricing";
@@ -34,8 +34,10 @@ import {
   type DraftPlace, type Located, type MultidayPreviewDay, type TripDraftState,
 } from "./trip-draft-rules";
 import {
-  formatTemplateListTh, matchStaticTemplate, parseTemplateCommand, resolveDbTemplate,
-  type DbTemplateRow, type ResolvedTemplate,
+  buildCityTripList, formatCityTripListTh, formatTemplateListTh, matchStaticTemplate,
+  parseCityBrowseCommand, parseTemplateCommand, parseTripTemplatePickCallback,
+  resolveDbTemplate, resolvePackageTemplate, STATIC_TRIP_TEMPLATES,
+  type DbPackageRow, type DbTemplateRow, type ResolvedTemplate,
 } from "./trip-templates";
 import { alertAiOutOfCredit } from "./ai-credit-alert";
 import { areaOf, categoryFromGoogle } from "@/lib/place-words";
@@ -361,64 +363,66 @@ async function checkDraftRateLimit(chatId: string, now: Date): Promise<boolean> 
   return Number(row?.n ?? 0) < DRAFT_RATE_LIMIT_MAX;
 }
 
+type ActiveAttractionMap = ReadonlyMap<string, { id: string; name: string; durationMin: number; row: ReturnType<typeof attractionView> }>;
+
 async function listInternalDbTemplates(): Promise<DbTemplateRow[]> {
   const res = await db()
-    .prepare("SELECT id, title, template_name AS templateName, area, duration_hours AS durationHours, start_time AS startTime, vehicle, language, stops_json AS stopsJson FROM smart_trips WHERE is_template = 1 AND agency_id IS NULL ORDER BY updated_at DESC LIMIT 30")
+    .prepare("SELECT id, title, template_name AS templateName, area, duration_hours AS durationHours, start_time AS startTime, vehicle, language, stops_json AS stopsJson FROM smart_trips WHERE is_template = 1 AND agency_id IS NULL ORDER BY updated_at DESC LIMIT 60")
     .bind()
     .all<DbTemplateRow>()
     .catch(() => ({ results: [] }));
   return res.results;
 }
 
-async function startDraftFromTemplate(
-  tplQuery: string,
-  m: TelegramMessage,
-  member: { display_name: string },
-  reply: (t: string) => Promise<unknown>,
-  deps: BuilderDeps,
-) {
-  const chatId = String(m.chat.id);
-  const dbRows = await listInternalDbTemplates();
-  if (!tplQuery) {
-    await reply(formatTemplateListTh(dbRows));
-    return;
-  }
+async function listInternalTripPackages(): Promise<DbPackageRow[]> {
+  const res = await db()
+    .prepare(`SELECT p.id, p.name, p.city, p.kind, p.prices_json AS pricesJson, p.start_times_json AS startTimesJson,
+        p.template_id AS templateId, t.title AS templateTitle, t.area AS templateArea,
+        t.duration_hours AS durationHours, t.start_time AS startTime, t.vehicle, t.language, t.stops_json AS stopsJson
+      FROM trip_packages p
+      INNER JOIN smart_trips t ON t.id = p.template_id
+      WHERE t.is_template = 1 AND t.agency_id IS NULL
+      ORDER BY p.sort_order ASC, p.name ASC
+      LIMIT 60`)
+    .bind()
+    .all<DbPackageRow>()
+    .catch(() => ({ results: [] }));
+  return res.results;
+}
 
+async function loadActiveAttractionMap(): Promise<ActiveAttractionMap> {
   const list = await listAttractions();
-  const activeById = new Map(list.map((a) => [a.id, { id: a.id, name: a.customerName || a.name, durationMin: a.durationMin, row: a }]));
-  let resolved: ResolvedTemplate | null = null;
+  return new Map(list.map((a) => [a.id, { id: a.id, name: a.customerName || a.name, durationMin: a.durationMin, row: a }]));
+}
 
-  const staticHit = matchStaticTemplate(tplQuery);
-  if (staticHit) {
-    resolved = {
-      source: "static",
-      label: staticHit.slug,
-      title: staticHit.title,
-      area: staticHit.area,
-      durationHours: staticHit.durationHours,
-      startTime: staticHit.startTime,
-      vehicle: staticHit.vehicle,
-      language: staticHit.language,
-      stops: staticHit.stops,
-    };
-  } else {
-    const qLower = tplQuery.toLowerCase();
-    const dbHit = dbRows.find((r) => (r.templateName ?? "").toLowerCase() === qLower || r.title.toLowerCase() === qLower)
-      ?? dbRows.find((r) => (r.templateName ?? "").toLowerCase().includes(qLower) || r.title.toLowerCase().includes(qLower));
-    if (dbHit) resolved = resolveDbTemplate(dbHit, activeById);
-  }
+/** Deterministic negative integer key for callback-created drafts so multiple taps on one city list never collide while duplicate callback deliveries stay idempotent. */
+async function callbackRequestKey(callbackId: string): Promise<number> {
+  const hex = await sha256Hex(`tpt-cb:${callbackId}`);
+  const n = Number.parseInt(hex.slice(0, 12), 16);
+  return -(n || 1);
+}
 
-  if (!resolved) {
-    await reply(`ไม่พบเทมเพลต “${esc(tplQuery)}”\n\n${formatTemplateListTh(dbRows)}`);
-    return;
-  }
-
+/**
+ * Shared non-PII draft creator for /add_trip template <query> and 1-tap city-list buttons (tpt_*).
+ * Enforces draft rate limit and enters the standard check-first draft summary flow.
+ */
+async function createDraftFromResolvedTemplate(
+  resolved: ResolvedTemplate,
+  opts: {
+    chatId: string;
+    requestMessageId: number;
+    replyToMessageId?: number;
+    userId: string;
+    userName: string;
+    activeById?: ActiveAttractionMap;
+  },
+  deps: BuilderDeps,
+): Promise<{ ok: true; draftId: string } | { ok: false; reason: "rate_limit" | "duplicate" }> {
   await ensureDrafts();
   const now = new Date();
   await pruneExpiredDraftData(now);
-  if (!(await checkDraftRateLimit(chatId, now))) {
-    await reply("⚠️ สร้างร่างทริปครบ 20 ครั้งใน 10 นาทีแล้ว กรุณารอสักครู่แล้วลองใหม่");
-    return;
+  if (!(await checkDraftRateLimit(opts.chatId, now))) {
+    return { ok: false, reason: "rate_limit" };
   }
 
   const id = crypto.randomUUID();
@@ -435,9 +439,11 @@ async function startDraftFromTemplate(
   const claimed = await db()
     .prepare(`INSERT OR IGNORE INTO telegram_trip_drafts(id,chat_id,request_message_id,created_by,created_by_name,lines_json,replied_chat,version,status,created_at,updated_at)
       VALUES(?,?,?,?,?,?,NULL,1,'draft',?,?)`)
-    .bind(id, chatId, m.message_id, String(m.from?.id ?? ""), member.display_name, JSON.stringify([seedLine]), now.toISOString(), now.toISOString())
+    .bind(id, opts.chatId, opts.requestMessageId, opts.userId, opts.userName, JSON.stringify([seedLine]), now.toISOString(), now.toISOString())
     .run();
-  if (!claimed.meta.changes) return;
+  if (!claimed.meta.changes) return { ok: false, reason: "duplicate" };
+
+  const activeById = opts.activeById ?? (await loadActiveAttractionMap());
 
   // Map template stops against active attractions (or Google lookup if static preset stop isn't in DB yet).
   let googleLookups = 0;
@@ -445,7 +451,7 @@ async function startDraftFromTemplate(
     resolved.stops.slice(0, MAX_GOOGLE_LOOKUPS).map(async (s, idx): Promise<DraftPlace> => {
       const stopId = `tpl-${idx + 1}`;
       const matched = (s.attractionId ? activeById.get(s.attractionId)?.row : undefined)
-        ?? (await findByName(s.name, resolved!.area).then((r) => (r ? attractionView(r) : null)));
+        ?? (await findByName(s.name, resolved.area).then((r) => (r ? attractionView(r) : null)));
       if (matched) {
         return {
           stopId,
@@ -461,7 +467,7 @@ async function startDraftFromTemplate(
         return { stopId, name: s.name, attractionId: null, lat: null, lng: null, durationMin: s.durationMin, priority: "must", notFound: true, ...(mapsOn() ? {} : { notInList: true }) };
       }
       googleLookups += 1;
-      const info = await (deps.place ?? defaultPlaceInfo)([s.name, resolved!.area].filter(Boolean).join(", ")).catch(() => null);
+      const info = await (deps.place ?? defaultPlaceInfo)([s.name, resolved.area].filter(Boolean).join(", ")).catch(() => null);
       if (!info) {
         return { stopId, name: s.name, attractionId: null, lat: null, lng: null, durationMin: s.durationMin, priority: "must", notFound: true };
       }
@@ -478,7 +484,7 @@ async function startDraftFromTemplate(
           closeTime: info.hours?.closeTime ?? null,
           closedDays: info.hours?.closedDays ?? [],
           category: categoryFromGoogle(info.primaryType, info.types) ?? null,
-          area: areaOf(info.address) ?? areaOf(resolved!.area) ?? null,
+          area: areaOf(info.address) ?? areaOf(resolved.area) ?? null,
           address: info.address ? info.address.slice(0, 300) : null,
           googlePlaceId: info.placeId ? info.placeId.slice(0, 200) : null,
           photoName: info.photoName ?? null,
@@ -520,7 +526,83 @@ async function startDraftFromTemplate(
   };
   const state = places.some((p) => !p.notFound) ? await planTripDraft(baseState, deps) : baseState;
   await db().prepare("UPDATE telegram_trip_drafts SET state_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(state), new Date().toISOString(), id).run();
-  await postTripSummary({ id, chat_id: chatId, version: 1 }, state, m.message_id);
+  await postTripSummary({ id, chat_id: opts.chatId, version: 1 }, state, opts.replyToMessageId);
+  return { ok: true, draftId: id };
+}
+
+async function sendCityTripList(area: PlaceArea, m: TelegramMessage) {
+  const chatId = String(m.chat.id);
+  const [packages, templates, activeById] = await Promise.all([
+    listInternalTripPackages(),
+    listInternalDbTemplates(),
+    loadActiveAttractionMap(),
+  ]);
+  const { items, availableAreas } = buildCityTripList(area, {
+    packages,
+    templates,
+    activeAttractionsById: activeById,
+  });
+  const formatted = formatCityTripListTh(area, items, availableAreas);
+  await sendTo(chatId, formatted.text, formatted.keyboard, m.message_id).catch(() => undefined);
+}
+
+async function startDraftFromTemplate(
+  tplQuery: string,
+  m: TelegramMessage,
+  member: { display_name: string },
+  reply: (t: string) => Promise<unknown>,
+  deps: BuilderDeps,
+) {
+  const chatId = String(m.chat.id);
+  const dbRows = await listInternalDbTemplates();
+  if (!tplQuery) {
+    await reply(formatTemplateListTh(dbRows));
+    return;
+  }
+
+  const activeById = await loadActiveAttractionMap();
+  let resolved: ResolvedTemplate | null = null;
+
+  const staticHit = matchStaticTemplate(tplQuery);
+  if (staticHit) {
+    resolved = {
+      source: "static",
+      label: staticHit.slug,
+      title: staticHit.title,
+      area: staticHit.area,
+      durationHours: staticHit.durationHours,
+      startTime: staticHit.startTime,
+      vehicle: staticHit.vehicle,
+      language: staticHit.language,
+      stops: staticHit.stops,
+    };
+  } else {
+    const qLower = tplQuery.toLowerCase();
+    const dbHit = dbRows.find((r) => (r.templateName ?? "").toLowerCase() === qLower || r.title.toLowerCase() === qLower)
+      ?? dbRows.find((r) => (r.templateName ?? "").toLowerCase().includes(qLower) || r.title.toLowerCase().includes(qLower));
+    if (dbHit) resolved = resolveDbTemplate(dbHit, activeById);
+  }
+
+  if (!resolved) {
+    await reply(`ไม่พบเทมเพลต “${esc(tplQuery)}”\n\n${formatTemplateListTh(dbRows)}`);
+    return;
+  }
+
+  const created = await createDraftFromResolvedTemplate(
+    resolved,
+    {
+      chatId,
+      requestMessageId: m.message_id,
+      replyToMessageId: m.message_id,
+      userId: String(m.from?.id ?? ""),
+      userName: member.display_name,
+      activeById,
+    },
+    deps,
+  );
+  if (!created.ok && created.reason === "rate_limit") {
+    await reply("⚠️ สร้างร่างทริปครบ 20 ครั้งใน 10 นาทีแล้ว กรุณารอสักครู่แล้วลองใหม่");
+  }
 }
 
 async function buildTrip(details: string, m: TelegramMessage, member: { display_name: string }, reply: (t: string) => Promise<unknown>, deps: BuilderDeps) {
@@ -533,6 +615,13 @@ async function buildTrip(details: string, m: TelegramMessage, member: { display_
 
   // "Paste a chat": /add_trip sent as a reply to the customer's chat (pasted or forwarded into the group). Not to a bot message.
   const replied = m.reply_to_message && !m.reply_to_message.from?.is_bot ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? "").trim() : "";
+  if (!replied) {
+    const cityArea = parseCityBrowseCommand(details);
+    if (cityArea) {
+      await sendCityTripList(cityArea, m);
+      return;
+    }
+  }
   if (!replied && wantsTripGuide(details)) { await reply(TRIP_HELP); return; } // "/add_trip", "/add_trip help", "/add_trip create a new trip"
   if (!deps.call && !chatPlanConfigured()) { await reply("ยังไม่ได้เปิดผู้ช่วย AI (ANTHROPIC_API_KEY) จึงอ่าน /add_trip ไม่ได้"); return; }
   if (details.length > MAX_TRIP_LINE) { await reply(`ยาวเกินไป (ไม่เกิน ${MAX_TRIP_LINE.toLocaleString("en-US")} ตัวอักษร)`); return; }
@@ -578,7 +667,7 @@ const vehiclePickerKeyboard = (d: { id: string; version: number }, s: TripDraftS
 };
 
 /** Posts the summary as a reply and remembers it, so a reply to it reaches this draft. */
-async function postTripSummary(d: { id: string; chat_id: string; version: number }, s: TripDraftState, replyTo: number) {
+async function postTripSummary(d: { id: string; chat_id: string; version: number }, s: TripDraftState, replyTo?: number) {
   const sent = await sendTo(d.chat_id, tripDraftSummary(s), tripKeyboard(d, s), replyTo);
   if (sent?.message_id) await db().prepare("INSERT OR IGNORE INTO telegram_trip_draft_messages(chat_id,message_id,draft_id) VALUES(?,?,?)").bind(d.chat_id, sent.message_id, d.id).run();
 }
@@ -1008,6 +1097,88 @@ export async function handleTripDraftCallbackRaw(
 }
 
 /**
+ * 1-tap city-list picker callbacks:
+ * - tpt_p:<packageId> -> day-trip package (re-verified linked smart_trips.is_template=1 AND agency_id IS NULL)
+ * - tpt_d:<templateId> -> internal admin template (re-verified is_template=1 AND agency_id IS NULL)
+ * - tpt_s:<slug> -> allowlisted static preset
+ */
+export async function handleTripTemplatePickCallback(
+  rawData: string,
+  member: { display_name: string },
+  q: { id: string; from?: { id: number }; message?: TelegramMessage },
+  deps: BuilderDeps = {},
+) {
+  const answer = (text: string, alert = false) => tg("answerCallbackQuery", { callback_query_id: q.id, text, show_alert: alert }).catch(() => undefined);
+  if (!tripBuilderOn(vars())) return answer("คำสั่ง /add_trip ยังไม่ได้เปิดใช้", true);
+  if (String(q.message?.chat.id ?? "") !== telegramChatId()) return answer("ปุ่มนี้ใช้ได้เฉพาะในกลุ่ม Admin", true);
+
+  const parsed = parseTripTemplatePickCallback(rawData);
+  if (!parsed) return answer("ไม่พบข้อมูลทริปนี้", true);
+
+  const activeById = await loadActiveAttractionMap();
+  let resolved: ResolvedTemplate | null = null;
+
+  if (parsed.kind === "static") {
+    const preset = STATIC_TRIP_TEMPLATES.find((t) => t.slug === parsed.target);
+    if (preset) {
+      resolved = {
+        source: "static",
+        label: preset.slug,
+        title: preset.title,
+        area: preset.area,
+        durationHours: preset.durationHours,
+        startTime: preset.startTime,
+        vehicle: preset.vehicle,
+        language: preset.language,
+        stops: preset.stops,
+      };
+    }
+  } else if (parsed.kind === "db") {
+    const row = await db()
+      .prepare("SELECT id, title, template_name AS templateName, area, duration_hours AS durationHours, start_time AS startTime, vehicle, language, stops_json AS stopsJson FROM smart_trips WHERE id = ? AND is_template = 1 AND agency_id IS NULL LIMIT 1")
+      .bind(parsed.target)
+      .first<DbTemplateRow>()
+      .catch(() => null);
+    if (row) resolved = resolveDbTemplate(row, activeById);
+  } else if (parsed.kind === "package") {
+    const row = await db()
+      .prepare(`SELECT p.id, p.name, p.city, p.kind, p.prices_json AS pricesJson, p.start_times_json AS startTimesJson,
+          p.template_id AS templateId, t.title AS templateTitle, t.area AS templateArea,
+          t.duration_hours AS durationHours, t.start_time AS startTime, t.vehicle, t.language, t.stops_json AS stopsJson
+        FROM trip_packages p
+        INNER JOIN smart_trips t ON t.id = p.template_id
+        WHERE p.id = ? AND t.is_template = 1 AND t.agency_id IS NULL
+        LIMIT 1`)
+      .bind(parsed.target)
+      .first<DbPackageRow>()
+      .catch(() => null);
+    if (row) resolved = resolvePackageTemplate(row, activeById);
+  }
+
+  if (!resolved) {
+    return answer("ไม่พบทริปนี้หรือไม่มีสิทธิ์ใช้งาน", true);
+  }
+
+  const chatId = String(q.message!.chat.id);
+  const created = await createDraftFromResolvedTemplate(
+    resolved,
+    {
+      chatId,
+      requestMessageId: await callbackRequestKey(q.id),
+      replyToMessageId: q.message?.message_id,
+      userId: String(q.from?.id ?? ""),
+      userName: member.display_name,
+      activeById,
+    },
+    deps,
+  );
+  if (!created.ok && created.reason === "rate_limit") {
+    return answer("⚠️ สร้างร่างทริปครบ 20 ครั้งใน 10 นาทีแล้ว กรุณารอสักครู่แล้วลองใหม่", true);
+  }
+  return answer(`เปิดร่างทริป ${resolved.title.slice(0, 60)} แล้ว`);
+}
+
+/**
  * Draft summary inline callbacks: สร้างทริป, ยกเลิก, and 1-tap quick-edits (car, price, +2h, language).
  * Enforces Admin group, tripBuilderOn, optimistic version CAS, capacity checks, and canonical lines_json updates.
  */
@@ -1135,13 +1306,14 @@ export async function handleTripDraftCallback(
   if (!claimed.meta.changes) return answer("ทริปนี้กำลังสร้างหรือสร้างแล้ว", true);
   await answer("กำลังสร้างทริป…");
   await markup(`✅ สร้างแล้ว · ${member.display_name}`);
+  const replyMessageId = draft.request_message_id > 0 ? draft.request_message_id : (q.message?.message_id ?? 0);
   try {
-    await buildFromDraft(draft, state, member, deps);
+    await buildFromDraft(draft, state, member, deps, replyMessageId);
     await scrubDraftTerminal(id, "built");
   } catch (error) {
     console.error("trip builder failed", error instanceof Error ? error.message : "unknown");
     await scrubDraftTerminal(id, "failed");
-    await sendTo(draft.chat_id, "⚠️ สร้างทริปไม่สำเร็จ ตรวจที่ Admin → Smart trips ก่อนว่ามีทริปนี้หรือยัง แล้วค่อยส่ง /add_trip ใหม่", undefined, draft.request_message_id).catch(() => undefined);
+    await sendTo(draft.chat_id, "⚠️ สร้างทริปไม่สำเร็จ ตรวจที่ Admin → Smart trips ก่อนว่ามีทริปนี้หรือยัง แล้วค่อยส่ง /add_trip ใหม่", undefined, replyMessageId || undefined).catch(() => undefined);
   }
 }
 
@@ -1278,7 +1450,7 @@ export async function handleTripEmailCallback(
   return answer("ส่งอีเมลไม่สำเร็จ ลองใหม่ได้ใน 1 นาที", true);
 }
 /** The confirmed summary → the trip: new places from Google are saved now (with cover photo ingestion) and missing fields on existing Attractions are persisted, then packages are asked or the trip is built. */
-async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { display_name: string }, deps: BuilderDeps) {
+async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { display_name: string }, deps: BuilderDeps, replyMessageId = draft.request_message_id > 0 ? draft.request_message_id : 0) {
   if (!s.car.ok) return;
   const list = await listAttractions();
   const added: string[] = [];
@@ -1311,7 +1483,7 @@ async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { disp
   const pickup = s.pickup?.found ? s.pickup : null, dropoff = s.dropoff?.found ? s.dropoff : null;
   const emailValid = validCustomerEmail(s.customerEmail);
   const pending: Pending = {
-    chatId: draft.chat_id, messageId: draft.request_message_id, by: `Telegram · ${member.display_name}`.slice(0, 80), member: member.display_name, price: s.price,
+    chatId: draft.chat_id, messageId: replyMessageId, by: `Telegram · ${member.display_name}`.slice(0, 80), member: member.display_name, price: s.price,
     days: s.multiday ? s.multiday.days : null, pinned: s.multiday ? Object.fromEntries(s.places.flatMap((p) => (p.day && stops.some((x) => x.id === p.stopId) ? [[p.stopId, p.day - 1]] : []))) : {},
     hoursGiven: s.multiday ? s.hoursGiven : true, multiday: Boolean(s.multiday), added, enriched, notFound: [], cityHint: s.area || "",
     input: {
@@ -1334,7 +1506,7 @@ async function buildFromDraft(draft: DraftRow, s: TripDraftState, member: { disp
   const now = new Date();
   await db().batch([
     db().prepare("DELETE FROM telegram_trip_pending WHERE created_at < ?").bind(new Date(now.getTime() - PENDING_HOURS * 3600_000).toISOString()),
-    db().prepare("INSERT INTO telegram_trip_pending(id,chat_id,message_id,step,payload_json,created_at) VALUES(?,?,?,0,?,?)").bind(pid, draft.chat_id, draft.request_message_id, JSON.stringify(pending), now.toISOString()),
+    db().prepare("INSERT INTO telegram_trip_pending(id,chat_id,message_id,step,payload_json,created_at) VALUES(?,?,?,0,?,?)").bind(pid, draft.chat_id, replyMessageId, JSON.stringify(pending), now.toISOString()),
   ]);
   await askPackage(pid, pending, 0);
 }
