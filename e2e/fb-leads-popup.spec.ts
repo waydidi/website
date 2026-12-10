@@ -359,3 +359,162 @@ test("follow-up monitor toggles Check follow-ups / Stop and renders live followu
   await expect(page.locator("#followupStop")).toBeHidden();
   await expect(page.locator("#followupStatus")).toHaveText("Done: checked 12 of 12 · 2 new replies");
 });
+
+test("collectAutoSwitch toggle defaults unchecked, persists to storage, syncs live on Telegram updates, and disables while collecting or switching", async ({ page }) => {
+  await open(page, {}, []);
+  const toggle = page.locator("#collectAutoSwitch");
+  const targetInput = page.locator("#target");
+  await expect(toggle).toBeVisible();
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeEnabled();
+  await expect(targetInput).toHaveValue("50");
+
+  await toggle.check();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { collectAutoSwitch?: boolean } }).data.collectAutoSwitch)).toBe(true);
+  await toggle.uncheck();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { collectAutoSwitch?: boolean } }).data.collectAutoSwitch)).toBe(false);
+
+  // Simulate Telegram /collect_switch 35 syncing both target and collectAutoSwitch via storage change
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ target: 35, collectAutoSwitch: true });
+  });
+  await expect(targetInput).toHaveValue("35");
+  await expect(toggle).toBeChecked();
+
+  // Simulate Telegram /collect_switch off preserving target
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ collectAutoSwitch: false });
+  });
+  await expect(toggle).not.toBeChecked();
+  await expect(targetInput).toHaveValue("35");
+
+  // Disabled while run.state === "running" and while run.state === "switching"
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "running", posts: 12, leads: 4, target: 35, at: Date.now() } });
+  });
+  await expect(toggle).toBeDisabled();
+  await expect(targetInput).toBeDisabled();
+  await expect(page.locator("#collect")).toBeHidden();
+  await expect(page.locator("#stop")).toBeVisible();
+
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "switching", groupIndex: 1, nextGroupName: "Phuket Travel Tips", nextAt: Date.now() + 35_000, posts: 80, leads: 35, at: Date.now() } });
+  });
+  await expect(toggle).toBeDisabled();
+  await expect(targetInput).toBeDisabled();
+});
+
+test("smart Collect button shows Collect rotation on non-group tab with auto-switch ON and sends collect-start without notgroup error", async ({ page }) => {
+  const enabledGroup: CollectGroupRow[] = [{ key: "khaolak", name: "Khao Lak Community", lastCollectedAt: null, lastLeads: 0, enabled: true }];
+  await open(
+    page,
+    { collectAutoSwitch: true, collectGroups: enabledGroup },
+    [],
+    { activeTab: { url: "https://example.com/", title: "Example" } },
+  );
+
+  const collectBtn = page.locator("#collect");
+  await expect(collectBtn).toHaveText("Collect rotation");
+  await collectBtn.click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sent: { type: string }[] }).sent.some((m) => m.type === "collect-start"))).toBe(true);
+  await expect(page.locator("#run")).not.toContainText("Open a Facebook group page first.");
+
+  // Toggling auto-switch off restores the default label
+  await page.locator("#collectAutoSwitch").uncheck();
+  await expect(collectBtn).toHaveText("Collect from this group");
+
+  // On a valid Facebook group tab, label stays 'Collect from this group' even with auto-switch ON
+  await open(
+    page,
+    { collectAutoSwitch: true, collectGroups: enabledGroup },
+    [],
+    { activeTab: { url: "https://www.facebook.com/groups/khaolak/", title: "Khao Lak Community | Facebook" } },
+  );
+  await expect(page.locator("#collect")).toHaveText("Collect from this group");
+  await page.locator("#collect").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sent: { type: string }[] }).sent.some((m) => m.type === "collect-start"))).toBe(true);
+
+  // On a non-group tab with auto-switch ON but zero enabled groups, label stays 'Collect from this group'
+  await open(
+    page,
+    { collectAutoSwitch: true, collectGroups: [{ key: "offgrp", name: "Paused", lastCollectedAt: null, lastLeads: 0, enabled: false }] },
+    [],
+    { activeTab: { url: "https://example.com/", title: "Example" } },
+  );
+  await expect(page.locator("#collect")).toHaveText("Collect from this group");
+});
+
+test("during run.state === switching: Stop is visible, Collect is hidden, countdown ticks live, and Stop sends collect-stop", async ({ page }) => {
+  const nextAt = Date.now() + 34_000;
+  await open(
+    page,
+    {
+      collectAutoSwitch: true,
+      run: {
+        state: "switching",
+        groupIndex: 1,
+        nextGroupName: "Phuket Travel Tips",
+        nextAt,
+        posts: 85,
+        leads: 50,
+        at: Date.now(),
+      },
+    },
+    [],
+  );
+
+  await expect(page.locator("#collect")).toBeHidden();
+  await expect(page.locator("#stop")).toBeVisible();
+  await expect(page.locator("#target")).toBeDisabled();
+  await expect(page.locator("#collectAutoSwitch")).toBeDisabled();
+
+  const runEl = page.locator("#run");
+  await expect(runEl).toHaveText(/^Group 1 done · Switching to Phuket Travel Tips in 3[2-4]s…$/);
+  const firstText = await runEl.textContent();
+  await expect.poll(async () => runEl.textContent(), { timeout: 3000 }).not.toBe(firstText);
+
+  await page.locator("#stop").click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { sent: { type: string }[] }).sent.some((m) => m.type === "collect-stop"))).toBe(true);
+});
+
+test("multi-group done summary and new collect stop reasons render clearly in #run", async ({ page }) => {
+  await open(
+    page,
+    {
+      collectAutoSwitch: true,
+      run: { state: "done", reason: "rotation_done", groupsCount: 3, leads: 100, posts: 259, at: Date.now() },
+    },
+    [],
+  );
+
+  const runEl = page.locator("#run");
+  await expect(page.locator("#collect")).toBeVisible();
+  await expect(page.locator("#stop")).toBeHidden();
+  await expect(page.locator("#collectAutoSwitch")).toBeEnabled();
+  await expect(runEl).toHaveText("Done: collected 3 groups (100 leads · 259 posts looked at).");
+
+  // Daily limit reached during multi-group rotation
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "done", reason: "limit", groupsCount: 4, leads: 120, posts: 310, at: Date.now() } });
+  });
+  await expect(runEl).toHaveText("Done: collected 4 groups (120 leads · 310 posts looked at). Daily limit reached.");
+
+  // Stopped early after 2 groups
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "done", reason: "stopped", groupsCount: 2, leads: 42, posts: 98, at: Date.now() } });
+  });
+  await expect(runEl).toHaveText("Done: collected 2 groups (42 leads · 98 posts looked at). Stopped.");
+
+  // New human-readable reason copy for no_groups
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "done", reason: "no_groups", posts: 0, leads: 0, at: Date.now() } });
+  });
+  await expect(runEl).toHaveText("Add an enabled group to Group rotation first, or open a Facebook group page.");
+});
