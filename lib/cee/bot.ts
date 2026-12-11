@@ -427,7 +427,7 @@ async function runLoop(history: { sender: "visitor" | "staff"; body: string }[],
           );
           const safe = options.quoteApproval
             ? {
-                promos: res.promos.map((p) => ({ code: p.code, title: p.title, service: p.service, discountSummary: p.discountSummary, minFare: p.minFare, endsAt: p.endsAt, offerTerms: p.offerTerms })),
+                promos: res.promos.map((p) => ({ code: p.code, title: p.title, service: p.service, discountSummary: p.discountSummary, minFare: p.minFare, firstBookingOnly: p.firstBookingOnly, endsAt: p.endsAt, offerTerms: p.offerTerms })),
                 ...(res.checkedCode ? { checkedCode: { ...res.checkedCode, discount: null, finalTotal: null } } : {}),
               }
             : res;

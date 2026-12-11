@@ -15,6 +15,7 @@ import { LOYALTY_CAP, LOYALTY_CODE, LOYALTY_EVERY, LOYALTY_PERCENT, loyaltyStatu
 import { memberTierStatus, tierFreeAddons, TIERS } from "@/lib/member-tier";
 import { evaluatePromo, normalizeCode } from "@/lib/promo";
 import { checkPromo, findPromo, listMemberCoupons } from "@/lib/promo-db";
+import { checkReferral, FRIEND_DISCOUNT, isReferralShape, MIN_FARE } from "@/lib/referrals";
 import { SITE_URL } from "@/lib/site";
 import { conversationById } from "@/lib/website-chat";
 
@@ -87,6 +88,7 @@ export type ActivePromoSummary = {
   service: string;
   discountSummary: string;
   minFare: number;
+  firstBookingOnly: boolean;
   endsAt: string | null;
   offerTerms: string[];
   estimatedDiscount?: number;
@@ -122,7 +124,10 @@ export async function listActivePromos(
   const vehicle = typeof input.vehicle === "string" ? input.vehicle.trim() : "";
   const returnTrip = Boolean(input.returnTrip);
 
-  const rows = await getDb().select().from(promoCodes).where(eq(promoCodes.status, "active"));
+  const rows = await getDb()
+    .select()
+    .from(promoCodes)
+    .where(and(eq(promoCodes.status, "active"), eq(promoCodes.showOnHomepage, true)));
   const inWindow = rows.filter((p) => {
     if (p.startsAt && new Date(p.startsAt).getTime() > nowMs) return false;
     if (p.endsAt && new Date(p.endsAt).getTime() < nowMs) return false;
@@ -148,6 +153,7 @@ export async function listActivePromos(
       service: p.service,
       discountSummary: formatDiscountSummary(p.discountType, p.discountValue, p.maxDiscount),
       minFare: p.minFare,
+      firstBookingOnly: Boolean(p.firstBookingOnly),
       endsAt: p.endsAt,
       offerTerms: parseOfferTerms(p.offerTermsJson),
     };
@@ -250,6 +256,38 @@ export async function listActivePromos(
         ? { code: REWARD_CODE, valid: true, discount: null, finalTotal: null, title: `Reward: ${gifts[0].name}`, reason: null }
         : { code: REWARD_CODE, valid: false, discount: null, finalTotal: null, title: null, reason: "You don't have a reward coupon to use." },
     };
+  }
+
+  if (isReferralShape(rawCode)) {
+    const ref = await checkReferral({
+      code: rawCode,
+      total: MIN_FARE,
+      email: webCustomer?.email,
+      phone: webCustomer?.phone,
+      customerId: webCustomer?.customerId ?? null,
+    }).catch(() => null);
+    if (ref) {
+      return {
+        promos,
+        checkedCode: ref.ok
+          ? {
+              code: ref.promo.code,
+              valid: true,
+              discount: null,
+              finalTotal: null,
+              title: ref.promo.title,
+              reason: `Valid friend invite (THB ${FRIEND_DISCOUNT} off your first ride from THB ${MIN_FARE}).`,
+            }
+          : {
+              code: rawCode,
+              valid: false,
+              discount: null,
+              finalTotal: null,
+              title: null,
+              reason: ref.reason,
+            },
+      };
+    }
   }
 
   const promo = await findPromo(rawCode);
