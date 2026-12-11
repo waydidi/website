@@ -68,8 +68,91 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 p
   await page.getByRole("button", { name: "Continue without tracking" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Checkout" })).toBeVisible();
   await expect(page.getByText("Step 3 of 3")).toBeVisible();
-  await expect(page.getByRole("heading", { name: /Checkout · Payso|Request your itinerary quote/ })).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Payment method" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /Payment method|Request your itinerary quote/ })).toBeVisible();
+  const radioGroup = page.getByRole("radiogroup", { name: "Payment method" });
+  if (await radioGroup.isVisible()) {
+    const wise = radioGroup.getByRole("radio", { name: /^Wise\b/ });
+    const revolut = radioGroup.getByRole("radio", { name: /^Revolut\b/ });
+    const thaiBank = radioGroup.getByRole("radio", { name: /^Thai bank transfer \/ PromptPay\b/ });
+    const cash = radioGroup.getByRole("radio", { name: /^Cash to driver\b/ });
+    await expect(wise).toHaveAttribute("aria-checked", "true");
+    await expect(revolut).toBeVisible();
+    await expect(thaiBank).toBeVisible();
+    await expect(cash).toBeVisible();
+    await revolut.click();
+    await expect(revolut).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("Revolut (bank transfer)")).toBeVisible();
+    await cash.click();
+    await expect(cash).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("Cash to driver").last()).toBeVisible();
+  }
+});
+
+test("Step 3 checkout renders Wise, Revolut, Thai bank/PromptPay, and Cash radio choices and updates Summary", async ({ page }) => {
+  await page.route("**/api/hourly-quote", (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        quoteId: "hq-e2e-checkout",
+        area: { id: "bangkok", name: "Bangkok", color: "#FF8A05" },
+        bookedHours: 4,
+        prices: {
+          economy_sedan: { total: 1800, basePrice: 1800, includedDistanceMeters: 80000, extraHourRate: 450, extraDistanceRate: 20 },
+          comfort_sedan: { total: 2400, basePrice: 2400, includedDistanceMeters: 80000, extraHourRate: 600, extraDistanceRate: 25 },
+          comfort_suv: { total: 2600, basePrice: 2600, includedDistanceMeters: 80000, extraHourRate: 650, extraDistanceRate: 25 },
+          premium_minivan: { total: 3200, basePrice: 3200, includedDistanceMeters: 80000, extraHourRate: 800, extraDistanceRate: 30 },
+          luxury_minivan: { total: 5600, basePrice: 5600, includedDistanceMeters: 80000, extraHourRate: 1400, extraDistanceRate: 45 },
+        },
+        expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      }),
+    }),
+  );
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await closeDevNotice(page);
+
+  // By the hour always prices locally via /api/hourly-quote even without Google Maps.
+  await page.getByRole("tab", { name: /By the hour/i }).click();
+  await page.getByRole("textbox", { name: /Pick-up|Pickup/i }).fill("Bangkok Marriott Marquis Queen's Park");
+  await page.getByRole("button", { name: /Departure/ }).click();
+  await page.getByRole("button", { name: "Done" }).click();
+  await page.getByRole("button", { name: "Search" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Select your ride" })).toBeVisible();
+  await page.getByRole("button", { name: /Next: Passenger details/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Passenger details" })).toBeVisible();
+
+  await page.getByRole("textbox", { name: "First name" }).fill("Test");
+  await page.getByRole("textbox", { name: "Last name" }).fill("Customer");
+  await page.getByRole("textbox", { name: /Mobile number/i }).fill("81 234 5678");
+  await page.getByRole("textbox", { name: "Email address" }).fill("test@example.com");
+  await page.getByRole("button", { name: /Next: Payment/ }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Checkout" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Payment method" })).toBeVisible();
+  const radioGroup = page.getByRole("radiogroup", { name: "Payment method" });
+  await expect(radioGroup).toBeVisible();
+
+  const wise = radioGroup.getByRole("radio", { name: /^Wise\b/ });
+  const revolut = radioGroup.getByRole("radio", { name: /^Revolut\b/ });
+  const thaiBank = radioGroup.getByRole("radio", { name: /^Thai bank transfer \/ PromptPay\b/ });
+  const cash = radioGroup.getByRole("radio", { name: /^Cash to driver\b/ });
+  await expect(wise).toHaveAttribute("aria-checked", "true");
+  await expect(revolut).toBeVisible();
+  await expect(thaiBank).toBeVisible();
+  await expect(cash).toBeVisible();
+  await expect(page.getByText("Wise (bank transfer)")).toBeVisible();
+
+  await revolut.click();
+  await expect(revolut).toHaveAttribute("aria-checked", "true");
+  await expect(wise).toHaveAttribute("aria-checked", "false");
+  await expect(page.getByText("Revolut (bank transfer)")).toBeVisible();
+
+  await cash.click();
+  await expect(cash).toHaveAttribute("aria-checked", "true");
+  await expect(revolut).toHaveAttribute("aria-checked", "false");
+  await expect(page.locator("h3", { hasText: "Summary" }).locator("..")).toContainText("Cash to driver");
 });
 
 test("airport pickup with flight number advances directly from Step 2 to Step 3 checkout without skip sheet", async ({ page }) => {

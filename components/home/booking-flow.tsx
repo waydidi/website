@@ -203,6 +203,58 @@ type QuoteJourney = {
   durationSeconds: number;
 };
 
+type CheckoutPaymentChoice = "wise" | "revolut" | "thai_bank" | "cash";
+
+const CHECKOUT_PAYMENT_CHOICES: {
+  id: CheckoutPaymentChoice;
+  title: string;
+  subtitle: string;
+  summaryLabel: string;
+  helperNote: string;
+  railNote?: string;
+}[] = [
+  {
+    id: "wise",
+    title: "Wise",
+    subtitle: "International transfer in your currency with low fees",
+    summaryLabel: "Wise (bank transfer)",
+    helperNote:
+      "Your booking is confirmed immediately. We'll send Waydidi's Wise transfer details by email and WhatsApp so you can transfer before pickup.",
+    railNote: "Preferred bank transfer: Wise.",
+  },
+  {
+    id: "revolut",
+    title: "Revolut",
+    subtitle: "Fast transfer via Revolut app",
+    summaryLabel: "Revolut (bank transfer)",
+    helperNote:
+      "Your booking is confirmed immediately. We'll send Waydidi's Revolut transfer details by email and WhatsApp so you can transfer before pickup.",
+    railNote: "Preferred bank transfer: Revolut.",
+  },
+  {
+    id: "thai_bank",
+    title: "Thai bank transfer / PromptPay",
+    subtitle: "Local Thai bank or PromptPay QR transfer",
+    summaryLabel: "Thai bank / PromptPay",
+    helperNote:
+      "Your booking is confirmed immediately. Transfer via PromptPay or Thai bank before pickup and share your transfer slip.",
+    railNote: "Preferred bank transfer: Thai bank / PromptPay.",
+  },
+  {
+    id: "cash",
+    title: "Cash to driver",
+    subtitle: "Pay in Thai baht at pickup — no prepayment",
+    summaryLabel: "Cash to driver",
+    helperNote:
+      "Your booking is confirmed immediately. Pay your driver in Thai baht (THB) at pickup.",
+  },
+];
+
+function parseCheckoutPaymentChoice(raw: unknown): CheckoutPaymentChoice {
+  if (raw === "wise" || raw === "revolut" || raw === "thai_bank" || raw === "cash") return raw;
+  return "wise";
+}
+
 type BookingRecoveryDraft = {
   version: 1;
   savedAt: number;
@@ -210,7 +262,7 @@ type BookingRecoveryDraft = {
   serviceType: ServiceType;
   booking: Booking;
   vehicle: string;
-  payment: "card" | "cash";
+  payment: CheckoutPaymentChoice | "card";
   routeInfo: RouteInfo | null;
   fareQuote: FareQuote | null;
   returnFareQuote: FareQuote | null;
@@ -366,13 +418,16 @@ export function BookingFlow({
   const [vehicle, setVehicle] = useState("economy_sedan");
   const [searchCycle, setSearchCycle] = useState(0);
   const { currency, money, thb } = useCurrency();
-  const payment = "card" as const;
+  const [paymentChoice, setPaymentChoice] = useState<CheckoutPaymentChoice>("wise");
+  const apiPaymentMethod: "transfer" | "cash" = paymentChoice === "cash" ? "cash" : "transfer";
+  const selectedPaymentOption =
+    CHECKOUT_PAYMENT_CHOICES.find((opt) => opt.id === paymentChoice) ?? CHECKOUT_PAYMENT_CHOICES[0];
   const [cancellationSettings,setCancellationSettings] = useState<CancellationConfig>(()=>cancellationConfig({}));
   const [cancellationOption,setCancellationOption] = useState<CancellationOption>("standard");
   useEffect(()=>{fetch("/api/booking/cancellation-options",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(c=>{if(c) setCancellationSettings(c);}).catch(()=>undefined);},[]);
   // Cash never retains an online-only discounted policy.
   const cancellationNoticeHours = (Date.parse(`${booking.date}T${booking.time}:00+07:00`) - Date.now()) / 3600000;
-  const effectiveCancellationOption = displayCancellationOption(cancellationOption,cancellationSettings,cancellationNoticeHours,payment);
+  const effectiveCancellationOption = displayCancellationOption(cancellationOption,cancellationSettings,cancellationNoticeHours,apiPaymentMethod);
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
   const [fareQuote, setFareQuote] = useState<FareQuote | null>(null);
   const [returnFareQuote, setReturnFareQuote] = useState<FareQuote | null>(null);
@@ -383,7 +438,7 @@ export function BookingFlow({
   const [stopSelection, setStopSelection] = useState<RouteStopSelection>({ key: "", ids: [] });
   const routeStopOffers = stopOffers.key === routeStopKey && serviceType === "transfer" ? stopOffers.offers : [];
   const routeStopIds = selectedRouteStopIds(stopSelection, routeStopKey).filter(id => routeStopOffers.some(offer => offer.id === id));
-  const stopSummaryKey = JSON.stringify([routeStopKey, routeStopIds, effectiveCancellationOption, payment]);
+  const stopSummaryKey = JSON.stringify([routeStopKey, routeStopIds, effectiveCancellationOption, apiPaymentMethod]);
   const [stopSummary, setStopSummary] = useState<{ key: string; totalMinor: number; error: boolean }>({ key: "", totalMinor: 0, error: false });
   const routeStopsPending = routeStopIds.length > 0 && stopSummary.key !== stopSummaryKey;
   const routeStopsError = routeStopIds.length > 0 && stopSummary.key === stopSummaryKey && stopSummary.error;
@@ -400,7 +455,7 @@ export function BookingFlow({
   useEffect(() => {
     if (!routeStopIds.length || !fareQuote) return;
     const controller = new AbortController();
-    fetch("/api/booking/quote-summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outboundQuoteId: fareQuote.quoteId, returnQuoteId: returnFareQuote?.quoteId, routeStopIds, cancellationOption: effectiveCancellationOption, paymentMethod: payment }), signal: controller.signal, cache: "no-store" })
+    fetch("/api/booking/quote-summary", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ outboundQuoteId: fareQuote.quoteId, returnQuoteId: returnFareQuote?.quoteId, routeStopIds, cancellationOption: effectiveCancellationOption, paymentMethod: apiPaymentMethod }), signal: controller.signal, cache: "no-store" })
       .then(async response => {
         const quoteSummary = await response.json() as QuoteSummary;
         const totalMinor = quoteSummary?.routeStopsTotalMinor;
@@ -506,7 +561,7 @@ export function BookingFlow({
       return;
     }
     checkoutAttemptRef.current = "";
-  }, [booking, delegatedBooking, vehicle, payment, serviceType, fareQuote?.quoteId, returnFareQuote?.quoteId, hourlyQuote?.quoteId, promo?.code, exchangeStop, ferryHotelPick, stopSelection]);
+  }, [booking, delegatedBooking, vehicle, paymentChoice, serviceType, fareQuote?.quoteId, returnFareQuote?.quoteId, hourlyQuote?.quoteId, promo?.code, exchangeStop, ferryHotelPick, stopSelection]);
 
   useEffect(() => {
     // Browser connectivity is only available after hydration.
@@ -569,6 +624,7 @@ export function BookingFlow({
         setServiceType(draft.serviceType);
         setBooking({ ...draft.booking, surname: draft.booking.surname ?? "" });
         setVehicle(draft.vehicle);
+        setPaymentChoice(parseCheckoutPaymentChoice(draft.payment));
         setRouteInfo(draft.routeInfo);
         if (draft.serviceType === "transfer") {
           transferDropoff.current = draft.booking.dropoff ?? "";
@@ -835,7 +891,7 @@ export function BookingFlow({
       serviceType,
       booking,
       vehicle,
-      payment,
+      payment: paymentChoice,
       routeInfo,
       fareQuote,
       returnFareQuote,
@@ -867,7 +923,7 @@ export function BookingFlow({
     booking,
     delegatedBooking,
     vehicle,
-    payment,
+    paymentChoice,
     routeInfo,
     fareQuote,
     returnFareQuote,
@@ -1652,6 +1708,9 @@ export function BookingFlow({
           oversizedLuggage: booking.oversizedLuggage,
           specialRequests: composeSpecialRequestsWithMeta({
             baseNotes: [
+              apiPaymentMethod === "transfer" && selectedPaymentOption.railNote
+                ? selectedPaymentOption.railNote
+                : "",
               exchangeStop ? "Currency exchange stop requested." : "",
               ferryHotel > 0 ? `Ferry & hotel transfer requested for ${ferryHotel}.` : "",
               booking.specialRequests,
@@ -1669,7 +1728,7 @@ export function BookingFlow({
           passengers: booking.passengers,
           luggage: booking.luggage,
           vehicle,
-          paymentMethod: payable === 0 ? "cash" : payment,
+          paymentMethod: payable === 0 ? "cash" : apiPaymentMethod,
           ...(cancellationSettings.enabled ? { cancellationOption:effectiveCancellationOption } : {}),
           fareQuoteId: fareQuote?.quoteId,
           routeStopIds,
@@ -2759,7 +2818,7 @@ export function BookingFlow({
             setAutoPromoTried(false);
           }}
           baseFare={chosenBasePrice}
-          onlinePayment={payment === "card"}
+          onlinePayment={false}
           cancellationNoticeHours={cancellationNoticeHours}
           upgradeVehicle={upgradeCandidate?.vehicle ?? null}
           upgradeDelta={upgradeCandidate?.delta ?? 0}
@@ -2817,27 +2876,93 @@ export function BookingFlow({
             onEditTrip={() => setPeopleOpen(true)}
           />
           <div className="mx-auto grid max-w-[1140px] items-start gap-6 px-4 pt-5 sm:px-6 lg:grid-cols-[1fr_420px]">
-            {/* Checkout (Payso only — not selectable by client) */}
+            {/* Step 3 Checkout — selectable payment method */}
             <div className="rounded-[22px] border border-[#E6E4DF] bg-white p-5 shadow-sm sm:p-6">
-              <h2 className="flex items-center gap-3 text-[20px] font-black tracking-[-.02em] text-ink"><Wallet size={22} className="text-brand-deep" aria-hidden="true" />{quoteRequest ? "Request your itinerary quote" : "Checkout · Payso"}</h2>
+              <h2 className="flex items-center gap-3 text-[20px] font-black tracking-[-.02em] text-ink"><Wallet size={22} className="text-brand-deep" aria-hidden="true" />{quoteRequest ? "Request your itinerary quote" : "Payment method"}</h2>
               {quoteRequest ? <p className="mt-5 text-sm text-slate-600">Operations will confirm your itinerary, availability and price before you complete payment.</p> : (
-                <div className="mt-5 rounded-2xl border-2 border-brand bg-brand-wash/45 p-4 sm:p-5">
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <strong className="block text-[16px] font-black text-ink">Secure online payment via Payso</strong>
-                      <span className="mt-0.5 block text-[13px] text-slate-600">Credit / debit card, PromptPay QR &amp; Thai mobile banking</span>
-                    </div>
-                    <span className="flex items-center gap-1.5" aria-hidden="true">
-                      <span className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[12px] font-black italic tracking-tight text-[#1A1F71]">VISA</span>
-                      <span className="flex rounded-md border border-slate-200 bg-white px-2 py-1.5"><span className="size-3.5 rounded-full bg-[#EB001B]" /><span className="-ml-1.5 size-3.5 rounded-full bg-[#F79E1B]/90" /></span>
-                      <span className="rounded-md bg-[#113566] px-2 py-1 text-[11px] font-black text-white">PromptPay</span>
-                    </span>
+                <>
+                  <div
+                    role="radiogroup"
+                    aria-label="Payment method"
+                    className="mt-5 grid gap-3"
+                    onKeyDown={(event) => {
+                      if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) return;
+                      event.preventDefault();
+                      const idx = CHECKOUT_PAYMENT_CHOICES.findIndex((c) => c.id === paymentChoice);
+                      const delta = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+                      const next = CHECKOUT_PAYMENT_CHOICES[(idx + delta + CHECKOUT_PAYMENT_CHOICES.length) % CHECKOUT_PAYMENT_CHOICES.length];
+                      setPaymentChoice(next.id);
+                      const target = event.currentTarget.querySelector<HTMLButtonElement>(`[data-payment-choice="${next.id}"]`);
+                      target?.focus();
+                    }}
+                  >
+                    {CHECKOUT_PAYMENT_CHOICES.map((opt) => {
+                      const on = paymentChoice === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={on}
+                          tabIndex={on ? 0 : -1}
+                          data-payment-choice={opt.id}
+                          onClick={() => setPaymentChoice(opt.id)}
+                          className={`min-h-[64px] w-full rounded-2xl border-2 p-4 text-left transition sm:px-5 ${
+                            on
+                              ? "border-brand bg-brand-wash/45 shadow-sm"
+                              : "border-[#E6E4DF] bg-white hover:border-slate-300 hover:bg-slate-50/60"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="flex min-w-0 items-center gap-3">
+                              <span
+                                aria-hidden="true"
+                                className={`grid size-5 shrink-0 place-items-center rounded-full border-2 transition ${
+                                  on ? "border-brand bg-white" : "border-slate-300 bg-white"
+                                }`}
+                              >
+                                {on && <span className="size-2.5 rounded-full bg-brand" />}
+                              </span>
+                              <span className="min-w-0">
+                                <strong className="block text-[15px] font-black leading-snug text-ink sm:text-[16px]">{opt.title}</strong>
+                                <span className="mt-0.5 block text-[13px] leading-snug text-slate-600">{opt.subtitle}</span>
+                              </span>
+                            </div>
+                            {opt.id === "wise" && (
+                              <span className="flex h-[32px] shrink-0 items-center justify-center rounded-[7px] bg-[#163300] px-2.5 shadow-[0_1px_3px_rgba(33,20,10,0.14)]" aria-hidden="true">
+                                <Image src="/payments/wise.webp" alt="Wise" width={66} height={15} unoptimized className="h-[14px] w-auto object-contain" />
+                              </span>
+                            )}
+                            {opt.id === "revolut" && (
+                              <span className="flex h-[32px] shrink-0 items-center justify-center rounded-[7px] border border-slate-200/80 bg-white px-2.5 shadow-[0_1px_3px_rgba(33,20,10,0.10)]" aria-hidden="true">
+                                <Image src="/payments/revolut.webp" alt="Revolut" width={66} height={15} unoptimized className="h-[13px] w-auto object-contain" />
+                              </span>
+                            )}
+                            {opt.id === "thai_bank" && (
+                              <span className="flex h-[32px] shrink-0 items-center justify-center rounded-[7px] bg-[#113566] px-2.5 text-[11px] font-black tracking-tight text-white shadow-[0_1px_3px_rgba(33,20,10,0.14)]" aria-hidden="true">
+                                PromptPay
+                              </span>
+                            )}
+                            {opt.id === "cash" && (
+                              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-100 text-[15px] font-black text-emerald-800 ring-1 ring-emerald-200" aria-hidden="true">
+                                ฿
+                              </span>
+                            )}
+                          </div>
+                          {on && (
+                            <p className="mt-3 border-t border-black/8 pt-3 pl-8 text-[13px] leading-5 text-slate-600">
+                              {opt.helperNote}
+                            </p>
+                          )}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <p className="mt-3 flex items-start gap-2 border-t border-black/8 pt-3 text-[13px] leading-5 text-slate-600">
-                    <ShieldCheck size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    You&apos;ll continue to the encrypted checkout page to complete payment. Waydidi never receives or stores your card details.
+                  <p className="mt-4 flex items-start gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[12.5px] leading-5 text-slate-600">
+                    <ShieldCheck size={16} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+                    <span>Online card checkout via Payso is coming soon. Zero hidden fees on Wise, Revolut, PromptPay, and cash.</span>
                   </p>
-                </div>
+                </>
               )}
               <label className="mt-6 flex cursor-pointer items-start gap-3 text-[14px] leading-6 text-slate-700">
                 <input
@@ -2873,8 +2998,8 @@ export function BookingFlow({
                 {quoteRequest
                   ? (hourlyRequestSubmitted ? "Quote request sent" : loading ? "Sending…" : "Submit quote request")
                   : loading
-                    ? "Starting secure checkout…"
-                    : `Pay now · ${money(payable)}`}
+                    ? "Confirming booking…"
+                    : `Confirm booking · ${money(payable)}`}
               </button>
               <button type="button" onClick={() => goToStage("details")} className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-ink"><ArrowLeft size={17} /> Back to passenger details</button>
             </div>
@@ -2948,7 +3073,7 @@ export function BookingFlow({
                   {booking.childSeats > 0 && !quoteRequest && <div className="flex justify-between"><span>Child seat × {booking.childSeats}</span><span className="tabular-nums text-ink">{freeLabel((booking.childSeats - freeAddons.childSeats) * CHILD_SEAT_THB, tierFree.childSeats >= booking.childSeats)}</span></div>}
                   {ferryHotel > 0 && <div className="flex justify-between"><span>Ferry &amp; hotel transfer × {ferryHotel}</span><span className="tabular-nums text-ink">+{money(FERRY_HOTEL_THB * ferryHotel)}</span></div>}
                   {exchangeStop && !quoteRequest && <div className="flex justify-between"><span>Currency exchange stop</span><span className="tabular-nums text-ink">{freeLabel(freeAddons.exchangeStop ? 0 : EXCHANGE_STOP_THB, tierFree.exchangeStop)}</span></div>}
-                  <div className="flex justify-between"><span>Payment</span><span className="font-semibold text-ink">Payso (online)</span></div>
+                  <div className="flex justify-between gap-4"><span>Payment</span><span className="text-right font-semibold text-ink">{quoteRequest ? "Confirmed after quote" : selectedPaymentOption.summaryLabel}</span></div>
                 </div>
                 <div className="mt-4 flex items-end justify-between border-t border-slate-200 pt-4">
                   <span className="text-[17px] font-semibold text-ink">Total</span>
@@ -3010,7 +3135,7 @@ export function BookingFlow({
               </ReviewSection>
 
               <ReviewSection title="Payment" onEdit={() => goToStage("payment")} editLabel="Edit payment method">
-                <ReviewDetail label="Method" value={payment === "card" ? "Secure online payment (Payso / Wise / Revolut bank transfer)" : "Cash to the driver at pickup"} />
+                <ReviewDetail label="Method" value={selectedPaymentOption.summaryLabel} />
                 <ReviewDetail label="Terms" value="Accepted" />
               </ReviewSection>
             </div>
@@ -3081,7 +3206,7 @@ export function BookingFlow({
                 disabled={loading || !isOnline}
                 className="mt-6 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-brand font-bold text-white disabled:opacity-60"
               >
-                {loading ? "Verifying booking…" : "Confirm and pay"}
+                {loading ? "Confirming booking…" : "Confirm booking"}
                 {!loading && <ArrowRight size={19} />}
               </button>
             )}
