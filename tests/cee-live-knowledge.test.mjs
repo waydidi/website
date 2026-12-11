@@ -112,6 +112,13 @@ test("LIVE_WAYDIDI_FACTS builds all 6 packs dynamically from Single Source of Tr
   assert.ok(whyPack.body.includes(fmt(referrals.FRIEND_DISCOUNT)));
   assert.ok(whyPack.body.includes(fmt(referrals.REFERRER_REWARD)));
   assert.ok(whyPack.body.includes("/partners"));
+  assert.ok(whyPack.body.includes(contact.SUPPORT_EMAIL));
+  assert.ok(whyPack.body.includes(contact.WHATSAPP));
+
+  // Every pack must fit inside searchKnowledge's 1200-char body cap without silent truncation
+  for (const fact of facts) {
+    assert.ok(fact.body.length <= 1200, `${fact.id} body length ${fact.body.length} exceeds 1200`);
+  }
 });
 
 test("searchLiveFacts supports English, unspaced Thai, and unspaced Chinese queries", () => {
@@ -135,6 +142,11 @@ test("searchLiveFacts supports English, unspaced Thai, and unspaced Chinese quer
   assert.equal(liveFacts.searchLiveFacts("航班延误怎么办")[0]?.id, "live-refund-waiting");
   assert.equal(liveFacts.searchLiveFacts("机场举牌接机")[0]?.id, "live-airport-meet-greet");
   assert.equal(liveFacts.searchLiveFacts("保姆车行李")[0]?.id, "live-fleet-luggage");
+
+  // Natural conversational English queries containing the letter "s" (regression for whitespace split regex)
+  assert.equal(liveFacts.searchLiveFacts("how much is an esim")[0]?.id, "live-addons");
+  assert.equal(liveFacts.searchLiveFacts("can i bring a stroller")[0]?.id, "live-fleet-luggage");
+  assert.equal(liveFacts.searchLiveFacts("do you have a sedan")[0]?.id, "live-fleet-luggage");
 
   // Gibberish / empty -> zero false positives
   assert.deepEqual(liveFacts.searchLiveFacts("zzzz"), []);
@@ -181,4 +193,10 @@ test("GET /api/admin/cee/knowledge returns liveFacts for authorized staff and re
   assert.equal(body.liveFacts.length, 6);
   assert.deepEqual(Object.keys(body.liveFacts[0]).sort(), ["body", "city", "id", "kind", "title"]);
   assert.equal(body.liveFacts[0].id, "live-addons");
+});
+
+test("lib/cee/live-facts.ts contains zero 0x00 or 0x7F control bytes", async () => {
+  const raw = await readFile(root + "/lib/cee/live-facts.ts");
+  assert.equal(raw.includes(0x00), false, "live-facts.ts must not contain NULL byte 0x00");
+  assert.equal(raw.includes(0x7f), false, "live-facts.ts must not contain DEL byte 0x7F");
 });

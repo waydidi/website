@@ -71,8 +71,8 @@ function buildHourlyRatesLine(): string {
 
 function buildTierLines(): string {
   return TIERS.map((t) => {
-    const req = t.rides === 0 ? "starts on signup" : `${t.rides} rides or ${thb(t.spend)}/12mo`;
-    return `${t.name} (${req}): ${t.perks.join(", ")}`;
+    const req = t.rides === 0 ? "signup" : `${t.rides} rides/${thb(t.spend)}`;
+    return `${t.name} (${req}): ${t.percent}% off (cap ${thb(t.cap)})${t.freeChildSeats ? `, ${t.freeChildSeats} free child seat` : ""}${t.freeExchangeStop ? ", free exchange stop" : ""}`;
   }).join("; ");
 }
 
@@ -181,12 +181,12 @@ export function getLiveWaydidiFacts(): LiveFactNote[] {
       kind: "faq",
       city: null,
       body: [
-        "Why Waydidi vs Grab or meter taxi: fixed all-in per-car price (fuel, expressway tolls, vetted licensed driver, live flight tracking, guaranteed luggage fit, no surge pricing, and 24/7 human support).",
-        "Payment & receipts: pay online by card/PromptPay or cash to driver (where available). Download PDF receipts and request Thai corporate/VAT tax invoices anytime from /account/receipts.",
-        `Member tiers (auto-applied to signed-in bookings): ${buildTierLines()}.`,
-        `Loyalty reward: every ${LOYALTY_EVERY}th completed ride earns ${LOYALTY_PERCENT}% off (up to ${thb(LOYALTY_CAP)}).`,
-        `Friend referrals: share your invite code so friends get ${thb(FRIEND_DISCOUNT)} off their first ride (min fare ${thb(MIN_FARE)}), and you receive a ${thb(REFERRER_REWARD)} thank-you coupon after they complete it (up to ${MAX_REWARDS_PER_YEAR}/year).`,
-        `Corporate, travel agencies & B2B partners: sign up at /partners for partner rates, multi-van event coordination, and corporate VAT billing, or contact ${SUPPORT_EMAIL} / WhatsApp ${WHATSAPP}.`,
+        "Why Waydidi vs Grab/taxi: fixed all-in per-car price (fuel, tolls, vetted driver, flight tracking, guaranteed luggage fit, no surge, 24/7 support).",
+        "Payment & receipts: card, PromptPay, or cash to driver (where available). PDF receipts & VAT tax invoices at /account/receipts.",
+        `Member tiers: ${buildTierLines()}.`,
+        `Loyalty: every ${LOYALTY_EVERY}th completed ride gets ${LOYALTY_PERCENT}% off (up to ${thb(LOYALTY_CAP)}).`,
+        `Referrals: friends get ${thb(FRIEND_DISCOUNT)} off their first ride (min ${thb(MIN_FARE)}); you earn ${thb(REFERRER_REWARD)} after completion (max ${MAX_REWARDS_PER_YEAR}/yr).`,
+        `Corporate & agency partners: apply at /partners for B2B rates, multi-van events & VAT billing, or contact ${SUPPORT_EMAIL} / WhatsApp ${WHATSAPP}.`,
       ].join("\n"),
       keywords: [
         "grab", "bolt", "taxi", "meter", "expensive", "worth", "why waydidi", "toll", "tolls", "fuel", "tip", "tips",
@@ -214,15 +214,20 @@ const STOP = new Set([
   "our", "any", "there", "me", "your", "from", "about", "this", "that", "it", "be",
 ]);
 
-const HAS_NON_ASCII = /[^ -]/;
+function hasNonAscii(s: string): boolean {
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) > 127) return true;
+  }
+  return false;
+}
 
 function extractAsciiTokens(query: string): string[] {
   return [...new Set(
     query
       .toLowerCase()
-      .split(/[s,.;:!?/()"']+/)
+      .split(/[\s,.;:!?/()"']+/)
       .map((w) => w.replace(/^-+|-+$/g, ""))
-      .filter((w) => w.length >= 2 && !STOP.has(w) && !HAS_NON_ASCII.test(w)),
+      .filter((w) => w.length >= 2 && !STOP.has(w) && !hasNonAscii(w)),
   )];
 }
 
@@ -243,7 +248,7 @@ export function searchLiveFacts(query: string, city?: string | null, limit = 4):
     let score = 0;
     for (const rawKw of fact.keywords) {
       const kw = rawKw.toLowerCase();
-      if (HAS_NON_ASCII.test(kw)) {
+      if (hasNonAscii(kw)) {
         if (q.includes(kw)) score += 5;
       } else if (kw.includes(" ") || kw.includes("-") || kw.includes("&")) {
         if (q.includes(kw)) score += 5;
