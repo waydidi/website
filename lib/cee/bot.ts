@@ -38,8 +38,8 @@ export async function ceeEnabled() { return Boolean(apiKey()) && (await setting(
 /** Per-channel kill switch: ASSISTANT_DISABLED_CHANNELS="whatsapp,line" keeps Waydidi Assistant silent there (staff replies still work). */
 export const nonChannelOff = (channel: string | null | undefined) => disabledChannels((env as unknown as Record<string, string | undefined>).ASSISTANT_DISABLED_CHANNELS).has(channel ?? "web");
 export const setCeeEnabled = (on: boolean) => putSetting("cee_enabled", on ? "1" : "0");
-// Default: Haiku 4.5 for every message. The owner can still opt into Auto/Smart on the knowledge tab.
-export async function modelMode(): Promise<ModelMode> { const v = await setting("cee_model_mode"); return v === "auto" || v === "smart" ? v : "fast"; }
+// Default: Auto (Haiku 4.5 for quick replies, escalating complex requests to the smart model). The owner can still override to Fast/Smart.
+export async function modelMode(): Promise<ModelMode> { const v = await setting("cee_model_mode"); return v === "fast" || v === "smart" ? v : "auto"; }
 export const setModelMode = (mode: ModelMode) => putSetting("cee_model_mode", mode);
 
 export type MonthUsage = { replies: number; requests: number; smart: number; usd: number };
@@ -119,7 +119,12 @@ const APPROVAL_NOTE = `
 - In this chat every price is confirmed by the Waydidi team before it is sent. A quote tool will say the price is pending: then tell the customer, in one short line, that the confirmed price will be sent here shortly. Never state, estimate, round or compare a price yourself, and never send a booking or payment link.`;
 
 const ESCALATE_NOTE = `
-- You are the quick assistant. Call escalate (and nothing else) when the customer needs real trip planning: several places or days, an undecided or open-ended plan, comparing options, or a long or complicated request. Handle simple greetings, single transfers, prices, and rule questions yourself.`;
+- You are the quick assistant. Handle greetings, simple single-leg transfer quotes, straightforward FAQ/policy lookups, and booking status checks yourself.
+- Call escalate (and nothing else) when the customer needs:
+  - Multi-stop or multi-day trip planning, or an undecided or open-ended itinerary
+  - Comparing multiple options (hourly vs day-trip vs round-trip, or vehicle size / luggage / golf bag / stroller tradeoffs)
+  - Sales objections or price comparisons (e.g. comparing with Grab/taxi, asking why Waydidi costs more, or negotiating group/B2B/corporate multi-van requests)
+  - Long, nuanced, or multi-part requests`;
 
 const str = { type: "string" } as const, int = { type: "integer" } as const;
 export const TOOLS: BetaTool[] = [
@@ -178,7 +183,7 @@ type Client = { beta: { messages: { create: (body: Record<string, unknown>) => P
 // usd counts toward the monthly total (an unknown model counts at the highest known price); costUsd is the
 // real cost for the activity log, or null when the model has no price.
 export type CeeTurn = { reply: string | null; handover: { reason: string; summary: string } | null; model: string; usd: number; requests: number; cards?: ChatCard[];
-  costUsd?: number | null; inputTokens?: number; outputTokens?: number; smart?: boolean };
+  costUsd?: number | null; inputTokens?: number; outputTokens?: number; smart?: boolean; escalatedFrom?: string; escalateReason?: string };
 export type PayLinkInput = { kind: "transfer" | "hourly"; pickup: string; dropoff: string; city: string; hours: number; date: string; time: string; passengers: number; bags: number; vehicle: string; leadName: string; leadPhone: string; leadEmail?: string };
 export type PayLinkFn = (input: PayLinkInput) => Promise<{ ok: true; url: string; amount: number; car: string; summary: string; expiresInMinutes: number; card: PaymentCard } | { ok: false; reason: string }>;
 
@@ -234,15 +239,30 @@ function toMessages(history: { sender: "visitor" | "staff"; body: string }[]) {
 }
 
 /** One Waydidi Assistant turn over the chat history. Pure apart from the client and tools, so it's testable. */
+type EscalateResult = { escalated: true; why: string; turn: CeeTurn };
+
 export async function ceeTurn(history: { sender: "visitor" | "staff"; body: string }[], client: Client, options: TurnOptions = {}): Promise<CeeTurn> {
-  const mode = options.mode ?? "fast", models = options.models ?? activeModels();
+  const mode = options.mode ?? "auto", models = options.models ?? activeModels();
   const result = await runLoop(history, client, options, mode === "smart" ? models.smart : models.fast, mode === "auto", mode === "smart");
-  if (result !== "escalate") return result;
-  const smart = await runLoop(history, client, options, models.smart, false, true);
-  return smart === "escalate" ? { reply: null, handover: null, model: models.smart, usd: 0, requests: 0, smart: true } : smart;
+  if (!("escalated" in result)) return result;
+  const fast = result.turn;
+  const smartRes = await runLoop(history, client, options, models.smart, false, true);
+  const smart: CeeTurn = "escalated" in smartRes
+    ? { reply: null, handover: null, model: models.smart, usd: 0, requests: 0, costUsd: 0, inputTokens: 0, outputTokens: 0, smart: true }
+    : smartRes;
+  return {
+    ...smart,
+    requests: fast.requests + smart.requests,
+    usd: fast.usd + smart.usd,
+    costUsd: fast.costUsd == null || smart.costUsd == null ? null : fast.costUsd + smart.costUsd,
+    inputTokens: (fast.inputTokens ?? 0) + (smart.inputTokens ?? 0),
+    outputTokens: (fast.outputTokens ?? 0) + (smart.outputTokens ?? 0),
+    escalatedFrom: models.fast,
+    escalateReason: result.why,
+  };
 }
 
-async function runLoop(history: { sender: "visitor" | "staff"; body: string }[], client: Client, options: TurnOptions, model: string, canEscalate: boolean, smart: boolean): Promise<CeeTurn | "escalate"> {
+async function runLoop(history: { sender: "visitor" | "staff"; body: string }[], client: Client, options: TurnOptions, model: string, canEscalate: boolean, smart: boolean): Promise<CeeTurn | EscalateResult> {
   const tools = options.tools ?? realTools;
   const messages = toMessages(history);
   const out: CeeTurn = { reply: null, handover: null, model, usd: 0, requests: 0, cards: [], costUsd: 0, inputTokens: 0, outputTokens: 0, smart };
@@ -263,7 +283,8 @@ async function runLoop(history: { sender: "visitor" | "staff"; body: string }[],
     if (res.stop_reason === "refusal") return { ...out, reply: null, handover: { reason: "Assistant declined to answer", summary: "Waydidi Assistant could not answer this message." } };
     const uses = res.content.filter((b) => b.type === "tool_use") as Array<{ type: "tool_use"; id: string; name: string; input: Record<string, unknown> }>;
     const text = res.content.filter((b) => b.type === "text").map((b) => b.text as string).join("\n").trim();
-    if (uses.some((u) => u.name === "escalate")) return "escalate";
+    const esc = uses.find((u) => u.name === "escalate");
+    if (esc) return { escalated: true, why: typeof esc.input?.why === "string" ? esc.input.why.trim().slice(0, 200) : "", turn: out };
     if (res.stop_reason !== "tool_use" || !uses.length) return { ...out, reply: text || null };
     // The "checking prices…" line goes out now, while the quote loads.
     if (text && !progressSent && options.onProgress && uses.some((u) => u.name.startsWith("quote_"))) { progressSent = true; await options.onProgress(text).catch(() => undefined); }
@@ -479,8 +500,11 @@ async function answerOnce(conversationId: string, client?: Client, answeredUpTo 
   await recordUsage(turn).catch(() => undefined);
   await logActivity({ event: "model_call", status: turn.reply || turn.handover ? "ok" : "skipped", actor: "assistant", channel, conversationId: c.id, model: turn.model,
     latencyMs: Date.now() - started, inputTokens: turn.inputTokens, outputTokens: turn.outputTokens, costUsd: turn.costUsd ?? null, priceVersion: PRICE_TABLE_VERSION,
-    summary: `${turn.requests} model request(s); ${turn.handover ? "handed over" : turn.reply ? "replied" : "no reply"}${turn.cards?.length ? `; ${turn.cards.length} quote/payment card(s)` : ""}`,
-    detail: { requests: turn.requests, smart: Boolean(turn.smart), cards: turn.cards?.length ?? 0 } });
+    summary: `${turn.requests} model request(s); ${turn.handover ? "handed over" : turn.reply ? "replied" : "no reply"}${turn.cards?.length ? `; ${turn.cards.length} quote/payment card(s)` : ""}${turn.escalatedFrom ? `; escalated from ${turn.escalatedFrom}` : ""}`,
+    detail: {
+      requests: turn.requests, smart: Boolean(turn.smart), cards: turn.cards?.length ?? 0,
+      ...(turn.escalatedFrom ? { escalatedFrom: turn.escalatedFrom, escalateReason: turn.escalateReason ?? "" } : {}),
+    } });
   if (!(await stillMine())) {
     await logActivity({ event: "send_suppressed", status: "suppressed", actor: "assistant", channel, conversationId: c.id, summary: "Waydidi Assistant's reply was dropped: a staff member took over while it was answering" });
     return;
