@@ -5,6 +5,7 @@ import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { activeModels, ceeEnabled, modelMode, setModelMode, usageFor, type ModelMode } from "@/lib/cee/bot";
 import { deleteNote, listNotes, parseMarkdown, saveNote, validNote } from "@/lib/cee/knowledge";
 import { listPublicLiveFacts } from "@/lib/cee/live-facts";
+import { reindexAllNotes, semanticStatus } from "@/lib/cee/semantic-knowledge";
 import { lineConfigured, whatsappConfigured } from "@/lib/channels";
 import { assistantUsage } from "@/lib/telegram/assistant";
 
@@ -20,7 +21,7 @@ export async function GET(request: Request) {
   const notes = await listNotes((url.searchParams.get("q") ?? "").trim().slice(0, 80), { kind: url.searchParams.get("kind") ?? "", active: url.searchParams.get("active") ?? "" });
   const vars = env as unknown as Record<string, unknown>;
   return NextResponse.json({
-    notes, liveFacts: listPublicLiveFacts(), owner: staff.role === "owner",
+    notes, liveFacts: listPublicLiveFacts(), semantic: await semanticStatus(), owner: staff.role === "owner",
     cee: { enabled: await ceeEnabled(), keySet: Boolean(vars.ANTHROPIC_API_KEY), mapsKeySet: Boolean(vars.GOOGLE_MAPS_SERVER_KEY), mode: await modelMode(), models: activeModels(), usage: await usageFor() },
     channels: { whatsapp: whatsappConfigured(), line: lineConfigured() },
     telegramAssistant: await assistantUsage(),
@@ -66,6 +67,10 @@ export async function POST(request: Request) {
       if (!["auto", "fast", "smart"].includes(input.mode as string)) return reply("Unknown mode.", 400);
       await setModelMode(input.mode as ModelMode);
       return NextResponse.json({ ok: true }, { headers });
+    }
+    case "reindex": {
+      const result = await reindexAllNotes({ force: Boolean(input.force) });
+      return NextResponse.json({ ok: true, ...result }, { headers });
     }
     default: return reply("Unknown action.", 400);
   }

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { searchLiveFacts } from "./live-facts";
+import { deleteNoteVector, indexNoteVector, semanticSearchNotes, type SemanticDeps } from "./semantic-knowledge";
 
 // Waydidi Assistant's knowledge: short notes staff write (rules, places, tips, FAQs), plus the trip planner's
 // attraction database. Waydidi Assistant searches it with a tool; it never reads everything at once.
@@ -21,18 +22,25 @@ export function validNote(input: Record<string, unknown>): NoteInput | string {
   return { title, body, city, kind, active: input.active !== false };
 }
 
-export async function saveNote(input: NoteInput, id?: string) {
+export async function saveNote(input: NoteInput, id?: string, semanticDeps?: SemanticDeps) {
   const now = new Date().toISOString();
-  if (id) {
-    await db().prepare("UPDATE cee_knowledge SET title=?,kind=?,city=?,body=?,active=?,updated_at=? WHERE id=?").bind(input.title, input.kind, input.city ?? null, input.body, input.active === false ? 0 : 1, now, id).run();
-    return id;
+  const active = input.active === false ? 0 : 1;
+  let targetId = id;
+  if (targetId) {
+    await db().prepare("UPDATE cee_knowledge SET title=?,kind=?,city=?,body=?,active=?,updated_at=? WHERE id=?").bind(input.title, input.kind, input.city ?? null, input.body, active, now, targetId).run();
+  } else {
+    targetId = crypto.randomUUID();
+    await db().prepare("INSERT INTO cee_knowledge(id,title,kind,city,body,active,source,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+      .bind(targetId, input.title, input.kind, input.city ?? null, input.body, active, input.source ?? "admin", input.createdBy ?? null, now, now).run();
   }
-  const newId = crypto.randomUUID();
-  await db().prepare("INSERT INTO cee_knowledge(id,title,kind,city,body,active,source,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
-    .bind(newId, input.title, input.kind, input.city ?? null, input.body, input.active === false ? 0 : 1, input.source ?? "admin", input.createdBy ?? null, now, now).run();
-  return newId;
+  await indexNoteVector({ id: targetId, title: input.title, kind: input.kind, city: input.city ?? null, body: input.body, active }, semanticDeps).catch(() => undefined);
+  return targetId;
 }
-export const deleteNote = (id: string) => db().prepare("DELETE FROM cee_knowledge WHERE id=?").bind(id).run();
+export async function deleteNote(id: string, semanticDeps?: SemanticDeps) {
+  const res = await db().prepare("DELETE FROM cee_knowledge WHERE id=?").bind(id).run();
+  await deleteNoteVector(id, semanticDeps).catch(() => undefined);
+  return res;
+}
 
 export async function listNotes(q = "", filter: { kind?: string; active?: string } = {}) {
   const where: string[] = [], binds: unknown[] = [];
@@ -83,7 +91,7 @@ const terms = (query: string) => {
 const STOP = new Set(["the", "and", "for", "to", "in", "of", "a", "is", "are", "do", "you", "have", "what", "how", "much", "near", "with", "at", "on", "can", "i", "we", "my", "our", "any", "there"]);
 
 /** Best matching notes and attractions for a question, for Waydidi Assistant's search_knowledge tool. */
-export async function searchKnowledge(query: string, city?: string | null, limit = 8) {
+export async function searchKnowledge(query: string, city?: string | null, limit = 8, semanticDeps?: SemanticDeps) {
   const t = terms(query);
   if (!t.length) return { notes: [], places: [] };
   const like = t.map((w) => `%${w}%`);
@@ -92,16 +100,44 @@ export async function searchKnowledge(query: string, city?: string | null, limit
   const placeCols: [string, number][] = [["name", 3], ["COALESCE(customer_name,'')", 3], ["area", 2], ["category", 2], ["tags_json", 1], ["COALESCE(description,'')", 1]];
   const binds = (cols: number) => like.flatMap((l) => Array(cols).fill(l));
   const cityNorm = city?.toLowerCase().trim() || null;
-  const notes = (await db().prepare(`SELECT title,kind,city,body,(${score(noteCols)}) + (CASE WHEN ? IS NOT NULL AND LOWER(COALESCE(city,''))=? THEN 2 ELSE 0 END) score
-    FROM cee_knowledge WHERE active=1 AND (? IS NULL OR city IS NULL OR LOWER(city)=?) ORDER BY score DESC LIMIT ?`)
-    .bind(...binds(noteCols.length), cityNorm, cityNorm, cityNorm, cityNorm, limit).all<{ title: string; kind: string; city: string | null; body: string; score: number }>().catch(() => ({ results: [] }))).results.filter((n) => n.score > 0);
-  const places = (await db().prepare(`SELECT COALESCE(customer_name,name) name,area,category,open_time,close_time,closed_days_json,exceptions_json,duration_min,dress_code,description,(${score(placeCols)}) score
-    FROM attractions WHERE status='active' ORDER BY score DESC LIMIT ?`)
-    .bind(...binds(placeCols.length), Math.ceil(limit / 2)).all<Record<string, unknown> & { score: number }>().catch(() => ({ results: [] }))).results.filter((p) => p.score > 1);
-  const staffNotes: Array<{ title: string; kind: string; city: string | null; body: string; source?: string }> = notes.map((n) => ({
-    title: n.title, kind: n.kind, city: n.city, body: n.body.slice(0, 1200),
-  }));
-  const seenTitles = new Set(staffNotes.map((n) => n.title.trim().toLowerCase()));
+
+  const [keywordRows, semanticResult, placeRows] = await Promise.all([
+    db().prepare(`SELECT id,title,kind,city,body,(${score(noteCols)}) + (CASE WHEN ? IS NOT NULL AND LOWER(COALESCE(city,''))=? THEN 2 ELSE 0 END) score
+      FROM cee_knowledge WHERE active=1 AND (? IS NULL OR city IS NULL OR LOWER(city)=?) ORDER BY score DESC LIMIT ?`)
+      .bind(...binds(noteCols.length), cityNorm, cityNorm, cityNorm, cityNorm, limit)
+      .all<{ id: string; title: string; kind: string; city: string | null; body: string; score: number }>()
+      .then((r) => r.results.filter((n) => n.score > 0))
+      .catch(() => []),
+    semanticSearchNotes(query, cityNorm, limit, semanticDeps).catch(() => ({ mode: "keyword_only" as const, hits: [] })),
+    db().prepare(`SELECT COALESCE(customer_name,name) name,area,category,open_time,close_time,closed_days_json,exceptions_json,duration_min,dress_code,description,(${score(placeCols)}) score
+      FROM attractions WHERE status='active' ORDER BY score DESC LIMIT ?`)
+      .bind(...binds(placeCols.length), Math.ceil(limit / 2))
+      .all<Record<string, unknown> & { score: number }>()
+      .then((r) => r.results.filter((p) => p.score > 1))
+      .catch(() => []),
+  ]);
+
+  // Hybrid merge: notes matched by BOTH keyword and semantic rank first, then keyword-only, then semantic-only.
+  const semanticById = new Map(semanticResult.hits.map((h) => [h.id, h]));
+  const bothHits = keywordRows
+    .filter((k) => semanticById.has(k.id))
+    .sort((a, b) => (b.score + (semanticById.get(b.id)?.score ?? 0) * 10) - (a.score + (semanticById.get(a.id)?.score ?? 0) * 10));
+  const keywordOnly = keywordRows.filter((k) => !semanticById.has(k.id));
+  const keywordIds = new Set(keywordRows.map((k) => k.id));
+  const semanticOnly = semanticResult.hits.filter((h) => !keywordIds.has(h.id));
+
+  const staffNotes: Array<{ title: string; kind: string; city: string | null; body: string; source?: string }> = [];
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  for (const n of [...bothHits, ...keywordOnly, ...semanticOnly]) {
+    if (staffNotes.length >= limit) break;
+    const titleKey = n.title.trim().toLowerCase();
+    if (seenIds.has(n.id) || seenTitles.has(titleKey)) continue;
+    seenIds.add(n.id);
+    seenTitles.add(titleKey);
+    staffNotes.push({ title: n.title, kind: n.kind, city: n.city, body: n.body.slice(0, 1200) });
+  }
+
   const liveHits = searchLiveFacts(query, cityNorm, Math.min(4, limit));
   for (const lf of liveHits) {
     if (staffNotes.length >= limit) break;
@@ -112,7 +148,7 @@ export async function searchKnowledge(query: string, city?: string | null, limit
   }
   return {
     notes: staffNotes,
-    places: places.map((p) => { const rest: Record<string, unknown> = { ...p }; delete rest.score; delete rest.exceptions_json; return { ...rest, description: typeof p.description === "string" ? p.description.slice(0, 400) : null, closures: upcomingClosures(p.exceptions_json) }; }),
+    places: placeRows.map((p) => { const rest: Record<string, unknown> = { ...p }; delete rest.score; delete rest.exceptions_json; return { ...rest, description: typeof p.description === "string" ? p.description.slice(0, 400) : null, closures: upcomingClosures(p.exceptions_json) }; }),
   };
 }
 
