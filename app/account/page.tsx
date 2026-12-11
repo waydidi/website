@@ -1,78 +1,39 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CarFront, Headphones, Search, UserRound } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { AccountShell } from "@/components/account/account-shell";
-import { TripCard } from "@/components/account/trip-card";
-import { LoyaltyCard } from "@/components/account/loyalty-card";
-import { loyaltyStatus } from "@/lib/loyalty";
-import { memberTierStatus } from "@/lib/member-tier";
-import { listMemberGifts } from "@/lib/gifts";
-import { GiftWallet } from "@/components/account/gift-wallet";
-import { MysteryBoxes } from "@/components/account/mystery-boxes";
-import { listMemberBoxes } from "@/lib/boxes";
-import { TierCard } from "@/components/account/tier-badge";
-import { customerBookings, driverStatuses, requireCustomer } from "@/lib/customer-auth";
-import { tripBucket } from "@/lib/customer-account";
+import { AccountSettingsView } from "@/components/account/account-settings-view";
+import { requireCustomer } from "@/lib/customer-auth";
 import { agencyForCustomer } from "@/lib/agency";
-import { FRIEND_DISCOUNT, MIN_FARE, REFERRER_REWARD, referralCode, referralSummary } from "@/lib/referrals";
-import { ReferralCard } from "@/components/account/referral-card";
 
-export const metadata: Metadata = { title: "My account · Waydidi", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Account · Waydidi", robots: { index: false, follow: false } };
 
-export default async function AccountOverview() {
+export default async function AccountPage() {
   const customer = await requireCustomer("/account");
-  // Independent lookups run together, so the page waits for the slowest one, not their sum.
-  // (Gifts also issues any new badge boxes, so boxes are listed right after it.)
-  const [bookingRows, loyalty, tier, giftRows] = await Promise.all([
-    customerBookings(customer),
-    loyaltyStatus(customer.id).catch(() => null),
-    memberTierStatus(customer.id).catch(() => null),
-    listMemberGifts(customer.id).catch(() => []),
-  ]);
-  const trips = bookingRows.map((trip) => ({ trip, bucket: tripBucket(trip.status, trip.pickupDate, trip.pickupTime) }));
-  const upcoming = trips.filter((t) => t.bucket === "upcoming").reverse(); // soonest first
-  const next = upcoming[0];
-  const recent = trips.filter((t) => t !== next).slice(0, 3);
-  const [statuses, boxRows] = await Promise.all([
-    driverStatuses(next ? [next.trip.reference] : []),
-    listMemberBoxes(customer.id).catch(() => []),
-  ]);
-  const gifts = giftRows.filter((g) => g.status === "available");
-  const boxes = boxRows.filter((b) => !b.openedAt);
-  const actions = [
-    { href: "/#booking-search", label: "Book a ride", icon: CarFront },
-    { href: "/account/trips", label: "All my trips", icon: Search },
-    { href: "/account/profile", label: "Edit profile", icon: UserRound },
-    { href: "/contact", label: "Get help", icon: Headphones },
-  ];
   const agency = await agencyForCustomer(customer).catch(() => null);
-  const invite = await Promise.all([referralCode(customer), referralSummary(customer.id)]).catch(() => null);
-  return <AccountShell name={customer.name} email={customer.email}>
-    <h1 className="text-3xl font-black tracking-[-.035em] sm:text-4xl">Hi{customer.name ? `, ${customer.name}` : ""}</h1>
-    <p className="mt-2 text-slate-600">{upcoming.length ? `You have ${upcoming.length} upcoming ${upcoming.length === 1 ? "trip" : "trips"}.` : "No upcoming trips yet."}</p>
 
-    {agency && <Link href="/agency" className="mt-6 flex items-center justify-between gap-4 rounded-[22px] bg-brand p-5 text-white hover:bg-brand-strong">
-      <span><span className="block text-[13px] font-semibold uppercase tracking-[.14em] text-white/80">Agency portal</span><span className="block text-[20px] font-bold">{agency.agencyName}</span><span className="block text-[14px] text-white/90">Your bookings, confirmations and new ride requests</span></span>
-      <span className="text-[26px]" aria-hidden="true">→</span>
-    </Link>}
-    {tier && <div className="mt-6"><TierCard status={tier} /></div>}
-    {boxes.length > 0 && <div className="mt-4"><MysteryBoxes boxes={boxes} /></div>}
-    {gifts.length > 0 && <div className="mt-4"><GiftWallet gifts={gifts} /></div>}
-    {loyalty && <div className="mt-4"><LoyaltyCard status={loyalty} /></div>}
-    {invite && <div className="mt-4"><ReferralCard code={invite[0]} friendDiscount={FRIEND_DISCOUNT} reward={REFERRER_REWARD} minFare={MIN_FARE} {...invite[1]} /></div>}
+  return (
+    <AccountShell name={customer.name} email={customer.email}>
+      {agency ? (
+        <Link
+          href="/agency"
+          className="mb-5 flex items-center justify-between gap-4 rounded-2xl bg-brand px-5 py-4 text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition hover:bg-brand-hover"
+        >
+          <span className="min-w-0">
+            <span className="block text-[11px] font-bold uppercase tracking-[.14em] text-ink/75">Agency portal</span>
+            <span className="block truncate text-[17px] font-black text-ink">{agency.agencyName}</span>
+          </span>
+          <ChevronRight size={20} className="shrink-0 text-ink" aria-hidden="true" />
+        </Link>
+      ) : null}
 
-    <section className="mt-7" aria-labelledby="next-trip">
-      <h2 id="next-trip" className="mb-3 text-lg font-black">Next trip</h2>
-      {next ? <TripCard trip={next.trip} bucket="upcoming" driverStatus={statuses.get(next.trip.reference)} featured /> : <div className="rounded-[22px] bg-white p-7 text-center"><p className="font-bold">Where are you heading next?</p><p className="mt-1 text-slate-600">Book a private ride and it will appear here.</p><Link href="/#booking-search" className="mt-5 inline-flex rounded-full bg-brand px-6 py-3 font-black text-white">Search rides</Link></div>}
-    </section>
-
-    <section className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Quick actions">
-      {actions.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className="rounded-[20px] bg-white p-5 font-bold transition hover:shadow-md"><Icon className="text-brand" /><span className="mt-3 block">{label}</span></Link>)}
-    </section>
-
-    {recent.length ? <section className="mt-8" aria-labelledby="recent-trips">
-      <div className="mb-3 flex items-center justify-between"><h2 id="recent-trips" className="text-lg font-black">Recent trips</h2><Link href="/account/trips" className="text-sm font-black text-brand-darker hover:underline">See all</Link></div>
-      <div className="grid gap-3">{recent.map(({ trip, bucket }) => <TripCard key={trip.reference} trip={trip} bucket={bucket} />)}</div>
-    </section> : null}
-  </AccountShell>;
+      <AccountSettingsView
+        initialName={customer.name ?? ""}
+        initialSurname={customer.surname ?? ""}
+        email={customer.email}
+        initialPhone={customer.phone ?? ""}
+        initialMarketingOptIn={Boolean(customer.marketingOptIn)}
+      />
+    </AccountShell>
+  );
 }
