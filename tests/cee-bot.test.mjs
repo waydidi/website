@@ -184,10 +184,82 @@ test('LINE: signature check, display name, staff replies pushed to LINE',async()
  const push=sent.filter((x)=>x.url.endsWith('/message/push')).at(-1);assert.deepEqual([push.body.to,push.body.messages[0].text],['U1','สวัสดีค่ะ Anna here']);
  await bot.setCeeEnabled(true);
 });
-test('by default every message uses Haiku 4.5, with no escalation',async()=>{
- const c=scripted(say('Hi, I am Waydidi Assistant!'));await bot.ceeTurn([{sender:'visitor',body:'hello'}],c,{tools});
- assert.equal(c.calls[0].model,'claude-haiku-4-5');assert.ok(!c.calls[0].tools.some((t)=>t.name==='escalate'));assert.match(c.calls[0].system[0].text,/^You speak as Waydidi,/);
- assert.equal(await bot.modelMode(),'fast');
+test('by default modelMode and ceeTurn use auto mode (fast model + escalate tool), while fast/smart overrides still work',async()=>{
+ await db.prepare("DELETE FROM app_settings WHERE key='cee_model_mode'").run();
+ assert.equal(await bot.modelMode(),'auto');
+ const c=scripted(say('Hi, I am Waydidi Assistant!'));
+ const out=await bot.ceeTurn([{sender:'visitor',body:'hello'}],c,{tools});
+ assert.equal(c.calls.length,1);
+ assert.equal(c.calls[0].model,'claude-haiku-4-5');
+ assert.ok(c.calls[0].tools.some((t)=>t.name==='escalate'));
+ assert.match(c.calls[0].system[0].text,/^You speak as Waydidi,/);
+ assert.match(c.calls[0].system[0].text,/Sales objections or price comparisons/i);
+ assert.equal(out.model,'claude-haiku-4-5');
+ const fastOnly=scripted(say('Hi!'));
+ await bot.ceeTurn([{sender:'visitor',body:'hello'}],fastOnly,{tools,mode:'fast'});
+ assert.equal(fastOnly.calls[0].model,'claude-haiku-4-5');
+ assert.ok(!fastOnly.calls[0].tools.some((t)=>t.name==='escalate'));
+ await bot.setModelMode('fast');assert.equal(await bot.modelMode(),'fast');
+ await bot.setModelMode('smart');assert.equal(await bot.modelMode(),'smart');
+ await db.prepare("UPDATE app_settings SET value='bogus' WHERE key='cee_model_mode'").run();
+ assert.equal(await bot.modelMode(),'auto');
+ await db.prepare("DELETE FROM app_settings WHERE key='cee_model_mode'").run();
+});
+test('escalation sums requests, tokens, usd and costUsd across fast + smart hops and records reason',async()=>{
+ const longWhy='  comparing Grab vs private van for 6 pax with golf bags  '+'x'.repeat(250);
+ const c=scripted(
+  {...use('escalate',{why:longWhy}),usage:{input_tokens:2000,output_tokens:50}},
+  {...say('A private VIP van fits 6 people and golf bags comfortably.'),usage:{input_tokens:4000,output_tokens:300}},
+ );
+ const out=await bot.ceeTurn([{sender:'visitor',body:'Why not just take Grab for 6 people with 4 golf bags?'}],c,{tools});
+ assert.equal(c.calls.length,2);
+ assert.equal(c.calls[0].model,'claude-haiku-4-5');
+ assert.equal(c.calls[1].model,'claude-opus-5-5');
+ assert.equal(out.model,'claude-opus-5-5');
+ assert.equal(out.smart,true);
+ assert.equal(out.requests,2);
+ assert.equal(out.inputTokens,6000);
+ assert.equal(out.outputTokens,350);
+ // Haiku: (2000*1 + 50*5)/1e6 = 0.00225; Opus: (4000*4 + 300*20)/1e6 = 0.022; total = 0.02425
+ assert.ok(Math.abs(out.usd-0.02425)<1e-9);
+ assert.ok(Math.abs(out.costUsd-0.02425)<1e-9);
+ assert.equal(out.escalatedFrom,'claude-haiku-4-5');
+ assert.equal(out.escalateReason.length,200);
+ assert.ok(out.escalateReason.startsWith('comparing Grab vs private van for 6 pax with golf bags'));
+ // Unknown model keeps costUsd=null while still summing budget usd
+ const unknown=scripted(
+  {...use('escalate',{why:'multi-day'}),usage:{input_tokens:1000,output_tokens:50}},
+  {...say('Plan ready'),usage:{input_tokens:2000,output_tokens:100}},
+ );
+ const uOut=await bot.ceeTurn([{sender:'visitor',body:'3 day plan'}],unknown,{tools,models:{fast:'claude-unknown-fast',smart:'claude-opus-5-5'}});
+ assert.equal(uOut.costUsd,null);
+ assert.equal(uOut.requests,2);
+ assert.equal(uOut.inputTokens,3000);
+ assert.equal(uOut.outputTokens,150);
+ assert.equal(uOut.escalatedFrom,'claude-unknown-fast');
+ assert.equal(uOut.escalateReason,'multi-day');
+});
+test('runCee logs escalatedFrom, escalateReason, and summed tokens in ai_activity_log',async()=>{
+ await db.prepare("DELETE FROM app_settings WHERE key='cee_model_mode'").run();
+ const id=await conversation('Compare hourly vs day trip to Ayutthaya for 5 people with a stroller');
+ const c=scripted(
+  {...use('escalate',{why:'comparing hourly vs day-trip with stroller'}),usage:{input_tokens:1500,output_tokens:40}},
+  {...say('For 5 people with a stroller, a private VIP van day trip works best.'),usage:{input_tokens:3500,output_tokens:200}},
+ );
+ await bot.runCee(id,{client:c});
+ const row=await db.prepare("SELECT model,input_tokens,output_tokens,cost_usd_micros,summary,detail_json FROM ai_activity_log WHERE event='model_call' AND conversation_id=? ORDER BY created_at DESC LIMIT 1").bind(id).first();
+ assert.ok(row);
+ assert.equal(row.model,'claude-opus-5-5');
+ assert.equal(row.input_tokens,5000);
+ assert.equal(row.output_tokens,240);
+ assert.ok(row.cost_usd_micros>0);
+ assert.match(row.summary,/2 model request\(s\)/);
+ assert.match(row.summary,/escalated from claude-haiku-4-5/);
+ const detail=JSON.parse(row.detail_json);
+ assert.equal(detail.requests,2);
+ assert.equal(detail.smart,true);
+ assert.equal(detail.escalatedFrom,'claude-haiku-4-5');
+ assert.equal(detail.escalateReason,'comparing hourly vs day-trip with stroller');
 });
 
 // ---- Scaling: 5 s wait, one run per chat, Telegram volume, LINE free replies ----
