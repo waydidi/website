@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { searchLiveFacts } from "./live-facts";
 
 // Waydidi Assistant's knowledge: short notes staff write (rules, places, tips, FAQs), plus the trip planner's
 // attraction database. Waydidi Assistant searches it with a tool; it never reads everything at once.
@@ -97,8 +98,20 @@ export async function searchKnowledge(query: string, city?: string | null, limit
   const places = (await db().prepare(`SELECT COALESCE(customer_name,name) name,area,category,open_time,close_time,closed_days_json,exceptions_json,duration_min,dress_code,description,(${score(placeCols)}) score
     FROM attractions WHERE status='active' ORDER BY score DESC LIMIT ?`)
     .bind(...binds(placeCols.length), Math.ceil(limit / 2)).all<Record<string, unknown> & { score: number }>().catch(() => ({ results: [] }))).results.filter((p) => p.score > 1);
+  const staffNotes: Array<{ title: string; kind: string; city: string | null; body: string; source?: string }> = notes.map((n) => ({
+    title: n.title, kind: n.kind, city: n.city, body: n.body.slice(0, 1200),
+  }));
+  const seenTitles = new Set(staffNotes.map((n) => n.title.trim().toLowerCase()));
+  const liveHits = searchLiveFacts(query, cityNorm, Math.min(4, limit));
+  for (const lf of liveHits) {
+    if (staffNotes.length >= limit) break;
+    const key = lf.title.trim().toLowerCase();
+    if (seenTitles.has(key)) continue;
+    seenTitles.add(key);
+    staffNotes.push({ title: lf.title, kind: lf.kind, city: lf.city, body: lf.body.slice(0, 1200), source: "live_policy" });
+  }
   return {
-    notes: notes.map((n) => ({ title: n.title, kind: n.kind, city: n.city, body: n.body.slice(0, 1200) })),
+    notes: staffNotes,
     places: places.map((p) => { const rest: Record<string, unknown> = { ...p }; delete rest.score; delete rest.exceptions_json; return { ...rest, description: typeof p.description === "string" ? p.description.slice(0, 400) : null, closures: upcomingClosures(p.exceptions_json) }; }),
   };
 }
