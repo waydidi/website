@@ -4,6 +4,7 @@ import { getWaydidiAdmin } from "@/lib/admin";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { activeModels, ceeEnabled, modelMode, setModelMode, usageFor, type ModelMode } from "@/lib/cee/bot";
 import { deleteNote, listNotes, parseMarkdown, saveNote, validNote } from "@/lib/cee/knowledge";
+import { listPublicLiveFacts } from "@/lib/cee/live-facts";
 import { lineConfigured, whatsappConfigured } from "@/lib/channels";
 import { assistantUsage } from "@/lib/telegram/assistant";
 
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   const notes = await listNotes((url.searchParams.get("q") ?? "").trim().slice(0, 80), { kind: url.searchParams.get("kind") ?? "", active: url.searchParams.get("active") ?? "" });
   const vars = env as unknown as Record<string, unknown>;
   return NextResponse.json({
-    notes, owner: staff.role === "owner",
+    notes, liveFacts: listPublicLiveFacts(), owner: staff.role === "owner",
     cee: { enabled: await ceeEnabled(), keySet: Boolean(vars.ANTHROPIC_API_KEY), mapsKeySet: Boolean(vars.GOOGLE_MAPS_SERVER_KEY), mode: await modelMode(), models: activeModels(), usage: await usageFor() },
     channels: { whatsapp: whatsappConfigured(), line: lineConfigured() },
     telegramAssistant: await assistantUsage(),
