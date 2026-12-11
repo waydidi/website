@@ -12,9 +12,9 @@ type Data = {
 const KINDS: [string, string][] = [["rule", "Rule"], ["faq", "FAQ"], ["tip", "Tip"], ["place", "Place"]];
 const EMPTY = { id: "", title: "", kind: "faq", city: "", body: "", active: true };
 const MODES: [Data["cee"]["mode"], string, string][] = [
-  ["fast", "Haiku 4.5 (default)", "Cheapest and quickest: about 100–250 replies per $1."],
-  ["auto", "Auto", "Haiku for most messages; the smarter model only for trip planning and complicated requests."],
-  ["smart", "Smart only", "Best answers, slower and about 4× the cost."],
+  ["auto", "Auto (default)", "Fast model for simple replies; automatically upgrades to the smart model for trip planning, comparisons, and sales objections."],
+  ["fast", "Haiku 4.5 only (fast)", "Cheapest and quickest: about 100–250 replies per $1, no smart escalation."],
+  ["smart", "Smart only", "Best answers for every message, slower and about 4× the cost."],
 ];
 const input = "h-10 rounded-lg border border-slate-200 px-3 font-normal";
 
