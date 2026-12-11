@@ -130,53 +130,70 @@ await d1
   .bind(convWhatsappPlatinum, "t4", futureIso, nowIso, nowIso, "WD-WA1", "open", "whatsapp", platinumCustomerId)
   .run();
 
-// Promo codes: active transfer 10%, active hourly fixed 200, paused, expired, future, exhausted
+// Promo codes: public homepage promos (show_on_homepage=1), private/personal THANKS voucher (show_on_homepage=0), paused, expired, future, exhausted
 await d1
   .prepare(
-    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,max_discount,min_fare,starts_at,ends_at,max_uses,per_customer_limit,first_booking_only,service,offer_terms_json,status,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,max_discount,min_fare,starts_at,ends_at,max_uses,per_customer_limit,first_booking_only,service,offer_terms_json,show_on_homepage,status,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   )
-  .bind("p-active", "SAVE10", "Save 10% on transfers", "percent", 10, 400, 1000, pastIso, futureIso, 100, 1, 0, "transfer", JSON.stringify(["Min fare THB 1,000"]), "active", nowIso, nowIso)
+  .bind("p-active", "SAVE10", "Save 10% on transfers", "percent", 10, 400, 1000, pastIso, futureIso, 100, 1, 0, "transfer", JSON.stringify(["Min fare THB 1,000"]), 1, "active", nowIso, nowIso)
   .run();
 
 await d1
   .prepare(
-    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,max_discount,min_fare,starts_at,ends_at,max_uses,per_customer_limit,first_booking_only,service,offer_terms_json,status,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,max_discount,min_fare,starts_at,ends_at,max_uses,per_customer_limit,first_booking_only,service,offer_terms_json,show_on_homepage,status,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   )
-  .bind("p-hourly", "HOUR200", "THB 200 off hourly driver", "fixed", 200, null, 2000, pastIso, futureIso, null, 1, 0, "hourly", JSON.stringify(["Hourly only"]), "active", nowIso, nowIso)
+  .bind("p-hourly", "HOUR200", "THB 200 off hourly driver", "fixed", 200, null, 2000, pastIso, futureIso, null, 1, 1, "hourly", JSON.stringify(["Hourly only"]), 1, "active", nowIso, nowIso)
   .run();
 
 await d1
   .prepare(
-    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,status,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,max_uses,per_customer_limit,first_booking_only,service,show_on_homepage,status,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
   )
-  .bind("p-paused", "PAUSED50", "Paused promo", "percent", 50, 0, "paused", nowIso, nowIso)
+  .bind("p-private-thanks", "THANKS123456", "Thank you for inviting a friend · ฿100 off", "fixed", 100, 500, 1, 1, 0, "any", 0, "active", nowIso, nowIso)
   .run();
 
 await d1
   .prepare(
-    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,starts_at,ends_at,status,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-  )
-  .bind("p-expired", "OLD20", "Expired promo", "percent", 20, 0, pastIso, pastIso, "active", nowIso, nowIso)
-  .run();
-
-await d1
-  .prepare(
-    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,starts_at,ends_at,status,created_at,updated_at)
-     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-  )
-  .bind("p-future", "FUTURE15", "Future promo", "percent", 15, 0, futureIso, futureIso, "active", nowIso, nowIso)
-  .run();
-
-await d1
-  .prepare(
-    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,max_uses,status,created_at,updated_at)
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,show_on_homepage,status,created_at,updated_at)
      VALUES(?,?,?,?,?,?,?,?,?,?)`,
   )
-  .bind("p-exhausted", "GONE100", "Exhausted promo", "fixed", 100, 0, 1, "active", nowIso, nowIso)
+  .bind("p-paused", "PAUSED50", "Paused promo", "percent", 50, 0, 1, "paused", nowIso, nowIso)
+  .run();
+
+await d1
+  .prepare(
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,starts_at,ends_at,show_on_homepage,status,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+  )
+  .bind("p-expired", "OLD20", "Expired promo", "percent", 20, 0, pastIso, pastIso, 1, "active", nowIso, nowIso)
+  .run();
+
+await d1
+  .prepare(
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,starts_at,ends_at,show_on_homepage,status,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+  )
+  .bind("p-future", "FUTURE15", "Future promo", "percent", 15, 0, futureIso, futureIso, 1, "active", nowIso, nowIso)
+  .run();
+
+await d1
+  .prepare(
+    `INSERT INTO promo_codes(id,code,title,discount_type,discount_value,min_fare,max_uses,show_on_homepage,status,created_at,updated_at)
+     VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+  )
+  .bind("p-exhausted", "GONE100", "Exhausted promo", "fixed", 100, 0, 1, 1, "active", nowIso, nowIso)
+  .run();
+
+// Seed a member referral code for Platinum customer
+await d1
+  .prepare("CREATE TABLE IF NOT EXISTS referral_codes (customer_id TEXT PRIMARY KEY, code TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL)")
+  .run();
+await d1
+  .prepare("INSERT INTO referral_codes(customer_id,code,created_at) VALUES(?,?,?)")
+  .bind(platinumCustomerId, "FRIENDSOMCHAI42", nowIso)
   .run();
 
 // Mark GONE100 as exhausted (1 live redemption on a completed booking)
@@ -211,14 +228,17 @@ test("listActivePromos returns only active, non-expired, non-exhausted public pr
   const res = await salesTools.listActivePromos({ serviceType: "transfer", fare: 2500 });
   const codes = res.promos.map((p) => p.code);
   assert.deepEqual(codes, ["SAVE10"]);
+  assert.equal(res.promos[0].firstBookingOnly, false);
   assert.equal(res.promos[0].estimatedDiscount, 250);
   assert.equal(res.promos[0].finalTotal, 2250);
   assert.deepEqual(res.promos[0].offerTerms, ["Min fare THB 1,000"]);
   assert.equal(res.checkedCode, undefined);
 
-  // Without fare, omits estimatedDiscount/finalTotal
+  // Without fare, omits estimatedDiscount/finalTotal and NEVER leaks show_on_homepage=0 private/THANKS codes
   const noFare = await salesTools.listActivePromos({ serviceType: "any" });
   assert.deepEqual(noFare.promos.map((p) => p.code).sort(), ["HOUR200", "SAVE10"]);
+  assert.equal(noFare.promos.find((p) => p.code === "HOUR200").firstBookingOnly, true);
+  assert.equal(noFare.promos.some((p) => p.code === "THANKS123456"), false);
   assert.equal(noFare.promos[0].estimatedDiscount, undefined);
   assert.equal(noFare.promos[0].finalTotal, undefined);
 });
@@ -249,6 +269,26 @@ test("listActivePromos validates specific promo codes (valid, invalid, no-fare, 
 
   const loyaltyGuest = await salesTools.listActivePromos({ serviceType: "transfer", fare: 3000, code: "LOYALTY" }, convWebGuest);
   assert.equal(loyaltyGuest.checkedCode.valid, false);
+
+  // Explicit validation of a customer-supplied private THANKS voucher still works without leaking it in promos
+  const thanksCheck = await salesTools.listActivePromos({ serviceType: "transfer", fare: 2000, code: "THANKS123456" });
+  assert.equal(thanksCheck.promos.some((p) => p.code === "THANKS123456"), false);
+  assert.equal(thanksCheck.checkedCode.valid, true);
+  assert.equal(thanksCheck.checkedCode.discount, 100);
+  assert.equal(thanksCheck.checkedCode.finalTotal, 1900);
+});
+
+test("listActivePromos validates FRIEND... referral codes when fare is 0 and rejects self-use", async () => {
+  const guestRef = await salesTools.listActivePromos({ serviceType: "transfer", fare: 0, code: "FRIENDSOMCHAI42" }, convWebGuest);
+  assert.equal(guestRef.checkedCode.valid, true);
+  assert.equal(guestRef.checkedCode.code, "FRIENDSOMCHAI42");
+  assert.equal(guestRef.checkedCode.discount, null);
+  assert.equal(guestRef.checkedCode.finalTotal, null);
+  assert.match(guestRef.checkedCode.reason, /THB 100.*THB 500/);
+
+  const selfRef = await salesTools.listActivePromos({ serviceType: "transfer", fare: 0, code: "FRIENDSOMCHAI42" }, convWebPlatinum);
+  assert.equal(selfRef.checkedCode.valid, false);
+  assert.match(selfRef.checkedCode.reason, /own invite code/i);
 });
 
 test("calculateTripExtras prices add-ons, BKK vs HKT VIP buggy, eSIM, ferry, return bundle, and clamps quantities", async () => {
