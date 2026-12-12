@@ -6,6 +6,7 @@
   "use strict";
 
   var MAX_IMAGES_PER_POST = 3;
+  var MAX_IMAGES_PER_CHUNK = 9;
   var MAX_IMAGE_EDGE = 1024;
   var MAX_IMAGE_BYTES = 180000;
   var MAX_RAW_DOWNLOAD_BYTES = 10 * 1024 * 1024;
@@ -13,7 +14,7 @@
   var MAX_POSTS_PER_CHUNK = 25;
   var FETCH_TIMEOUT_MS = 8000;
 
-  var BLOCKED_PATH = /\/(?:rsrc\.php|emoji\.php|images\/emoji|safe_image\.php)/i;
+  var BLOCKED_PATH = /\/(?:rsrc\.php|emoji\.php|images\/emoji|safe_image\.php|l\.php|flx\/)/i;
   var BLOCKED_EXT = /\.(?:svg|gif)(?:$|\?)/i;
 
   function isAllowedImageUrl(raw) {
@@ -24,9 +25,8 @@
     try { u = new URL(trimmed); } catch { return false; }
     if (u.protocol !== "https:" || u.username || u.password) return false;
     var host = u.hostname.toLowerCase();
-    var allowedHost = host === "fbcdn.net" ||
-      (host.endsWith(".fbcdn.net") && !host.startsWith("static.")) ||
-      host === "www.facebook.com" || host === "web.facebook.com" || host === "m.facebook.com";
+    // Restrict image fetches strictly to Facebook's image CDN (never facebook.com redirectors like /l.php or /flx/).
+    var allowedHost = host === "fbcdn.net" || (host.endsWith(".fbcdn.net") && !host.startsWith("static."));
     if (!allowedHost) return false;
     if (BLOCKED_PATH.test(u.pathname) || BLOCKED_EXT.test(u.pathname)) return false;
     return true;
@@ -115,8 +115,9 @@
         signal: ctrl ? ctrl.signal : undefined,
       });
       if (!res || !res.ok) return null;
-      var contentType = String((res.headers && res.headers.get && res.headers.get("content-type")) || "").toLowerCase();
-      if (contentType && (!contentType.startsWith("image/") || contentType.indexOf("svg") !== -1 || contentType.indexOf("gif") !== -1)) return null;
+      if (res.url && !isAllowedImageUrl(res.url)) return null;
+      var contentType = String((res.headers && res.headers.get && res.headers.get("content-type")) || "").trim().toLowerCase();
+      if (!contentType.startsWith("image/") || contentType.indexOf("svg") !== -1 || contentType.indexOf("gif") !== -1) return null;
       var contentLength = Number((res.headers && res.headers.get && res.headers.get("content-length")) || 0);
       if (contentLength > MAX_RAW_DOWNLOAD_BYTES) return null;
       var blob = await res.blob();
@@ -164,8 +165,15 @@
     return json.length * 2;
   }
 
-  function fitSinglePost(post, maxBytes) {
+  function imageCount(post) {
+    return post && Array.isArray(post.images) ? post.images.length : 0;
+  }
+
+  function fitSinglePost(post, maxBytes, maxImages) {
     var candidate = post;
+    if (Array.isArray(candidate.images) && candidate.images.length > maxImages) {
+      candidate = Object.assign({}, post, { images: candidate.images.slice(0, maxImages) });
+    }
     if (payloadBytes([candidate]) <= maxBytes) return candidate;
     if (!Array.isArray(candidate.images) || !candidate.images.length) return candidate;
     var imgs = candidate.images.slice();
@@ -182,19 +190,23 @@
     return candidate;
   }
 
-  function chunkPayloads(posts, maxBytes, maxPosts) {
+  function chunkPayloads(posts, maxBytes, maxPosts, maxImages) {
     var byteLimit = Math.max(10000, Number(maxBytes) || MAX_CHUNK_BYTES);
     var postLimit = Math.max(1, Number(maxPosts) || MAX_POSTS_PER_CHUNK);
+    var imageLimit = Math.max(1, Number(maxImages) || MAX_IMAGES_PER_CHUNK);
     var list = Array.isArray(posts) ? posts : [];
-    var chunks = [], current = [];
+    var chunks = [], current = [], currentImages = 0;
     for (var i = 0; i < list.length; i++) {
-      var item = fitSinglePost(list[i], byteLimit);
+      var item = fitSinglePost(list[i], byteLimit, imageLimit);
+      var itemImages = imageCount(item);
       var next = current.concat([item]);
-      if (current.length > 0 && (next.length > postLimit || payloadBytes(next) > byteLimit)) {
+      if (current.length > 0 && (next.length > postLimit || currentImages + itemImages > imageLimit || payloadBytes(next) > byteLimit)) {
         chunks.push(current);
         current = [item];
+        currentImages = itemImages;
       } else {
         current = next;
+        currentImages += itemImages;
       }
     }
     if (current.length) chunks.push(current);
@@ -203,6 +215,7 @@
 
   root.WaydidiImagePrep = {
     MAX_IMAGES_PER_POST: MAX_IMAGES_PER_POST,
+    MAX_IMAGES_PER_CHUNK: MAX_IMAGES_PER_CHUNK,
     MAX_IMAGE_EDGE: MAX_IMAGE_EDGE,
     MAX_IMAGE_BYTES: MAX_IMAGE_BYTES,
     MAX_CHUNK_BYTES: MAX_CHUNK_BYTES,

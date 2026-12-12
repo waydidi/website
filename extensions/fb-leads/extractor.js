@@ -12,7 +12,7 @@
   // Cheap pre-filter so attached images are only read on posts that ask a question or share an itinerary/plan
   // (never on pure beach photo dumps or selfies). Covers English, Thai, Chinese, Russian, and Korean.
   var IMAGE_REQUEST_HINT = /[?？]|itinerary|schedule|\bplan(?:ning)?\b|route|review|thoughts|feedback|advice|tips|recommend|suggest|help|feasible|realistic|rushed|\bday\s*\d|\b\d+\s*(?:days?|nights?)\b|\btrip\b|driver|transfer|taxi|tour|\bvan\b|ferry|airport|แพลน|แผนเที่ยว|ทริป|แนะนำ|ช่วย|รบกวน|ไหม|มั้ย|เช่ารถ|เหมา|คนขับ|รถตู้|行程|攻略|路线|请问|推荐|建议|包车|接机|маршрут|план|подскаж|посовету|трансфер|일정|계획|추천|알려주세요|투어/i;
-  var BLOCKED_IMAGE_PATH = /\/(?:rsrc\.php|emoji\.php|images\/emoji|safe_image\.php)/i;
+  var BLOCKED_IMAGE_PATH = /\/(?:rsrc\.php|emoji\.php|images\/emoji|safe_image\.php|l\.php|flx\/)/i;
   var BLOCKED_IMAGE_EXT = /\.(?:svg|gif)(?:$|\?)/i;
   // Facebook marks a feed post in different ways depending on the version a person is shown: a numbered feed item
   // (aria-posinset), a direct child of the feed, or role="article" (which newer versions use for comments). A post is
@@ -164,9 +164,7 @@
     try { u = new URL(url); } catch { return false; }
     if (u.protocol !== "https:" || u.username || u.password) return false;
     var host = u.hostname.toLowerCase();
-    var okHost = host === "fbcdn.net" ||
-      (host.endsWith(".fbcdn.net") && !host.startsWith("static.")) ||
-      host === "www.facebook.com" || host === "web.facebook.com" || host === "m.facebook.com";
+    var okHost = host === "fbcdn.net" || (host.endsWith(".fbcdn.net") && !host.startsWith("static."));
     if (!okHost) return false;
     if (BLOCKED_IMAGE_PATH.test(u.pathname) || BLOCKED_IMAGE_EXT.test(u.pathname)) return false;
     return true;

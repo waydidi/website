@@ -34,10 +34,9 @@ const loadExt = (file, extra = {}) => {
 const IP = loadExt('image-prep.js').WaydidiImagePrep;
 const plain = (x) => JSON.parse(JSON.stringify(x));
 
-test('image-prep: isAllowedImageUrl allows Facebook CDN photos and blocks off-origin, static UI assets, emojis, SVGs, and GIFs', () => {
+test('image-prep: isAllowedImageUrl allows Facebook CDN photos and blocks off-origin, facebook.com redirectors, static UI assets, emojis, SVGs, and GIFs', () => {
   assert.equal(IP.isAllowedImageUrl('https://scontent.fbkk5-3.fna.fbcdn.net/v/t39.30808-6/12345_n.jpg?_nc_cat=101'), true);
   assert.equal(IP.isAllowedImageUrl('https://scontent-bkk1-1.xx.fbcdn.net/v/t39.30808-6/itinerary.png'), true);
-  assert.equal(IP.isAllowedImageUrl('https://www.facebook.com/photo/download/?fbid=12345'), true);
 
   for (const bad of [
     '',
@@ -45,6 +44,9 @@ test('image-prep: isAllowedImageUrl allows Facebook CDN photos and blocks off-or
     'https://evil.example.com/itinerary.jpg',
     'https://scontent.fbcdn.net.evil.com/a.jpg',
     'https://user:pass@scontent.fbcdn.net/a.jpg',
+    'https://www.facebook.com/l.php?u=https%3A%2F%2Fevil.example.com%2Fa.jpg',
+    'https://www.facebook.com/flx/warn/?u=https%3A%2F%2Fevil.example.com',
+    'https://www.facebook.com/photo/download/?fbid=12345',
     'https://static.xx.fbcdn.net/rsrc.php/v3/y1/r/icon.png',
     'https://scontent.fbcdn.net/images/emoji.php/v9/t1/16/1f600.png',
     'https://scontent.fbcdn.net/v/t39/sticker.gif',
@@ -131,13 +133,61 @@ test('image-prep: chunkPayloads splits batches under maxBytes and trims images i
   }
 });
 
-test('image-prep: fetchAndPrepareImage rejects non-image content types and oversized downloads safely', async () => {
+test('image-prep: chunkPayloads enforces MAX_IMAGES_PER_CHUNK=9 even when total bytes are small so no images are silently dropped', () => {
+  const smallImg = { mediaType: 'image/jpeg', data: 'AAAA' };
+  const posts = Array.from({ length: 5 }, (_, idx) => ({
+    url: `https://www.facebook.com/groups/111/posts/3000${idx}/`,
+    text: `Itinerary ${idx}?`,
+    groupName: 'Thailand Travel',
+    images: [smallImg, smallImg, smallImg], // 3 images x 5 posts = 15 images, well under 1.1 MB
+  }));
+
+  const chunks = plain(IP.chunkPayloads(posts));
+  assert.equal(chunks.length, 2);
+  assert.equal(chunks[0].length, 3); // 9 images
+  assert.equal(chunks[1].length, 2); // 6 images
+  for (const c of chunks) {
+    const imgTotal = c.reduce((sum, p) => sum + (p.images?.length ?? 0), 0);
+    assert.ok(imgTotal <= IP.MAX_IMAGES_PER_CHUNK, `chunk exceeded max images: ${imgTotal}`);
+  }
+});
+
+test('image-prep: fetchAndPrepareImage rejects redirect escapes, empty Content-Type, non-image content types, and oversized downloads safely', async () => {
+  const compressOk = async () => ({ mediaType: 'image/jpeg', data: 'AAAA' });
+
+  const redirectEscape = async () => ({
+    ok: true,
+    url: 'https://evil.example.com/steal.jpg',
+    headers: new Headers({ 'content-type': 'image/jpeg' }),
+    blob: async () => new Blob(['img']),
+  });
+  assert.equal(await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: redirectEscape, compress: compressOk }), null);
+
+  const missingType = async () => ({
+    ok: true,
+    url: 'https://scontent.fbcdn.net/v/1.jpg',
+    headers: new Headers(),
+    blob: async () => new Blob(['img']),
+  });
+  assert.equal(await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: missingType, compress: compressOk }), null);
+
+  const validFetch = async () => ({
+    ok: true,
+    url: 'https://scontent-bkk1-1.xx.fbcdn.net/v/1.jpg',
+    headers: new Headers({ 'content-type': 'image/jpeg' }),
+    blob: async () => new Blob(['img']),
+  });
+  assert.deepEqual(plain(await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: validFetch, compress: compressOk })), {
+    mediaType: 'image/jpeg',
+    data: 'AAAA',
+  });
+
   const htmlFetch = async () => ({
     ok: true,
     headers: new Headers({ 'content-type': 'text/html' }),
     blob: async () => new Blob(['<html></html>']),
   });
-  const resHtml = await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: htmlFetch });
+  const resHtml = await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: htmlFetch, compress: compressOk });
   assert.equal(resHtml, null);
 
   const hugeFetch = async () => ({
@@ -145,6 +195,6 @@ test('image-prep: fetchAndPrepareImage rejects non-image content types and overs
     headers: new Headers({ 'content-type': 'image/jpeg', 'content-length': String(20 * 1024 * 1024) }),
     blob: async () => new Blob(['x']),
   });
-  const resHuge = await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: hugeFetch });
+  const resHuge = await IP.fetchAndPrepareImage('https://scontent.fbcdn.net/v/1.jpg', { fetch: hugeFetch, compress: compressOk });
   assert.equal(resHuge, null);
 });
