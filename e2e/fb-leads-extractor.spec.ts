@@ -352,3 +352,91 @@ test("page-world reveal: WeakSet skips already-checked placeholder links so post
   });
   expect(secondHref).toBe("https://www.facebook.com/groups/111/posts/7400001/");
 });
+
+test("itinerary images: extracts up to 3 post photos on itinerary/question posts (including short captions) and ignores avatars, comments, icons, and vacation photo dumps", async ({ page }) => {
+  await openReal(page, [
+    // 1. Short caption (< 15 chars) + itinerary screenshot -> INCLUDED with imageUrls, skips avatar, comment img, static icon, and 4th photo
+    unitWith("8800001",
+      `<a href="/groups/111/user/999/"><img src="https://scontent.fbcdn.net/v/avatar-large.jpg" width="200" height="200"></a>` +
+      msg("Thoughts?") +
+      `<a href="/photo/?fbid=1&set=gm.8800001"><img src="https://scontent.fbcdn.net/v/itinerary-day1.jpg" width="600" height="900"></a>` +
+      `<a href="/photo/?fbid=2&set=gm.8800001"><img src="https://scontent.fbcdn.net/v/itinerary-day2.png" width="600" height="900"></a>` +
+      `<a href="/photo/?fbid=3&set=gm.8800001"><img src="https://scontent.fbcdn.net/v/itinerary-day3.jpg" width="600" height="900"></a>` +
+      `<a href="/photo/?fbid=4&set=gm.8800001"><img src="https://scontent.fbcdn.net/v/itinerary-day4.jpg" width="600" height="900"></a>` +
+      `<img src="https://static.xx.fbcdn.net/rsrc.php/v3/y1/r/icon.png" width="200" height="200">` +
+      `<img src="https://scontent.fbcdn.net/v/tiny-reaction.jpg" width="32" height="32">` +
+      `<img src="https://evil.example.com/track.jpg" width="400" height="400">` +
+      `<div role="article" aria-label="Comment by Someone"><a href="/groups/111/posts/8800001/?comment_id=9">1m</a><img src="https://scontent.fbcdn.net/v/comment-photo.jpg" width="500" height="500"></div>`,
+    ),
+    // 2. Non-question beach photo share -> NO imageUrls attached
+    unitWith("8800002",
+      msg("Beautiful sunset at Patong Beach tonight, loving the warm weather!") +
+      `<a href="/photo/?fbid=21&set=gm.8800002"><img src="https://scontent.fbcdn.net/v/sunset.jpg" width="800" height="600"></a>`,
+    ),
+    // 3. Thai itinerary review ask -> INCLUDED with imageUrls
+    unitWith("8800003",
+      msg("ช่วยดูแพลนเที่ยวภูเก็ตหน่อยครับ") +
+      `<a href="/photo/?fbid=31&set=gm.8800003"><img src="https://scontent.fbcdn.net/v/thai-plan.jpg" width="500" height="800"></a>`,
+    ),
+    // 4. Already-engaged post with itinerary photo -> skip set, NO imageUrls attached
+    unitWith("8800004",
+      msg("Please review our 10 day Thailand itinerary") +
+      `<a href="/photo/?fbid=41&set=gm.8800004"><img src="https://scontent.fbcdn.net/v/skip-plan.jpg" width="500" height="800"></a>` +
+      `<div><div role="button" aria-pressed="true" aria-label="Like"><div data-ad-rendering-role="like_button"></div></div></div>`,
+    ),
+  ].join(""));
+
+  const posts = await page.evaluate(() =>
+    (window as unknown as { WaydidiLeads: { findPosts: (d: Document, o: { names: string[] }) => { url: string; text: string; skip?: string; imageUrls?: string[] }[] } })
+      .WaydidiLeads.findPosts(document, { names: ["Waydidi Travel"] }),
+  );
+  const byId = Object.fromEntries(posts.map((p) => [p.url.split("/posts/")[1].replace(/\/$/, ""), p]));
+  expect(byId["8800001"]?.text).toBe("Thoughts?");
+  expect(byId["8800001"]?.imageUrls).toEqual([
+    "https://scontent.fbcdn.net/v/itinerary-day1.jpg",
+    "https://scontent.fbcdn.net/v/itinerary-day2.png",
+    "https://scontent.fbcdn.net/v/itinerary-day3.jpg",
+  ]);
+  expect(byId["8800002"]?.imageUrls).toBeUndefined();
+  expect(byId["8800003"]?.imageUrls).toEqual(["https://scontent.fbcdn.net/v/thai-plan.jpg"]);
+  expect(byId["8800004"]?.skip).toBe("already_engaged");
+  expect(byId["8800004"]?.imageUrls).toBeUndefined();
+});
+
+test("itinerary images: OffscreenCanvas compression resizes a large screenshot to <= 1024px JPEG base64", async ({ page }) => {
+  await page.setContent("<!doctype html><html><body></body></html>");
+  await page.addScriptTag({ path: path.join(process.cwd(), "extensions", "fb-leads", "image-prep.js") });
+  const result = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2000;
+    canvas.height = 1200;
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, 2000, 1200);
+    ctx.fillStyle = "#111111";
+    ctx.font = "bold 48px sans-serif";
+    ctx.fillText("Day 1: Bangkok -> Pattaya -> Koh Chang", 80, 200);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) return null;
+    const prep = (window as unknown as {
+      WaydidiImagePrep: {
+        compressImageBlob: (b: Blob) => Promise<{ mediaType: string; data: string } | null>;
+      };
+    }).WaydidiImagePrep;
+    const compressed = await prep.compressImageBlob(blob);
+    if (!compressed) return null;
+    const bin = atob(compressed.data);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const outBitmap = await createImageBitmap(new Blob([bytes], { type: compressed.mediaType }));
+    const dims = { width: outBitmap.width, height: outBitmap.height };
+    outBitmap.close();
+    return { mediaType: compressed.mediaType, byteLength: bytes.length, dims };
+  });
+
+  expect(result).not.toBeNull();
+  expect(result!.mediaType).toBe("image/jpeg");
+  expect(result!.byteLength).toBeGreaterThan(1000);
+  expect(result!.byteLength).toBeLessThanOrEqual(180000);
+  expect(result!.dims).toEqual({ width: 1024, height: 614 });
+});

@@ -85,7 +85,11 @@
     var posts = 0, leads = 0;
     try {
       for (var i = 0; i < fresh.length; i += BATCH) {
-        var batch = fresh.slice(i, i + BATCH).map(function (p) { return { url: p.url, text: p.text.slice(0, MAX_TEXT), groupName: p.groupName, skip: p.skip }; });
+        var batch = fresh.slice(i, i + BATCH).map(function (p) {
+          var item = { url: p.url, text: p.text.slice(0, MAX_TEXT), groupName: p.groupName, skip: p.skip };
+          if (Array.isArray(p.imageUrls) && p.imageUrls.length) item.imageUrls = p.imageUrls.slice(0, 3);
+          return item;
+        });
         var res = await chrome.runtime.sendMessage({ type: "posts", posts: batch });
         if (!res || !res.ok) { retryAt = Date.now() + RETRY_MS; return posts ? { posts: posts, leads: leads, visible: visible } : null; }
         batch.forEach(function (p) { seen[key(p.url)] = true; });

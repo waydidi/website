@@ -7,6 +7,13 @@
   var POST_LINK = /\/groups\/[^/?#]+\/(?:posts|permalink)\/(?:\d+|pfbid[A-Za-z0-9]+)/;
   var COMMENT = /[?&](?:reply_)?comment_id=/;
   var MIN_TEXT = 15;
+  var MIN_IMAGE_TEXT = 3;
+  var MAX_POST_IMAGES = 3;
+  // Cheap pre-filter so attached images are only read on posts that ask a question or share an itinerary/plan
+  // (never on pure beach photo dumps or selfies). Covers English, Thai, Chinese, Russian, and Korean.
+  var IMAGE_REQUEST_HINT = /[?？]|itinerary|schedule|\bplan(?:ning)?\b|route|review|thoughts|feedback|advice|tips|recommend|suggest|help|feasible|realistic|rushed|\bday\s*\d|\b\d+\s*(?:days?|nights?)\b|\btrip\b|driver|transfer|taxi|tour|\bvan\b|ferry|airport|แพลน|แผนเที่ยว|ทริป|แนะนำ|ช่วย|รบกวน|ไหม|มั้ย|เช่ารถ|เหมา|คนขับ|รถตู้|行程|攻略|路线|请问|推荐|建议|包车|接机|маршрут|план|подскаж|посовету|трансфер|일정|계획|추천|알려주세요|투어/i;
+  var BLOCKED_IMAGE_PATH = /\/(?:rsrc\.php|emoji\.php|images\/emoji|safe_image\.php)/i;
+  var BLOCKED_IMAGE_EXT = /\.(?:svg|gif)(?:$|\?)/i;
   // Facebook marks a feed post in different ways depending on the version a person is shown: a numbered feed item
   // (aria-posinset), a direct child of the feed, or role="article" (which newer versions use for comments). A post is
   // the outermost of these; anything of these inside it is a comment.
@@ -109,7 +116,8 @@
     var list = units(doc), count = 0, win = doc.defaultView;
     if (!tries || !win) return 0;
     for (var i = 0; i < list.length; i++) {
-      if (postUrl(list[i], doc) || postText(list[i]).length < MIN_TEXT) continue;
+      var text = postText(list[i]);
+      if (postUrl(list[i], doc) || !hasReadableContent(list[i], doc, text)) continue;
       hiddenTimeLinks(list[i]).forEach(function (a) {
         var n = tries.get(a) || 0;
         if (n >= MAX_TRIES) return;
@@ -146,15 +154,73 @@
     return best;
   }
 
-  /** The posts on the page now: [{ url, text, groupName }]. Posts without a link or with very little text are left out. */
+  function wantsImageRead(text) {
+    return typeof text === "string" && text.length >= MIN_IMAGE_TEXT && IMAGE_REQUEST_HINT.test(text);
+  }
+
+  function isPostImageUrl(url) {
+    if (!url || url.length > 2000) return false;
+    var u;
+    try { u = new URL(url); } catch { return false; }
+    if (u.protocol !== "https:" || u.username || u.password) return false;
+    var host = u.hostname.toLowerCase();
+    var okHost = host === "fbcdn.net" ||
+      (host.endsWith(".fbcdn.net") && !host.startsWith("static.")) ||
+      host === "www.facebook.com" || host === "web.facebook.com" || host === "m.facebook.com";
+    if (!okHost) return false;
+    if (BLOCKED_IMAGE_PATH.test(u.pathname) || BLOCKED_IMAGE_EXT.test(u.pathname)) return false;
+    return true;
+  }
+
+  /**
+   * Attached photo URLs inside a post (for example itinerary screenshots), capped at MAX_POST_IMAGES.
+   * Excludes comments, author header/avatars, UI icons, emojis, reactions, and tiny thumbnails.
+   */
+  function postImages(unit, doc) {
+    var imgs = unit.querySelectorAll("img");
+    if (!imgs.length) return [];
+    var out = [], seen = {};
+    for (var i = 0; i < imgs.length && out.length < MAX_POST_IMAGES; i++) {
+      var img = imgs[i];
+      if (inComment(img, unit)) continue;
+      if (img.getAttribute("aria-hidden") === "true") continue;
+      if (img.closest('[role="toolbar"], [role="navigation"], [data-ad-rendering-role="profile_name"], a[href*="/user/"], a[href*="/profile.php"], svg')) continue;
+      var raw = img.currentSrc || img.getAttribute("src") || "";
+      var url = absolute(raw, doc);
+      if (!isPostImageUrl(url) || seen[url]) continue;
+      var nw = Number(img.naturalWidth) || 0, nh = Number(img.naturalHeight) || 0;
+      var aw = Number(img.getAttribute("width")) || 0, ah = Number(img.getAttribute("height")) || 0;
+      var rect = typeof img.getBoundingClientRect === "function" ? img.getBoundingClientRect() : null;
+      var rw = rect ? rect.width : 0, rh = rect ? rect.height : 0;
+      var bw = Math.max(nw, aw, rw), bh = Math.max(nh, ah, rh);
+      if (bw > 0 || bh > 0) {
+        if (Math.max(bw, bh) < 160 || Math.min(bw, bh) < 100) continue;
+      } else if (!img.closest('a[href*="/photo"], a[href*="fbid="], a[href*="set=gm."], a[href*="set=pcb."]')) {
+        continue;
+      }
+      seen[url] = true;
+      out.push(url);
+    }
+    return out;
+  }
+
+  function hasReadableContent(unit, doc, text) {
+    if (text.length >= MIN_TEXT) return true;
+    return wantsImageRead(text) && postImages(unit, doc).length > 0;
+  }
+
+  /** The posts on the page now: [{ url, text, groupName, imageUrls? }]. Posts without a link or with very little text are left out. */
   function findPosts(doc, options) {
     var name = groupName(doc), seen = {}, posts = [], list = units(doc), names = (options && options.names) || [];
     for (var i = 0; i < list.length; i++) {
       var url = postUrl(list[i], doc), text = postText(list[i]);
-      if (!url || text.length < MIN_TEXT || seen[url]) continue;
+      if (!url || seen[url]) continue;
+      var imageUrls = wantsImageRead(text) ? postImages(list[i], doc) : [];
+      if (text.length < MIN_TEXT && !imageUrls.length) continue;
       seen[url] = true;
       var skip = pageSkip(list[i], names), post = { url: url, text: text, groupName: name };
       if (skip) post.skip = skip;
+      else if (imageUrls.length) post.imageUrls = imageUrls;
       posts.push(post);
     }
     return posts;
@@ -241,7 +307,7 @@
     var d = { articles: 0, withLink: 0, withText: 0, readable: 0, hidden: 0, tried: 0, pageData: 0 }, list = units(doc);
     for (var i = 0; i < list.length; i++) {
       d.articles++;
-      var link = Boolean(postUrl(list[i], doc)), text = postText(list[i]).length >= MIN_TEXT;
+      var link = Boolean(postUrl(list[i], doc)), text = hasReadableContent(list[i], doc, postText(list[i]));
       if (link) d.withLink++;
       if (text) d.withText++;
       if (link && text) d.readable++;
@@ -295,5 +361,13 @@
     return lines.join("\n").slice(0, 20000);
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findPosts: findPosts, diagnose: diagnose, sample: sample, revealLinks: revealLinks, expandPosts: expandPosts });
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, {
+    findPosts: findPosts,
+    diagnose: diagnose,
+    sample: sample,
+    revealLinks: revealLinks,
+    expandPosts: expandPosts,
+    postImages: postImages,
+    wantsImageRead: wantsImageRead,
+  });
 })(typeof window !== "undefined" ? window : globalThis);

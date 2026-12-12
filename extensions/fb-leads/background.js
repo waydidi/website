@@ -1,7 +1,7 @@
 // Sends the posts the content script found to Waydidi. The token stays in this browser's extension storage and is
 // only ever sent to the one address below.
 var ENDPOINT = "https://waydidi.com/api/integrations/fb-leads";
-importScripts("queue-plan.js", "collect-plan.js"); // WaydidiPlan + WaydidiCollectPlan
+importScripts("queue-plan.js", "collect-plan.js", "image-prep.js"); // WaydidiPlan + WaydidiCollectPlan + WaydidiImagePrep
 
 function today() {
   var d = new Date(), two = function (n) { return String(n).padStart(2, "0"); };
@@ -23,27 +23,35 @@ async function send(posts) {
   var s = await chrome.storage.local.get({ token: "", enabled: true, stats: {} });
   if (!s.enabled) return { ok: false, error: "paused" };
   if (!s.token) return problem("No token yet. Open Settings and paste the token.");
-  var res;
-  try {
-    res = await fetch(ENDPOINT, {
-      method: "POST",
-      headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" },
-      body: JSON.stringify({ posts: posts.slice(0, 25) }),
-    });
-  } catch {
-    return problem("Could not reach waydidi.com. Check your internet connection.");
+  var prepared = await WaydidiImagePrep.preparePosts(posts.slice(0, 25));
+  var chunks = WaydidiImagePrep.chunkPayloads(prepared);
+  var totalAccepted = 0, totalSkipped = 0, totalDuplicates = 0;
+  for (var i = 0; i < chunks.length; i++) {
+    var res;
+    try {
+      res = await fetch(ENDPOINT, {
+        method: "POST",
+        headers: { Authorization: "Bearer " + s.token, "Content-Type": "application/json" },
+        body: JSON.stringify({ posts: chunks[i] }),
+      });
+    } catch {
+      return problem("Could not reach waydidi.com. Check your internet connection.");
+    }
+    if (res.status === 401) return problem("Waydidi did not accept the token. Paste it again in Settings.");
+    if (res.status === 404) return problem("Facebook leads is switched off on the website (FB_LEADS_ENABLED).");
+    if (!res.ok) return problem("Waydidi answered with an error (" + res.status + "). It will retry.");
+    var data = await res.json().catch(function () { return {}; });
+    totalAccepted += data.accepted || 0;
+    totalSkipped += data.skipped || 0;
+    totalDuplicates += data.duplicates || 0;
   }
-  if (res.status === 401) return problem("Waydidi did not accept the token. Paste it again in Settings.");
-  if (res.status === 404) return problem("Facebook leads is switched off on the website (FB_LEADS_ENABLED).");
-  if (!res.ok) return problem("Waydidi answered with an error (" + res.status + "). It will retry.");
-  var data = await res.json().catch(function () { return {}; });
   var stats = s.stats && s.stats.day === today() ? s.stats : { day: today(), accepted: 0, skipped: 0, duplicates: 0 };
-  stats.accepted += data.accepted || 0;
-  stats.skipped += data.skipped || 0;
-  stats.duplicates += data.duplicates || 0;
+  stats.accepted += totalAccepted;
+  stats.skipped += totalSkipped;
+  stats.duplicates += totalDuplicates;
   await chrome.storage.local.set({ stats: stats, problem: "" });
   badge(String(stats.accepted - stats.skipped), "#1f7a4d");
-  return { ok: true, accepted: data.accepted || 0, skipped: data.skipped || 0, duplicates: data.duplicates || 0 };
+  return { ok: true, accepted: totalAccepted, skipped: totalSkipped, duplicates: totalDuplicates };
 }
 
 // ---- Reply queue (off on the website until FB_LEADS_REPLY_QUEUE_ENABLED=true) ----

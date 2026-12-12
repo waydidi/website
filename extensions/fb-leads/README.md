@@ -5,7 +5,7 @@ from the owner's playbook (Admin → Writing assistant) and sends it to the Tele
 then the group name, the post link and "Check before posting · <type>" with two buttons, **Posted** and **Skip**
 (`lib/telegram/fb-leads.ts`).
 
-While collecting it never comments or likes anything, and it never sends who wrote a post (the reply queue below comments, and likes the post first unless that box is unticked). Facebook hides each post's link (the post's
+While collecting it never comments or likes anything, and it never sends who wrote a post (the reply queue below comments, and likes the post first unless that box is unticked). When a post asks a travel question or mentions a plan/itinerary and includes pictures (such as an itinerary screenshot), the extension downscales up to 3 post photos in Chrome (ignoring avatars, icons, and comment photos) and sends them with the post so Waydidi can read the itinerary details in memory before discarding the photo. Facebook hides each post's link (the post's
 time is a link with no address), so for each such post the extension tries, up to 3 times: a simulated mouse over the
 time, keyboard focus on it (like pressing Tab; no scrolling, focus is given back), and reading the address from the
 page's own data (`page-world.js`, which runs inside the Facebook page with no extension permissions, never looks above
