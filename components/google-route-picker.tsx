@@ -17,7 +17,7 @@ import {
 import { ArrowRight, Building2, MapPin, Plane, Route, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "@/components/i18n-provider";
 
 const POPULAR_DESTINATIONS: {
@@ -122,6 +122,8 @@ export function GoogleRoutePicker({
   pickupLabel?: string;
 }) {
   const { t } = useI18n();
+  const pickupInputId = useId();
+  const dropoffInputId = useId();
   const pickupRef = useRef<HTMLInputElement>(null);
   const dropoffRef = useRef<HTMLInputElement>(null);
   const mapRef = useRef<HTMLDivElement>(null);
@@ -601,76 +603,138 @@ export function GoogleRoutePicker({
       )
     : POPULAR_DESTINATIONS;
 
+  const clearPickup = () => {
+    pickupPlaceIdRef.current = "";
+    pickupLocationRef.current = null;
+    onPickupPlaceChange?.("", null);
+    setRouteInfo(null);
+    onRouteChange(null);
+    onPickupChange("");
+    if (!isCompactViewport()) {
+      pickupRef.current?.focus();
+    }
+  };
+
+  const clearDropoff = () => {
+    dropoffPlaceIdRef.current = "";
+    dropoffLocationRef.current = null;
+    onDropoffPlaceChange?.("", null);
+    setRouteInfo(null);
+    onRouteChange(null);
+    onDropoffChange("");
+    if (!isCompactViewport()) {
+      dropoffRef.current?.focus();
+    }
+  };
+
   const fieldClass =
     "block h-[22px] w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
+  const clearButtonClass =
+    "group -mr-1.5 flex size-8 shrink-0 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/60";
+  const clearCircleClass =
+    "grid size-[22px] place-items-center rounded-full bg-[#E1E4E8] text-[#4B5563] transition group-hover:bg-[#D2D6DC] group-hover:text-[#15161C]";
   return (
     <>
-      <label
-        onMouseDown={(event) => {
-          if (connectedMobile && isCompactViewport()) {
-            event.preventDefault();
-          }
-        }}
+      <div
         className={`block min-w-0 ${connectedMobile ? "order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : ""}`}
       >
-        <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
-        {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
-        <span className="block min-w-0 flex-1">
-          <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{pickupLabel ?? t("route.from")}</span>
-          <input
-            ref={pickupRef}
-            required
-            value={pickup}
-            translate="no"
-            data-no-translate="true"
-            onClick={(event) => {
+        <div className={connectedMobile ? "flex items-center gap-2 py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
+          {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
+          <label
+            htmlFor={pickupInputId}
+            onMouseDown={(event) => {
               if (connectedMobile && isCompactViewport()) {
                 event.preventDefault();
-                event.currentTarget.blur();
-                openMobileSheet("pickup");
               }
             }}
-            onChange={(event) => { pickupPlaceIdRef.current = ""; pickupLocationRef.current = null; onPickupPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onPickupChange(event.target.value); }}
-            className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
-            placeholder={t("route.pickupPlaceholder")}
-            aria-label={t("route.pickupLabel")}
-            autoComplete="off"
-          />
-        </span></span>
-      </label>
-      {(!pickupOnly || optionalDropoff) && <label
-        onMouseDown={(event) => {
-          if (connectedMobile && isCompactViewport()) {
-            event.preventDefault();
-          }
-        }}
+            className="block min-w-0 flex-1"
+          >
+            <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{pickupLabel ?? t("route.from")}</span>
+            <input
+              id={pickupInputId}
+              ref={pickupRef}
+              required
+              value={pickup}
+              translate="no"
+              data-no-translate="true"
+              onClick={(event) => {
+                if (connectedMobile && isCompactViewport()) {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                  openMobileSheet("pickup");
+                }
+              }}
+              onChange={(event) => { pickupPlaceIdRef.current = ""; pickupLocationRef.current = null; onPickupPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onPickupChange(event.target.value); }}
+              className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
+              placeholder={t("route.pickupPlaceholder")}
+              aria-label={t("route.pickupLabel")}
+              autoComplete="off"
+            />
+          </label>
+          {pickup.length > 0 && (
+            <button
+              type="button"
+              onClick={clearPickup}
+              aria-label="Clear pick-up location"
+              className={clearButtonClass}
+            >
+              <span className={clearCircleClass}>
+                <X size={12.5} strokeWidth={2.4} aria-hidden="true" />
+              </span>
+            </button>
+          )}
+        </div>
+      </div>
+      {(!pickupOnly || optionalDropoff) && <div
         className={`block min-w-0 ${connectedMobile ? "order-2 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : "mt-3 lg:mt-0"}`}
       >
-        <span className={connectedMobile ? "block py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
-        {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
-        <span className="block min-w-0 flex-1">
-          <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{optionalDropoff ? "Drop-off (optional)" : t("route.to")}</span>
-          <input
-            ref={dropoffRef}
-            required={!optionalDropoff}
-            value={dropoff}
-            translate="no"
-            data-no-translate="true"
-            onClick={(event) => {
+        <div className={connectedMobile ? "flex items-center gap-2 py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
+          {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
+          <label
+            htmlFor={dropoffInputId}
+            onMouseDown={(event) => {
               if (connectedMobile && isCompactViewport()) {
                 event.preventDefault();
-                event.currentTarget.blur();
-                openMobileSheet("dropoff");
               }
             }}
-            onChange={(event) => { dropoffPlaceIdRef.current = ""; dropoffLocationRef.current = null; onDropoffPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onDropoffChange(event.target.value); }}
-            className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
-            placeholder={optionalDropoff ? "Same as pickup if empty" : t("route.dropoffPlaceholder")}
-            aria-label={t("route.dropoffLabel")}
-            autoComplete="off"
-          />
-        </span></span>
-      </label>}
+            className="block min-w-0 flex-1"
+          >
+            <span className={connectedMobile ? "block text-[12.5px] font-semibold leading-[18px] text-[#15161C]" : "block text-[13px]/[20px] font-normal text-slate-500"}>{optionalDropoff ? "Drop-off (optional)" : t("route.to")}</span>
+            <input
+              id={dropoffInputId}
+              ref={dropoffRef}
+              required={!optionalDropoff}
+              value={dropoff}
+              translate="no"
+              data-no-translate="true"
+              onClick={(event) => {
+                if (connectedMobile && isCompactViewport()) {
+                  event.preventDefault();
+                  event.currentTarget.blur();
+                  openMobileSheet("dropoff");
+                }
+              }}
+              onChange={(event) => { dropoffPlaceIdRef.current = ""; dropoffLocationRef.current = null; onDropoffPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onDropoffChange(event.target.value); }}
+              className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
+              placeholder={optionalDropoff ? "Same as pickup if empty" : t("route.dropoffPlaceholder")}
+              aria-label={t("route.dropoffLabel")}
+              autoComplete="off"
+            />
+          </label>
+          {dropoff.length > 0 && (
+            <button
+              type="button"
+              onClick={clearDropoff}
+              aria-label="Clear drop-off location"
+              className={clearButtonClass}
+            >
+              <span className={clearCircleClass}>
+                <X size={12.5} strokeWidth={2.4} aria-hidden="true" />
+              </span>
+            </button>
+          )}
+        </div>
+      </div>}
       {connectedMobile && (
         <DialogPrimitive.Root
           open={activeSheet !== null}
