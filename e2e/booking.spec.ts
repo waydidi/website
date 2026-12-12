@@ -240,3 +240,56 @@ test("expanded Itinerary shows Distance and Approx. Driving time below the A →
   );
   expect(overflow).toBeLessThanOrEqual(0);
 });
+
+test("From and To circular clear buttons clear each field without opening the mobile sheet and hide when empty", async ({ page }) => {
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await closeDevNotice(page);
+
+  const pickup = page.getByRole("textbox", { name: "Pickup location" });
+  const dropoff = page.getByRole("textbox", { name: "Drop-off location" });
+  const clearPickup = page.getByRole("button", { name: "Clear pick-up location" });
+  const clearDropoff = page.getByRole("button", { name: "Clear drop-off location" });
+
+  // Hidden when fields are empty
+  await expect(pickup).toHaveValue("");
+  await expect(dropoff).toHaveValue("");
+  await expect(clearPickup).toHaveCount(0);
+  await expect(clearDropoff).toHaveCount(0);
+
+  // Populating both fields reveals both clear buttons without horizontal overflow
+  await pickup.fill("Suvarnabhumi Airport (BKK)");
+  await dropoff.fill("Hilton Pattaya");
+  await expect(clearPickup).toBeVisible();
+  await expect(clearDropoff).toBeVisible();
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+
+  // Clearing From empties only From, does not open the mobile sheet, and hides the From clear button
+  await clearPickup.click();
+  await expect(pickup).toHaveValue("");
+  await expect(dropoff).toHaveValue("Hilton Pattaya");
+  await expect(clearPickup).toHaveCount(0);
+  await expect(clearDropoff).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Where from\?|Where to\?/ })).toHaveCount(0);
+
+  // Clearing To empties To, does not open the mobile sheet, and hides the To clear button
+  await clearDropoff.click();
+  await expect(dropoff).toHaveValue("");
+  await expect(clearDropoff).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /Where from\?|Where to\?/ })).toHaveCount(0);
+
+  // On phone viewports, tapping the From input still opens the mobile sheet and its Clear search button works
+  const vp = page.viewportSize();
+  if (vp && vp.width < 1024) {
+    await pickup.click();
+    await expect(page.getByRole("heading", { name: "Where from?" })).toBeVisible();
+    const sheetInput = page.getByRole("textbox", { name: "Search pick-up location" });
+    await sheetInput.fill("Bangkok");
+    const clearSearch = page.getByRole("button", { name: "Clear search" });
+    await expect(clearSearch).toBeVisible();
+    await clearSearch.click();
+    await expect(sheetInput).toHaveValue("");
+    await page.getByRole("button", { name: "Close location search" }).click();
+  }
+});

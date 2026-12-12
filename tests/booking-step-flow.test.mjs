@@ -399,3 +399,20 @@ test("BookingStepHeader renders Distance and Approx. Driving time cleanly below 
   );
   assert.doesNotMatch(noQuoteHtml, /data-testid="itinerary-route-metrics"/);
 });
+
+test("GoogleRoutePicker renders sibling From/To circular clear buttons that reset place and route state without nesting inside label", async () => {
+  const pickerSrc = await readFile(`${root}/components/google-route-picker.tsx`, "utf8");
+  assert.match(pickerSrc, /const pickupInputId = useId\(\);/);
+  assert.match(pickerSrc, /const dropoffInputId = useId\(\);/);
+  assert.match(pickerSrc, /htmlFor=\{pickupInputId\}/);
+  assert.match(pickerSrc, /id=\{pickupInputId\}/);
+  assert.match(pickerSrc, /htmlFor=\{dropoffInputId\}/);
+  assert.match(pickerSrc, /id=\{dropoffInputId\}/);
+  assert.match(pickerSrc, /pickup\.length > 0 && \([\s\S]*aria-label="Clear pick-up location"/);
+  assert.match(pickerSrc, /dropoff\.length > 0 && \([\s\S]*aria-label="Clear drop-off location"/);
+  assert.match(pickerSrc, /const clearPickup = \(\) => \{[\s\S]*pickupPlaceIdRef\.current = "";[\s\S]*pickupLocationRef\.current = null;[\s\S]*onPickupPlaceChange\?\.\("", null\);[\s\S]*setRouteInfo\(null\);[\s\S]*onRouteChange\(null\);[\s\S]*onPickupChange\(""/);
+  assert.match(pickerSrc, /const clearDropoff = \(\) => \{[\s\S]*dropoffPlaceIdRef\.current = "";[\s\S]*dropoffLocationRef\.current = null;[\s\S]*onDropoffPlaceChange\?\.\("", null\);[\s\S]*setRouteInfo\(null\);[\s\S]*onRouteChange\(null\);[\s\S]*onDropoffChange\(""/);
+  assert.match(pickerSrc, /if \(!isCompactViewport\(\)\) \{\s*pickupRef\.current\?\.focus\(\);\s*\}/);
+  assert.match(pickerSrc, /if \(!isCompactViewport\(\)\) \{\s*dropoffRef\.current\?\.focus\(\);\s*\}/);
+  assert.match(pickerSrc, /aria-label="Clear search"/);
+});
