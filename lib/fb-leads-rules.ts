@@ -5,6 +5,12 @@
 export const MAX_POSTS_PER_REQUEST = 25;
 export const MAX_TEXT = 4000;
 export const MAX_GROUP_NAME = 120;
+export const MAX_IMAGES_PER_POST = 3;
+export const MAX_IMAGES_PER_REQUEST = 9;
+export const MAX_IMAGE_BASE64_CHARS = 260_000;
+export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"] as const;
+export type ImageMediaType = (typeof ALLOWED_IMAGE_TYPES)[number];
+export type PostImage = { mediaType: ImageMediaType; data: string };
 /** Post text and comments are kept this long (PDPA: only what is needed); the link and status stay for the counts. */
 export const LEAD_KEEP_DAYS = 90;
 export const DEFAULT_DAILY_LIMIT = 80;
@@ -60,16 +66,44 @@ const clean = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\
 
 /** What the extension saw on the page itself: comments turned off, or Waydidi already commented or reacted. */
 export type PageSkip = "commenting_disabled" | "already_engaged" | "group_admin";
-export type IncomingPost = PostRef & { groupName: string; text: string; skip?: PageSkip };
+export type IncomingPost = PostRef & { groupName: string; text: string; skip?: PageSkip; images?: PostImage[] };
 export type Rejected = { index: number; reason: string };
 
-/** The collector's body → posts to queue, and the ones refused with a reason (never the post text). */
+const ALLOWED_IMAGE_SET = new Set<string>(ALLOWED_IMAGE_TYPES);
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+function isValidBase64Image(raw: unknown): raw is string {
+  return typeof raw === "string"
+    && raw.length >= 16
+    && raw.length <= MAX_IMAGE_BASE64_CHARS
+    && raw.length % 4 === 0
+    && BASE64_RE.test(raw);
+}
+
+/** Filters untrusted image attachments: keeps valid MIME + base64 within per-post and per-request caps; drops bad ones silently. */
+function readPostImages(raw: unknown, remaining: number): PostImage[] {
+  if (!Array.isArray(raw) || remaining <= 0) return [];
+  const cap = Math.min(MAX_IMAGES_PER_POST, remaining);
+  const out: PostImage[] = [];
+  for (const item of raw) {
+    if (out.length >= cap) break;
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.mediaType !== "string" || !ALLOWED_IMAGE_SET.has(obj.mediaType)) continue;
+    if (!isValidBase64Image(obj.data)) continue;
+    out.push({ mediaType: obj.mediaType as ImageMediaType, data: obj.data });
+  }
+  return out;
+}
+
+/** The collector's body → posts to queue, and the ones refused with a reason (never the post text or image data). */
 export function readIngest(body: unknown): { posts: IncomingPost[]; rejected: Rejected[] } | { error: string } {
   if (!body || typeof body !== "object" || !Array.isArray((body as { posts?: unknown }).posts)) return { error: "Send {\"posts\":[{\"url\",\"text\",\"groupName\"}]}." };
   const list = (body as { posts: unknown[] }).posts;
   if (list.length === 0) return { error: "No posts." };
   if (list.length > MAX_POSTS_PER_REQUEST) return { error: `At most ${MAX_POSTS_PER_REQUEST} posts per request.` };
   const posts: IncomingPost[] = [], rejected: Rejected[] = [], seen = new Set<string>();
+  let totalImages = 0;
   list.forEach((item, index) => {
     const p = item && typeof item === "object" ? item as Record<string, unknown> : {};
     const ref = parsePostUrl(p.url);
@@ -81,7 +115,9 @@ export function readIngest(body: unknown): { posts: IncomingPost[]; rejected: Re
     if (seen.has(key)) return rejected.push({ index, reason: "The same post twice in one request." });
     seen.add(key);
     const skip = p.skip === "commenting_disabled" || p.skip === "already_engaged" || p.skip === "group_admin" ? p.skip : undefined; // anything else is ignored
-    posts.push({ ...ref, groupName: name || ref.groupKey, text, ...(skip ? { skip } : {}) });
+    const images = readPostImages(p.images, MAX_IMAGES_PER_REQUEST - totalImages);
+    totalImages += images.length;
+    posts.push({ ...ref, groupName: name || ref.groupKey, text, ...(skip ? { skip } : {}), ...(images.length ? { images } : {}) });
   });
   return { posts, rejected };
 }

@@ -1,11 +1,11 @@
 import { env } from "cloudflare:workers";
-import { COLLECT_TARGET_DEFAULT, DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_COLLECT_RUNS_PER_DAY, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseCollectSwitchCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
+import { COLLECT_TARGET_DEFAULT, DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_COLLECT_RUNS_PER_DAY, MAX_FOLLOWUPS_PER_LEAD, MAX_TEXT, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseCollectSwitchCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type PostImage, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
 import { constantTimeEqual } from "@/lib/security";
 import { assistantFailure } from "@/lib/assistant-error-rules";
 import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
-import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
+import { draftForPost, extractItineraryFromImages, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
 import type { Routed } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
@@ -90,7 +90,9 @@ function storedRouted(json: string | null | undefined): Routed | undefined {
 }
 
 type Sorter = (text: string, groupName: string) => Promise<{ routed: Routed; skipReason: string }>;
+type VisionReader = (images: readonly PostImage[], captionText: string) => Promise<string>;
 const SORT_AT_ONCE = 4;
+const VISION_AT_ONCE = 2;
 
 /** The AI sorter for arriving posts, while the assistant is on and this month's budget allows; otherwise none. */
 async function arrivalSorter(): Promise<Sorter | null> {
@@ -99,19 +101,28 @@ async function arrivalSorter(): Promise<Sorter | null> {
   return usage.usd + 0.05 < usage.capUsd ? (text, groupName) => sortForLead(text, groupName) : null;
 }
 
+/** PDPA-safe vision reader for arriving posts with attached images, gated by assistant budget. */
+async function arrivalVisionReader(): Promise<VisionReader | null> {
+  if (!postHelperOn()) return null;
+  const usage = await assistantUsage();
+  return usage.usd + 0.05 < usage.capUsd ? (images, caption) => extractItineraryFromImages(images, caption) : null;
+}
+
 /**
  * Queues posts; a post already sent in (same group and post) is ignored, so collectors may send the same post again.
  * A post that failed is queued again when it is sent in again. Each new post is checked, in order:
  * 1. free: what the extension saw on the page, the word rules (lib/fb-leads-rules → screenPost), a copy from another group;
- * 2. the AI sorter (about US$0.0003), straight away, so the collector learns at once how many real leads it found and
+ * 2. PDPA-safe vision extraction for eligible posts carrying itinerary/question images (raw images are discarded in-memory
+ *    immediately after extraction and never stored or logged);
+ * 3. the AI sorter (about US$0.0003), straight away, so the collector learns at once how many real leads it found and
  *    a Collect run counts only those. Its answer is stored and reused when drafting. If it fails or the budget is
  *    reached, the post stays queued and is sorted at drafting time instead.
  * A skipped post is stored as "not a lead" with its reason, and gets no message.
  */
-export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: { sort?: Sorter | null } = {}) {
+export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: { sort?: Sorter | null; vision?: VisionReader | null } = {}) {
   await ensureLeadTables();
   const at = now.toISOString(), since = new Date(now.getTime() - CROSS_POST_DAYS * 86_400_000).toISOString();
-  type Checked = { p: IncomingPost; id: string; hash: string; reason: string | null; routed: Routed | null };
+  type Checked = { p: IncomingPost; id: string; text: string; hash: string; reason: string | null; routed: Routed | null; images?: PostImage[] };
   const withId = await Promise.all(posts.map(async (p) => ({ p, id: await leadId(p.groupKey, p.postKey) })));
   const existingById = new Map<string, string>();
   const uniqueIds = [...new Set(withId.map((x) => x.id))];
@@ -127,17 +138,42 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
     seenInBatch.add(id);
     const existingStatus = existingById.get(id);
     if (existingStatus && existingStatus !== "failed") continue; // already here: no AI, counted as a duplicate
-    const screen = screenPost(p.text), hash = await textHash(p.text);
-    let reason: string | null = p.skip ?? (screen.queue ? null : screen.reason);
-    if (!reason && await db().prepare("SELECT 1 AS x FROM fb_leads WHERE text_hash=? AND group_key<>? AND created_at>=? LIMIT 1").bind(hash, p.groupKey, since).first()) reason = "cross_posted";
-    fresh.push({ p, id, hash, reason, routed: null });
+    const preScreen = screenPost(p.text);
+    const hardSkip = p.skip ?? (!preScreen.queue && preScreen.reason !== "no_request" ? preScreen.reason : null);
+    const images = !hardSkip && p.images?.length ? p.images : undefined;
+    // Drop raw image references from the incoming post object immediately; only eligible posts use them transiently.
+    fresh.push({ p: { ...p, images: undefined }, id, text: p.text, hash: "", reason: hardSkip, routed: null, images });
+  }
+
+  // Enrich eligible posts carrying images before final screening, hashing, and AI sorting.
+  const toRead = fresh.filter((c) => !c.reason && c.images?.length);
+  const vision = toRead.length ? (deps.vision !== undefined ? deps.vision : await arrivalVisionReader()) : null;
+  for (let i = 0; i < toRead.length; i += VISION_AT_ONCE) {
+    await Promise.all(toRead.slice(i, i + VISION_AT_ONCE).map(async (c) => {
+      const imgs = c.images;
+      c.images = undefined; // PDPA: discard raw base64 immediately after handing to in-memory vision call
+      if (!vision || !imgs?.length) return;
+      try {
+        const extracted = (await vision(imgs, c.text)).trim();
+        if (extracted) c.text = `${c.text}\n\n[Attached itinerary image]\n${extracted}`.slice(0, MAX_TEXT);
+      } catch (error) {
+        console.error("fb lead vision failed", error instanceof Error ? error.message : "unknown");
+      }
+    }));
+  }
+
+  for (const c of fresh) {
+    const screen = screenPost(c.text);
+    c.reason = c.p.skip ?? (screen.queue ? null : screen.reason);
+    c.hash = await textHash(c.text);
+    if (!c.reason && await db().prepare("SELECT 1 AS x FROM fb_leads WHERE text_hash=? AND group_key<>? AND created_at>=? LIMIT 1").bind(c.hash, c.p.groupKey, since).first()) c.reason = "cross_posted";
   }
 
   const toSort = fresh.filter((c) => !c.reason);
   const sort = toSort.length ? (deps.sort !== undefined ? deps.sort : await arrivalSorter()) : null;
   for (let i = 0; sort && i < toSort.length; i += SORT_AT_ONCE) {
     await Promise.all(toSort.slice(i, i + SORT_AT_ONCE).map(async (c) => {
-      try { const s = await sort(c.p.text, c.p.groupName); c.routed = s.routed; if (s.skipReason) c.reason = s.skipReason; }
+      try { const s = await sort(c.text, c.p.groupName); c.routed = s.routed; if (s.skipReason) c.reason = s.skipReason; }
       catch (error) { console.error("fb lead sort failed", error instanceof Error ? error.message : "unknown"); } // sorted at drafting instead
     }));
   }
@@ -146,7 +182,7 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   for (const c of fresh) {
     const p = c.p, routedJson = c.routed ? JSON.stringify(c.routed) : null;
     const res = await db().prepare("INSERT OR IGNORE INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,skip_reason,priority,text_hash,routed_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(group_key,post_key) DO UPDATE SET status=excluded.status,skip_reason=excluded.skip_reason,routed_json=excluded.routed_json,attempts=0,post_text=excluded.post_text,group_name=excluded.group_name,updated_at=excluded.updated_at WHERE fb_leads.status='failed'")
-      .bind(c.id, p.groupKey, p.groupName, p.postKey, p.url, p.text, c.reason ? "not_lead" : "queued", c.reason, c.reason ? 0 : leadPriority(p.text), c.hash, routedJson, at, at).run();
+      .bind(c.id, p.groupKey, p.groupName, p.postKey, p.url, c.text, c.reason ? "not_lead" : "queued", c.reason, c.reason ? 0 : leadPriority(c.text), c.hash, routedJson, at, at).run();
     accepted += res.meta.changes;
     if (res.meta.changes && c.reason) skipped++;
   }

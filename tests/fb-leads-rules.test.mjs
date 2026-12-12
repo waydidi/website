@@ -284,3 +284,56 @@ test('v2.0 readReplyRequest followups/followup_hit validation, sanitization, and
     { key: 'phuket', name: 'Phuket Travel', waiting: 1, hot: 0, keys: ['phuket'] },
   ]);
 });
+
+test('readIngest validates image attachments strictly (MIME allowlist, base64, per-post 3 cap, per-request 9 cap, drops bad images without failing text post)', () => {
+  const b64 = 'QUJDREVGR0hJSktMTU5PUA=='; // 24 chars valid base64
+  const tooBig = 'A'.repeat(r.MAX_IMAGE_BASE64_CHARS + 4);
+  const url = (n) => `https://www.facebook.com/groups/thaitravel/posts/${2000000 + n}/`;
+
+  const out = r.readIngest({
+    posts: [
+      {
+        url: url(1),
+        text: 'Thoughts?',
+        groupName: 'Thailand Travel',
+        images: [
+          { mediaType: 'image/jpeg', data: b64 },
+          { mediaType: 'image/svg+xml', data: b64 }, // disallowed MIME -> dropped
+          { mediaType: 'image/png', data: `data:image/png;base64,${b64}` }, // data: prefix -> dropped
+          { mediaType: 'image/webp', data: 'not!valid!base64!' }, // bad chars -> dropped
+          { mediaType: 'image/jpeg', data: 'QUJD' }, // too short (<16) -> dropped
+          { mediaType: 'image/jpeg', data: 'QUJDREVGR0hJSktMTU5P' + 'A' }, // not multiple of 4 -> dropped
+          { mediaType: 'image/jpeg', data: tooBig }, // oversized -> dropped
+          { mediaType: 'image/png', data: b64 },
+          { mediaType: 'image/webp', data: b64 },
+          { mediaType: 'image/jpeg', data: b64 }, // 4th valid image -> dropped by 3-per-post cap
+        ],
+      },
+      {
+        url: url(2),
+        text: 'Only bad images attached?',
+        images: [{ mediaType: 'image/gif', data: b64 }],
+      },
+    ],
+  });
+
+  assert.equal(out.rejected.length, 0);
+  assert.equal(out.posts.length, 2);
+  assert.equal(out.posts[0].images.length, 3);
+  assert.deepEqual(out.posts[0].images.map((x) => x.mediaType), ['image/jpeg', 'image/png', 'image/webp']);
+  assert.equal(out.posts[1].images, undefined, 'post with only invalid images is kept as a text post without images');
+
+  // Per-request cap of 9 images across multiple posts (4 posts x 3 images = 12 -> 3, 3, 3, 0)
+  const many = r.readIngest({
+    posts: [1, 2, 3, 4].map((n) => ({
+      url: url(10 + n),
+      text: `Itinerary check #${n}?`,
+      images: [
+        { mediaType: 'image/jpeg', data: b64 },
+        { mediaType: 'image/png', data: b64 },
+        { mediaType: 'image/webp', data: b64 },
+      ],
+    })),
+  });
+  assert.deepEqual(many.posts.map((p) => p.images?.length ?? 0), [3, 3, 3, 0]);
+});

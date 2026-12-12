@@ -853,3 +853,108 @@ test('v2.0 followups & followup_hit: 4KB body cap, 7d/14d windows, SHA-256 dedup
   assert.equal(oldFup.reply_snippet, '', 'reply_snippet cleared after 90 days');
   assert.ok(newFup.reply_snippet.length > 0, 'recent reply_snippet preserved');
 });
+
+test('vision itinerary pipeline: ingest 1.6MB cap, PDPA-safe enrichment, cheap screening, budget guard, and graceful fallback', async () => {
+  const { extractItineraryFromImages, MAX_VISION_TEXT } = await vite.ssrLoadModule('/lib/telegram/post-helper.ts');
+  const b64 = 'QUJDREVGR0hJSktMTU5PUA==';
+  const img = { mediaType: 'image/jpeg', data: b64 };
+
+  // 1. Ingest route accepts chunked image payload > 200KB (up to 1.6MB) and rejects > 1.6MB with 413
+  const mediumB64 = 'A'.repeat(240_000);
+  const okLarge = await ingest({ posts: [post(50, { text: 'Thoughts?', images: [{ mediaType: 'image/jpeg', data: mediumB64 }] })] });
+  assert.equal(okLarge.status, 200);
+  const tooLargeRes = await route.POST(new Request('https://waydidi.com/api/integrations/fb-leads', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: 'x'.repeat(1_600_001),
+  }));
+  assert.equal(tooLargeRes.status, 413);
+
+  // 2. extractItineraryFromImages sends Anthropic image blocks, enforces MAX_VISION_TEXT, returns "" for non-itinerary photos
+  const seenCalls = [];
+  const fakeClient = {
+    async create(body) {
+      seenCalls.push(body);
+      return { content: [{ type: 'text', text: JSON.stringify({ text: 'Day 1: BKK to Pattaya, 4 adults\n' + 'x'.repeat(2000) }) }], stop_reason: 'end_turn' };
+    },
+  };
+  const extracted = await extractItineraryFromImages([img], 'Thoughts?', { client: fakeClient });
+  assert.equal(extracted.length, MAX_VISION_TEXT);
+  assert.match(extracted, /^Day 1: BKK to Pattaya, 4 adults/);
+  assert.equal(seenCalls[0].messages[0].content[0].type, 'image');
+  assert.equal(seenCalls[0].messages[0].content[0].source.media_type, 'image/jpeg');
+  assert.match(seenCalls[0].system, /PDPA/i);
+
+  const emptyPhoto = await extractItineraryFromImages([img], 'Nice beach', {
+    client: { async create() { return { content: [{ type: 'text', text: '{"text":""}' }], stop_reason: 'end_turn' }; } },
+  });
+  assert.equal(emptyPhoto, '');
+
+  // 3. queueLeads: enriches eligible image posts before sort & D1 insert, discards raw base64, skips duplicates/promos/skips/long_stay
+  await db.prepare('DELETE FROM fb_leads').run();
+  const visionCalls = [];
+  const sortCalls = [];
+  const routedOk = { language: 'en', replyType: 'adjacent', kind: 'transport', topic: 'bkk-pattaya-plan', question: '4 day Bangkok Pattaya plan', timeSensitive: false, postType: 'request', inThailand: 'yes', area: 'Pattaya', route: null, mood: 'family', advert: false };
+  const vision = async (images, caption) => {
+    visionCalls.push({ count: images.length, caption });
+    if (caption === 'Thoughts?') return 'Day 1: BKK to Pattaya (4 pax, 4 bags)\nDay 2: Coral Island\nAny driver recommendations?';
+    if (caption === 'Our trip') return 'Day 1: Chiang Mai to Pai for 3 days, need private van';
+    return '';
+  };
+  const sort = async (text) => {
+    sortCalls.push(text);
+    return { routed: routedOk, skipReason: '' };
+  };
+
+  const batch = [
+    { groupKey: 'thaitravel', postKey: '1000051', url: post(51).url, text: 'Thoughts?', groupName: 'Thai Travel', images: [img] },
+    { groupKey: 'thaitravel', postKey: '1000052', url: post(52).url, text: 'Our trip', groupName: 'Thai Travel', images: [img] },
+    { groupKey: 'thaitravel', postKey: '1000053', url: post(53).url, text: 'Book now! Special price private van, contact us on WhatsApp', groupName: 'Thai Travel', images: [img] },
+    { groupKey: 'thaitravel', postKey: '1000054', url: post(54).url, text: 'Looking for a condo for 6 months in Phuket', groupName: 'Thai Travel', images: [img] },
+    { groupKey: 'thaitravel', postKey: '1000055', url: post(55).url, text: 'Need a driver?', groupName: 'Thai Travel', skip: 'commenting_disabled', images: [img] },
+  ];
+
+  const q1 = await fl.queueLeads(batch, now, { vision, sort });
+  assert.deepEqual(q1, { accepted: 5, duplicates: 0, skipped: 3 });
+  assert.deepEqual(visionCalls.map((c) => c.caption), ['Thoughts?', 'Our trip'], 'promos, long-stay, and page-skipped posts never call vision');
+  assert.equal(sortCalls.length, 2);
+  assert.match(sortCalls[0], /\[Attached itinerary image\]\nDay 1: BKK to Pattaya/);
+
+  const row51 = await lead(51);
+  assert.equal(row51.status, 'queued');
+  assert.match(row51.post_text, /Thoughts\?\n\n\[Attached itinerary image\]\nDay 1: BKK to Pattaya/);
+  assert.equal(row51.post_text.includes(b64), false, 'raw base64 is never stored in D1');
+  assert.ok(row51.priority > 0, 'priority reflects enriched itinerary text');
+
+  // Re-sending duplicate post 51 must NOT call vision again
+  visionCalls.length = 0;
+  const qDup = await fl.queueLeads([batch[0]], now, { vision, sort });
+  assert.deepEqual(qDup, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(visionCalls.length, 0, 'duplicate post never spends vision tokens');
+
+  // 4. Graceful fallback when vision throws: keeps original post text and queues normally
+  const qErr = await fl.queueLeads(
+    [{ groupKey: 'thaitravel', postKey: '1000056', url: post(56).url, text: 'Need a driver from BKK to Hua Hin?', groupName: 'Thai Travel', images: [img] }],
+    now,
+    { vision: async () => { throw new Error('vision timeout'); }, sort },
+  );
+  assert.deepEqual(qErr, { accepted: 1, duplicates: 0, skipped: 0 });
+  const row56 = await lead(56);
+  assert.equal(row56.status, 'queued');
+  assert.equal(row56.post_text, 'Need a driver from BKK to Hua Hin?');
+
+  // 5. Over-budget real vision reader returns null without calling Anthropic API
+  const prevKey = env.ANTHROPIC_API_KEY;
+  const prevCap = env.TELEGRAM_ASSISTANT_MONTHLY_USD;
+  env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
+  env.TELEGRAM_ASSISTANT_MONTHLY_USD = '0';
+  const qBudget = await fl.queueLeads(
+    [{ groupKey: 'thaitravel', postKey: '1000057', url: post(57).url, text: 'Need a van from BKK to Pattaya?', groupName: 'Thai Travel', images: [img] }],
+    now,
+    { sort },
+  );
+  env.ANTHROPIC_API_KEY = prevKey;
+  if (prevCap === undefined) delete env.TELEGRAM_ASSISTANT_MONTHLY_USD; else env.TELEGRAM_ASSISTANT_MONTHLY_USD = prevCap;
+  assert.deepEqual(qBudget, { accepted: 1, duplicates: 0, skipped: 0 });
+  assert.equal((await lead(57)).post_text, 'Need a van from BKK to Pattaya?');
+});
