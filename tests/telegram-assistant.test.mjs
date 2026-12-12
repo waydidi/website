@@ -173,3 +173,30 @@ test('the webhook routes customer replies and job lookups before the assistant, 
   assert.ok(at > route.indexOf('if (!teamMember) {'));
   assert.ok(at > route.indexOf('await answerJobLookup(query'));
 });
+
+test('reserveAssistantCall uses bounded vision token estimate for base64 images instead of raw base64 byte length', async () => {
+  const bigBase64 = 'A'.repeat(240_000);
+  const visionBody = {
+    model: assistant.ASSISTANT_MODEL,
+    max_tokens: 700,
+    system: 'Extract itinerary.',
+    messages: [{
+      role: 'user',
+      content: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bigBase64 } },
+        { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: bigBase64 } },
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: bigBase64 } },
+        { type: 'text', text: 'Thoughts?' },
+      ],
+    }],
+  };
+  const estimatedTokens = assistant.estimateAssistantInputTokens(visionBody);
+  assert.ok(estimatedTokens >= 6_000 && estimatedTokens < 10_000, `expected ~6,000 vision + text tokens, got ${estimatedTokens}`);
+
+  const reservation = await assistant.reserveAssistantCall(visionBody);
+  assert.ok(reservation.amount > 0 && reservation.amount < 5_000, `expected reservation well under $0.05 (50,000 microUSD), got ${reservation.amount}`);
+  await assistant.settleAssistantCall(reservation, { input_tokens: 0, output_tokens: 0 });
+
+  const textBody = { model: assistant.ASSISTANT_MODEL, max_tokens: 500, messages: [{ role: 'user', content: 'Hello Waydidi' }] };
+  assert.equal(assistant.estimateAssistantInputTokens(textBody), new TextEncoder().encode(JSON.stringify(textBody)).length);
+});

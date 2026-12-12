@@ -53,12 +53,33 @@ async function recordSpend() {
   ]);
 }
 
+const VISION_IMAGE_TOKENS = 2_000;
+
+function isBase64ImageBlock(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const block = value as Record<string, unknown>;
+  if (block.type !== "image" || !block.source || typeof block.source !== "object" || Array.isArray(block.source)) return false;
+  return (block.source as Record<string, unknown>).type === "base64";
+}
+
+export function estimateAssistantInputTokens(body: Record<string, unknown>): number {
+  let images = 0;
+  const serialized = JSON.stringify(body, (_key, value) => {
+    if (isBase64ImageBlock(value)) {
+      images++;
+      return "[image]";
+    }
+    return value;
+  });
+  return new TextEncoder().encode(serialized).length + images * VISION_IMAGE_TOKENS;
+}
+
 /** Reserve a conservative per-call estimate atomically. Unknown provider outcomes retain the reservation. */
 export async function reserveAssistantCall(body:Record<string,unknown>) {
   await ensureReliabilityTables();
   const db=reliabilityDb(),m=month(),id=crypto.randomUUID(),at=new Date().toISOString();
-  const bytes=new TextEncoder().encode(JSON.stringify(body)).length;
-  const amount=Math.ceil(bytes*Math.max(PRICE.input,PRICE.cacheWrite)+Number(body.max_tokens??4000)*PRICE.output);
+  const inputTokens=estimateAssistantInputTokens(body);
+  const amount=Math.ceil(inputTokens*Math.max(PRICE.input,PRICE.cacheWrite)+Number(body.max_tokens??4000)*PRICE.output);
   const cap=Math.floor(monthlyCapUsd()*1e6);
   const [reserved]=await db.batch([
     db.prepare(`INSERT OR IGNORE INTO telegram_assistant_budget(month,spent_microusd,questions) SELECT ?,CAST(ROUND(COALESCE((SELECT json_extract(value,'$.usd') FROM app_settings WHERE key=?),0)*1000000) AS INTEGER),COALESCE((SELECT json_extract(value,'$.questions') FROM app_settings WHERE key=?),0)`).bind(m,`tg_assistant_usage:${m}`,`tg_assistant_usage:${m}`),

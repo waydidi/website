@@ -11,8 +11,10 @@ const json = (body: unknown, status = 200) => Response.json(body, { status, head
 export async function POST(request: Request) {
   if (!fbLeadsOn()) return new Response("Not found", { status: 404 });
   if (!collectorAuthorized(request)) return json({ error: "Unauthorized" }, 401);
+  const contentLength = Number(request.headers.get("content-length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_INGEST_BYTES) return json({ error: "Too large." }, 413);
   const raw = await request.text();
-  if (raw.length > MAX_INGEST_BYTES) return json({ error: "Too large." }, 413);
+  if (raw.length > MAX_INGEST_BYTES || new TextEncoder().encode(raw).length > MAX_INGEST_BYTES) return json({ error: "Too large." }, 413);
   let body: unknown;
   try { body = JSON.parse(raw); } catch { return json({ error: "Invalid JSON." }, 400); }
   const read = readIngest(body);

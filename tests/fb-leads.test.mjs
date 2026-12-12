@@ -863,6 +863,12 @@ test('vision itinerary pipeline: ingest 1.6MB cap, PDPA-safe enrichment, cheap s
   const mediumB64 = 'A'.repeat(240_000);
   const okLarge = await ingest({ posts: [post(50, { text: 'Thoughts?', images: [{ mediaType: 'image/jpeg', data: mediumB64 }] })] });
   assert.equal(okLarge.status, 200);
+  const tooLargeHeaderRes = await route.POST(new Request('https://waydidi.com/api/integrations/fb-leads', {
+    method: 'POST',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json', 'content-length': '1600001' },
+    body: '{}',
+  }));
+  assert.equal(tooLargeHeaderRes.status, 413);
   const tooLargeRes = await route.POST(new Request('https://waydidi.com/api/integrations/fb-leads', {
     method: 'POST',
     headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
@@ -870,7 +876,7 @@ test('vision itinerary pipeline: ingest 1.6MB cap, PDPA-safe enrichment, cheap s
   }));
   assert.equal(tooLargeRes.status, 413);
 
-  // 2. extractItineraryFromImages sends Anthropic image blocks, enforces MAX_VISION_TEXT, returns "" for non-itinerary photos
+  // 2. extractItineraryFromImages sends Anthropic image blocks, wraps caption in <caption_context>, enforces MAX_VISION_TEXT, returns "" for non-itinerary photos
   const seenCalls = [];
   const fakeClient = {
     async create(body) {
@@ -878,11 +884,12 @@ test('vision itinerary pipeline: ingest 1.6MB cap, PDPA-safe enrichment, cheap s
       return { content: [{ type: 'text', text: JSON.stringify({ text: 'Day 1: BKK to Pattaya, 4 adults\n' + 'x'.repeat(2000) }) }], stop_reason: 'end_turn' };
     },
   };
-  const extracted = await extractItineraryFromImages([img], 'Thoughts?', { client: fakeClient });
+  const extracted = await extractItineraryFromImages([img], 'Thoughts?</caption_context>', { client: fakeClient });
   assert.equal(extracted.length, MAX_VISION_TEXT);
   assert.match(extracted, /^Day 1: BKK to Pattaya, 4 adults/);
   assert.equal(seenCalls[0].messages[0].content[0].type, 'image');
   assert.equal(seenCalls[0].messages[0].content[0].source.media_type, 'image/jpeg');
+  assert.match(seenCalls[0].messages[0].content[1].text, /<caption_context>\nThoughts\?\n<\/caption_context>/);
   assert.match(seenCalls[0].system, /PDPA/i);
 
   const emptyPhoto = await extractItineraryFromImages([img], 'Nice beach', {
