@@ -11,8 +11,10 @@ test("DestinationCards renders Klook-style header, white surface, and server-ren
   assert.equal(/^"use client"/m.test(cardsSrc), false, "DestinationCards stays a Server Component for SEO links");
   assert.match(cardsSrc, /bg-white/);
   assert.match(cardsSrc, /max-w-\[1180px\]/);
-  assert.match(cardsSrc, /Where to next\?/);
-  assert.match(cardsSrc, /href="\/destinations"[\s\S]*See more/);
+  assert.match(cardsSrc, /Our destinations/);
+  assert.equal(/Where to next\?/.test(cardsSrc), false, "old heading should be removed");
+  assert.equal(/See more/.test(cardsSrc), false, "See more link should be removed from DestinationCards");
+  assert.equal(/href="\/destinations"/.test(cardsSrc), false, "top-level /destinations link should be removed from DestinationCards");
   assert.match(cardsSrc, /href=\{`\/destinations\/\$\{destination\.slug\}`\}/);
   assert.match(cardsSrc, /aspect-\[3\/4\]/);
   assert.match(cardsSrc, /rounded-\[16px\]/);
@@ -34,8 +36,7 @@ test("DestinationCarousel provides accessible horizontal scroll track and deskto
 
 test("new visible destination section UI copy is approved in site-translation-sources.json", () => {
   for (const label of [
-    "Where to next?",
-    "See more",
+    "Our destinations",
     "Waydidi destinations — scroll to explore",
     "Scroll destinations left",
     "Scroll destinations right",
