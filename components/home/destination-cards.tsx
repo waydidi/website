@@ -10,20 +10,12 @@ export function DestinationCards() {
       className="home-destinations font-home bg-white py-10 text-ink sm:py-14"
     >
       <div className="mx-auto max-w-[1180px] px-4 sm:px-5">
-        <div className="flex items-baseline justify-between gap-4">
-          <h2
-            id="home-destinations-heading"
-            className="text-[24px] font-bold leading-[1.2] tracking-[-.02em] text-ink sm:text-[28px] lg:text-[32px]"
-          >
-            Where to next?
-          </h2>
-          <Link
-            href="/destinations"
-            className="inline-flex min-h-[44px] shrink-0 items-center text-[15px] font-medium text-ink underline decoration-ink/80 underline-offset-4 transition-colors hover:text-brand-deep hover:decoration-brand-deep sm:text-[16px]"
-          >
-            See more
-          </Link>
-        </div>
+        <h2
+          id="home-destinations-heading"
+          className="text-[24px] font-bold leading-[1.2] tracking-[-.02em] text-ink sm:text-[28px] lg:text-[32px]"
+        >
+          Our destinations
+        </h2>
 
         <DestinationCarousel ariaLabel="Waydidi destinations — scroll to explore">
           {destinations.map((destination) => (
