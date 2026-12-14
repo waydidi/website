@@ -27,19 +27,24 @@ const khaoyai=place('khao-yai','Khao Yai (Pak Chong)',14.7083,101.4167,'khao-yai
 const rayong=place('rayong','Rayong',12.6814,101.2816,'rayong');
 const saiyok=place('sai-yok','Sai Yok',14.4408,98.8520,'sai-yok');
 const laemchabang=place('laem-chabang','Laem Chabang Port',13.0833,100.8833,'laem-chabang');
+const utp=place('u-tapao-airport','U-Tapao Airport (UTP)',12.6799,101.0050,'rayong');
+const laemsok=place('laem-sok-pier','Laem Sok ferry pier (mainland)',12.0310,102.5850,'koh-kood');
+const banphe=place('ban-phe-pier','Ban Phe pier (mainland)',12.6331,101.4411,'rayong');
 export type TransferRoute = {slug:string;from:TransferPlace;to:TransferPlace;distanceMeters:number;durationMinutes:number};
 // Editorial road-distance / driving-time estimates, not live directions. Exact addresses,
 // traffic and date are priced again by the existing Google-backed booking flow.
 const pairs: [TransferPlace,TransferPlace,number,number][] = [
  [bkk,bangkok,32,45],[dmk,bangkok,27,45],
  [bkk,pattaya,125,110],[dmk,pattaya,165,150],[bangkok,pattaya,150,140],
- [bkk,huahin,230,210],[bangkok,huahin,200,190],
+ [bkk,huahin,230,210],[dmk,huahin,225,210],[bangkok,huahin,200,190],
  [bangkok,ayutthaya,80,90],[dmk,ayutthaya,60,60],
- [bangkok,kanchanaburi,145,150],[bkk,pier,310,270],
+ [bangkok,kanchanaburi,145,150],[bkk,pier,310,270],[bangkok,pier,330,290],
+ [bkk,laemsok,335,295],[bangkok,laemsok,355,315],
  [hkt,patong,40,60],[hkt,kata,47,75],[hkt,khaolak,80,90],[hkt,krabi,145,160],
  [kbv,aonang,26,40],[krabi,aonang,18,30],
  [cnx,rai,185,210],[cnx,pai,130,180],
- [bangkok,sukhothai,430,330],[bangkok,khaoyai,180,170],[bangkok,rayong,180,160],
+ [bangkok,sukhothai,430,330],[bangkok,khaoyai,180,170],[bangkok,rayong,180,160],[bkk,rayong,165,145],
+ [bkk,utp,145,130],[bangkok,utp,165,150],[utp,pattaya,40,45],[utp,rayong,38,45],[utp,banphe,55,60],
  [bangkok,saiyok,200,200],[bangkok,laemchabang,125,110],[bangkok,cnx,700,540],
 ];
 export const TRANSFER_ROUTES: TransferRoute[] = pairs.flatMap(([from,to,km,durationMinutes])=>[
@@ -49,7 +54,7 @@ export const TRANSFER_ROUTES: TransferRoute[] = pairs.flatMap(([from,to,km,durat
 
 /** Cities with a route hub at /transfers/city/<slug>; a slug matches a place's `destination`. */
 export const TRANSFER_CITIES:{slug:string;name:string}[]=[
- ['bangkok','Bangkok'],['pattaya','Pattaya'],['hua-hin','Hua Hin'],['ayutthaya','Ayutthaya'],['kanchanaburi','Kanchanaburi'],['koh-chang','Koh Chang'],
+ ['bangkok','Bangkok'],['pattaya','Pattaya'],['hua-hin','Hua Hin'],['ayutthaya','Ayutthaya'],['kanchanaburi','Kanchanaburi'],['koh-chang','Koh Chang'],['koh-kood','Koh Kood'],
  ['phuket','Phuket'],['khao-lak','Khao Lak'],['krabi','Krabi'],['chiang-mai','Chiang Mai'],['chiang-rai','Chiang Rai'],['pai','Pai'],
  ['sukhothai','Sukhothai'],['khao-yai','Khao Yai'],['rayong','Rayong'],['sai-yok','Sai Yok'],['laem-chabang','Laem Chabang'],
 ].map(([slug,name])=>({slug,name}));
