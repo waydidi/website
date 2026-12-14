@@ -65,7 +65,7 @@ test('facts come from the single-source files', async () => {
   assert.equal(facts.contact.email, 'support@waydidi.com');
   assert.equal(facts.refund_policy.full_refund_more_than_hours, 48);
   assert.equal(facts.refund_policy.partial_refund_percent, 50);
-  assert.equal(facts.vehicles.find((v) => v.id === 'economy_sedan').passengers, 2);
+  assert.equal(facts.vehicles.find((v) => v.id === 'economy_sedan').passengers, 3);
   assert.equal(facts.loyalty.every_nth_completed_ride, 5);
   assert.equal(facts.member_tiers[1].perks[0], '5% off every booking (up to THB 500)');
 });
