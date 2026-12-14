@@ -8,7 +8,7 @@ import { uniqueBookingReference } from "@/lib/booking-reference-server";
 import { fulfillBooking } from "@/lib/booking-fulfillment";
 import { secureToken, sha256 } from "@/lib/security";
 import { VEHICLES } from "@/lib/vehicles";
-import { OVERTIME_RATES, type HourlyVehicle } from "@/lib/hourly-policy";
+import { HOURLY_MIN_HOURS, OVERTIME_RATES, type HourlyVehicle } from "@/lib/hourly-policy";
 import { fullName } from "@/lib/person-name";
 import { unpaidStatusFor } from "@/lib/payment-methods";
 
@@ -64,7 +64,7 @@ export function manualPaymentFields(payment: ManualPayment, total: number) {
 export function manualBookingProblem(b: ManualBookingInput) {
   if (b.serviceType !== "hourly" && b.dropoff.length < 2) return b.serviceType === "tour" ? "Enter the tour name." : "Enter the drop-off.";
   if (b.serviceType === "hourly" && !b.bookedHours) return "Enter the number of hours.";
-  if (b.serviceType === "hourly" && (b.vehicle === "comfort_bmw" || (b.bookedHours ?? 0) < 3)) return "By the Hour starts at 3 hours and does not offer BMW.";
+  if (b.serviceType === "hourly" && (b.vehicle === "comfort_bmw" || (b.bookedHours ?? 0) < HOURLY_MIN_HOURS)) return `By the Hour starts at ${HOURLY_MIN_HOURS} hours and does not offer BMW.`;
   // A pickup (or return) that has already passed can't be booked.
   return pastPickupProblem({ pickupDate: b.pickupDate, pickupTime: b.pickupTime, ...(b.serviceType === "transfer" ? { returnDate: b.returnDate, returnTime: b.returnTime } : {}) });
 }

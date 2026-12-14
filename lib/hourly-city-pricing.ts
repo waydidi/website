@@ -1,7 +1,7 @@
 import { getDb } from "@/db";
 import { hourlyCityPairRates, type hourlyQuotes } from "@/db/schema";
 import { CITY_TO_CITY_MIN_HOURS, HOURLY_MAX_HOURS, hourlyAreaSettings, priceForHours } from "@/lib/hourly-area-pricing";
-import { APPROVED_HOURLY_PAIRS, HOURLY_RATES, HOURLY_VEHICLES, OVERTIME_RATES, type HourlyVehicle } from "@/lib/hourly-policy";
+import { APPROVED_HOURLY_PAIRS, HOURLY_RATES, HOURLY_VEHICLES, type HourlyVehicle } from "@/lib/hourly-policy";
 import { OPTIONAL_PRICING_VEHICLES } from "@/lib/pricing";
 
 /** Per car: whether the pair offers it, and the hourly rate it uses (from the pair's first city, so both directions match). */
@@ -28,7 +28,7 @@ export function cityPairPrices(pair: CityPairSetting, hours: number) {
   return Object.fromEntries(HOURLY_VEHICLES.filter((v) => pair.rates[v].active).map((v) => [v, {
     total: priceForHours(pair.rates[v], hours), basePrice: priceForHours(pair.rates[v], hours), includedDistanceMeters: 0,
     unlimitedKilometres: true, tollsIncluded: true, overtimeGraceMinutes: 15,
-    extraHourRate: OVERTIME_RATES[v], extraDistanceRate: 0,
+    extraHourRate: pair.rates[v].hourlyRate, extraDistanceRate: 0,
   }]));
 }
 

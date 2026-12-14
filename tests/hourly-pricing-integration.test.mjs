@@ -64,12 +64,12 @@ test('approved pairs quote identical prices in both directions, including market
     const b = await quote({ pickupPlaceId: destination, dropoffPlaceId: 'bangkok' });
     assert.equal(a.status, 200, JSON.stringify(a.body)); assert.equal(b.status, 200, JSON.stringify(b.body));
     assert.deepEqual(a.body.prices, b.body.prices);
-    assert.deepEqual(Object.values(a.body.prices).map(p => p.total), [1800, 2100, 2400], '6 hours × 300 / 350 / 400');
+    assert.deepEqual(Object.values(a.body.prices).map(p => p.total), [1800, 2400, 2700], '6 hours × 300 / 400 / 450');
     assert.equal(a.body.prices.comfort_bmw, undefined);
   }
 });
 test('actual endpoints set pair price even with an unrelated service area', async () => {
-  const result = await quote({ areaSlug: 'phuket', bookedHours: 3 });
+  const result = await quote({ areaSlug: 'phuket', bookedHours: 4 });
   assert.equal(result.status, 200); assert.equal(result.body.bookedHours, 6);
   assert.equal(result.body.area.id, 'phuket'); assert.equal(result.body.cityPairId, 'bangkok-pattaya');
   assert.equal(result.body.prices.economy_sedan.total, 1800);
@@ -106,20 +106,21 @@ test('unsupported, unverified and unusually long itineraries require operations 
 });
 test('legacy API cannot bypass area selection or hourly duration limits', async () => {
   assert.equal((await quote({ areaSlug: undefined })).status, 400);
-  for (const h of [1, 2, 11, 12]) assert.equal((await quote({ bookedHours: h })).status, 400);
-  assert.equal((await quote({ bookedHours: 3, dropoffPlaceId: undefined })).status, 200);
+  for (const h of [1, 2, 3, 11, 12]) assert.equal((await quote({ bookedHours: h })).status, 400);
+  assert.equal((await quote({ bookedHours: 4, dropoffPlaceId: undefined })).status, 200);
 });
-test('every city and city pair costs hours × 300 (sedan), 350 (SUV) or 400 (van)', async () => {
+test('every city and city pair costs hours × 300 (sedan), 400 (SUV) or 450 (van)', async () => {
   const pair = (await pricing.hourlyCityPairSettings())[0];
   assert.deepEqual([6, 7, 8, 9, 10].map(h => pricing.cityPairPrices(pair, h).economy_sedan.total), [1800, 2100, 2400, 2700, 3000]);
-  assert.deepEqual([6, 7, 8, 9, 10].map(h => pricing.cityPairPrices(pair, h).comfort_suv.total), [2100, 2450, 2800, 3150, 3500]);
-  assert.deepEqual([6, 7, 8, 9, 10].map(h => pricing.cityPairPrices(pair, h).premium_minivan.total), [2400, 2800, 3200, 3600, 4000]);
+  assert.deepEqual([6, 7, 8, 9, 10].map(h => pricing.cityPairPrices(pair, h).comfort_suv.total), [2400, 2800, 3200, 3600, 4000]);
+  assert.deepEqual([6, 7, 8, 9, 10].map(h => pricing.cityPairPrices(pair, h).premium_minivan.total), [2700, 3150, 3600, 4050, 4500]);
   assert.equal(pricing.cityPairPrices(pair, 5), null, 'city-to-city is at least 6 hours');
   for (const area of await areaPricing.hourlyAreaSettings()) {
-    const p3 = await areaPricing.areaHourlyPrices(area.slug, 3), p10 = await areaPricing.areaHourlyPrices(area.slug, 10);
-    assert.deepEqual([p3.economy_sedan.total, p3.comfort_suv.total, p3.premium_minivan.total], [900, 1050, 1200], area.slug);
-    assert.deepEqual([p10.economy_sedan.total, p10.comfort_suv.total, p10.premium_minivan.total], [3000, 3500, 4000], area.slug);
-    assert.deepEqual([p10.economy_sedan.extraHourRate, p10.comfort_suv.extraHourRate, p10.premium_minivan.extraHourRate], [300, 350, 400], 'overtime at the same rate');
+    assert.equal(await areaPricing.areaHourlyPrices(area.slug, 3), null, `${area.slug} rejects 3 hours`);
+    const p4 = await areaPricing.areaHourlyPrices(area.slug, 4), p10 = await areaPricing.areaHourlyPrices(area.slug, 10);
+    assert.deepEqual([p4.economy_sedan.total, p4.comfort_suv.total, p4.premium_minivan.total], [1200, 1600, 1800], area.slug);
+    assert.deepEqual([p10.economy_sedan.total, p10.comfort_suv.total, p10.premium_minivan.total], [3000, 4000, 4500], area.slug);
+    assert.deepEqual([p10.economy_sedan.extraHourRate, p10.comfort_suv.extraHourRate, p10.premium_minivan.extraHourRate], [300, 400, 450], 'overtime at the same rate');
   }
 });
 test('city-to-city over 100 km is priced as a transfer: no hourly quote is saved; 100 km or less stays hourly', async () => {
@@ -271,14 +272,14 @@ test('database failure never silently restores default prices or re-enables avai
   try { assert.equal((await quote()).status, 503); } finally { globalThis.__hourlyTestEnv.DB = bound; }
 });
 test('15-minute overtime grace and started-hour rounding use vehicle-specific rates', () => {
-  for (const rate of [300, 350, 400]) {
+  for (const rate of [300, 350, 400, 450, 900]) {
     for (const [minutes, hours] of [[0, 0], [15, 0], [15.01, 1], [60, 1], [60.01, 2], [120, 2]]) assert.equal(policy.hourlyOvertime(minutes, rate).total, hours * rate);
   }
 });
-test('BMW and 1-2 hour local bookings are rejected consistently at checkout', () => {
+test('BMW and 1-3 hour local bookings are rejected consistently at checkout', () => {
   const base = checkoutInput({ quoteId: crypto.randomUUID(), bookedHours: 6 });
   assert.equal(validation.checkoutInputSchema.safeParse({ ...base, vehicle: 'comfort_bmw' }).success, false);
-  for (const h of [1, 2]) assert.equal(validation.checkoutInputSchema.safeParse({ ...base, bookedHours: h }).success, false);
+  for (const h of [1, 2, 3]) assert.equal(validation.checkoutInputSchema.safeParse({ ...base, bookedHours: h }).success, false);
 });
 test('operations submission is idempotent and appears in the existing admin queue', async () => {
   const answers = { name: 'Test Passenger', phone: '+66123456789', email: 'test@example.invalid', pickup: 'Bangkok', dropoff: 'Phuket', hours: 6, date, time: '10:00', passengers: 1, luggage: 0, vehicle: 'economy_sedan', childSeats: 0, exchangeStop: false, ferryPeople: 0 };

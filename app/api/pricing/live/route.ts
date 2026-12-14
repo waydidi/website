@@ -38,9 +38,10 @@ export async function GET() {
           areaSlug: hourlyAreaRates.areaSlug,
           vehicleId: hourlyAreaRates.vehicleId,
           hourlyRate: hourlyAreaRates.hourlyRate,
+          active: hourlyAreaRates.active,
+          sortOrder: hourlyAreaRates.sortOrder,
         })
-        .from(hourlyAreaRates)
-        .where(eq(hourlyAreaRates.active, true)),
+        .from(hourlyAreaRates),
     ]);
 
     const rulesByArea = new Map<string, Record<string, number>>();
@@ -70,9 +71,20 @@ export async function GET() {
         ];
       });
 
+    const inactiveHourlyAreas = new Set<string>();
+    const sortOrderByArea = new Map<string, number>();
+    for (const row of hourlyRows) {
+      if (row.vehicleId === "_area") {
+        sortOrderByArea.set(row.areaSlug, row.sortOrder);
+        if (!row.active) inactiveHourlyAreas.add(row.areaSlug);
+      }
+    }
+
     const hourlyByArea = new Map<string, Record<string, number>>();
     for (const row of hourlyRows) {
-      if (row.vehicleId === "_area") continue;
+      if (row.vehicleId === "_area" || !row.active) continue;
+      if (inactiveHourlyAreas.has(row.areaSlug)) continue;
+      if (row.vehicleId === "comfort_bmw") continue;
       if (!VEHICLE_IDS.includes(row.vehicleId as PricingVehicleId)) continue;
       if (!Number.isFinite(row.hourlyRate) || row.hourlyRate <= 0) continue;
       const bucket = hourlyByArea.get(row.areaSlug) ?? {};
@@ -80,15 +92,17 @@ export async function GET() {
       hourlyByArea.set(row.areaSlug, bucket);
     }
 
-    const hourlyAreas = Array.from(hourlyByArea.entries()).map(([slug, hourlyRateThb]) => {
-      const minHourlyThb = Math.min(...Object.values(hourlyRateThb));
-      return {
-        slug,
-        minHourlyRateThb: minHourlyThb,
-        minHourlyRateMinor: Math.round(minHourlyThb * 100),
-        hourlyRateThb,
-      };
-    });
+    const hourlyAreas = Array.from(hourlyByArea.entries())
+      .sort(([a], [b]) => (sortOrderByArea.get(a) ?? 999) - (sortOrderByArea.get(b) ?? 999))
+      .map(([slug, hourlyRateThb]) => {
+        const minHourlyThb = Math.min(...Object.values(hourlyRateThb));
+        return {
+          slug,
+          minHourlyRateThb: minHourlyThb,
+          minHourlyRateMinor: Math.round(minHourlyThb * 100),
+          hourlyRateThb,
+        };
+      });
 
     return NextResponse.json(
       {

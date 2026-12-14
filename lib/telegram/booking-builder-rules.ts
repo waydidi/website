@@ -4,6 +4,7 @@
 // every value it gives goes through the same readField checks as a typed one.
 
 import { addonsTotal } from "@/lib/addons";
+import { HOURLY_MIN_HOURS } from "@/lib/hourly-policy";
 import { VEHICLES, vehicleFits, type VehicleId } from "@/lib/vehicles";
 import { namedVehicle, readClock, readDate } from "@/lib/telegram/trip-builder-rules";
 
@@ -119,7 +120,7 @@ export function readField(key: FieldKey, rawValue: string, today: string): Field
       if (raw.length < 2) return bad("สั้นเกินไป");
       return { ok: true, patch: key === "return_pickup" ? { returnPickup: raw.slice(0, 300) } : { returnDropoff: raw.slice(0, 300) } };
     }
-    case "hours": { const n = wholeNumber(raw, 1, 24); return n === null ? bad("ใส่ตัวเลข 3–24") : { ok: true, patch: { bookedHours: n } }; }
+    case "hours": { const n = wholeNumber(raw, 1, 24); return n === null ? bad(`ใส่ตัวเลข ${HOURLY_MIN_HOURS}–24`) : { ok: true, patch: { bookedHours: n } }; }
     case "date": case "return_date": {
       const iso = readDate(raw.replace(/^(?:on|วันที่)\s*/iu, ""), today);
       if (!iso) return bad("อ่านวันที่ไม่ได้ ใช้เช่น 29/11, 29 Nov หรือ 2026-11-29");
@@ -210,7 +211,7 @@ export function draftProblem(f: DraftFields): string | null {
     const v = VEHICLES[f.vehicle];
     return `${v.name} นั่งได้ ${v.passengers} คน กระเป๋า ${v.bags} ใบ: เปลี่ยนรถ หรือแก้จำนวนคน/กระเป๋า`;
   }
-  if (service === "hourly" && ((f.bookedHours ?? 0) < 3 || f.vehicle === "comfort_bmw")) return "รายชั่วโมงเริ่มที่ 3 ชั่วโมง และไม่มี BMW";
+  if (service === "hourly" && ((f.bookedHours ?? 0) < HOURLY_MIN_HOURS || f.vehicle === "comfort_bmw")) return `รายชั่วโมงเริ่มที่ ${HOURLY_MIN_HOURS} ชั่วโมง และไม่มี BMW`;
   if (service !== "transfer" && (f.returnDate || f.returnTime || f.returnPickup || f.returnDropoff)) return "ขากลับใช้ได้กับรับส่ง (transfer) เท่านั้น ถ้าต้องการให้สร้างอีกการจองด้วย /add_booking";
   if ((f.returnPickup || f.returnDropoff) && !f.returnDate && !f.returnTime) return "มีจุดรับ/ส่งขากลับ แต่ยังไม่มีวันและเวลากลับ";
   if (Boolean(f.returnDate) !== Boolean(f.returnTime) && service === "transfer") return f.returnDate ? "ใส่เวลากลับด้วย" : "ใส่วันกลับด้วย";

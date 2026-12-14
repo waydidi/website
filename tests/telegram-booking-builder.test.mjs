@@ -76,8 +76,8 @@ test('missing fields depend on the service, and cross-field rules are checked', 
   assert.deepEqual(rules.missingFields({}), ['name', 'phone', 'email', 'date', 'time', 'pickup', 'dropoff', 'passengers', 'car', 'price', 'payment']);
   assert.ok(rules.missingFields({ serviceType: 'hourly' }).includes('hours'));
   assert.ok(!rules.missingFields({ serviceType: 'hourly' }).includes('dropoff'));
-  assert.match(rules.draftProblem({ vehicle: 'economy_sedan', passengers: 5 }), /นั่งได้ 2 คน/);
-  assert.match(rules.draftProblem({ serviceType: 'hourly', bookedHours: 2, vehicle: 'comfort_suv' }), /3 ชั่วโมง/);
+  assert.match(rules.draftProblem({ vehicle: 'economy_sedan', passengers: 5 }), /นั่งได้ 3 คน/);
+  assert.match(rules.draftProblem({ serviceType: 'hourly', bookedHours: 3, vehicle: 'comfort_suv' }), /4 ชั่วโมง/);
   assert.equal(rules.draftTotal({ fare: 2500, discount: 200, childSeats: 1 }), 2600);
 });
 
