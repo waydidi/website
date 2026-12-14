@@ -20,6 +20,7 @@ const krabi=place('krabi','Krabi town',8.0863,98.9063,'krabi');
 const kbv=place('krabi-airport','Krabi Airport (KBV)',8.0993,98.9862,'krabi');
 const aonang=place('ao-nang','Ao Nang',8.0343,98.8236,'krabi');
 const cnx=place('chiang-mai','Chiang Mai',18.7883,98.9853,'chiang-mai');
+const cnxAirport=place('chiang-mai-airport','Chiang Mai Airport (CNX)',18.7668,98.9626,'chiang-mai');
 const rai=place('chiang-rai','Chiang Rai',19.9105,99.8406,'chiang-rai');
 const pai=place('pai','Pai',19.3582,98.4404,'pai');
 const sukhothai=place('sukhothai','Sukhothai',17.0078,99.8230,'sukhothai');
@@ -50,6 +51,9 @@ const pairs: [TransferPlace,TransferPlace,number,number][] = [
  [pattaya,rayong,60,60],[pattaya,banphe,80,75],[pattaya,huahin,345,290],[pattaya,pier,250,230],[pattaya,laemsok,275,255],
  [rayong,chonburi,95,90],[rayong,huahin,390,330],[rayong,pier,195,180],[rayong,laemsok,220,205],
  [banphe,pier,185,170],[banphe,laemsok,210,195],
+ [bkk,kanchanaburi,170,165],[bkk,saiyok,225,215],[bkk,laemchabang,105,95],
+ [hkt,aonang,155,170],[kbv,krabi,15,25],
+ [cnxAirport,cnx,6,20],[cnxAirport,rai,190,215],[cnxAirport,pai,135,185],
 ];
 export const TRANSFER_ROUTES: TransferRoute[] = pairs.flatMap(([from,to,km,durationMinutes])=>[
  {slug:`${from.slug}-to-${to.slug}`,from,to,distanceMeters:km*1000,durationMinutes},
