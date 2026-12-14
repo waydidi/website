@@ -1,8 +1,9 @@
 // Regional non-Bangkok origin-zone polygons for bidirectional pricing origin scopes.
 // Polygons mirror the published D1 areas (utp-airport-pattaya, utp-airport-rayong,
-// and bangkok-ban-phe-koh-samet / utp-airport-ban-phe-koh-samet) so origin-scope matching
-// stays strictly disjoint from U-Tapao Airport (UTP) and neighboring zones.
+// bangkok-ban-phe-koh-samet / utp-airport-ban-phe-koh-samet, and chiang-mai hourly area)
+// so origin-scope matching stays strictly disjoint from neighboring zones.
 import type { Point } from "./geo";
+import { HOURLY_AREAS } from "./hourly-areas-data";
 
 const toPoints = (rings: [number, number][][]): Point[][] =>
   rings.map((ring) => ring.map(([lat, lng]) => ({ lat, lng })));
@@ -15,3 +16,8 @@ export const RAYONG_CITY_POLYGONS: Point[][] = toPoints([[[12.762,101.12],[12.76
 
 /** Ban Phe Pier & Koh Samet multi-polygon (mainland piers east of lng 101.352 + Koh Samet island). */
 export const BAN_PHE_KOH_SAMET_POLYGONS: Point[][] = toPoints([[[12.658,101.352],[12.685,101.405],[12.685,101.478],[12.668,101.525],[12.628,101.528],[12.616,101.485],[12.614,101.44],[12.586,101.418],[12.586,101.398],[12.618,101.358],[12.658,101.352]],[[12.578,101.452],[12.577,101.472],[12.558,101.473],[12.536,101.462],[12.512,101.454],[12.51,101.44],[12.534,101.438],[12.564,101.439],[12.578,101.452]]]);
+
+/** Mueang Chiang Mai city polygon from HOURLY_AREAS (Old City, Nimman, Ping River). */
+export const CHIANG_MAI_CITY_POLYGONS: Point[][] = toPoints(
+  HOURLY_AREAS.find((area) => area.slug === "chiang-mai")?.polygons ?? [],
+);
