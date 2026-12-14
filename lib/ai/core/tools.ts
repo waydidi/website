@@ -140,12 +140,16 @@ export const OPS_TOOL_DECLARATIONS: GeminiFunctionDeclaration[] = [
 const PLACE_ALIASES: Array<[string, string[]]> = [
   ["bkk-airport", ["bkk", "suvarnabhumi", "สุวรรณภูมิ"]],
   ["dmk-airport", ["dmk", "don mueang", "don muang", "ดอนเมือง"]],
+  ["u-tapao-airport", ["utp", "u-tapao", "utapao", "อู่ตะเภา"]],
   ["bangkok", ["bangkok", "bkk city", "กรุงเทพ", "sukhumvit", "silom", "siam"]],
   ["pattaya", ["pattaya", "พัทยา", "jomtien"]],
-  ["hua-hin", ["hua hin", "huahin", "หัวหิน"]],
+  ["hua-hin", ["hua hin", "huahin", "หัวหิน", "cha-am", "cha am", "ชะอำ", "pranburi", "ปราณบุรี", "khao takiab"]],
   ["ayutthaya", ["ayutthaya", "อยุธยา"]],
   ["kanchanaburi", ["kanchanaburi", "กาญจนบุรี"]],
   ["koh-chang-ferry-pier", ["koh chang", "ko chang", "เกาะช้าง", "ao thammachat"]],
+  ["laem-sok-pier", ["koh kood", "ko kood", "koh mak", "ko mak", "laem sok", "เกาะกูด", "เกาะหมาก", "แหลมศอก"]],
+  ["ban-phe-pier", ["ban phe", "koh samet", "ko samet", "บ้านเพ", "เกาะเสม็ด"]],
+  ["ban-chang", ["ban chang", "banchang", "บ้านฉาง"]],
   ["phuket-airport", ["hkt", "phuket airport", "สนามบินภูเก็ต"]],
   ["patong", ["patong", "ป่าตอง"]],
   ["kata", ["kata", "กะตะ"]],
@@ -158,7 +162,7 @@ const PLACE_ALIASES: Array<[string, string[]]> = [
   ["pai", ["pai", "ปาย"]],
   ["sukhothai", ["sukhothai", "สุโขทัย"]],
   ["khao-yai", ["khao yai", "khaoyai", "เขาใหญ่", "pak chong"]],
-  ["rayong", ["rayong", "ระยอง"]],
+  ["rayong", ["rayong", "ระยอง", "map ta phut"]],
   ["sai-yok", ["sai yok", "ไทรโยค"]],
   ["laem-chabang", ["laem chabang", "แหลมฉบัง"]],
 ];
@@ -168,6 +172,13 @@ for (const route of TRANSFER_ROUTES) {
   UNIQUE_PLACES.set(route.from.slug, route.from);
   UNIQUE_PLACES.set(route.to.slug, route.to);
 }
+UNIQUE_PLACES.set("ban-chang", {
+  slug: "ban-chang",
+  name: "Ban Chang",
+  lat: 12.725,
+  lng: 101.055,
+  destination: "rayong",
+});
 
 function matchPlace(text: string): TransferPlace | null {
   const norm = text.trim().toLowerCase();

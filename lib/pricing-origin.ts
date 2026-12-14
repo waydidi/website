@@ -17,6 +17,8 @@ export const ORIGIN_SCOPES = [
   "BKK_ALL_BIDIR",
   "HKT_BIDIR",
   "HKT",
+  "UTP_BIDIR",
+  "UTP",
 ] as const;
 
 export type OriginScope = (typeof ORIGIN_SCOPES)[number];
@@ -34,6 +36,8 @@ export const ORIGIN_SCOPE_LABELS: Record<OriginScope, string> = {
   BKK_ALL_BIDIR: "Bangkok (all Bangkok & BKK/DMK Airports) ↔ Area (both ways)",
   HKT_BIDIR: "Phuket Airport (HKT) ↔ Area (both ways)",
   HKT: "From Phuket Airport (HKT) → Area (one-way)",
+  UTP_BIDIR: "U-Tapao Airport (UTP) ↔ Area (both ways)",
+  UTP: "From U-Tapao Airport (UTP) → Area (one-way)",
 };
 
 export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
@@ -49,6 +53,8 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
   BKK_ALL_BIDIR: "All Bangkok & Airports ↔ Area",
   HKT_BIDIR: "HKT ↔ Area",
   HKT: "HKT → Area",
+  UTP_BIDIR: "UTP ↔ Area",
+  UTP: "UTP → Area",
 };
 
 // Radii stay strictly within lib/vehicle-routes.ts (4 km) so Comfort BMW eligibility
@@ -57,6 +63,7 @@ const AIRPORT_ZONES = {
   BKK: { lat: 13.69, lng: 100.7501, radiusKm: 3.0 },
   DMK: { lat: 13.9126, lng: 100.6067, radiusKm: 2.2 },
   HKT: { lat: 8.1132, lng: 98.3169, radiusKm: 2.2 },
+  UTP: { lat: 12.6799, lng: 101.005, radiusKm: 2.5 },
 } as const;
 
 export type AirportCode = keyof typeof AIRPORT_ZONES;
@@ -85,11 +92,12 @@ export function isAirportPoint(point: Point, airport: AirportCode): boolean {
 
 function matchesAirportGroup(
   point: Point,
-  group: "BKK" | "DMK" | "BKK_DMK" | "HKT",
+  group: "BKK" | "DMK" | "BKK_DMK" | "HKT" | "UTP",
 ): boolean {
   if (group === "BKK") return isAirportPoint(point, "BKK");
   if (group === "DMK") return isAirportPoint(point, "DMK");
   if (group === "HKT") return isAirportPoint(point, "HKT");
+  if (group === "UTP") return isAirportPoint(point, "UTP");
   return isAirportPoint(point, "BKK") || isAirportPoint(point, "DMK");
 }
 
@@ -157,7 +165,7 @@ export function matchesOriginScope(
   const bidirectional = scope.endsWith("_BIDIR");
   const airportGroup = (
     bidirectional ? scope.slice(0, -"_BIDIR".length) : scope
-  ) as "BKK" | "DMK" | "BKK_DMK" | "HKT";
+  ) as "BKK" | "DMK" | "BKK_DMK" | "HKT" | "UTP";
 
   if (
     matchesAirportGroup(origin, airportGroup) &&
