@@ -25,7 +25,7 @@ test("FleetSection uses the clean 'Our fleets' header only and removes old heade
   assert.doesNotMatch(src, /activeId|pillsRef|pillRefs|centerPillInBar|lockSyncUntilRef/);
 });
 
-test("FleetSection renders all 6 vehicles with HowItWorks-matched card sizing and enlarged car images", async () => {
+test("FleetSection renders all 6 vehicles with 3:4 DestinationCards-matched sizing scaled +20%", async () => {
   const src = await readFile(`${root}/components/home/fleet-section.tsx`, "utf8");
   for (const expected of [
     'id: "economy_sedan", name: "Economy", models: "Toyota Corolla Altis or similar"',
@@ -38,10 +38,9 @@ test("FleetSection renders all 6 vehicles with HowItWorks-matched card sizing an
     assert.ok(src.includes(expected), `Missing vehicle entry: ${expected}`);
   }
   assert.match(src, /max-w-\[1180px\]/);
-  assert.match(src, /w-\[78%\] max-w-\[330px\]/);
-  assert.match(src, /lg:w-\[calc\(\(100%-3rem\)\/3\)\]/);
-  assert.match(src, /aspect-\[16\/13\]/);
-  assert.match(src, /max-h-\[172px\].*max-w-\[96%\].*sm:max-h-\[186px\].*lg:max-h-\[210px\]/);
+  assert.match(src, /aspect-\[3\/4\] w-\[182px\][\s\S]*sm:w-\[206px\] lg:w-\[226px\]/);
+  assert.doesNotMatch(src, /w-\[78%\] max-w-\[330px\]/);
+  assert.doesNotMatch(src, /lg:w-\[calc\(\(100%-3rem\)\/3\)\]/);
   assert.match(src, /\/vehicle-\$\{car\.id\.replace\(\/_\/g, "-"\)\}\.webp/);
   assert.match(src, /snap-x snap-mandatory/);
   assert.match(src, /<span className="sr-only">Passengers:<\/span>/);

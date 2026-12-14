@@ -17,8 +17,8 @@ function PersonIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width="16"
+      height="16"
       fill="none"
       aria-hidden="true"
       className="shrink-0 text-[#A8ABB8]"
@@ -38,8 +38,8 @@ function SuitcaseIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
+      width="16"
+      height="16"
       fill="none"
       aria-hidden="true"
       className="shrink-0 text-[#A8ABB8]"
@@ -78,7 +78,7 @@ function scrollBehavior(): ScrollBehavior {
   return "smooth";
 }
 
-// Homepage vehicle showcase matching HowItWorks header rhythm and card footprint.
+// Homepage vehicle showcase matching DestinationCards 3:4 portrait shape scaled +20%.
 export function FleetSection() {
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(true);
@@ -173,7 +173,7 @@ export function FleetSection() {
           tabIndex={0}
           aria-label="Waydidi vehicle classes"
           onScroll={handleTrackScroll}
-          className="scrollbar-none flex snap-x snap-mandatory gap-4 overflow-x-auto scroll-pl-5 px-5 pb-3 lg:scroll-pl-0 lg:gap-6 lg:px-0"
+          className="scrollbar-none flex snap-x snap-mandatory gap-3.5 overflow-x-auto scroll-pl-5 px-5 pb-3 lg:scroll-pl-0 lg:gap-4 lg:px-0"
         >
           {FLEET.map((car) => {
             const v = CLIENT_VEHICLE_CAPACITY[car.id];
@@ -184,45 +184,46 @@ export function FleetSection() {
                   cardRefs.current[car.id] = el;
                 }}
                 data-vehicle-id={car.id}
-                className="flex w-[78%] max-w-[330px] shrink-0 snap-start flex-col overflow-hidden rounded-[20px] border border-[#EFEFF2] bg-[#F7F8FA] transition-[border-color,box-shadow] duration-200 hover:border-[#E2E2E8] lg:w-[calc((100%-3rem)/3)] lg:max-w-none"
+                className="flex aspect-[3/4] w-[182px] shrink-0 snap-start flex-col overflow-hidden rounded-[16px] border border-[#EFEFF2] bg-[#F7F8FA] transition-[border-color,box-shadow] duration-200 hover:border-[#E2E2E8] sm:w-[206px] lg:w-[226px]"
               >
-                <div className="relative flex aspect-[16/13] w-full items-center justify-center px-2 pt-2 lg:px-3">
-                  <Image
-                    src={`/vehicle-${car.id.replace(/_/g, "-")}.webp`}
-                    alt={car.name}
-                    width={420}
-                    height={220}
-                    unoptimized
-                    loading="eager"
-                    className="relative z-10 h-auto max-h-[172px] w-auto max-w-[96%] select-none object-contain sm:max-h-[186px] lg:max-h-[210px]"
-                  />
+                <div className="relative min-h-0 flex-1 w-full">
+                  <div className="absolute inset-x-2.5 bottom-1 top-3 flex items-center justify-center sm:inset-x-3 sm:top-3.5 lg:inset-x-3.5 lg:top-4">
+                    <Image
+                      src={`/vehicle-${car.id.replace(/_/g, "-")}.webp`}
+                      alt={car.name}
+                      width={420}
+                      height={220}
+                      unoptimized
+                      loading="eager"
+                      className="relative z-10 h-full w-full select-none object-contain"
+                    />
+                  </div>
                 </div>
 
-                <div className="flex flex-1 flex-col px-5 pb-6 pt-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-[18px] font-bold leading-[1.25] tracking-[-.015em] text-plum sm:text-[21px]">
-                      {car.name}
-                    </h3>
-                    <div className="flex shrink-0 items-center gap-3 text-[15px] font-medium tabular-nums text-plum sm:gap-4">
-                      <span className="inline-flex items-center gap-1.5">
-                        <PersonIcon />
-                        <span className="sr-only">Passengers:</span>
-                        <span>{v.passengers}</span>
-                      </span>
-                      <span className="inline-flex items-center gap-1.5">
-                        <SuitcaseIcon />
-                        <span className="sr-only">Bags:</span>
-                        <span>{v.bags}</span>
-                      </span>
-                    </div>
+                <div className="flex shrink-0 flex-col px-3.5 pb-3.5 pt-1 sm:px-4 sm:pb-4 lg:px-4 lg:pb-4.5">
+                  <h3 className="truncate text-[15px] font-bold leading-[1.2] tracking-[-.015em] text-plum sm:text-[16px] lg:text-[17px]">
+                    {car.name}
+                  </h3>
+
+                  <div className="mt-1.5 flex items-center gap-3 text-[13px] font-medium tabular-nums text-plum sm:text-[13.5px] lg:text-[14px]">
+                    <span className="inline-flex items-center gap-1">
+                      <PersonIcon />
+                      <span className="sr-only">Passengers:</span>
+                      <span>{v.passengers}</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <SuitcaseIcon />
+                      <span className="sr-only">Bags:</span>
+                      <span>{v.bags}</span>
+                    </span>
                   </div>
 
                   <div
                     aria-hidden="true"
-                    className="my-3.5 border-t border-[#E8E8EC]"
+                    className="my-2 border-t border-[#E8E8EC] sm:my-2.5"
                   />
 
-                  <p className="min-h-[44px] text-[15px] leading-[1.5] text-[#666775]">
+                  <p className="min-h-[33px] text-[12px] leading-[1.35] text-[#666775] sm:min-h-[34px] sm:text-[12.5px] lg:min-h-[36px] lg:text-[13px]">
                     {car.models}
                   </p>
                 </div>
