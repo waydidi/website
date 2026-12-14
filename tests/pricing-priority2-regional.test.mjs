@@ -180,13 +180,13 @@ const RAYONG_BANCHANG_UTP_POLYGONS = [
   ],
 ];
 
-const AYUTTHAYA_POLYGONS = [
-  HOURLY_AREAS.find((a) => a.slug === "ayutthaya").polygons[0].map(([lat, lng]) => ({ lat, lng })),
-];
+const AYUTTHAYA_POLYGONS = HOURLY_AREAS.find((a) => a.slug === "ayutthaya").polygons.map(
+  (ring) => ring.map(([lat, lng]) => ({ lat, lng })),
+);
 
-const PHUKET_POLYGONS = [
-  HOURLY_AREAS.find((a) => a.slug === "phuket").polygons[0].map(([lat, lng]) => ({ lat, lng })),
-];
+const PHUKET_POLYGONS = HOURLY_AREAS.find((a) => a.slug === "phuket").polygons.map(
+  (ring) => ring.map(([lat, lng]) => ({ lat, lng })),
+);
 
 const KHAO_YAI_POLYGONS = [
   [
@@ -301,7 +301,9 @@ async function upsertAreaInline({ id, name, code, color, priority, originCode, p
 }
 
 async function seedAll15LiveAndPriority2Twice() {
+  const forceInlineFallback = process.env.PRIORITY2_TEST_INLINE_FALLBACK === "1";
   const hasRealSharedSql =
+    !forceInlineFallback &&
     existsSync(SHARED_SQL_PATHS.publish) &&
     existsSync(SHARED_SQL_PATHS.kyBpHkt) &&
     existsSync(SHARED_SQL_PATHS.priority1) &&
@@ -449,7 +451,10 @@ test("Regional origin scopes (PATTAYA_BIDIR, RAYONG_BIDIR, BAN_PHE_BIDIR) and Pr
 });
 
 test("Priority 2 idempotent D1 SQL publishes 9 regional areas alongside 15 live areas, quotes exact bidirectional fares, prevents regressions, and fails closed", async () => {
-  await seedAll15LiveAndPriority2Twice();
+  const { usedRealSharedSql } = await seedAll15LiveAndPriority2Twice();
+  if (process.env.PRIORITY2_TEST_INLINE_FALLBACK === "1") {
+    assert.equal(usedRealSharedSql, false, "PRIORITY2_TEST_INLINE_FALLBACK=1 must exercise inline fallback path");
+  }
 
   // Verify 24 published areas total (15 existing live + 9 new Priority 2) and idempotency (version = 2 on all 9 new areas)
   const { results: publishedAreas } = await d1
