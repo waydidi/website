@@ -470,8 +470,8 @@ export function BookingResultsMap(props: Props) {
               <strong className="block text-[14px] font-bold">
                 {props.hourly.hours}-hour private driver · {props.hourly.itinerary}
               </strong>
-              <p className="mt-1 text-slate-700">
-                Service area: {props.hourly.serviceArea}. Unlimited kilometres within the approved itinerary. Fuel, tolls, parking, ferries and driver return travel included.
+              <p className="mt-1 leading-relaxed text-slate-700">
+                Service area: {props.hourly.serviceArea}. Fuel &amp; highway tolls included within city zone · Parking, attraction tickets &amp; intercity day trips extra.
               </p>
               {props.hourly.averageDurationMinutes && (
                 <p className="mt-1 text-slate-700">Average travel time: {props.hourly.averageDurationMinutes} minutes</p>

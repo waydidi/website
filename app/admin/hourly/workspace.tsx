@@ -80,7 +80,7 @@ export default function HourlyWorkspace() {
             </tr>; })}</tbody>
           </table>
         </div>
-        <p className="mt-3 text-[12px] text-slate-500">Prices in THB. A booking costs hours × the hourly rate (3 to 10 hours; e.g. 6 hours at 300 = 1,800). Overtime is charged at the same rate. City-to-city trips use the first city’s rate, at least 6 hours; over 100 km they are priced as transfers. BMW is not offered.</p>
+        <p className="mt-3 text-[12px] text-slate-500">Prices in THB. A booking costs hours × the hourly rate (4 to 10 hours; e.g. 6 hours at 300 = 1,800). Overtime is charged at the same rate. City-to-city trips use the first city’s rate, at least 6 hours; over 100 km they are priced as transfers. BMW is not offered.</p>
         <div className="mt-4 flex items-center gap-3">
           <button type="button" onClick={() => void save()} disabled={busy} className="inline-flex h-10 items-center gap-2 rounded-full bg-brand px-6 font-semibold text-white disabled:opacity-60">{busy ? <LoaderCircle size={16} className="animate-spin" /> : <Check size={16} />}Save {geo.name}</button>
           {note && <span className={`text-[14px] font-medium ${note === "Saved" ? "text-emerald-700" : "text-red-600"}`}>{note}</span>}

@@ -409,7 +409,7 @@ export function BookingFlow({
     oversizedLuggage: false,
     specialRequests: "",
     termsAccepted: false,
-    bookedHours: 3,
+    bookedHours: 4,
   });
   const [delegatedBooking, setDelegatedBooking] = useState<DelegatedBookingDetails>(
     DEFAULT_DELEGATED_BOOKING,
@@ -622,7 +622,7 @@ export function BookingFlow({
         // immediately leave the site.
         window.history.replaceState({ waydidiStage: restoredStage }, "");
         setServiceType(draft.serviceType);
-        setBooking({ ...draft.booking, surname: draft.booking.surname ?? "" });
+        setBooking({ ...draft.booking, surname: draft.booking.surname ?? "", bookedHours: Math.max(4, draft.booking.bookedHours ?? 4) });
         setVehicle(draft.vehicle);
         setPaymentChoice(parseCheckoutPaymentChoice(draft.payment));
         setRouteInfo(draft.routeInfo);
@@ -689,7 +689,7 @@ export function BookingFlow({
     setVehicle(mcp.vehicle);
     setBooking(current => ({ ...current, pickup: mcp.pickup, dropoff: mcp.dropoff,
       date: mcp.date, time: mcp.time, passengers: mcp.passengers, luggage: mcp.bags,
-      bookedHours: mcp.hours ?? current.bookedHours }));
+      bookedHours: mcp.hours != null ? Math.max(4, mcp.hours) : current.bookedHours }));
     setFareQuote(null); setReturnFareQuote(null); setQuoteSummary(null); setHourlyQuote(null);
     setRoutePrefill({ pickupPlaceId: mcp.pickup.startsWith("place_id:") ? mcp.pickup.slice(9) : "",
       dropoffPlaceId: mcp.dropoff.startsWith("place_id:") ? mcp.dropoff.slice(9) : "", nonce: Date.now() });
@@ -733,7 +733,7 @@ export function BookingFlow({
       dropoff: hourly ? current.dropoff : params.get("dropoff")?.slice(0, 300) ?? current.dropoff,
       passengers,
       luggage,
-      bookedHours: hourly ? count("hours", current.bookedHours) : current.bookedHours,
+      bookedHours: hourly ? Math.max(4, count("hours", current.bookedHours)) : current.bookedHours,
       // Links from Waydidi Assistant (chat) also carry the date and time the customer gave.
       ...(mode === "chat" && /^\d{4}-\d{2}-\d{2}$/.test(params.get("date") ?? "") ? { date: params.get("date")! } : {}),
       ...(mode === "chat" && /^([01]\d|2[0-3]):[0-5]\d$/.test(params.get("time") ?? "") ? { time: params.get("time")! } : {}),
@@ -2053,7 +2053,7 @@ export function BookingFlow({
                   selected={durationSelected}
                   placeholder="How many hours"
                   value={booking.bookedHours}
-                  options={Array.from({ length: 8 }, (_, i) => i + 3).filter((h) => !cityToCity || h >= 6)}
+                  options={Array.from({ length: 7 }, (_, i) => i + 4).filter((h) => !cityToCity || h >= 6)}
                   label={t("hero.duration")}
                   format={(hours) => t("hero.hours", { count: hours })}
                   onChange={(hours) => {
@@ -2466,7 +2466,7 @@ export function BookingFlow({
                   <span>{pricingMessage}</span>
                 </div>
               )}
-              {hourlyQuote && <div className="mt-3 flex flex-wrap items-center gap-3 rounded-2xl bg-white px-4 py-3 text-sm font-semibold text-slate-800"><span className="size-3 rounded-full bg-brand"/><strong>{t("hero.hourlyDriverSummary", { hours: hourlyQuote.bookedHours })}</strong><span>{hourlyQuote.area.name}</span><span className="text-slate-500">Unlimited kilometres within your itinerary · Tolls included · Price held for 30 minutes</span></div>}
+              {hourlyQuote && <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl bg-white px-4 py-3 text-sm font-semibold leading-snug text-slate-800"><span className="size-3 shrink-0 rounded-full bg-brand"/><strong>{t("hero.hourlyDriverSummary", { hours: hourlyQuote.bookedHours })}</strong><span>{hourlyQuote.area.name}</span><span className="font-normal text-slate-600">Fuel &amp; highway tolls included within city zone · Parking, attraction tickets &amp; intercity day trips extra · Price held for 30 minutes</span></div>}
             </form>
           </div>
         )}
@@ -2736,7 +2736,7 @@ export function BookingFlow({
                 </div>
               </dl>
               {hourlyQuote.cityToCity && <p className="mt-3 rounded-2xl bg-cream px-4 py-3 text-sm text-ink">{hourlyQuote.area.name} · Same hourly price in both directions. Minimum 6 hours.</p>}
-              <p className="mt-3 text-sm text-slate-600">Unlimited kilometres within the approved itinerary. Fuel, tolls, parking, ferries and driver return travel included. Overtime: {money(hourlyQuote.prices[chosenVehicle.id]?.extraHourRate ?? 0)}/hour; the first 15 minutes are free, then each started hour is charged.</p>
+              <p className="mt-3 text-sm leading-relaxed text-slate-600">Fuel &amp; highway tolls included within city zone · Parking, attraction tickets &amp; intercity day trips extra · Price held for 30 minutes. Overtime: {money(hourlyQuote.prices[chosenVehicle.id]?.extraHourRate ?? 0)}/hour; the first 15 minutes are free, then each started hour is charged.</p>
             </>; })()}
             <h2 className="mt-8 text-sm font-black uppercase tracking-[.12em] text-ink">Choose your ride</h2>
             <div className="mt-3">
