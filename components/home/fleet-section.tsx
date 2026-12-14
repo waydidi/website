@@ -17,8 +17,8 @@ function PersonIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="16"
-      height="16"
+      width="17"
+      height="17"
       fill="none"
       aria-hidden="true"
       className="shrink-0 text-[#A8ABB8]"
@@ -38,8 +38,8 @@ function SuitcaseIcon() {
   return (
     <svg
       viewBox="0 0 24 24"
-      width="16"
-      height="16"
+      width="17"
+      height="17"
       fill="none"
       aria-hidden="true"
       className="shrink-0 text-[#A8ABB8]"
@@ -78,7 +78,7 @@ function scrollBehavior(): ScrollBehavior {
   return "smooth";
 }
 
-// Homepage vehicle showcase matching DestinationCards 3:4 portrait shape scaled +20%.
+// Homepage vehicle showcase in 3:4 portrait cards scaled +10% (200/227/249px).
 export function FleetSection() {
   const [canScrollPrev, setCanScrollPrev] = useState(false);
   const [canScrollNext, setCanScrollNext] = useState(true);
@@ -184,10 +184,10 @@ export function FleetSection() {
                   cardRefs.current[car.id] = el;
                 }}
                 data-vehicle-id={car.id}
-                className="flex aspect-[3/4] w-[182px] shrink-0 snap-start flex-col overflow-hidden rounded-[16px] border border-[#EFEFF2] bg-[#F7F8FA] transition-[border-color,box-shadow] duration-200 hover:border-[#E2E2E8] sm:w-[206px] lg:w-[226px]"
+                className="flex aspect-[3/4] w-[200px] shrink-0 snap-start flex-col overflow-hidden rounded-[16px] border border-[#EFEFF2] bg-[#F7F8FA] transition-[border-color,box-shadow] duration-200 hover:border-[#E2E2E8] sm:w-[227px] lg:w-[249px]"
               >
                 <div className="relative min-h-0 flex-1 w-full">
-                  <div className="absolute inset-x-2.5 bottom-1 top-3 flex items-center justify-center sm:inset-x-3 sm:top-3.5 lg:inset-x-3.5 lg:top-4">
+                  <div className="absolute inset-x-3 bottom-1.5 top-3.5 flex items-center justify-center sm:inset-x-3.5 sm:top-4 lg:inset-x-4 lg:top-4.5">
                     <Image
                       src={`/vehicle-${car.id.replace(/_/g, "-")}.webp`}
                       alt={car.name}
@@ -200,12 +200,12 @@ export function FleetSection() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-col px-3.5 pb-3.5 pt-1 sm:px-4 sm:pb-4 lg:px-4 lg:pb-4.5">
-                  <h3 className="truncate text-[15px] font-bold leading-[1.2] tracking-[-.015em] text-plum sm:text-[16px] lg:text-[17px]">
+                <div className="flex shrink-0 flex-col px-4 pb-4 pt-1 sm:px-4.5 sm:pb-4.5 lg:px-5 lg:pb-5">
+                  <h3 className="truncate text-[16px] font-bold leading-[1.2] tracking-[-.015em] text-plum sm:text-[17px] lg:text-[18.5px]">
                     {car.name}
                   </h3>
 
-                  <div className="mt-1.5 flex items-center gap-3 text-[13px] font-medium tabular-nums text-plum sm:text-[13.5px] lg:text-[14px]">
+                  <div className="mt-2 flex items-center gap-3.5 text-[13.5px] font-medium tabular-nums text-plum sm:text-[14px] lg:text-[15px]">
                     <span className="inline-flex items-center gap-1">
                       <PersonIcon />
                       <span className="sr-only">Passengers:</span>
@@ -220,10 +220,10 @@ export function FleetSection() {
 
                   <div
                     aria-hidden="true"
-                    className="my-2 border-t border-[#E8E8EC] sm:my-2.5"
+                    className="my-2.5 border-t border-[#E8E8EC] sm:my-3"
                   />
 
-                  <p className="min-h-[33px] text-[12px] leading-[1.35] text-[#666775] sm:min-h-[34px] sm:text-[12.5px] lg:min-h-[36px] lg:text-[13px]">
+                  <p className="min-h-[35px] text-[12.5px] leading-[1.35] text-[#666775] sm:min-h-[37px] sm:text-[13px] lg:min-h-[39px] lg:text-[14px]">
                     {car.models}
                   </p>
                 </div>
