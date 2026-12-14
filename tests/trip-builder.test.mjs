@@ -238,7 +238,7 @@ test("the car follows the owner's rule: 3–4 people SUV, 5–10 van; a named ca
   assert.deepEqual((await at(3, '')).state.car, { ok: true, vehicle: 'comfort_suv', named: false });
   assert.deepEqual((await at(6, '')).state.car, { ok: true, vehicle: 'premium_minivan', named: false });
   assert.deepEqual((await at(2, ', van')).state.car, { ok: true, vehicle: 'premium_minivan', named: true });
-  assert.match((await at(6, ', sedan')).text, /Economy sedan นั่งได้ 2 คน ไม่พอสำหรับ 6 คน/);
+  assert.match((await at(6, ', sedan')).text, /Economy sedan นั่งได้ 3 คน ไม่พอสำหรับ 6 คน/);
   assert.match((await at(11, '')).text, /11 คนเกินรถตู้ \(นั่งได้ 10 คน\)/);
   assert.equal(button(summary()), undefined);
 });

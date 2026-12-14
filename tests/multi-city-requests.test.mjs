@@ -51,7 +51,7 @@ test('a valid request reaches the staff queue with every leg, and creates no boo
   assert.equal(form.status, 'submitted');
   assert.equal(form.service_type, 'transfer');
   assert.equal(JSON.parse(form.answers).pickup, 'Bangkok');
-  assert.equal(JSON.parse(form.answers).vehicle, 'comfort_suv');
+  assert.equal(JSON.parse(form.answers).vehicle, 'economy_sedan');
   assert.match(form.note, /1\) .* Bangkok -> Ayutthaya/);
   assert.match(form.note, /2\) .* Ayutthaya -> Sukhothai/);
   assert.match(form.note, /Customer note: Two car seats/);

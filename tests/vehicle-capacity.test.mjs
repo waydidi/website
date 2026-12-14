@@ -15,13 +15,22 @@ const vite = await createServer({
 after(async () => vite.close());
 
 const { VEHICLES, vehicleFits, smallestFittingVehicle } = await vite.ssrLoadModule("/lib/vehicles.ts");
+const { CLIENT_VEHICLE_CAPACITY } = await vite.ssrLoadModule("/lib/vehicle-catalog.ts");
 const { checkoutInputSchema } = await vite.ssrLoadModule("/lib/booking-validation.ts");
 
-test("every vehicle declares seats and bags", () => {
+test("every vehicle declares seats and bags and stays aligned with client catalog", () => {
   for (const [id, vehicle] of Object.entries(VEHICLES)) {
     assert.ok(Number.isInteger(vehicle.passengers) && vehicle.passengers > 0, `${id} passengers`);
     assert.ok(Number.isInteger(vehicle.bags) && vehicle.bags >= 0, `${id} bags`);
+    assert.equal(CLIENT_VEHICLE_CAPACITY[id].passengers, vehicle.passengers, `${id} client passengers`);
+    assert.equal(CLIENT_VEHICLE_CAPACITY[id].bags, vehicle.bags, `${id} client bags`);
   }
+  assert.equal(VEHICLES.economy_sedan.passengers, 3);
+  assert.equal(VEHICLES.economy_sedan.bags, 2);
+  assert.equal(VEHICLES.comfort_sedan.passengers, 3);
+  assert.equal(VEHICLES.comfort_sedan.bags, 2);
+  assert.equal(VEHICLES.comfort_bmw.passengers, 2);
+  assert.equal(VEHICLES.comfort_bmw.bags, 2);
 });
 
 test("a vehicle fits a group up to its capacity and not beyond", () => {
@@ -33,6 +42,7 @@ test("a vehicle fits a group up to its capacity and not beyond", () => {
 
 test("the smallest fitting vehicle is chosen, and none when the group is too large", () => {
   assert.equal(smallestFittingVehicle(2, 2), "economy_sedan");
+  assert.equal(smallestFittingVehicle(3, 2), "economy_sedan");
   assert.equal(smallestFittingVehicle(4, 4), "comfort_suv");
   assert.equal(smallestFittingVehicle(6, 6), "premium_minivan");
   const largest = Math.max(...Object.values(VEHICLES).map((vehicle) => vehicle.passengers));

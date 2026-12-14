@@ -2,14 +2,18 @@ import { getDb } from "@/db";
 import { hourlyAreaRates } from "@/db/schema";
 import { HOURLY_AREAS } from "@/lib/hourly-areas-data";
 import { OPTIONAL_PRICING_VEHICLES, VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
-import { HOURLY_RATES, HOURLY_VEHICLES, OVERTIME_RATES } from "@/lib/hourly-policy";
+import {
+  CITY_TO_CITY_MIN_HOURS,
+  HOURLY_MAX_HOURS,
+  HOURLY_MIN_HOURS,
+  HOURLY_RATES,
+  HOURLY_VEHICLES,
+} from "@/lib/hourly-policy";
 
 // By-the-hour prices per city and car: hours × the car's hourly rate.
 export type AreaRate = { hourlyRate: number };
-// City-to-city (pickup or drop-off outside the city's border): at least 6 hours.
-export const CITY_TO_CITY_MIN_HOURS = 6;
-export const HOURLY_MIN_HOURS = 3;
-export const HOURLY_MAX_HOURS = 10;
+// Re-export single-source duration bounds from lib/hourly-policy.ts.
+export { CITY_TO_CITY_MIN_HOURS, HOURLY_MAX_HOURS, HOURLY_MIN_HOURS };
 
 // Starting prices for every city (BMW is not offered by the hour).
 export const DEFAULT_AREA_RATES: Record<PricingVehicleId, AreaRate> = {
@@ -48,6 +52,6 @@ export async function areaHourlyPrices(slug: string, hours: number) {
   if (!area) return null;
   return Object.fromEntries(HOURLY_VEHICLES.filter((v) => area.rates[v].active).map((v) => {
     const rate = area.rates[v];
-    return [v, { total: priceForHours(rate, hours), basePrice: priceForHours(rate, hours), includedDistanceMeters: 0, unlimitedKilometres: true, tollsIncluded: true, overtimeGraceMinutes: 15, extraHourRate: OVERTIME_RATES[v], extraDistanceRate: 0 }];
+    return [v, { total: priceForHours(rate, hours), basePrice: priceForHours(rate, hours), includedDistanceMeters: 0, unlimitedKilometres: true, tollsIncluded: true, overtimeGraceMinutes: 15, extraHourRate: rate.hourlyRate, extraDistanceRate: 0 }];
   }));
 }

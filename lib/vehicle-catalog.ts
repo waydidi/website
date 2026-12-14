@@ -2,8 +2,8 @@
 // Contains ZERO hardcoded prices — all fares come strictly from D1 API quotes.
 
 export const CLIENT_VEHICLE_CAPACITY = {
-  economy_sedan: { name: "Economy sedan", passengers: 2, bags: 2 },
-  comfort_sedan: { name: "Comfort", passengers: 2, bags: 2 },
+  economy_sedan: { name: "Economy sedan", passengers: 3, bags: 2 },
+  comfort_sedan: { name: "Comfort", passengers: 3, bags: 2 },
   comfort_bmw: { name: "Comfort BMW", passengers: 2, bags: 2 },
   comfort_suv: { name: "SUV", passengers: 4, bags: 4 },
   premium_minivan: { name: "Minivan", passengers: 10, bags: 8 },

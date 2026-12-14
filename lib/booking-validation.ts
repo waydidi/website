@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { BOOKING_TIMEZONE, bangkokDepartureTimestamp, validBangkokPickup } from "@/lib/booking-time";
+import { HOURLY_MAX_HOURS, HOURLY_MIN_HOURS } from "@/lib/hourly-policy";
 
 export const vehicleIdSchema = z.enum([
   "economy_sedan",
@@ -39,7 +40,7 @@ export const hourlyQuoteInputSchema = z.object({
   areaSlug: z.string().regex(/^[a-z0-9-]{2,40}$/).optional(),
   dropoffPlaceId: placeIdSchema.optional(),
   dropoffText: z.string().trim().max(300).optional(),
-  bookedHours: z.number().int().min(3).max(10),
+  bookedHours: z.number().int().min(HOURLY_MIN_HOURS).max(HOURLY_MAX_HOURS),
   pickupDate: bookingDateSchema,
   pickupTime: bookingTimeSchema,
   timezone: timezoneSchema,
@@ -106,7 +107,7 @@ export const checkoutInputSchema = z.object({
   promoCode: z.string().trim().max(40).optional(),
   returnDate: bookingDateSchema.optional(),
   returnTime: bookingTimeSchema.optional(),
-  bookedHours: z.number().int().min(3).max(10).optional(),
+  bookedHours: z.number().int().min(HOURLY_MIN_HOURS).max(HOURLY_MAX_HOURS).optional(),
   hourlyQuoteId: z.string().uuid().optional(),
 }).strict().superRefine((input, context) => {
   if (!validBangkokPickup(input.pickupDate, input.pickupTime)) {

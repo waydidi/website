@@ -9,18 +9,18 @@ export const HOURLY_VEHICLES = [
   "luxury_minivan",
 ] as const;
 export type HourlyVehicle = typeof HOURLY_VEHICLES[number];
-export const HOURLY_MIN_HOURS = 3;
+export const HOURLY_MIN_HOURS = 4;
 export const HOURLY_MAX_HOURS = 10;
 export const CITY_TO_CITY_MIN_HOURS = 6;
 export const HOURLY_QUOTE_MINUTES = 30;
-// 3: hours × hourly rate everywhere; city-to-city over 100 km is a transfer. Older quotes cannot check out.
-export const HOURLY_POLICY_VERSION = 3;
+// 4: 4-hour minimum, fixed Comfort/SUV/Minivan rates, and city-specific overtime; city-to-city over 100 km is a transfer. Older quotes cannot check out.
+export const HOURLY_POLICY_VERSION = 4;
 /** Price per hour in every city (admin can change a city's rate); a booking costs hours × rate. */
 export const HOURLY_RATES: Record<HourlyVehicle, number> = {
   economy_sedan: 300,
-  comfort_sedan: 400,
-  comfort_suv: 350,
-  premium_minivan: 400,
+  comfort_sedan: 350,
+  comfort_suv: 400,
+  premium_minivan: 450,
   luxury_minivan: 900,
 };
 /** Overtime is charged at the same hourly rate. */
