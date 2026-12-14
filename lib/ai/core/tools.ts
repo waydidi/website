@@ -163,6 +163,7 @@ const PLACE_ALIASES: Array<[string, string[]]> = [
   ["sukhothai", ["sukhothai", "สุโขทัย"]],
   ["khao-yai", ["khao yai", "khaoyai", "เขาใหญ่", "pak chong"]],
   ["rayong", ["rayong", "ระยอง", "map ta phut"]],
+  ["chonburi", ["chonburi", "bang saen", "bangsaen", "ชลบุรี", "บางแสน"]],
   ["sai-yok", ["sai yok", "ไทรโยค"]],
   ["laem-chabang", ["laem chabang", "แหลมฉบัง"]],
 ];

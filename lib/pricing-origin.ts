@@ -3,6 +3,11 @@ import {
   BANGKOK_RATTANAKOSIN_POLYGONS,
   BANGKOK_THONBURI_POLYGONS,
 } from "./bangkok-zones-data";
+import {
+  BAN_PHE_KOH_SAMET_POLYGONS,
+  PATTAYA_POLYGONS,
+  RAYONG_CITY_POLYGONS,
+} from "./regional-zones-data";
 
 export const ORIGIN_SCOPES = [
   "ANY",
@@ -19,6 +24,9 @@ export const ORIGIN_SCOPES = [
   "HKT",
   "UTP_BIDIR",
   "UTP",
+  "PATTAYA_BIDIR",
+  "RAYONG_BIDIR",
+  "BAN_PHE_BIDIR",
 ] as const;
 
 export type OriginScope = (typeof ORIGIN_SCOPES)[number];
@@ -38,6 +46,9 @@ export const ORIGIN_SCOPE_LABELS: Record<OriginScope, string> = {
   HKT: "From Phuket Airport (HKT) → Area (one-way)",
   UTP_BIDIR: "U-Tapao Airport (UTP) ↔ Area (both ways)",
   UTP: "From U-Tapao Airport (UTP) → Area (one-way)",
+  PATTAYA_BIDIR: "Pattaya & Jomtien ↔ Area (both ways)",
+  RAYONG_BIDIR: "Rayong City & Map Ta Phut ↔ Area (both ways)",
+  BAN_PHE_BIDIR: "Ban Phe Pier & Koh Samet ↔ Area (both ways)",
 };
 
 export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
@@ -55,6 +66,9 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
   HKT: "HKT → Area",
   UTP_BIDIR: "UTP ↔ Area",
   UTP: "UTP → Area",
+  PATTAYA_BIDIR: "Pattaya ↔ Area",
+  RAYONG_BIDIR: "Rayong ↔ Area",
+  BAN_PHE_BIDIR: "Ban Phe ↔ Area",
 };
 
 // Radii stay strictly within lib/vehicle-routes.ts (4 km) so Comfort BMW eligibility
@@ -123,6 +137,29 @@ export function isBangkokAllOrAirport(point: Point): boolean {
   return isBangkokRattanakosinOrAirport(point) || isBangkokThonburi(point);
 }
 
+export function isPattayaArea(point: Point): boolean {
+  return pointInAnyPolygon(point, PATTAYA_POLYGONS);
+}
+
+export function isRayongCityArea(point: Point): boolean {
+  return pointInAnyPolygon(point, RAYONG_CITY_POLYGONS);
+}
+
+export function isBanPheKohSametArea(point: Point): boolean {
+  return pointInAnyPolygon(point, BAN_PHE_KOH_SAMET_POLYGONS);
+}
+
+const REGION_BIDIR_MATCHERS: Partial<
+  Record<OriginScope, (point: Point) => boolean>
+> = {
+  BKK_RATTANAKOSIN_BIDIR: isBangkokRattanakosinOrAirport,
+  BKK_THONBURI_BIDIR: isBangkokThonburi,
+  BKK_ALL_BIDIR: isBangkokAllOrAirport,
+  PATTAYA_BIDIR: isPattayaArea,
+  RAYONG_BIDIR: isRayongCityArea,
+  BAN_PHE_BIDIR: isBanPheKohSametArea,
+};
+
 /**
  * Checks whether a route (origin -> destination) matches an area's polygon and origin scope.
  * Non-ANY scopes fail closed when origin is missing or scope is unrecognized.
@@ -140,26 +177,11 @@ export function matchesOriginScope(
   if (!origin || !isOriginScope(scope)) {
     return false;
   }
-  if (scope === "BKK_RATTANAKOSIN_BIDIR") {
+  const regionMatcher = REGION_BIDIR_MATCHERS[scope];
+  if (regionMatcher) {
     return (
-      (isBangkokRattanakosinOrAirport(origin) &&
-        pointInAnyPolygon(destination, polygons)) ||
-      (pointInAnyPolygon(origin, polygons) &&
-        isBangkokRattanakosinOrAirport(destination))
-    );
-  }
-  if (scope === "BKK_THONBURI_BIDIR") {
-    return (
-      (isBangkokThonburi(origin) && pointInAnyPolygon(destination, polygons)) ||
-      (pointInAnyPolygon(origin, polygons) && isBangkokThonburi(destination))
-    );
-  }
-  if (scope === "BKK_ALL_BIDIR") {
-    return (
-      (isBangkokAllOrAirport(origin) &&
-        pointInAnyPolygon(destination, polygons)) ||
-      (pointInAnyPolygon(origin, polygons) &&
-        isBangkokAllOrAirport(destination))
+      (regionMatcher(origin) && pointInAnyPolygon(destination, polygons)) ||
+      (pointInAnyPolygon(origin, polygons) && regionMatcher(destination))
     );
   }
   const bidirectional = scope.endsWith("_BIDIR");
