@@ -67,12 +67,12 @@ export async function HomeContent({
       {children}
       <TripadvisorReviewsBar />
       <HowItWorks />
+      <FleetSection />
       <PopularTransferRoutes items={transferItems} />
       <TopDayTripsSection items={dayTripItems} />
       {/* Hidden for now: "Where Waydidi takes you" map. */}
       {SHOW_MAP && <ThailandDestinationMap />}
       <DestinationCards />
-      <FleetSection />
       <HomeFaq />
       <HomeTagline locale={locale} />
       <TransferLinks />
