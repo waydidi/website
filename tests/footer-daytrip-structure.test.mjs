@@ -11,7 +11,6 @@ const FOOTER_FILES = [
   "components/home/footer.tsx",
   "components/public-footer.tsx",
   "components/footer-support-row.tsx",
-  "components/footer-language-bar.tsx",
   "components/footer-link-group.tsx",
   "components/footer-legal.tsx",
 ];
@@ -27,7 +26,7 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
     assert.match(src, /bg-brand text-white/, `${name} keeps Waydidi orange surface`);
     assert.match(src, /<WaydidiWordmark/, `${name} shows WaydidiWordmark`);
     assert.match(src, /<FooterSupportRow/, `${name} includes FooterSupportRow`);
-    assert.match(src, /<FooterLanguageBar/, `${name} includes FooterLanguageBar`);
+    assert.doesNotMatch(src, /FooterLanguageBar|data-footer-language-bar/, `${name} does not render FooterLanguageBar`);
     assert.match(src, /data-footer-legal-band="true"/, `${name} marks darker legal band`);
     assert.match(src, /bg-black\/\[0\.12\]/, `${name} uses darker bottom legal band`);
 
@@ -91,18 +90,6 @@ test("FooterSupportRow wires Need our help?, OpenWebsiteChat Online badge, and l
   assert.doesNotMatch(src, /Manage your trip anytime/);
 });
 
-test("FooterLanguageBar renders dot-separated SITE_LANGS buttons with LocalePicker cookie and navigation parity", () => {
-  const src = read("components/footer-language-bar.tsx");
-  assert.match(src, /"use client"/);
-  assert.match(src, /import \{ LANG_COOKIE, SITE_LANGS/);
-  assert.match(src, /import \{ siteLang \} from "@\/components\/site-translator"/);
-  assert.match(src, /import \{ languagePath \} from "@\/lib\/language-urls"/);
-  assert.match(src, /data-footer-language-bar="true"/);
-  assert.match(src, /translate="no"/);
-  assert.match(src, /lang\.code\.toUpperCase\(\)/);
-  assert.match(src, /document\.documentElement\.dataset\.urlLanguage/);
-  assert.match(src, /window\.location\.reload\(\)/);
-});
 
 test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline dividers and FooterLegal integrates seamlessly", () => {
   const group = read("components/footer-link-group.tsx");

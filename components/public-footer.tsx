@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { WaydidiWordmark } from "@/components/waydidi-logo";
-import { FooterLanguageBar } from "@/components/footer-language-bar";
 import { FooterLegal } from "@/components/footer-legal";
 import { FooterSupportRow } from "@/components/footer-support-row";
 import { FooterLinkGroup } from "@/components/footer-link-group";
@@ -40,8 +39,6 @@ export function PublicFooter() {
             <FooterSupportRow />
           </div>
         </div>
-
-        <FooterLanguageBar />
       </div>
 
       <div
