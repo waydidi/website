@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { WaydidiWordmark } from "@/components/waydidi-logo";
-import { FooterLanguageBar } from "@/components/footer-language-bar";
 import { FooterLegal } from "@/components/footer-legal";
 import { FooterSupportRow } from "@/components/footer-support-row";
 import { FooterLinkGroup as FooterLinks } from "@/components/footer-link-group";
@@ -53,8 +52,6 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
             />
           </div>
         </div>
-
-        <FooterLanguageBar locale={locale} ariaLabel={t("footer.languageLabel")} />
       </div>
 
       <div
