@@ -11,7 +11,7 @@
   if (window.__waydidiLeadsContent) return;
   window.__waydidiLeadsContent = true;
 
-  var BATCH = 25, MAX_REMEMBERED = 5000, RETRY_MS = 60000, SETTLE_MS = 1500, MAX_TEXT = 4000, MAX_RUNS_PER_DAY = 4;
+  var BATCH = 25, MAX_REMEMBERED = 5000, RETRY_MS = 60000, SETTLE_MS = 1500, MAX_TEXT = 4000, MAX_RUNS_PER_DAY = 20, PRE_RUN_WINDOW_MS = 15000;
   var REMOTE_CMD_ID_RE = /^[a-f0-9]{16}$/;
   var seen = {}, loaded = false, timer = null, retryAt = 0, chain = Promise.resolve(), runAbort = null;
   var resolveSentLoaded;
@@ -19,6 +19,7 @@
   var DEFAULT_NAMES = ["Waydidi Travel"], names = DEFAULT_NAMES;
   // Everything sent so far by anyone (the page watcher sends posts too while a run scrolls), so a run counts them all.
   var sentPosts = 0, sentLeads = 0;
+  var recentSends = [];
 
   function key(url) { return url.split("?")[0]; }
 
@@ -49,6 +50,30 @@
     try { followupTab = Boolean((await chrome.runtime.sendMessage({ type: "is-followup-tab" }) || {}).followup); } catch { /* ask again next scan */ }
     return followupTab;
   }
+  async function isCollectTabPending() {
+    try { return Boolean((await chrome.runtime.sendMessage({ type: "is-collect-tab" }) || {}).collect); } catch { return false; }
+  }
+  function recordRecentSend(groupKey, postsCount, leadsCount) {
+    if (!postsCount) return;
+    var nowMs = Date.now();
+    recentSends.push({ at: nowMs, groupKey: groupKey, posts: postsCount, leads: leadsCount });
+    recentSends = recentSends.filter(function (e) { return nowMs - e.at <= PRE_RUN_WINDOW_MS; });
+  }
+  function consumeRecentSends(groupKey) {
+    var nowMs = Date.now(), prePosts = 0, preLeads = 0, keep = [];
+    for (var i = 0; i < recentSends.length; i++) {
+      var e = recentSends[i];
+      if (nowMs - e.at > PRE_RUN_WINDOW_MS) continue;
+      if (e.groupKey === groupKey) {
+        prePosts += e.posts;
+        preLeads += e.leads;
+      } else {
+        keep.push(e);
+      }
+    }
+    recentSends = keep;
+    return { posts: prePosts, leads: preLeads };
+  }
   function currentGroupKey() {
     if (window.WaydidiCollectPlan && typeof window.WaydidiCollectPlan.extractGroupKeyFromUrl === "function") {
       return window.WaydidiCollectPlan.extractGroupKeyFromUrl(location.href);
@@ -74,6 +99,9 @@
   async function doScan(expand) {
     if (!loaded || location.pathname.indexOf("/groups/") !== 0) return { posts: 0, leads: 0, visible: 0 };
     if (await isReplyTab() || await isFollowupTab()) return { posts: 0, leads: 0, visible: 0 };
+    // Hold off passive schedule() scans while background.js owns this tab for a Collect job, so freshly loaded
+    // group posts are expanded ("See more") and counted inside startRun() rather than silently eaten beforehand.
+    if (!expand && !runAbort && await isCollectTabPending()) return { posts: 0, leads: 0, visible: 0 };
     // Facebook fills in a post's hidden link when a mouse moves over its time: hover those once, give it a moment.
     // During a Collect run (only), "See more" is tapped too, so the whole post is read before it is judged.
     var waited = window.WaydidiLeads.revealLinks(document) + (expand === true ? window.WaydidiLeads.expandPosts(document) : 0);
@@ -90,10 +118,12 @@
         if (!res || !res.ok) { retryAt = Date.now() + RETRY_MS; return posts ? { posts: posts, leads: leads, visible: visible } : null; }
         batch.forEach(function (p) { seen[key(p.url)] = true; });
         remember();
+        var batchLeads = Math.max(0, (res.accepted || 0) - (res.skipped || 0));
         posts += batch.length;
-        leads += Math.max(0, (res.accepted || 0) - (res.skipped || 0));
+        leads += batchLeads;
         sentPosts += batch.length;
-        sentLeads += Math.max(0, (res.accepted || 0) - (res.skipped || 0));
+        sentLeads += batchLeads;
+        if (!runAbort) recordRecentSend(currentGroupKey(), batch.length, batchLeads);
       }
     } catch {
       retryAt = Date.now() + RETRY_MS; // the extension was reloaded or the network is down: try again in a minute
@@ -140,7 +170,8 @@
     } catch { /* ignore */ }
   }
 
-  async function startRun(commandId) {
+  async function startRun(commandId, runOpts) {
+    var opts = runOpts && typeof runOpts === "object" ? runOpts : {};
     var remoteId = typeof commandId === "string" && REMOTE_CMD_ID_RE.test(commandId) ? commandId : "";
     if (runAbort) {
       reportRemoteCollectResult(remoteId, "busy", 0, 0, false);
@@ -157,9 +188,12 @@
       return;
     }
     // The target is either lead posts (default) or total posts looked at, depending on collectTargetMode.
+    // Explicit target / targetMode from the collect message take priority over storage to prevent popup races.
     var stored = await chrome.storage.local.get({ runs: {}, target: 50, collectTargetMode: "leads" });
-    var target = Math.min(100, Math.max(5, parseInt(stored.target, 10) || 50));
-    var targetMode = stored.collectTargetMode === "posts" ? "posts" : "leads";
+    var hasExplicitTarget = opts.target !== undefined && opts.target !== null && Number.isFinite(parseInt(opts.target, 10));
+    var target = Math.min(100, Math.max(5, parseInt(hasExplicitTarget ? opts.target : stored.target, 10) || 50));
+    var hasExplicitMode = opts.targetMode === "posts" || opts.targetMode === "leads";
+    var targetMode = (hasExplicitMode ? opts.targetMode : stored.collectTargetMode) === "posts" ? "posts" : "leads";
     var runs = stored.runs && stored.runs.day === day() ? stored.runs : { day: day(), count: 0 };
     if (runs.count >= MAX_RUNS_PER_DAY) {
       setRun({ state: "done", reason: "limit", posts: 0, leads: 0, target: target, targetMode: targetMode });
@@ -172,7 +206,9 @@
     var finalReason = "problem", finalPosts = 0, finalLeads = 0;
     clearTimeout(timer);
     runAbort = new AbortController();
-    var lastPosts = sentPosts, lastLeads = sentLeads; // only posts sent after Collect was pressed count
+    // Credit any posts passively sent for this same group within the last ~15s before Collect started.
+    var pre = consumeRecentSends(currentGroupKey());
+    var lastPosts = Math.max(0, sentPosts - pre.posts), lastLeads = Math.max(0, sentLeads - pre.leads);
     setRun({ state: "running", posts: 0, leads: 0, target: target, targetMode: targetMode });
     try {
       var collectOpts = {
@@ -223,7 +259,7 @@
         sendResponse({ ok: true, started: false, reason: "notgroup" });
         return;
       }
-      startRun(message.commandId);
+      startRun(message.commandId, { target: message.target, targetMode: message.targetMode });
       sendResponse({ ok: true, started: true });
       return;
     }

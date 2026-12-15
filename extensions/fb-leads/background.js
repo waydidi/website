@@ -560,7 +560,9 @@ var REMOTE_ENDPOINT = ENDPOINT + "/commands";
 var REMOTE_POLL_ALARM = "remote-poll";
 var REMOTE_COLLECT_TIMEOUT_ALARM = "remote-collect-timeout";
 var COLLECT_SWITCH_ALARM = "collect-switch-next";
-var REMOTE_MAX_RUNS_PER_DAY = 4;
+var REMOTE_MAX_RUNS_PER_DAY = 20;
+var REMOTE_REPORT_MAX_GROUPS = 4;
+var REMOTE_REPORT_MAX_VISITED = 10;
 var COLLECT_TARGET_MIN = 5;
 var COLLECT_TARGET_MAX = 100;
 var COLLECT_TARGET_DEFAULT = 50;
@@ -657,6 +659,14 @@ async function finalizeCollectJob(job, outcome) {
   var done = Array.isArray(job.groupsDone) ? job.groupsDone : [];
   var totalPosts = Number(job.totalPosts) || 0;
   var totalLeads = Number(job.totalLeads) || 0;
+  var groupsSummary = done.map(function (g) {
+    return {
+      name: String(g.groupName || g.groupKey || "").slice(0, 60),
+      leads: Number(g.leads) || 0,
+      posts: Number(g.posts) || 0,
+      reason: String(g.reason || "end"),
+    };
+  });
 
   if (done.length >= 2) {
     var st = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT, collectTargetMode: "leads" });
@@ -665,20 +675,26 @@ async function finalizeCollectJob(job, outcome) {
       reason: opts.reason || "rotation_done",
       posts: totalPosts,
       leads: totalLeads,
-      target: clampCollectTarget(st.target),
+      target: clampCollectTarget(job.target !== undefined ? job.target : st.target),
       targetMode: normalizeCollectTargetMode(job.targetMode || st.collectTargetMode),
       groupsCount: done.length,
+      groupsSummary: groupsSummary,
     });
   } else if (job.source === "local" && opts.writeRun) {
     var stLocal = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT, collectTargetMode: "leads" });
-    await setLocalRun({
+    var localRunPayload = {
       state: "done",
       reason: opts.reason || "stopped",
       posts: totalPosts,
       leads: totalLeads,
-      target: clampCollectTarget(stLocal.target),
+      target: clampCollectTarget(job.target !== undefined ? job.target : stLocal.target),
       targetMode: normalizeCollectTargetMode(job.targetMode || stLocal.collectTargetMode),
-    });
+    };
+    if (groupsSummary.length) {
+      localRunPayload.groupsCount = groupsSummary.length;
+      localRunPayload.groupsSummary = groupsSummary;
+    }
+    await setLocalRun(localRunPayload);
   }
 
   if (job.source !== "remote" || !job.commandId) return;
@@ -688,7 +704,7 @@ async function finalizeCollectJob(job, outcome) {
     return;
   }
   if (done.length >= 2) {
-    var compactGroups = done.slice(0, REMOTE_MAX_RUNS_PER_DAY).map(function (g) {
+    var compactGroups = done.slice(0, REMOTE_REPORT_MAX_GROUPS).map(function (g) {
       return {
         groupKey: g.groupKey,
         groupName: String(g.groupName || g.groupKey).slice(0, 60),
@@ -697,14 +713,14 @@ async function finalizeCollectJob(job, outcome) {
         reason: g.reason || "end",
       };
     });
-    var lastGroup = compactGroups[compactGroups.length - 1];
+    var lastGroup = done[done.length - 1];
     await remoteReportComplete(job.clientId, job.commandId, {
       groupKey: lastGroup.groupKey,
-      groupName: lastGroup.groupName,
-      posts: totalPosts,
-      leads: totalLeads,
+      groupName: String(lastGroup.groupName || lastGroup.groupKey).slice(0, 60),
+      posts: Math.min(10000, totalPosts),
+      leads: Math.min(10000, totalLeads),
       reason: opts.reason || "rotation_done",
-      groupsVisited: done.length,
+      groupsVisited: Math.min(REMOTE_REPORT_MAX_VISITED, done.length),
       groups: compactGroups,
     });
     return;
@@ -812,6 +828,14 @@ async function triggerRemoteCollect(tab) {
   job.phase = "starting";
   await setRemoteCollectJob(job);
 
+  var storedCfg = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT, collectTargetMode: "leads" });
+  var collectMsg = {
+    type: "collect",
+    commandId: activeId,
+    target: clampCollectTarget(job.target !== undefined ? job.target : storedCfg.target),
+    targetMode: normalizeCollectTargetMode(job.targetMode || storedCfg.collectTargetMode),
+  };
+
   for (var attempt = 1; attempt <= REMOTE_TRIGGER_MAX_ATTEMPTS; attempt++) {
     var current = await getRemoteCollectJob();
     if (!current || jobMatchId(current) !== activeId || current.tabId !== tab.id) return;
@@ -820,7 +844,7 @@ async function triggerRemoteCollect(tab) {
 
     var resp = null;
     try {
-      resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
+      resp = await chrome.tabs.sendMessage(tab.id, collectMsg);
     } catch {
       // Content script not ready or missing: inject safely (idempotent via window.__waydidiLeadsContent).
       try {
@@ -836,7 +860,7 @@ async function triggerRemoteCollect(tab) {
         }
       }
       try {
-        resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
+        resp = await chrome.tabs.sendMessage(tab.id, collectMsg);
       } catch {
         resp = null;
       }
@@ -971,7 +995,7 @@ async function handleRemoteCollectResult(message) {
     nextAt: cooldownUntil,
     posts: job.totalPosts,
     leads: job.totalLeads,
-    target: clampCollectTarget(s.target),
+    target: clampCollectTarget(job.target !== undefined ? job.target : s.target),
     targetMode: targetMode,
   });
 
@@ -982,7 +1006,7 @@ async function handleRemoteCollectResult(message) {
       posts: posts,
       leads: leads,
       reason: reason,
-      groupIndex: groupsDone.length,
+      groupIndex: Math.min(REMOTE_REPORT_MAX_GROUPS, groupsDone.length),
       nextGroupName: String(job.nextGroupName || next.key).slice(0, 60),
     });
   }
@@ -1054,7 +1078,8 @@ async function handleCollectSwitchAlarm() {
   } catch { /* onRemoved or next poll handles it */ }
 }
 
-async function collectStart() {
+async function collectStart(msg) {
+  var opts = msg && typeof msg === "object" ? msg : {};
   var s = await chrome.storage.local.get({
     enabled: true,
     run: null,
@@ -1066,18 +1091,27 @@ async function collectStart() {
     target: COLLECT_TARGET_DEFAULT,
   });
   var orderMode = normalizeCollectOrderMode(s.collectOrderMode);
-  var targetMode = normalizeCollectTargetMode(s.collectTargetMode);
+  var hasExplicitTarget = opts.target !== undefined && opts.target !== null && Number.isFinite(parseInt(opts.target, 10));
+  var hasExplicitMode = opts.targetMode === "posts" || opts.targetMode === "leads";
+  var target = hasExplicitTarget ? clampCollectTarget(opts.target) : clampCollectTarget(s.target);
+  var targetMode = hasExplicitMode ? opts.targetMode : normalizeCollectTargetMode(s.collectTargetMode);
   if (!s.enabled) {
-    await setLocalRun({ state: "done", reason: "paused", posts: 0, leads: 0, targetMode: targetMode });
+    await setLocalRun({ state: "done", reason: "paused", posts: 0, leads: 0, target: target, targetMode: targetMode });
     return { ok: true, started: false, reason: "paused" };
   }
   var existingJob = await getRemoteCollectJob();
   if (existingJob || isLocalRunActive(s.run) || (s.replyRun && s.replyRun.active) || followupActive) {
     return { ok: true, started: false, reason: "busy" };
   }
+  var storagePatch = {};
+  if (hasExplicitTarget) storagePatch.target = target;
+  if (hasExplicitMode) storagePatch.collectTargetMode = targetMode;
+  if (Object.keys(storagePatch).length) {
+    await chrome.storage.local.set(storagePatch);
+  }
   var runsToday = s.runs && s.runs.day === today() ? Number(s.runs.count) || 0 : 0;
   if (runsToday >= REMOTE_MAX_RUNS_PER_DAY) {
-    await setLocalRun({ state: "done", reason: "limit", posts: 0, leads: 0, targetMode: targetMode });
+    await setLocalRun({ state: "done", reason: "limit", posts: 0, leads: 0, target: target, targetMode: targetMode });
     return { ok: true, started: false, reason: "limit" };
   }
 
@@ -1103,6 +1137,7 @@ async function collectStart() {
       commandId: null,
       clientId: null,
       autoSwitch: autoSwitch,
+      target: target,
       targetMode: targetMode,
       phase: "loading",
       tabId: activeTab.id,
@@ -1130,19 +1165,19 @@ async function collectStart() {
   if (autoSwitch) {
     var next = WaydidiCollectPlan.nextCollectGroup(groups, { orderMode: orderMode });
     if (!next) {
-      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0, targetMode: targetMode });
+      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0, target: target, targetMode: targetMode });
       return { ok: true, started: false, reason: "no_groups" };
     }
     var nextUrl = WaydidiCollectPlan.buildCollectGroupUrl(next.key);
     if (!nextUrl) {
-      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0, targetMode: targetMode });
+      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0, target: target, targetMode: targetMode });
       return { ok: true, started: false, reason: "no_groups" };
     }
     var newTab;
     try {
       newTab = await chrome.tabs.create({ url: nextUrl, active: true });
     } catch {
-      await setLocalRun({ state: "done", reason: "problem", posts: 0, leads: 0, targetMode: targetMode });
+      await setLocalRun({ state: "done", reason: "problem", posts: 0, leads: 0, target: target, targetMode: targetMode });
       return { ok: true, started: false, reason: "problem" };
     }
     var rotJob = {
@@ -1151,6 +1186,7 @@ async function collectStart() {
       commandId: null,
       clientId: null,
       autoSwitch: true,
+      target: target,
       targetMode: targetMode,
       phase: "loading",
       tabId: newTab.id,
@@ -1180,7 +1216,7 @@ async function collectStart() {
     return { ok: true, started: true };
   }
 
-  await setLocalRun({ state: "done", reason: "notgroup", posts: 0, leads: 0, targetMode: targetMode });
+  await setLocalRun({ state: "done", reason: "notgroup", posts: 0, leads: 0, target: target, targetMode: targetMode });
   return { ok: true, started: false, reason: "notgroup" };
 }
 
@@ -1227,6 +1263,7 @@ async function executeRemoteCommand(clientId, cmd) {
     collectAutoSwitch: false,
     collectOrderMode: "custom",
     collectTargetMode: "leads",
+    target: COLLECT_TARGET_DEFAULT,
   });
   if (!s.enabled) {
     await remoteReportFail(clientId, cmd.id, "paused");
@@ -1319,6 +1356,7 @@ async function executeRemoteCommand(clientId, cmd) {
       commandId: cmd.id,
       clientId: clientId,
       autoSwitch: cmd.kind === "collect_next" && Boolean(s.collectAutoSwitch),
+      target: clampCollectTarget(s.target),
       targetMode: targetMode,
       phase: "loading",
       tabId: tab.id,
@@ -1487,8 +1525,11 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   else if (message.type === "collect-touch") job = collectTouch(message.mode, message.key, message.name, message.leads);
   else if (message.type === "collect-open-group") job = collectOpenGroup(message.key);
   else if (message.type === "collect-open-next") job = collectOpenNext();
-  else if (message.type === "collect-start") job = collectStart();
+  else if (message.type === "collect-start") job = collectStart(message);
   else if (message.type === "collect-stop") job = collectStop();
+  else if (message.type === "is-collect-tab" && tabId !== undefined) {
+    job = getRemoteCollectJob().then(function (j) { return { collect: Boolean(j && j.tabId === tabId && j.phase !== "cooldown") }; });
+  }
   else if (message.type === "followup-start") job = followupStart();
   else if (message.type === "followup-stop") job = followupStop(tabId);
   else if (message.type === "followup-hit") job = followupHit(message.id, message.snippet);
