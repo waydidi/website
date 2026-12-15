@@ -72,6 +72,7 @@ import { cityOfText } from "@/lib/hourly-area-match";
 import { decodePolyline } from "@/lib/polyline";
 import { BookingStepHeader } from "./booking-step-header";
 import { DelegatedBookingFields } from "./delegated-booking-fields";
+import { BankTransferPanel } from "@/components/booking/bank-transfer-panel";
 import {
   DEFAULT_CHAUFFEUR_PREFERENCES,
   DEFAULT_DELEGATED_BOOKING,
@@ -219,7 +220,7 @@ const CHECKOUT_PAYMENT_CHOICES: {
     subtitle: "International transfer in your currency with low fees",
     summaryLabel: "Wise (bank transfer)",
     helperNote:
-      "Your booking is confirmed immediately. We'll send Waydidi's Wise transfer details by email and WhatsApp so you can transfer before pickup.",
+      "Your booking is confirmed immediately. Transfer to our Krung Thai Bank account below via Wise before pickup — we'll also email and WhatsApp these details.",
     railNote: "Preferred bank transfer: Wise.",
   },
   {
@@ -228,7 +229,7 @@ const CHECKOUT_PAYMENT_CHOICES: {
     subtitle: "Fast transfer via Revolut app",
     summaryLabel: "Revolut (bank transfer)",
     helperNote:
-      "Your booking is confirmed immediately. We'll send Waydidi's Revolut transfer details by email and WhatsApp so you can transfer before pickup.",
+      "Your booking is confirmed immediately. Transfer to our Krung Thai Bank account below via Revolut before pickup — we'll also email and WhatsApp these details.",
     railNote: "Preferred bank transfer: Revolut.",
   },
   {
@@ -237,7 +238,7 @@ const CHECKOUT_PAYMENT_CHOICES: {
     subtitle: "Local Thai bank or PromptPay QR transfer",
     summaryLabel: "Thai bank / PromptPay",
     helperNote:
-      "Your booking is confirmed immediately. Transfer via PromptPay or Thai bank before pickup and share your transfer slip.",
+      "Your booking is confirmed immediately. Transfer via Thai bank or PromptPay before pickup using the Krung Thai Bank details below.",
     railNote: "Preferred bank transfer: Thai bank / PromptPay.",
   },
   {
@@ -419,6 +420,12 @@ export function BookingFlow({
   const [searchCycle, setSearchCycle] = useState(0);
   const { currency, money, thb } = useCurrency();
   const [paymentChoice, setPaymentChoice] = useState<CheckoutPaymentChoice>("wise");
+  const [paymentSlipFile, setPaymentSlipFile] = useState<File | null>(null);
+  const [checkoutStatus, setCheckoutStatus] = useState<"idle" | "confirming" | "uploading">("idle");
+  const selectPaymentChoice = (next: CheckoutPaymentChoice) => {
+    setPaymentChoice(next);
+    if (next === "cash") setPaymentSlipFile(null);
+  };
   const apiPaymentMethod: "transfer" | "cash" = paymentChoice === "cash" ? "cash" : "transfer";
   const selectedPaymentOption =
     CHECKOUT_PAYMENT_CHOICES.find((opt) => opt.id === paymentChoice) ?? CHECKOUT_PAYMENT_CHOICES[0];
@@ -1664,6 +1671,7 @@ export function BookingFlow({
       return;
     }
     setLoading(true);
+    setCheckoutStatus("confirming");
     setError("");
     if (!checkoutAttemptRef.current) checkoutAttemptRef.current = crypto.randomUUID();
     try {
@@ -1780,7 +1788,35 @@ export function BookingFlow({
       if (!response.ok || !result.checkoutUrl)
         throw new Error(result.error ?? "Checkout could not start");
       await bindFunnelCheckout(funnelId, result.reference).catch(() => undefined);
-      window.location.assign(result.checkoutUrl);
+      let destinationUrl = result.checkoutUrl;
+      if (apiPaymentMethod === "transfer" && payable > 0 && paymentSlipFile && result.reference) {
+        const resolved = new URL(result.checkoutUrl, window.location.origin);
+        const bookingToken = resolved.searchParams.get("token");
+        if (bookingToken) {
+          setCheckoutStatus("uploading");
+          const slipController = new AbortController();
+          const slipTimeout = window.setTimeout(() => slipController.abort(), 20_000);
+          try {
+            const form = new FormData();
+            form.append("token", bookingToken);
+            form.append("slip", paymentSlipFile);
+            const slipRes = await fetch(
+              `/api/bookings/${encodeURIComponent(result.reference)}/slips`,
+              { method: "POST", body: form, signal: slipController.signal },
+            );
+            if (!slipRes.ok) {
+              resolved.searchParams.set("slip_retry", "1");
+              destinationUrl = resolved.pathname + resolved.search + resolved.hash;
+            }
+          } catch {
+            resolved.searchParams.set("slip_retry", "1");
+            destinationUrl = resolved.pathname + resolved.search + resolved.hash;
+          } finally {
+            window.clearTimeout(slipTimeout);
+          }
+        }
+      }
+      window.location.assign(destinationUrl);
     } catch (reason) {
       setError(
         reason instanceof DOMException && reason.name === "AbortError"
@@ -1793,6 +1829,7 @@ export function BookingFlow({
       );
     } finally {
       window.clearTimeout(timeout);
+      setCheckoutStatus("idle");
       setLoading(false);
     }
   }
@@ -1934,7 +1971,11 @@ export function BookingFlow({
         : stage === "review"
           ? {
               label: chosenVehicle.name,
-              action: loading ? "Verifying…" : "Confirm and pay",
+              action: loading
+                ? checkoutStatus === "uploading"
+                  ? "Uploading…"
+                  : "Verifying…"
+                : "Confirm and pay",
               onClick: confirmBooking,
               disabled: loading || !isOnline,
             }
@@ -2887,11 +2928,12 @@ export function BookingFlow({
                     className="mt-5 grid gap-3"
                     onKeyDown={(event) => {
                       if (!["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft"].includes(event.key)) return;
+                      if (!(event.target instanceof HTMLElement) || event.target.getAttribute("role") !== "radio") return;
                       event.preventDefault();
                       const idx = CHECKOUT_PAYMENT_CHOICES.findIndex((c) => c.id === paymentChoice);
                       const delta = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
                       const next = CHECKOUT_PAYMENT_CHOICES[(idx + delta + CHECKOUT_PAYMENT_CHOICES.length) % CHECKOUT_PAYMENT_CHOICES.length];
-                      setPaymentChoice(next.id);
+                      selectPaymentChoice(next.id);
                       const target = event.currentTarget.querySelector<HTMLButtonElement>(`[data-payment-choice="${next.id}"]`);
                       target?.focus();
                     }}
@@ -2899,21 +2941,24 @@ export function BookingFlow({
                     {CHECKOUT_PAYMENT_CHOICES.map((opt) => {
                       const on = paymentChoice === opt.id;
                       return (
-                        <button
+                        <div
                           key={opt.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={on}
-                          tabIndex={on ? 0 : -1}
-                          data-payment-choice={opt.id}
-                          onClick={() => setPaymentChoice(opt.id)}
-                          className={`min-h-[64px] w-full rounded-2xl border-2 p-4 text-left transition sm:px-5 ${
+                          data-payment-card={opt.id}
+                          className={`overflow-hidden rounded-2xl border-2 transition ${
                             on
                               ? "border-brand bg-brand-wash/45 shadow-sm"
                               : "border-[#E6E4DF] bg-white hover:border-slate-300 hover:bg-slate-50/60"
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-3">
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={on}
+                            tabIndex={on ? 0 : -1}
+                            data-payment-choice={opt.id}
+                            onClick={() => selectPaymentChoice(opt.id)}
+                            className="flex min-h-[64px] w-full items-center justify-between gap-3 p-4 text-left sm:px-5"
+                          >
                             <div className="flex min-w-0 items-center gap-3">
                               <span
                                 aria-hidden="true"
@@ -2948,13 +2993,23 @@ export function BookingFlow({
                                 ฿
                               </span>
                             )}
-                          </div>
+                          </button>
                           {on && (
-                            <p className="mt-3 border-t border-black/8 pt-3 pl-8 text-[13px] leading-5 text-slate-600">
-                              {opt.helperNote}
-                            </p>
+                            <div className="border-t border-black/8 px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
+                              <p className="text-[13px] leading-5 text-slate-600">
+                                {opt.helperNote}
+                              </p>
+                              {opt.id !== "cash" && (
+                                <BankTransferPanel
+                                  rail={opt.id}
+                                  mode="checkout"
+                                  selectedFile={paymentSlipFile}
+                                  onSelectFile={setPaymentSlipFile}
+                                />
+                              )}
+                            </div>
                           )}
-                        </button>
+                        </div>
                       );
                     })}
                   </div>
@@ -2998,7 +3053,9 @@ export function BookingFlow({
                 {quoteRequest
                   ? (hourlyRequestSubmitted ? "Quote request sent" : loading ? "Sending…" : "Submit quote request")
                   : loading
-                    ? "Confirming booking…"
+                    ? checkoutStatus === "uploading"
+                      ? "Uploading payment picture…"
+                      : "Confirming booking…"
                     : `Confirm booking · ${money(payable)}`}
               </button>
               <button type="button" onClick={() => goToStage("details")} className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-ink"><ArrowLeft size={17} /> Back to passenger details</button>
@@ -3206,7 +3263,11 @@ export function BookingFlow({
                 disabled={loading || !isOnline}
                 className="mt-6 flex h-14 w-full items-center justify-center gap-3 rounded-full bg-brand font-bold text-white disabled:opacity-60"
               >
-                {loading ? "Confirming booking…" : "Confirm booking"}
+                {loading
+                  ? checkoutStatus === "uploading"
+                    ? "Uploading payment picture…"
+                    : "Confirming booking…"
+                  : "Confirm booking"}
                 {!loading && <ArrowRight size={19} />}
               </button>
             )}
