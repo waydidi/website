@@ -193,3 +193,27 @@ test('the sorter\'s area is read once; a place-dependent topic gets the area in 
   for (const v of ['null', 'Thailand', '', null, 5]) assert.equal(r.parseRouted(JSON.stringify({ topic: 'a', question: 'b', area: v })).area, null, String(v));
   assert.equal(r.withAreaTopic({ ...base, area: null }).topic, 'remembrance-day-events');
 });
+
+test('leadSkipReason skips explicit kind "other" as not_travel, and parseRouted defaults missing/invalid kind fail-safe', () => {
+  // Explicit kind: "other" is preserved and skipped as not_travel for non-social requests in Thailand.
+  const drum = r.parseRouted('{"topic":"island-drumming-lessons","question":"Drumming classes on the island","replyType":"info","kind":"other","postType":"request","inThailand":"yes"}');
+  assert.equal(drum.kind, 'other');
+  assert.equal(r.leadSkipReason(drum), 'not_travel');
+
+  // Precedence stays intact: postType -> inThailand -> social -> kind === "other".
+  assert.equal(r.leadSkipReason({ postType: 'advert', inThailand: 'no', replyType: 'social', kind: 'other' }), 'advert');
+  assert.equal(r.leadSkipReason({ postType: 'request', inThailand: 'no', replyType: 'social', kind: 'other' }), 'not_thailand');
+  assert.equal(r.leadSkipReason({ postType: 'request', inThailand: 'yes', replyType: 'social', kind: 'other' }), 'chat');
+  assert.equal(r.leadSkipReason({ postType: 'request', inThailand: 'unclear', replyType: 'info', kind: 'other' }), 'not_travel');
+  assert.equal(r.leadSkipReason({ postType: 'request', inThailand: 'yes', replyType: 'info', kind: 'travel' }), '');
+  assert.equal(r.leadSkipReason({ postType: 'request', inThailand: 'yes', replyType: 'sales', kind: 'transport' }), '');
+  assert.equal(r.leadSkipReason({ postType: 'request', inThailand: 'yes', replyType: 'info' }), '');
+
+  // Missing or invalid kind defaults fail-safe so a missing field never accidentally drops a real travel lead.
+  assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"sales"}').kind, 'transport');
+  assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"adjacent","kind":"weird"}').kind, 'transport');
+  assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"info"}').kind, 'travel');
+  assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"info","kind":"bogus"}').kind, 'travel');
+  assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"social"}').kind, 'other');
+  assert.equal(r.leadSkipReason(r.parseRouted('{"topic":"a","question":"b","replyType":"info"}')), '');
+});

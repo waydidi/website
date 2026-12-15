@@ -124,6 +124,11 @@ const SPAM = /bit\.ly|tinyurl|t\.me\/|crypto|bitcoin|forex|usdt|investment (?:pl
 const SOLVED = /update\s*[:\-–]\s*(?:booked|solved|found|sorted|done|all good|got it)|\b(?:solved|sorted now|no longer needed|not needed any ?more|found one,? thanks|thanks all,? found)\b|ได้แล้ว(?:ค่ะ|ครับ|นะ|ขอบคุณ)|เจอแล้ว|จองแล้ว|已解决|已找到|уже нашли|해결/i;
 const ADMIN_POST = /^\s*(?:📌\s*)?(?:group )?rules?\b|group rules|admin(?:istrator)? (?:note|notice|announcement|here)|announcement from (?:the )?admin|pinned post|กฎของกลุ่ม|กฎกลุ่ม|ประกาศจากแอดมิน|แอดมินขอ|แอดมินแจ้ง|群规|管理员公告|правила группы|공지사항/i;
 const NOT_SERVED = /we are hiring|\bhiring\b|job (?:vacancy|opening|offer)|looking for (?:a )?job|รับสมัครงาน|หางาน|ตำแหน่งงาน|招聘|找工作|вакансия|구인|flatmate|roommate|housemate|รูมเมท|เพื่อนร่วมห้อง|室友|合租|\blost (?:my )?(?:phone|wallet|bag|passport|keys?|dog|cat)|\bfound (?:a |this )?(?:phone|wallet|bag|passport|keys?|dog|cat)|ของหาย|เก็บได้|丢失|捡到|selling my|second ?hand|มือสอง|二手|\b(?:puppy|puppies|kitten)s?\b|adopt (?:a )?(?:dog|cat|pet)|หาบ้านให้(?:น้อง|หมา|แมว)|รับเลี้ยง|宠物/i;
+// Unmistakable non-travel local/resident/expat requests (music/academic lessons, weekly classes, tutors, schools,
+// childcare, household trades/repairs, domestic cleaners, vets/pet care). Kept conservative so tourist activities
+// (Thai cooking class, Muay Thai, scuba/PADI/freediving, snorkeling, surfing, kitesurfing, SUP, yoga) still queue.
+// Guarded by !TRANSPORT_WORDS in screenPost so transport asks (e.g. "driver to drumming class") still queue.
+const NOT_TRAVEL = /\b(?:drum(?:ming|s)?|guitar|piano|violin|ukulele|cello|sax(?:ophone)?|flute|singing|vocal|music|math(?:s|ematics)?|physics|chemistry|biology|coding|programming|english|french|german|spanish|japanese|chinese|mandarin|homeschool(?:ing)?)\s+(?:class(?:es)?|lessons?|teachers?|tutors?|instructors?|tuition)\b|\b(?:\d+(?:\s*[-–to]+\s*\d+)?\s+)?weekly\s+(?:lessons?|class(?:es)?|tutoring)\b|\btutors?\b|\btutoring\b|\b(?:international\s+schools?|kindergarten|preschool|pre-school|daycare|day\s+care|nursery\s+school)\b|\b(?:babysitter|baby[- ]?sitter|nanny|nannies|au\s+pair)\b|\b(?:plumber|plumbing|electrician|handyman|carpenter|locksmith|pest\s+control|termite\s+(?:control|treatment))\b|\b(?:a\/?c|air[- ]?con(?:dition(?:er|ing))?|fridge|refrigerator|washing\s+machine|washer|dryer|dishwasher|appliance)\s+(?:repair|technician|service|cleaning|fix|install(?:ation)?|mechanic)\b|\b(?:house\s+cleaner|housekeeping\s+service|maid\s+service|cleaning\s+lady|domestic\s+helper|pool\s+cleaner)\b|\b(?:vets?|veterinarian|veterinary|pet\s+groom(?:ing|er)|(?:cat|dog|pet)\s+(?:sitter|sitting|walker|boarding))\b|เรียนตีกลอง|ครูสอนกลอง|เรียนกีตาร์|ครูสอนกีตาร์|เรียนเปียโน|ครูสอนเปียโน|เรียนร้องเพลง|ครูสอนดนตรี|เรียนดนตรี|ติวเตอร์|เรียนพิเศษ|พี่เลี้ยงเด็ก|ช่างประปา|ช่างไฟ(?:ฟ้า)?|ช่างแอร์|ซ่อมแอร์|ล้างแอร์|ซ่อมเครื่องซักผ้า|ซ่อมตู้เย็น|ช่างไม้|กำจัดปลวก|แม่บ้าน(?:รายวัน|ประจำ)|สัตวแพทย์|คลินิกสัตว์|อาบน้ำตัดขน/i;
 const EMERGENCY = /\b(?:emergency|ambulance|police|accident|lawyer|legal advice|arrested|got scammed)\b|ฉุกเฉิน|อุบัติเหตุ|ตำรวจ|ทนาย|急救|警察|律师|полиция|경찰/i;
 // A missing person, not a lost item: never a lead, whatever it also asks. Requires a person word, not just "missing"
 // alone (which can mean many other things), and excludes common lost-item phrasing already covered by NOT_SERVED.
@@ -143,7 +148,7 @@ const LOST_FOUND = /\blost (?:my|our|her|his) [^.?!\n]{1,40}? (?:at|around|near|
 // … and new members saying hello (a new member who also asks something is still a lead).
 const INTRO = /\bnew (?:member|here|to (?:the|this) group)\b|just (?:want(?:ed)? to )?say (?:hello|hi)\b|\bmy name is\b|สมาชิกใหม่|ฝากเนื้อฝากตัว|新成员|新人报到/i;
 
-export type SkipReason = "promo" | "long_stay" | "giveaway" | "bait" | "spam" | "solved" | "admin_post" | "intro" | "not_served" | "missing_person" | "no_request";
+export type SkipReason = "promo" | "long_stay" | "giveaway" | "bait" | "spam" | "solved" | "admin_post" | "intro" | "not_served" | "not_travel" | "missing_person" | "no_request";
 
 /** Whether a post goes to the AI queue, and if not, why (stored as skip_reason, so the rules can be tuned from real posts). */
 export function screenPost(text: string): { queue: true } | { queue: false; reason: SkipReason } {
@@ -158,6 +163,8 @@ export function screenPost(text: string): { queue: true } | { queue: false; reas
   if (SOLVED.test(text)) return { queue: false, reason: "solved" };
   // Emergencies are not Waydidi's to answer, unless the person asks for transport (a driver to a hospital is a lead).
   if (NOT_SERVED.test(text) || LOST_FOUND.test(text) || (EMERGENCY.test(text) && !TRANSPORT_WORDS.test(text))) return { queue: false, reason: "not_served" };
+  // Non-travel local/resident/expat requests are skipped unless the poster asks for transport.
+  if (NOT_TRAVEL.test(text) && !TRANSPORT_WORDS.test(text)) return { queue: false, reason: "not_travel" };
   if (INTRO.test(text) && !SEEKER_WORDS.test(text) && !/[?？]/.test(text)) return { queue: false, reason: "intro" };
   if (!looksLikeRequest(text)) return { queue: false, reason: "no_request" };
   return { queue: true };
