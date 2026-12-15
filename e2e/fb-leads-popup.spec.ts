@@ -562,31 +562,17 @@ test("multi-group done summary and new collect stop reasons render clearly in #r
   await expect(runEl).toHaveText("Add an enabled group to Group rotation first, or open a Facebook group page.");
 });
 
-test("target mode toggle switches between Lead posts and Total posts, persists collectTargetMode, locks while collecting, and updates #run copy", async ({ page }) => {
-  await open(page, {}, []);
-  const leadsBtn = page.locator("#targetModeLeads");
-  const postsBtn = page.locator("#targetModePosts");
-  const targetLabel = page.locator("#targetLabel");
+test("popup locks Collect target to Lead posts only and ignores legacy posts-mode storage", async ({ page }) => {
+  await open(page, { collectTargetMode: "posts" }, []);
 
-  await expect(leadsBtn).toHaveAttribute("aria-checked", "true");
-  await expect(postsBtn).toHaveAttribute("aria-checked", "false");
-  await expect(targetLabel).toHaveText("Lead posts to collect");
+  // Old Collect target segmented toggle is removed; Reply mode toggle stays intact
+  await expect(page.locator("#collectTargetMode")).toHaveCount(0);
+  await expect(page.locator("#targetModeLeads")).toHaveCount(0);
+  await expect(page.locator("#targetModePosts")).toHaveCount(0);
+  await expect(page.locator("#targetLabel")).toHaveText("Lead posts to collect");
+  await expect(page.locator("#replyMode")).toBeVisible();
 
-  // Click Total posts
-  await postsBtn.click();
-  await expect(postsBtn).toHaveAttribute("aria-checked", "true");
-  await expect(leadsBtn).toHaveAttribute("aria-checked", "false");
-  await expect(targetLabel).toHaveText("Total posts to collect");
-  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { collectTargetMode?: string } }).data.collectTargetMode)).toBe("posts");
-
-  // Keyboard ArrowLeft toggles back to Lead posts
-  await postsBtn.focus();
-  await page.keyboard.press("ArrowLeft");
-  await expect(leadsBtn).toHaveAttribute("aria-checked", "true");
-  await expect(targetLabel).toHaveText("Lead posts to collect");
-  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { collectTargetMode?: string } }).data.collectTargetMode)).toBe("leads");
-
-  // Posts-mode running progress & done copy + disabled while collecting
+  // Legacy posts-mode running state still renders leads-only progress
   await page.evaluate(() => {
     const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
     w.chrome.storage.local.set({
@@ -594,19 +580,29 @@ test("target mode toggle switches between Lead posts and Total posts, persists c
       run: { state: "running", targetMode: "posts", posts: 18, leads: 4, target: 50, at: Date.now() },
     });
   });
-  await expect(leadsBtn).toBeDisabled();
-  await expect(postsBtn).toBeDisabled();
-  await expect(page.locator("#run")).toHaveText("Collecting… 18 of 50 posts · 4 leads");
+  await expect(page.locator("#target")).toBeDisabled();
+  await expect(page.locator("#run")).toHaveText("Collecting… 4 of 50 leads · 18 posts looked at · 14 ignored");
 
+  // Legacy posts-mode done state still renders leads-only done copy and per-group summary
   await page.evaluate(() => {
     const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
     w.chrome.storage.local.set({
-      run: { state: "done", reason: "enough", targetMode: "posts", posts: 50, leads: 11, target: 50, at: Date.now() },
+      collectTargetMode: "posts",
+      run: {
+        state: "done",
+        reason: "enough",
+        targetMode: "posts",
+        posts: 50,
+        leads: 11,
+        target: 50,
+        at: Date.now(),
+        groupsSummary: [{ name: "Phuket Travel Tips", leads: 11, posts: 50, reason: "enough" }],
+      },
     });
   });
-  await expect(leadsBtn).toBeEnabled();
-  await expect(postsBtn).toBeEnabled();
-  await expect(page.locator("#run")).toHaveText("Done: reached your post target. 50 posts (target 50) · 11 leads.");
+  await expect(page.locator("#target")).toBeEnabled();
+  await expect(page.locator("#run")).toHaveText("Done: reached your lead target. 11 leads (target 50) · 50 posts looked at · 39 ignored.");
+  await expect(page.locator("#runGroups .rg-meta")).toHaveText("11/50 leads · 50 posts");
 });
 
 test("bulk paste Facebook group URLs adds multiple groups, reports duplicates/invalid entries, clears textarea, and locks while collecting", async ({ page }) => {
@@ -708,8 +704,8 @@ test("custom group order renders 1 -> 2 -> 3 badges, next-in-order tooltip, and 
   await expect(cRows.nth(1).locator(".cg-up")).toBeDisabled();
 });
 
-test("Collect click reads live unblurred target + targetMode, clamps 5..100, persists, and forwards directly in collect-start", async ({ page }) => {
-  await open(page, { target: 50, collectTargetMode: "leads" }, []);
+test("Collect click reads live unblurred target, clamps 5..100, persists leads mode, and forwards targetMode: 'leads'", async ({ page }) => {
+  await open(page, { target: 50, collectTargetMode: "posts" }, []);
 
   // Type 30 directly into #target WITHOUT blurring, then click Collect immediately
   const targetInput = page.locator("#target");
@@ -722,10 +718,18 @@ test("Collect click reads live unblurred target + targetMode, clamps 5..100, per
   );
   expect(startMsgs).toHaveLength(1);
   expect(startMsgs[0]).toEqual({ type: "collect-start", target: 30, targetMode: "leads" });
-  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data.target)).toBe(30);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data)).toMatchObject({
+    target: 30,
+    collectTargetMode: "leads",
+  });
 
-  // Switch to Total posts, type out-of-range value 250 without blur -> clamps to 100 and sends targetMode: "posts"
-  await page.locator("#targetModePosts").click();
+  // Out-of-range low value 2 without blur -> clamps to 5
+  await targetInput.focus();
+  await targetInput.fill("2");
+  await page.locator("#collect").click();
+  await expect(targetInput).toHaveValue("5");
+
+  // Out-of-range high value 250 without blur -> clamps to 100 and keeps targetMode: "leads"
   await targetInput.focus();
   await targetInput.fill("250");
   await page.locator("#collect").click();
@@ -733,12 +737,13 @@ test("Collect click reads live unblurred target + targetMode, clamps 5..100, per
   const allStarts = await page.evaluate(() =>
     (window as unknown as { sent: Record<string, unknown>[] }).sent.filter((m) => m.type === "collect-start"),
   );
-  expect(allStarts).toHaveLength(2);
-  expect(allStarts[1]).toEqual({ type: "collect-start", target: 100, targetMode: "posts" });
+  expect(allStarts).toHaveLength(3);
+  expect(allStarts[1]).toEqual({ type: "collect-start", target: 5, targetMode: "leads" });
+  expect(allStarts[2]).toEqual({ type: "collect-start", target: 100, targetMode: "leads" });
   await expect(targetInput).toHaveValue("100");
   await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data)).toMatchObject({
     target: 100,
-    collectTargetMode: "posts",
+    collectTargetMode: "leads",
   });
 });
 
@@ -789,7 +794,7 @@ test("daily free-run copy reflects 20-group cap and completed runs render per-gr
   await expect(groupRows.nth(2).locator(".rg-meta")).toHaveText("5/30 leads · 20 posts");
   await expect(page.locator("#runGroups img")).toHaveCount(0);
 
-  // Posts mode shows posts/target · leads
+  // Legacy posts-mode run still renders leads/target · posts
   await page.evaluate(() => {
     const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
     w.chrome.storage.local.set({
@@ -807,7 +812,7 @@ test("daily free-run copy reflects 20-group cap and completed runs render per-gr
     });
   });
   await expect(groupRows).toHaveCount(1);
-  await expect(groupRows.nth(0).locator(".rg-meta")).toHaveText("28/40 posts · 6 leads");
+  await expect(groupRows.nth(0).locator(".rg-meta")).toHaveText("6/40 leads · 28 posts");
   await expect(groupRows.nth(0).locator(".rg-reason")).toHaveText("Stopped");
 
   // Hides while collecting again
