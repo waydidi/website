@@ -15,7 +15,7 @@ const PAGE = "https://www.facebook.com/groups/test/";
 // Facebook's own "load more" had just landed a moment after the scroll — simulating a slower, not a genuinely empty, feed.
 // pageHeightFactor: sets the page height to this many screens tall, relative to the real viewport (desktop vs the
 // "phone" project have very different heights), instead of a fixed pixel count; takes over from pageHeight when given.
-type Opts = { scan?: "posts" | "known" | "blank" | "fail"; leadsPerStep?: number; rng?: number[] | number; maxMs?: number; clockStepMs?: number; hide?: number; hideUntilCall?: number; hiddenGraceMs?: number; touchAt?: number; leaveAt?: number; abortAt?: number; maxPosts?: number; maxLeads?: number; maxSteps?: number; pageHeight?: number; pageHeightFactor?: number; growOnCatchUpAt?: number };
+type Opts = { scan?: "posts" | "known" | "blank" | "fail"; leadsPerStep?: number; rng?: number[] | number; maxMs?: number; clockStepMs?: number; hide?: number; hideUntilCall?: number; hiddenGraceMs?: number; touchAt?: number; leaveAt?: number; abortAt?: number; targetMode?: "leads" | "posts"; maxPosts?: number; maxLeads?: number; maxSteps?: number; pageHeight?: number; pageHeightFactor?: number; growOnCatchUpAt?: number };
 type Out = { result: { reason: string; posts: number; leads: number; steps: number; read: boolean }; scrolls: number[]; sleeps: number[]; scrollTos: number; clicks: number; height: number };
 
 async function run(page: Page, opts: Opts = {}): Promise<Out> {
@@ -44,7 +44,7 @@ async function run(page: Page, opts: Opts = {}): Promise<Out> {
     const rng = () => (seq ? seq[n++ % seq.length] : typeof o.rng === "number" ? o.rng : (n++ * 0.37 + 0.11) % 1);
     const abort = new AbortController();
     const result = await w.WaydidiLeads.collect({
-      win: window, rng, signal: abort.signal, maxMs: o.maxMs, maxPosts: o.maxPosts, maxLeads: o.maxLeads, maxSteps: o.maxSteps, hiddenGraceMs: o.hiddenGraceMs,
+      win: window, rng, signal: abort.signal, targetMode: o.targetMode, maxMs: o.maxMs, maxPosts: o.maxPosts, maxLeads: o.maxLeads, maxSteps: o.maxSteps, hiddenGraceMs: o.hiddenGraceMs,
       now: () => clock,
       sleep: async (ms: number) => {
         sleeps.push(ms); clock += o.clockStepMs ?? ms;
@@ -155,4 +155,18 @@ test("staying hidden longer than the grace period stops the run, with reason \"h
   const out = await run(page, { hide: 2, hiddenGraceMs: 25_000, scan: "known", clockStepMs: 10_000, maxSteps: 10 ** 6, maxMs: 10 ** 9 });
   expect(out.result.reason).toBe("hidden");
   expect(out.result.steps).toBe(5); // 2 steps visible, then hidden through steps 3,4,5 (30s > 25s grace) before halting
+});
+
+test("targetMode \"posts\" stops with reason \"enough\" at maxPosts regardless of lead count", async ({ page }) => {
+  // 0 leads per step: posts target (12) still completes with "enough", never "looked".
+  const zeroLeads = await run(page, { targetMode: "posts", maxPosts: 12, maxLeads: 50, leadsPerStep: 0 });
+  expect(zeroLeads.result).toMatchObject({ reason: "enough", posts: 12, leads: 0, read: true });
+
+  // High leads per step: does NOT stop early when leads >= maxLeads; keeps going until posts >= maxPosts.
+  const highLeads = await run(page, { targetMode: "posts", maxPosts: 12, maxLeads: 2, leadsPerStep: 3 });
+  expect(highLeads.result).toMatchObject({ reason: "enough", posts: 12, leads: 9, read: true });
+
+  // Safety stops still apply in posts mode (e.g. user touches the page).
+  const touched = await run(page, { targetMode: "posts", maxPosts: 100, touchAt: 2 });
+  expect(touched.result).toMatchObject({ reason: "touched", steps: 2 });
 });

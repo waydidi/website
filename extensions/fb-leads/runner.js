@@ -7,8 +7,9 @@
   "use strict";
 
   var DEFAULTS = {
+    targetMode: "leads",      // "leads" (stop at maxLeads, safety stop at maxPosts) | "posts" (stop at maxPosts with reason "enough")
     maxLeads: 50,             // lead posts to collect in one run (the popup's "Lead posts to collect"); ignored posts do not count
-    maxPosts: 1000,           // safety stop: new posts looked at in one run, leads or not
+    maxPosts: 1000,           // safety stop in "leads" mode, or target posts count in "posts" mode
     maxMs: Infinity,          // no time limit by default: a run goes until it has its leads
     maxSteps: 1500,           // safety stop: screens scrolled in one run
     stuckSteps: 3,            // this many scrolls in a row where the page neither moves nor grows = end of the feed
@@ -35,6 +36,7 @@
     // Options left undefined keep their default (so a missing value never switches a limit off).
     var o = Object.assign({}, DEFAULTS);
     Object.keys(options || {}).forEach(function (k) { if (options[k] !== undefined) o[k] = options[k]; });
+    var targetMode = o.targetMode === "posts" ? "posts" : "leads";
     var win = o.win || window, doc = win.document;
     var sleep = o.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var rng = o.rng || Math.random, now = o.now || Date.now;
@@ -66,8 +68,12 @@
         if (!seen) { halt("problem"); break; }
         posts += seen.posts; leads += seen.leads;
         if (o.onStep) o.onStep({ posts: posts, leads: leads, steps: steps });
-        if (leads >= o.maxLeads) { halt("enough"); break; }
-        if (posts >= o.maxPosts) { halt("looked"); break; }
+        if (targetMode === "posts") {
+          if (posts >= o.maxPosts) { halt("enough"); break; }
+        } else {
+          if (leads >= o.maxLeads) { halt("enough"); break; }
+          if (posts >= o.maxPosts) { halt("looked"); break; }
+        }
 
         // Posts already sent earlier still count as "readable": scrolling past them to reach new ones is the job.
         if (seen.visible > 0) { everRead = true; blank = 0; } else if (!everRead) blank++;

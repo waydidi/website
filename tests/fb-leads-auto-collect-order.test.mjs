@@ -1,0 +1,631 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const loadExt = (file, extra = {}) => {
+  const src = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/' + file, import.meta.url)), 'utf8');
+  const box = { URL, Date, Math, Object, Array, String, Number, Boolean, RegExp, encodeURIComponent, ...extra };
+  box.self = box;
+  box.window = box;
+  vm.createContext(box);
+  vm.runInContext(src, box);
+  return box;
+};
+
+const CP = loadExt('collect-plan.js').WaydidiCollectPlan;
+const plain = (x) => JSON.parse(JSON.stringify(x));
+
+test('collect-plan: parseCollectGroupInputs accepts FB group URLs & safe bare keys, dedupes in order, rejects unsafe/off-origin inputs', () => {
+  const invalidInputs = [
+    'http://www.facebook.com/groups/insecure',
+    'https://evil.com/groups/phuket',
+    'https://evil.facebook.com/groups/phuket',
+    'https://facebook.com.evil.com/groups/phuket',
+    'https://user:pass@www.facebook.com/groups/phuket',
+    'https://www.facebook.com:8443/groups/phuket',
+    'javascript:alert(1)',
+    'data:text/html,hi',
+    '..',
+    'a..b',
+    '../admin',
+    'https://www.facebook.com/groups/..%2Fadmin/',
+    'https://www.facebook.com/groups/feed/',
+    'https://www.facebook.com/groups/discover',
+    'www.facebook.com/groups/settings',
+    'feed',
+    'discover',
+    'evil.com',
+    'www.evil.com',
+    'facebook.com',
+    'foo/bar',
+  ];
+  const raw = [
+    'https://www.facebook.com/groups/KhaoLakGroup/?sorting_setting=CHRONOLOGICAL',
+    'https://web.facebook.com/groups/984508081894004/posts/1234567890/',
+    'https://m.facebook.com/groups/phuket.tips/',
+    'facebook.com/groups/krabi_expats, www.facebook.com/groups/samui-travel',
+    'bkk.expats_2026   khaolakgroup', // duplicate of KhaoLakGroup (case-insensitive)
+    ...invalidInputs,
+  ].join('\n');
+
+  const res = plain(CP.parseCollectGroupInputs(raw));
+  assert.deepEqual(res.keys, [
+    'KhaoLakGroup',
+    '984508081894004',
+    'phuket.tips',
+    'krabi_expats',
+    'samui-travel',
+    'bkk.expats_2026',
+  ]);
+  assert.deepEqual(res.invalid, invalidInputs);
+  assert.deepEqual(plain(CP.parseCollectGroupInputs(null)), { keys: [], invalid: [] });
+  assert.deepEqual(plain(CP.parseCollectGroupInputs('   \n\t , ')), { keys: [], invalid: [] });
+});
+
+test('collect-plan: addCollectGroupsFromInput appends in order, counts dupes/invalids, and enforces 50-group cap', () => {
+  const initial = [
+    { key: 'GroupOne', name: 'Group One', lastCollectedAt: 1000, lastLeads: 4, enabled: true },
+  ];
+
+  const r1 = plain(
+    CP.addCollectGroupsFromInput(
+      initial,
+      'https://www.facebook.com/groups/groupone/\nhttps://www.facebook.com/groups/groupTwo/\ngrouptwo\nhttps://evil.com/groups/bad\nGroupThree',
+    ),
+  );
+  assert.equal(r1.error, null);
+  assert.equal(r1.addedCount, 2);
+  assert.equal(r1.skippedDuplicates, 2); // groupone (existing) + grouptwo (in-paste)
+  assert.equal(r1.invalidCount, 1);
+  assert.equal(r1.truncatedCount, 0);
+  assert.deepEqual(
+    r1.groups.map((g) => g.key),
+    ['GroupOne', 'groupTwo', 'GroupThree'],
+  );
+  assert.deepEqual(r1.groups[1], {
+    key: 'groupTwo',
+    name: 'groupTwo',
+    lastCollectedAt: null,
+    lastLeads: 0,
+    enabled: true,
+  });
+
+  // Empty & all-invalid inputs return clear errors
+  const rEmpty = plain(CP.addCollectGroupsFromInput(initial, '   '));
+  assert.equal(rEmpty.addedCount, 0);
+  assert.ok(rEmpty.error);
+
+  const rBad = plain(CP.addCollectGroupsFromInput(initial, 'https://evil.com/groups/a javascript:alert(1)'));
+  assert.equal(rBad.addedCount, 0);
+  assert.equal(rBad.invalidCount, 2);
+  assert.ok(rBad.error);
+
+  // Cap at 50: partial add succeeds with truncatedCount > 0, full list returns Limit error
+  const fortyNine = Array.from({ length: 49 }, (_, i) => ({
+    key: 'g' + (i + 1),
+    name: 'G' + (i + 1),
+    lastCollectedAt: null,
+    lastLeads: 0,
+    enabled: true,
+  }));
+  const rPartial = plain(CP.addCollectGroupsFromInput(fortyNine, 'g50\ng51\ng52'));
+  assert.equal(rPartial.groups.length, 50);
+  assert.equal(rPartial.addedCount, 1);
+  assert.equal(rPartial.truncatedCount, 2);
+  assert.equal(rPartial.error, null);
+
+  const rFull = plain(CP.addCollectGroupsFromInput(rPartial.groups, 'g53\ng54'));
+  assert.equal(rFull.groups.length, 50);
+  assert.equal(rFull.addedCount, 0);
+  assert.equal(rFull.truncatedCount, 2);
+  assert.equal(rFull.error, 'Limit reached (50 groups).');
+});
+
+test('collect-plan: moveCollectGroup reorders cleanly, clamps at edges, and never mutates input', () => {
+  const list = [
+    { key: 'g1', name: 'Group 1', lastCollectedAt: 3000, lastLeads: 5, enabled: true },
+    { key: 'g2', name: 'Group 2', lastCollectedAt: 2000, lastLeads: 2, enabled: true },
+    { key: 'g3', name: 'Group 3', lastCollectedAt: null, lastLeads: 0, enabled: true },
+  ];
+
+  // Move g2 up -> [g2, g1, g3]
+  const up = plain(CP.moveCollectGroup(list, 'G2', -1));
+  assert.equal(up.changed, true);
+  assert.deepEqual(up.groups.map((g) => g.key), ['g2', 'g1', 'g3']);
+  assert.deepEqual(list.map((g) => g.key), ['g1', 'g2', 'g3'], 'input not mutated');
+
+  // Move g2 up again at top boundary -> clamped, changed: false
+  const top = plain(CP.moveCollectGroup(up.groups, 'g2', -1));
+  assert.equal(top.changed, false);
+  assert.deepEqual(top.groups.map((g) => g.key), ['g2', 'g1', 'g3']);
+
+  // Move g2 down -> [g1, g2, g3]
+  const down = plain(CP.moveCollectGroup(up.groups, 'g2', 1));
+  assert.equal(down.changed, true);
+  assert.deepEqual(down.groups.map((g) => g.key), ['g1', 'g2', 'g3']);
+
+  // Move g3 down at bottom boundary -> clamped, changed: false
+  const bottom = plain(CP.moveCollectGroup(down.groups, 'g3', 1));
+  assert.equal(bottom.changed, false);
+
+  // Unknown key / invalid delta -> changed: false
+  assert.equal(CP.moveCollectGroup(list, 'missing', -1).changed, false);
+  assert.equal(CP.moveCollectGroup(list, '../bad', 1).changed, false);
+  assert.equal(CP.moveCollectGroup(list, 'g2', 0).changed, false);
+});
+
+test('collect-plan: orderedCollectGroups, nextCollectGroup, and nextCollectGroupExcluding honor custom vs stalest orderMode', () => {
+  const groups = [
+    { key: 'disabled_first', name: 'Disabled', lastCollectedAt: null, lastLeads: 0, enabled: false },
+    { key: 'first_recent', name: 'Zeta Recent', lastCollectedAt: 9_000_000, lastLeads: 10, enabled: true },
+    { key: 'second_older', name: 'Beta Older', lastCollectedAt: 5_000_000, lastLeads: 2, enabled: true },
+    { key: 'third_never', name: 'Alpha Never', lastCollectedAt: null, lastLeads: 0, enabled: true },
+  ];
+
+  // orderedCollectGroups
+  assert.deepEqual(
+    plain(CP.orderedCollectGroups(groups, 'custom')).map((g) => g.key),
+    ['disabled_first', 'first_recent', 'second_older', 'third_never'],
+  );
+  assert.deepEqual(
+    plain(CP.orderedCollectGroups(groups, 'stalest')).map((g) => g.key),
+    ['third_never', 'second_older', 'first_recent', 'disabled_first'],
+  );
+
+  // Backward compatibility when opts omitted -> stalest
+  assert.equal(CP.nextCollectGroup(groups).key, 'third_never');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['third_never']).key, 'second_older');
+
+  // Custom order -> 1 -> 2 -> 3 skipping disabled & visited (case-insensitive)
+  assert.equal(CP.nextCollectGroup(groups, { orderMode: 'custom' }).key, 'first_recent');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['FIRST_RECENT'], { orderMode: 'custom' }).key, 'second_older');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['first_recent', 'second_older'], { orderMode: 'custom' }).key, 'third_never');
+  assert.equal(CP.nextCollectGroupExcluding(groups, ['first_recent', 'second_older', 'third_never'], { orderMode: 'custom' }), null);
+});
+
+test('runner.js: targetMode "posts" stops at maxPosts with reason "enough"; "leads" preserves existing behavior', async () => {
+  const runnerBox = loadExt('runner.js');
+  const collect = runnerBox.WaydidiLeads.collect;
+  assert.equal(runnerBox.WaydidiLeads.collectDefaults.targetMode, 'leads');
+
+  function makeFakeWin() {
+    let y = 0;
+    const doc = {
+      hidden: false,
+      documentElement: { scrollHeight: 40000 },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    return {
+      innerHeight: 800,
+      get scrollY() { return y; },
+      location: { pathname: '/groups/test/' },
+      document: doc,
+      scrollBy({ top }) { y = Math.max(0, y + top); },
+      scrollTo({ top }) { y = top; },
+    };
+  }
+
+  // targetMode: "posts", 0 leads -> stops at posts >= 12 with reason "enough" (NOT "looked")
+  const rPostsZero = await collect({
+    win: makeFakeWin(),
+    targetMode: 'posts',
+    maxPosts: 12,
+    maxLeads: 50,
+    sleep: async () => {},
+    rng: () => 0.5,
+    scan: async () => ({ posts: 4, leads: 0, visible: 6 }),
+  });
+  assert.deepEqual(plain(rPostsZero), { reason: 'enough', posts: 12, leads: 0, steps: 2, read: true });
+
+  // targetMode: "posts", leads >= maxLeads -> does NOT stop early on leads
+  const rPostsHighLeads = await collect({
+    win: makeFakeWin(),
+    targetMode: 'posts',
+    maxPosts: 12,
+    maxLeads: 2,
+    sleep: async () => {},
+    rng: () => 0.5,
+    scan: async () => ({ posts: 4, leads: 3, visible: 6 }),
+  });
+  assert.deepEqual(plain(rPostsHighLeads), { reason: 'enough', posts: 12, leads: 9, steps: 2, read: true });
+
+  // targetMode: "leads" (default) -> stops at maxLeads with "enough", or maxPosts with "looked"
+  const rLeads = await collect({
+    win: makeFakeWin(),
+    targetMode: 'leads',
+    maxLeads: 6,
+    maxPosts: 100,
+    sleep: async () => {},
+    rng: () => 0.5,
+    scan: async () => ({ posts: 4, leads: 2, visible: 6 }),
+  });
+  assert.deepEqual(plain(rLeads), { reason: 'enough', posts: 12, leads: 6, steps: 2, read: true });
+
+  const rLooked = await collect({
+    win: makeFakeWin(),
+    targetMode: 'leads',
+    maxLeads: 50,
+    maxPosts: 12,
+    sleep: async () => {},
+    rng: () => 0.5,
+    scan: async () => ({ posts: 4, leads: 0, visible: 6 }),
+  });
+  assert.deepEqual(plain(rLooked), { reason: 'looked', posts: 12, leads: 0, steps: 2, read: true });
+});
+
+test('content.js: passes targetMode ("posts" vs "leads") to WaydidiLeads.collect and persists targetMode in setRun', async () => {
+  const ctSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/content.js', import.meta.url)), 'utf8');
+
+  async function runContentWithStorage(initialStorage) {
+    let onMessage = null;
+    const setCalls = [];
+    let passedCollectOpts = null;
+
+    const sandbox = {
+      console,
+      Date,
+      Math,
+      Promise,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      AbortController,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      MutationObserver: class { observe() {} },
+      location: { href: 'https://www.facebook.com/groups/thaitravel/', pathname: '/groups/thaitravel/', hash: '' },
+      document: { title: 'Thai Travel | Facebook', body: {} },
+      window: {},
+      chrome: {
+        runtime: {
+          id: 'ext-test',
+          onMessage: { addListener: (fn) => { onMessage = fn; } },
+          sendMessage: async (msg) => {
+            if (msg.type === 'is-reply-tab') return { reply: false };
+            if (msg.type === 'is-followup-tab') return { followup: false };
+            if (msg.type === 'posts') return { ok: true, accepted: 4, skipped: 3, duplicates: 0 };
+            return { ok: true };
+          },
+        },
+        storage: {
+          local: {
+            get: (defaults, cb) => {
+              const out = {};
+              for (const k of Object.keys(defaults)) {
+                out[k] = k in initialStorage ? JSON.parse(JSON.stringify(initialStorage[k])) : defaults[k];
+              }
+              if (typeof cb === 'function') cb(out);
+              return Promise.resolve(out);
+            },
+            set: (patch) => {
+              setCalls.push(JSON.parse(JSON.stringify(patch)));
+              return Promise.resolve();
+            },
+          },
+          onChanged: { addListener: () => {} },
+        },
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.WaydidiLeads = {
+      revealLinks: () => 0,
+      expandPosts: () => 0,
+      findPosts: () => [
+        { url: 'https://www.facebook.com/groups/thaitravel/posts/1111111111/', text: 'Post 1', groupName: 'Thai Travel' },
+      ],
+      collect: async (opts) => {
+        passedCollectOpts = opts;
+        const r = await opts.scan();
+        opts.onStep({ posts: r.posts, leads: r.leads, steps: 1 });
+        return { reason: 'enough', posts: r.posts, leads: r.leads, read: r.visible > 0 };
+      },
+      diagnose: () => ({}),
+      sample: () => [],
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(ctSrc, sandbox);
+    await new Promise((r) => setTimeout(r, 15));
+
+    onMessage({ type: 'collect' }, { id: 'ext-test' }, () => {});
+    await new Promise((r) => setTimeout(r, 25));
+
+    const runWrites = setCalls.filter((c) => c.run).map((c) => c.run);
+    return { passedCollectOpts, runWrites };
+  }
+
+  // 1. collectTargetMode: "posts"
+  const postsRun = await runContentWithStorage({ sent: [], target: 25, collectTargetMode: 'posts' });
+  assert.equal(postsRun.passedCollectOpts.targetMode, 'posts');
+  assert.equal(postsRun.passedCollectOpts.maxPosts, 25);
+  assert.equal(postsRun.passedCollectOpts.maxLeads, Infinity);
+  assert.ok(postsRun.runWrites.length >= 3);
+  assert.ok(postsRun.runWrites.every((r) => r.targetMode === 'posts' && r.target === 25));
+
+  // 2. Invalid collectTargetMode normalizes to "leads"
+  const leadsRun = await runContentWithStorage({ sent: [], target: 40, collectTargetMode: 'bogus' });
+  assert.equal(leadsRun.passedCollectOpts.targetMode, 'leads');
+  assert.equal(leadsRun.passedCollectOpts.maxLeads, 40);
+  assert.equal(leadsRun.passedCollectOpts.maxPosts, undefined);
+  assert.ok(leadsRun.runWrites.every((r) => r.targetMode === 'leads' && r.target === 40));
+});
+
+test('background.js v2.2.0: collect-add-bulk, collect-move, custom 1->2->3 auto-switch rotation, stalest fallback, and targetMode preservation', async () => {
+  const queuePlanSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/queue-plan.js', import.meta.url)), 'utf8');
+  const collectPlanSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/collect-plan.js', import.meta.url)), 'utf8');
+  const bgSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/background.js', import.meta.url)), 'utf8');
+
+  function makeBg(initialLocal = {}) {
+    const localStore = {
+      token: 't'.repeat(32),
+      enabled: true,
+      remoteControlEnabled: true,
+      remoteClientId: '11111111-1111-4111-8111-111111111111',
+      collectAutoSwitch: true,
+      target: 30,
+      collectTargetMode: 'posts',
+      runs: {},
+      run: null,
+      replyRun: {},
+      collectGroups: [],
+      ...initialLocal,
+    };
+    const sessionStore = { replyTabs: {}, followupTabs: {}, remoteCollectJob: null };
+    const tabsCreated = [];
+    const tabsRemoved = [];
+    const alarmsCreated = [];
+    const fetchCalls = [];
+    const openTabs = new Map();
+    let nextTabId = 500;
+    let onMessage = null;
+    let onAlarm = null;
+    let activeTab = null;
+
+    const makeStorage = (store) => ({
+      get: async (defs) => {
+        const out = {};
+        for (const [k, v] of Object.entries(defs)) out[k] = k in store ? structuredClone(store[k]) : v;
+        return out;
+      },
+      set: async (patch) => { Object.assign(store, structuredClone(patch)); },
+    });
+
+    const sandbox = {
+      console,
+      URL,
+      Date,
+      Math,
+      Promise,
+      Set,
+      Map,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      JSON,
+      TextEncoder,
+      Uint8Array,
+      crypto,
+      encodeURIComponent,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      importScripts: () => {},
+      fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        fetchCalls.push({ url: String(url), body });
+        return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      },
+      chrome: {
+        runtime: {
+          id: 'ext-v22',
+          onInstalled: { addListener: () => {} },
+          onStartup: { addListener: () => {} },
+          onMessage: { addListener: (fn) => { onMessage = fn; } },
+        },
+        storage: {
+          local: makeStorage(localStore),
+          session: makeStorage(sessionStore),
+          onChanged: { addListener: () => {} },
+        },
+        action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+        alarms: {
+          create: (name, opts) => { alarmsCreated.push({ name, opts }); },
+          clear: () => {},
+          onAlarm: { addListener: (fn) => { onAlarm = fn; } },
+        },
+        tabs: {
+          query: async () => (activeTab ? [activeTab] : []),
+          create: async (opts) => {
+            const id = ++nextTabId;
+            const t = { id, url: opts.url, status: 'complete' };
+            openTabs.set(id, t);
+            tabsCreated.push(t);
+            return t;
+          },
+          get: async (id) => {
+            if (!openTabs.has(id)) throw new Error('No tab');
+            return openTabs.get(id);
+          },
+          remove: async (id) => { openTabs.delete(id); tabsRemoved.push(id); },
+          sendMessage: async () => ({ ok: true, started: true }),
+          onUpdated: { addListener: () => {} },
+          onRemoved: { addListener: () => {} },
+        },
+        scripting: { executeScript: async () => {} },
+      },
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(queuePlanSrc, sandbox);
+    vm.runInContext(collectPlanSrc, sandbox);
+    vm.runInContext(bgSrc, sandbox);
+
+    const send = (msg, senderId = 'ext-v22') => new Promise((resolve) => {
+      const handled = onMessage(msg, { id: senderId }, (r) => resolve(structuredClone(r)));
+      if (!handled) resolve(undefined);
+    });
+
+    return {
+      sandbox,
+      localStore,
+      sessionStore,
+      tabsCreated,
+      tabsRemoved,
+      alarmsCreated,
+      fetchCalls,
+      setActiveTab: (t) => { activeTab = t; },
+      fireAlarm: async (name) => { await onAlarm({ name }); },
+      send,
+    };
+  }
+
+  // 1. Bulk paste, move up/down, and unauthorized sender rejection
+  const h = makeBg();
+  const rejected = await h.send({ type: 'collect-add-bulk', input: 'groupA' }, 'other-extension');
+  assert.equal(rejected, undefined, 'must ignore messages from other extension IDs');
+
+  const bulk = await h.send({
+    type: 'collect-add-bulk',
+    input: [
+      'https://www.facebook.com/groups/group1/',
+      'web.facebook.com/groups/group2',
+      'https://evil.com/groups/phish',
+      'group3',
+      'GROUP1',
+    ].join('\n'),
+  });
+  assert.equal(bulk.ok, true);
+  assert.equal(bulk.addedCount, 3);
+  assert.equal(bulk.skippedDuplicates, 1);
+  assert.equal(bulk.invalidCount, 1);
+  assert.equal(bulk.truncatedCount, 0);
+  assert.equal(bulk.error, null);
+  assert.deepEqual(bulk.groups.map((g) => g.key), ['group1', 'group2', 'group3']);
+
+  // Move group3 up -> [group1, group3, group2], then back down via numeric delta
+  const mUp = await h.send({ type: 'collect-move', key: 'group3', direction: 'up' });
+  assert.equal(mUp.ok, true);
+  assert.equal(mUp.changed, true);
+  assert.deepEqual(mUp.groups.map((g) => g.key), ['group1', 'group3', 'group2']);
+
+  const mDown = await h.send({ type: 'collect-move', key: 'group3', delta: 1 });
+  assert.equal(mDown.ok, true);
+  assert.equal(mDown.changed, true);
+  assert.deepEqual(mDown.groups.map((g) => g.key), ['group1', 'group2', 'group3']);
+
+  // Give group1 a recent timestamp and group3 null (stalest) to prove custom order 1 -> 2 -> 3 wins by default!
+  h.localStore.collectGroups[0].lastCollectedAt = Date.now() - 10_000;
+  h.localStore.collectGroups[1].lastCollectedAt = Date.now() - 60_000;
+  h.localStore.collectGroups[2].lastCollectedAt = null;
+
+  // collect-list returns custom 1 -> 2 -> 3 order by default
+  const listed = await h.send({ type: 'collect-list' });
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.groups.map((g) => g.key), ['group1', 'group2', 'group3']);
+
+  // collect-open-next opens group1 (1st in custom list, NOT stalest group3)
+  const open1 = await h.send({ type: 'collect-open-next' });
+  assert.equal(open1.ok, true);
+  assert.equal(open1.key, 'group1');
+  assert.equal(h.tabsCreated[0].url, 'https://www.facebook.com/groups/group1/?sorting_setting=CHRONOLOGICAL');
+
+  // 2. Full custom-order 1 -> 2 -> 3 local auto-switch sweep from a non-group tab, preserving targetMode: "posts"
+  h.tabsCreated.length = 0;
+  h.setActiveTab({ id: 1, url: 'https://www.google.com/', status: 'complete' });
+  const started = await h.send({ type: 'collect-start' });
+  assert.deepEqual(started, { ok: true, started: true });
+  assert.equal(h.tabsCreated[0].url, 'https://www.facebook.com/groups/group1/?sorting_setting=CHRONOLOGICAL');
+  const sweepId = h.sessionStore.remoteCollectJob.sweepId;
+  assert.equal(h.sessionStore.remoteCollectJob.targetMode, 'posts');
+
+  // Group 1 finishes -> cooldown schedules Group 2 (NOT Group 3) with targetMode: "posts"
+  await h.send({
+    type: 'remote-collect-result',
+    commandId: sweepId,
+    groupKey: 'group1',
+    groupName: 'group1',
+    reason: 'enough',
+    posts: 30,
+    leads: 6,
+    read: true,
+  });
+  assert.equal(h.sessionStore.remoteCollectJob.nextGroupKey, 'group2');
+  assert.equal(h.localStore.run.state, 'switching');
+  assert.equal(h.localStore.run.targetMode, 'posts');
+
+  await h.fireAlarm('collect-switch-next');
+  assert.equal(h.tabsCreated[1].url, 'https://www.facebook.com/groups/group2/?sorting_setting=CHRONOLOGICAL');
+
+  // Group 2 finishes -> cooldown schedules Group 3
+  await h.send({
+    type: 'remote-collect-result',
+    commandId: sweepId,
+    groupKey: 'group2',
+    groupName: 'group2',
+    reason: 'enough',
+    posts: 30,
+    leads: 4,
+    read: true,
+  });
+  assert.equal(h.sessionStore.remoteCollectJob.nextGroupKey, 'group3');
+
+  await h.fireAlarm('collect-switch-next');
+  assert.equal(h.tabsCreated[2].url, 'https://www.facebook.com/groups/group3/?sorting_setting=CHRONOLOGICAL');
+
+  // Group 3 finishes -> rotation_done with targetMode: "posts" and combined totals
+  await h.send({
+    type: 'remote-collect-result',
+    commandId: sweepId,
+    groupKey: 'group3',
+    groupName: 'group3',
+    reason: 'enough',
+    posts: 30,
+    leads: 5,
+    read: true,
+  });
+  assert.equal(h.sessionStore.remoteCollectJob, null);
+  assert.equal(h.localStore.run.state, 'done');
+  assert.equal(h.localStore.run.reason, 'rotation_done');
+  assert.equal(h.localStore.run.posts, 90);
+  assert.equal(h.localStore.run.leads, 15);
+  assert.equal(h.localStore.run.groupsCount, 3);
+  assert.equal(h.localStore.run.targetMode, 'posts');
+
+  // 3. Explicit collectOrderMode: "stalest" uses stalest-first order in executeRemoteCommand(collect_next)
+  const hStale = makeBg({
+    collectOrderMode: 'stalest',
+    collectGroups: [
+      { key: 'recent1', name: 'Recent 1', lastCollectedAt: Date.now() - 10_000, lastLeads: 5, enabled: true },
+      { key: 'never2', name: 'Never 2', lastCollectedAt: null, lastLeads: 0, enabled: true },
+    ],
+  });
+  await hStale.sandbox.executeRemoteCommand('11111111-1111-4111-8111-111111111111', {
+    id: 'abcd1234abcd1234',
+    kind: 'collect_next',
+    groupKey: null,
+  });
+  assert.equal(hStale.tabsCreated[0].url, 'https://www.facebook.com/groups/never2/?sorting_setting=CHRONOLOGICAL');
+
+  // Ensure remote complete payload never leaks targetMode into strict backend schema
+  await hStale.send({
+    type: 'remote-collect-result',
+    commandId: 'abcd1234abcd1234',
+    groupKey: 'never2',
+    groupName: 'Never 2',
+    reason: 'enough',
+    posts: 30,
+    leads: 7,
+    read: true,
+  });
+  const progCall = hStale.fetchCalls.find((c) => c.body.action === 'progress');
+  assert.ok(progCall);
+  assert.equal('targetMode' in progCall.body, false, 'must not send unknown targetMode key to backend progress API');
+});
