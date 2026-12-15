@@ -83,15 +83,29 @@ test('a sales post gets the real quote in the comment, one WhatsApp line and no 
  const inputs=m.calls.composeInputs;assert.equal(inputs.length,1);
 });
 
-test('an information post gets a light sign-off and no WhatsApp; a social post gets no promotion; the number can be changed',async()=>{
+test('an information post gets no Waydidi sign-off and no WhatsApp; a social post gets no promotion; the number can be changed',async()=>{
  const info=await ph.draftForPost('Kata or Karon for a family?',{client:model({router:routedJson({replyType:'info',topic:'kata-or-karon'})}),now:()=>now});
- assert.match(text(info),/Information only/);assert.match(text(info),/Waydidi Travel/);assert.doesNotMatch(text(info),/WhatsApp/);
+ assert.match(text(info),/Information only/);assert.equal(info.parts[0],'Trains and taxis both work.');assert.doesNotMatch(text(info),/Waydidi Travel|check out Waydidi|shortcuts like this|local travel notes|WhatsApp/i);
  const social=await ph.draftForPost('First time in Thailand, anyone around?',{client:model({router:routedJson({replyType:'social',topic:'first-time-hello'})}),now:()=>now});
  assert.doesNotMatch(text(social),/WhatsApp|Waydidi Travel|check out Waydidi|shortcuts like this|local travel notes/);
  await db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('post_helper_whatsapp','+66 99 000 0000','x')").run();
  const sales=await ph.draftForPost('Looking for a private driver Bangkok',{client:model({router:routedJson({replyType:'sales',kind:'transport',topic:'bkk-private-driver'})}),now:()=>now});
  assert.match(text(sales),/\+66 99 000 0000/);
  await db.prepare("DELETE FROM app_settings WHERE key='post_helper_whatsapp'").run();
+});
+
+test('COMPOSE bans Waydidi sign-off on info posts and bans Markdown asterisks; drafted comments strip literal * symbols',async()=>{
+ let system='';
+ const markdownComment='**Kata** is calmer than *Patong*.\n* **Tip:** Go before 9am*';
+ const m=model({router:routedJson({replyType:'info',topic:'kata-markdown-check'}),compose:JSON.stringify({comment:markdownComment})});
+ const spy={create:async(body)=>{if(!String(body.system).startsWith('You read a post')&&!String(body.system).startsWith('You research facts'))system=JSON.stringify(body.system);return m.create(body);}};
+ const info=await ph.draftForPost('Kata or Patong?',{client:spy,now:()=>now});
+ assert.match(system,/no Waydidi sign-off or brand tagline at the end/i);
+ assert.match(system,/Plain text only with zero Markdown or asterisk/i);
+ assert.doesNotMatch(system,/light Waydidi sign-off is added for you/i);
+ assert.equal(info.parts[0],'Kata is calmer than Patong.\n- Tip: Go before 9am');
+ assert.equal(info.parts[0].includes('*'),false);
+ assert.doesNotMatch(info.parts[0],/Waydidi/i);
 });
 
 test('a sales comment closes with a line for the poster\'s mood, avoids the group\'s recent lines, and the team sees the mood',async()=>{

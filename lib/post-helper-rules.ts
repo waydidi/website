@@ -215,8 +215,8 @@ export function parseComposed(raw: string): { comment: string } | null {
   return comment ? { comment } : null;
 }
 
-// Closings follow the owner's playbook: a booking enquiry gets one WhatsApp line, an information reply gets a light
-// signoff and no number, a social comment gets nothing.
+// Closings follow the owner's playbook: a booking enquiry gets one WhatsApp line; information and social comments get
+// nothing appended (no brand sign-off or phone number).
 // A booking enquiry's line matches the poster's mood (owner's wording, five each). Every line keeps "WhatsApp" and the
 // number: the extension attaches the QR picture only to a comment that has both (isSalesComment in replier.js).
 export const SALES_CLOSINGS: Record<Mood, string[]> = {
@@ -278,13 +278,28 @@ export const SIGNOFFS = [
 export { WHATSAPP as DEFAULT_WHATSAPP } from "./contact";
 export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(seed)) % list.length];
 
-/** Removes em dashes (the playbook never uses them) and tidies spaces. */
-export const cleanComment = (s: string) => s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim();
+/** Removes Markdown asterisk formatting (Facebook displays `*` literally), removes em dashes, and tidies spaces. */
+export function cleanComment(s: string): string {
+  return s
+    .replace(/\r\n?/g, "\n")
+    .replace(/^[ \t]*\*[ \t]+/gm, "- ")
+    .replace(/\*\*\*([^*\n]+?)\*\*\*/g, "$1")
+    .replace(/\*\*([^*\n]+?)\*\*/g, "$1")
+    .replace(/\*([^*\n]+?)\*/g, "$1")
+    .replace(/\*/g, "")
+    .replace(/\s*—\s*/g, ", ")
+    .replace(/ +,/g, ",")
+    .split("\n")
+    .map((line) => line.replace(/[ \t]{2,}/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 /** `closing`: the poster's mood and the group's recent comments, so the sales line fits the post and rotates per group. */
 export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[] } = {}): string {
   const body = cleanComment(comment);
   if (type === "sales" || type === "adjacent") return /whatsapp/i.test(body) ? body : `${body}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`;
-  if (type === "info") return /waydidi/i.test(body) ? body : `${body}\n\n${pick(SIGNOFFS, seed)}`;
+  if (type === "info") return body;
   return body;
 }
