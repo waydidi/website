@@ -513,6 +513,8 @@ var REMOTE_POLL_ALARM = "remote-poll";
 var REMOTE_COLLECT_TIMEOUT_ALARM = "remote-collect-timeout";
 var COLLECT_SWITCH_ALARM = "collect-switch-next";
 var REMOTE_MAX_RUNS_PER_DAY = 4;
+var MAX_SWEEP_GROUPS = WaydidiCollectPlan.MAX_SWEEP_GROUPS || 10;
+var MAX_SWEEP_HOPS = WaydidiCollectPlan.MAX_SWEEP_HOPS || 20;
 var COLLECT_TARGET_MIN = 5;
 var COLLECT_TARGET_MAX = 100;
 var COLLECT_TARGET_DEFAULT = 50;
@@ -522,8 +524,38 @@ var REMOTE_UUID_RE = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{
 var REMOTE_CMD_ID_RE = /^[a-f0-9]{16}$/;
 var REMOTE_TRIGGER_RETRY_MS = 1500;
 var REMOTE_TRIGGER_MAX_ATTEMPTS = 3;
-var NORMAL_END_REASONS = { enough: true, looked: true, end: true, steps: true, time: true };
+var NORMAL_END_REASONS = { enough: true, looked: true, end: true, steps: true, time: true, today_done: true };
 var remotePolling = false;
+
+function remoteWireReason(reason) {
+  return reason === "today_done" ? "done" : (reason || "end");
+}
+
+function aggregateGroupsDone(done) {
+  var out = [], byKey = {};
+  if (!Array.isArray(done)) return out;
+  for (var i = 0; i < done.length; i++) {
+    var g = done[i];
+    if (!g || !g.groupKey) continue;
+    var lk = String(g.groupKey).toLowerCase();
+    if (!byKey[lk]) {
+      byKey[lk] = {
+        groupKey: g.groupKey,
+        groupName: String(g.groupName || g.groupKey).slice(0, 60),
+        posts: Number(g.posts) || 0,
+        leads: Number(g.leads) || 0,
+        reason: g.reason || "end",
+      };
+      out.push(byKey[lk]);
+    } else {
+      if (g.groupName) byKey[lk].groupName = String(g.groupName).slice(0, 60);
+      byKey[lk].posts += Number(g.posts) || 0;
+      byKey[lk].leads += Number(g.leads) || 0;
+      if (g.reason) byKey[lk].reason = g.reason;
+    }
+  }
+  return out;
+}
 
 function clampCollectTarget(v) {
   var n = parseInt(v, 10);
@@ -607,10 +639,11 @@ async function finalizeCollectJob(job, outcome) {
   chrome.alarms.clear(COLLECT_SWITCH_ALARM);
 
   var done = Array.isArray(job.groupsDone) ? job.groupsDone : [];
+  var merged = aggregateGroupsDone(done);
   var totalPosts = Number(job.totalPosts) || 0;
   var totalLeads = Number(job.totalLeads) || 0;
 
-  if (done.length >= 2) {
+  if (merged.length >= 2) {
     var st = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
     await setLocalRun({
       state: "done",
@@ -618,7 +651,7 @@ async function finalizeCollectJob(job, outcome) {
       posts: totalPosts,
       leads: totalLeads,
       target: clampCollectTarget(st.target),
-      groupsCount: done.length,
+      groupsCount: merged.length,
     });
   } else if (job.source === "local" && opts.writeRun) {
     var stLocal = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
@@ -633,18 +666,18 @@ async function finalizeCollectJob(job, outcome) {
 
   if (job.source !== "remote" || !job.commandId) return;
 
-  if (opts.failReason && done.length === 0) {
+  if (opts.failReason && merged.length === 0) {
     await remoteReportFail(job.clientId, job.commandId, opts.failReason);
     return;
   }
-  if (done.length >= 2) {
-    var compactGroups = done.slice(0, REMOTE_MAX_RUNS_PER_DAY).map(function (g) {
+  if (merged.length >= 2) {
+    var compactGroups = merged.slice(0, REMOTE_MAX_RUNS_PER_DAY).map(function (g) {
       return {
         groupKey: g.groupKey,
         groupName: String(g.groupName || g.groupKey).slice(0, 60),
         posts: g.posts || 0,
         leads: g.leads || 0,
-        reason: g.reason || "end",
+        reason: remoteWireReason(g.reason || "end"),
       };
     });
     var lastGroup = compactGroups[compactGroups.length - 1];
@@ -653,20 +686,20 @@ async function finalizeCollectJob(job, outcome) {
       groupName: lastGroup.groupName,
       posts: totalPosts,
       leads: totalLeads,
-      reason: opts.reason || "rotation_done",
-      groupsVisited: done.length,
+      reason: remoteWireReason(opts.reason || "rotation_done"),
+      groupsVisited: Math.min(MAX_SWEEP_GROUPS, merged.length),
       groups: compactGroups,
     });
     return;
   }
-  if (done.length === 1) {
-    var single = done[0];
+  if (merged.length === 1) {
+    var single = merged[0];
     await remoteReportComplete(job.clientId, job.commandId, {
       groupKey: single.groupKey,
       groupName: String(single.groupName || single.groupKey).slice(0, 120),
       posts: single.posts || 0,
       leads: single.leads || 0,
-      reason: opts.reason || single.reason || "end",
+      reason: remoteWireReason(opts.reason || single.reason || "end"),
     });
     return;
   }
@@ -675,7 +708,7 @@ async function finalizeCollectJob(job, outcome) {
     groupName: String(job.groupName || job.groupKey).slice(0, 120),
     posts: opts.posts || 0,
     leads: opts.leads || 0,
-    reason: opts.reason || "stopped",
+    reason: remoteWireReason(opts.reason || "stopped"),
   });
 }
 
@@ -762,6 +795,22 @@ async function triggerRemoteCollect(tab) {
   job.phase = "starting";
   await setRemoteCollectJob(job);
 
+  var hopMaxLeads;
+  if (job.pass === WaydidiCollectPlan.PASS_PREVIOUS) {
+    var tStore = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
+    var baseTarget = clampCollectTarget(tStore.target);
+    var p1Leads = (job.pass1LeadsByGroup && job.pass1LeadsByGroup[String(job.groupKey || "").toLowerCase()]) || 0;
+    hopMaxLeads = Math.max(1, baseTarget - p1Leads);
+  }
+  var collectPayload = {
+    type: "collect",
+    commandId: activeId,
+    pass: job.pass || WaydidiCollectPlan.PASS_ALL,
+    groupName: job.groupName || job.groupKey || "",
+    sweepContinuation: (Number(job.hopsDone) || 0) > 0,
+  };
+  if (hopMaxLeads !== undefined) collectPayload.maxLeads = hopMaxLeads;
+
   for (var attempt = 1; attempt <= REMOTE_TRIGGER_MAX_ATTEMPTS; attempt++) {
     var current = await getRemoteCollectJob();
     if (!current || jobMatchId(current) !== activeId || current.tabId !== tab.id) return;
@@ -770,7 +819,7 @@ async function triggerRemoteCollect(tab) {
 
     var resp = null;
     try {
-      resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
+      resp = await chrome.tabs.sendMessage(tab.id, collectPayload);
     } catch {
       // Content script not ready or missing: inject safely (idempotent via window.__waydidiLeadsContent).
       try {
@@ -786,7 +835,7 @@ async function triggerRemoteCollect(tab) {
         }
       }
       try {
-        resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
+        resp = await chrome.tabs.sendMessage(tab.id, collectPayload);
       } catch {
         resp = null;
       }
@@ -838,9 +887,16 @@ async function handleRemoteCollectResult(message) {
   var reason = typeof message.reason === "string" ? message.reason : "end";
   var read = Boolean(message.read);
 
+  var currentPass = job.pass || WaydidiCollectPlan.PASS_ALL;
+  var lowerKey = groupKey.toLowerCase();
+  var pass1LeadsByGroup = Object.assign({}, job.pass1LeadsByGroup || {});
+  var touchLeads = currentPass === WaydidiCollectPlan.PASS_PREVIOUS
+    ? (Number(pass1LeadsByGroup[lowerKey]) || 0) + leads
+    : leads;
+
   // Ensure lastCollectedAt is updated in storage before selecting the next group in rotation.
   if (read && reason !== "problem" && reason !== "notgroup") {
-    await collectTouch("run", groupKey, groupName, leads);
+    await collectTouch("run", groupKey, groupName, touchLeads);
   }
 
   // Hard-stop failures (never switch to another group).
@@ -857,13 +913,34 @@ async function handleRemoteCollectResult(message) {
     posts: posts,
     leads: leads,
     reason: reason,
+    pass: currentPass,
   });
   var visited = Array.isArray(job.visitedKeys) ? job.visitedKeys.slice() : [];
-  var lowerKey = groupKey.toLowerCase();
   if (visited.indexOf(lowerKey) === -1) visited.push(lowerKey);
+
+  var pass1Visited = Array.isArray(job.pass1Visited) ? job.pass1Visited.slice() : visited.slice();
+  var previousQueue = Array.isArray(job.previousQueue) ? job.previousQueue.slice() : [];
+  var pass2Visited = Array.isArray(job.pass2Visited) ? job.pass2Visited.slice() : [];
+
+  if (currentPass === WaydidiCollectPlan.PASS_TODAY) {
+    if (pass1Visited.indexOf(lowerKey) === -1) pass1Visited.push(lowerKey);
+    pass1LeadsByGroup[lowerKey] = (Number(pass1LeadsByGroup[lowerKey]) || 0) + leads;
+    if (reason === "today_done" && previousQueue.indexOf(lowerKey) === -1) {
+      previousQueue.push(lowerKey);
+    }
+  } else if (currentPass === WaydidiCollectPlan.PASS_PREVIOUS) {
+    if (pass2Visited.indexOf(lowerKey) === -1) pass2Visited.push(lowerKey);
+  } else {
+    if (pass1Visited.indexOf(lowerKey) === -1) pass1Visited.push(lowerKey);
+  }
 
   job.groupsDone = groupsDone;
   job.visitedKeys = visited;
+  job.pass1Visited = pass1Visited;
+  job.previousQueue = previousQueue;
+  job.pass2Visited = pass2Visited;
+  job.pass1LeadsByGroup = pass1LeadsByGroup;
+  job.hopsDone = (Number(job.hopsDone) || 0) + 1;
   job.totalPosts = (Number(job.totalPosts) || 0) + posts;
   job.totalLeads = (Number(job.totalLeads) || 0) + leads;
 
@@ -880,17 +957,27 @@ async function handleRemoteCollectResult(message) {
     await finalizeCollectJob(job, { reason: "stopped" });
     return { ok: true };
   }
-  if (runsToday >= REMOTE_MAX_RUNS_PER_DAY || groupsDone.length >= REMOTE_MAX_RUNS_PER_DAY) {
+  // A sweep session pays 1 daily run on hop 1 (so a 4th sweep reaches runsToday === 4 and finishes its groups);
+  // stop only if runsToday exceeds the daily cap or the per-sweep hop ceiling is reached.
+  if (runsToday > REMOTE_MAX_RUNS_PER_DAY || job.hopsDone >= MAX_SWEEP_HOPS) {
     await finalizeCollectJob(job, { reason: "limit" });
     return { ok: true };
   }
 
   var groups = await serializeCollect(readCollectGroups);
-  var next = WaydidiCollectPlan.nextCollectGroupExcluding(groups, visited);
-  if (!next) {
-    await finalizeCollectJob(job, { reason: groupsDone.length >= 2 ? "rotation_done" : reason });
+  var nextStep = WaydidiCollectPlan.nextTwoPassStep(groups, {
+    pass: currentPass,
+    pass1Visited: pass1Visited,
+    previousQueue: previousQueue,
+    pass2Visited: pass2Visited,
+    maxGroups: MAX_SWEEP_GROUPS,
+  });
+  var mergedCount = aggregateGroupsDone(groupsDone).length;
+  if (!nextStep || !nextStep.group) {
+    await finalizeCollectJob(job, { reason: mergedCount >= 2 || job.hopsDone >= 2 ? "rotation_done" : reason });
     return { ok: true };
   }
+  var next = nextStep.group;
 
   // Enter MV3 sleep-safe randomized 30-45s cooldown before opening the next group.
   var gapMs = COLLECT_SWITCH_MIN_MS + Math.floor(Math.random() * (COLLECT_SWITCH_MAX_MS - COLLECT_SWITCH_MIN_MS + 1));
@@ -901,14 +988,17 @@ async function handleRemoteCollectResult(message) {
   job.phase = "cooldown";
   job.nextGroupKey = next.key;
   job.nextGroupName = next.name || next.key;
+  job.nextPass = nextStep.pass;
   job.cooldownUntil = cooldownUntil;
   await setRemoteCollectJob(job);
   chrome.alarms.create(COLLECT_SWITCH_ALARM, { when: cooldownUntil });
 
   await setLocalRun({
     state: "switching",
-    groupIndex: groupsDone.length,
+    groupIndex: mergedCount,
     nextGroupName: job.nextGroupName,
+    pass: currentPass,
+    nextPass: nextStep.pass,
     nextAt: cooldownUntil,
     posts: job.totalPosts,
     leads: job.totalLeads,
@@ -920,8 +1010,8 @@ async function handleRemoteCollectResult(message) {
       groupName: groupName.slice(0, 60),
       posts: posts,
       leads: leads,
-      reason: reason,
-      groupIndex: groupsDone.length,
+      reason: remoteWireReason(reason),
+      groupIndex: Math.max(1, Math.min(REMOTE_MAX_RUNS_PER_DAY, mergedCount)),
       nextGroupName: String(job.nextGroupName || next.key).slice(0, 60),
     });
   }
@@ -938,7 +1028,7 @@ async function handleCollectSwitchAlarm() {
     await finalizeCollectJob(job, { reason: "stopped", writeRun: true });
     return;
   }
-  if (runsToday >= REMOTE_MAX_RUNS_PER_DAY) {
+  if (runsToday > REMOTE_MAX_RUNS_PER_DAY || (Number(job.hopsDone) || 0) >= MAX_SWEEP_HOPS) {
     await finalizeCollectJob(job, { reason: "limit", writeRun: true });
     return;
   }
@@ -961,20 +1051,33 @@ async function handleCollectSwitchAlarm() {
 
   var prevTabId = job.prevTabId;
   var prevTabAutoOpened = Boolean(job.prevTabAutoOpened);
+  var nextPass = job.nextPass || job.pass || WaydidiCollectPlan.PASS_TODAY;
+  var lowerNext = nextKey.toLowerCase();
   var visited = Array.isArray(job.visitedKeys) ? job.visitedKeys.slice() : [];
-  if (visited.indexOf(nextKey.toLowerCase()) === -1) visited.push(nextKey.toLowerCase());
+  if (visited.indexOf(lowerNext) === -1) visited.push(lowerNext);
+  var pass1Visited = Array.isArray(job.pass1Visited) ? job.pass1Visited.slice() : visited.slice();
+  var pass2Visited = Array.isArray(job.pass2Visited) ? job.pass2Visited.slice() : [];
+  if (nextPass === WaydidiCollectPlan.PASS_PREVIOUS) {
+    if (pass2Visited.indexOf(lowerNext) === -1) pass2Visited.push(lowerNext);
+  } else {
+    if (pass1Visited.indexOf(lowerNext) === -1) pass1Visited.push(lowerNext);
+  }
 
   job.tabId = newTab.id;
   job.tabAutoOpened = true;
   job.prevTabId = null;
   job.prevTabAutoOpened = false;
   job.phase = "loading";
+  job.pass = nextPass;
   job.groupKey = nextKey;
   job.groupName = job.nextGroupName || nextKey;
   job.nextGroupKey = null;
   job.nextGroupName = null;
+  job.nextPass = null;
   job.cooldownUntil = null;
   job.visitedKeys = visited;
+  job.pass1Visited = pass1Visited;
+  job.pass2Visited = pass2Visited;
   job.triggerAttempts = 0;
   await setRemoteCollectJob(job);
   chrome.alarms.create(REMOTE_COLLECT_TIMEOUT_ALARM, { delayInMinutes: 1.5 });
@@ -1032,12 +1135,15 @@ async function collectStart() {
   if (activeTab && typeof activeTab.id === "number" && activeKey) {
     var known = groups.find(function (g) { return g.key.toLowerCase() === activeKey.toLowerCase(); });
     var sweepId = randomSweepId();
+    var twoPassLocal = WaydidiCollectPlan.shouldUseTwoPass(groups, activeKey, autoSwitch);
+    var localPass = twoPassLocal ? WaydidiCollectPlan.PASS_TODAY : WaydidiCollectPlan.PASS_ALL;
     var localJob = {
       sweepId: sweepId,
       source: "local",
       commandId: null,
       clientId: null,
       autoSwitch: autoSwitch,
+      pass: localPass,
       phase: "loading",
       tabId: activeTab.id,
       tabAutoOpened: false,
@@ -1046,17 +1152,47 @@ async function collectStart() {
       groupKey: activeKey,
       groupName: known && known.name ? known.name : activeKey,
       visitedKeys: [activeKey.toLowerCase()],
+      pass1Visited: [activeKey.toLowerCase()],
+      previousQueue: [],
+      pass2Visited: [],
+      pass1LeadsByGroup: {},
+      hopsDone: 0,
       groupsDone: [],
       totalPosts: 0,
       totalLeads: 0,
       nextGroupKey: null,
       nextGroupName: null,
+      nextPass: null,
       cooldownUntil: null,
       startedAt: Date.now(),
       triggerAttempts: 0,
     };
     await setRemoteCollectJob(localJob);
     chrome.alarms.create(REMOTE_COLLECT_TIMEOUT_ALARM, { delayInMinutes: 1.5 });
+    var chronoUrl = WaydidiCollectPlan.buildCollectGroupUrl(activeKey);
+    var needsChronoNav = Boolean(
+      chronoUrl
+      && !WaydidiCollectPlan.isChronologicalGroupUrl(activeTab.url)
+      && chrome.tabs
+      && typeof chrome.tabs.update === "function"
+    );
+    if (needsChronoNav) {
+      await setLocalRun({
+        state: "running",
+        posts: 0,
+        leads: 0,
+        target: clampCollectTarget(s.target),
+        pass: localPass,
+        groupName: localJob.groupName,
+      });
+      try {
+        await chrome.tabs.update(activeTab.id, { url: chronoUrl });
+        return { ok: true, started: true };
+      } catch {
+        await finalizeCollectJob(localJob, { reason: "problem", writeRun: true });
+        return { ok: true, started: false, reason: "problem" };
+      }
+    }
     await triggerRemoteCollect(activeTab);
     return { ok: true, started: true };
   }
@@ -1079,12 +1215,14 @@ async function collectStart() {
       await setLocalRun({ state: "done", reason: "problem", posts: 0, leads: 0 });
       return { ok: true, started: false, reason: "problem" };
     }
+    var rotTwoPass = WaydidiCollectPlan.shouldUseTwoPass(groups, next.key, true);
     var rotJob = {
       sweepId: randomSweepId(),
       source: "local",
       commandId: null,
       clientId: null,
       autoSwitch: true,
+      pass: rotTwoPass ? WaydidiCollectPlan.PASS_TODAY : WaydidiCollectPlan.PASS_ALL,
       phase: "loading",
       tabId: newTab.id,
       tabAutoOpened: true,
@@ -1093,11 +1231,17 @@ async function collectStart() {
       groupKey: next.key,
       groupName: next.name || next.key,
       visitedKeys: [next.key.toLowerCase()],
+      pass1Visited: [next.key.toLowerCase()],
+      previousQueue: [],
+      pass2Visited: [],
+      pass1LeadsByGroup: {},
+      hopsDone: 0,
       groupsDone: [],
       totalPosts: 0,
       totalLeads: 0,
       nextGroupKey: null,
       nextGroupName: null,
+      nextPass: null,
       cooldownUntil: null,
       startedAt: Date.now(),
       triggerAttempts: 0,
@@ -1235,12 +1379,15 @@ async function executeRemoteCommand(clientId, cmd) {
     }
 
     // Specific-link /collect <link> (collect_group) NEVER auto-switches, even if collectAutoSwitch is ON.
+    var remoteAutoSwitch = cmd.kind === "collect_next" && Boolean(s.collectAutoSwitch);
+    var remoteTwoPass = WaydidiCollectPlan.shouldUseTwoPass(groups, groupKey, remoteAutoSwitch);
     var job = {
       sweepId: cmd.id,
       source: "remote",
       commandId: cmd.id,
       clientId: clientId,
-      autoSwitch: cmd.kind === "collect_next" && Boolean(s.collectAutoSwitch),
+      autoSwitch: remoteAutoSwitch,
+      pass: remoteTwoPass ? WaydidiCollectPlan.PASS_TODAY : WaydidiCollectPlan.PASS_ALL,
       phase: "loading",
       tabId: tab.id,
       tabAutoOpened: true,
@@ -1249,11 +1396,17 @@ async function executeRemoteCommand(clientId, cmd) {
       groupKey: groupKey,
       groupName: groupName,
       visitedKeys: [groupKey.toLowerCase()],
+      pass1Visited: [groupKey.toLowerCase()],
+      previousQueue: [],
+      pass2Visited: [],
+      pass1LeadsByGroup: {},
+      hopsDone: 0,
       groupsDone: [],
       totalPosts: 0,
       totalLeads: 0,
       nextGroupKey: null,
       nextGroupName: null,
+      nextPass: null,
       cooldownUntil: null,
       startedAt: Date.now(),
       triggerAttempts: 0,

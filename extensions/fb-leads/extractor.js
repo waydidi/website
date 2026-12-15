@@ -146,18 +146,214 @@
     return best;
   }
 
-  /** The posts on the page now: [{ url, text, groupName }]. Posts without a link or with very little text are left out. */
+  /** The posts on the page now: [{ url, text, groupName, ageBucket, pinned }]. Posts without a link or with very little text are left out. */
   function findPosts(doc, options) {
-    var name = groupName(doc), seen = {}, posts = [], list = units(doc), names = (options && options.names) || [];
+    var name = groupName(doc), seen = {}, posts = [], list = units(doc);
+    var names = (options && options.names) || [];
+    var nowMs = options && typeof options.nowMs === "number" && Number.isFinite(options.nowMs) ? options.nowMs : Date.now();
     for (var i = 0; i < list.length; i++) {
       var url = postUrl(list[i], doc), text = postText(list[i]);
       if (!url || text.length < MIN_TEXT || seen[url]) continue;
       seen[url] = true;
-      var skip = pageSkip(list[i], names), post = { url: url, text: text, groupName: name };
+      var skip = pageSkip(list[i], names);
+      var post = {
+        url: url,
+        text: text,
+        groupName: name,
+        ageBucket: postAgeBucket(list[i], nowMs),
+        pinned: isPinnedPost(list[i]),
+      };
       if (skip) post.skip = skip;
       posts.push(post);
     }
     return posts;
+  }
+
+  // Multilingual relative & calendar timestamp classification (EN, TH, ZH, RU, KO).
+  // Pure helper: returns "today" (< 24h / today), "previous" (yesterday or earlier), or "unknown".
+  var MONTHS = {
+    jan: 1, "jan.": 1, january: 1, "ม.ค.": 1, "มกราคม": 1, "янв": 1, "янв.": 1, "января": 1, "январь": 1,
+    feb: 2, "feb.": 2, february: 2, "ก.พ.": 2, "กุมภาพันธ์": 2, "фев": 2, "фев.": 2, "февраля": 2, "февраль": 2,
+    mar: 3, "mar.": 3, march: 3, "มี.ค.": 3, "มีนาคม": 3, "мар": 3, "мар.": 3, "марта": 3, "март": 3,
+    apr: 4, "apr.": 4, april: 4, "เม.ย.": 4, "เมษายน": 4, "апр": 4, "апр.": 4, "апреля": 4, "апрель": 4,
+    may: 5, "may.": 5, "พ.ค.": 5, "พฤษภาคม": 5, "май": 5, "мая": 5,
+    jun: 6, "jun.": 6, june: 6, "มิ.ย.": 6, "มิถุนายน": 6, "июн": 6, "июн.": 6, "июня": 6, "июнь": 6,
+    jul: 7, "jul.": 7, july: 7, "ก.ค.": 7, "กรกฎาคม": 7, "июл": 7, "июл.": 7, "июля": 7, "июль": 7,
+    aug: 8, "aug.": 8, august: 8, "ส.ค.": 8, "สิงหาคม": 8, "авг": 8, "авг.": 8, "августа": 8, "август": 8,
+    sep: 9, "sep.": 9, sept: 9, "sept.": 9, september: 9, "ก.ย.": 9, "กันยายน": 9, "сен": 9, "сен.": 9, "сент": 9, "сент.": 9, "сентября": 9, "сентябрь": 9,
+    oct: 10, "oct.": 10, october: 10, "ต.ค.": 10, "ตุลาคม": 10, "окт": 10, "окт.": 10, "октября": 10, "октябрь": 10,
+    nov: 11, "nov.": 11, november: 11, "พ.ย.": 11, "พฤศจิกายน": 11, "ноя": 11, "ноя.": 11, "ноября": 11, "ноябрь": 11,
+    dec: 12, "dec.": 12, december: 12, "ธ.ค.": 12, "ธันวาคม": 12, "дек": 12, "дек.": 12, "декабря": 12, "декабрь": 12,
+  };
+  var INVISIBLE_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
+  var EDGE_PUNCT_RE = /^[\s·•|,\-–—]+|[\s·•|,\-–—]+$/g;
+  var JUST_NOW_RE = /^(?:just now|now|เมื่อสักครู่|สักครู่|ตอนนี้|刚刚|剛剛|刚才|剛才|только что|сейчас|방금(?:\s*전)?)$/i;
+  var TODAY_WORD_RE = /^(?:today|วันนี้|今天|сегодня|오늘)(?:[\s,]+(?:at|เวลา|в|上午|下午|오전|오후)?[\s\d:apmAPM.น]+)?$/i;
+  var YESTERDAY_WORD_RE = /^(?:yesterday|เมื่อวาน(?:นี้)?|昨天|昨日|вчера|어제)(?:[\s,]+(?:at|เวลา|в|上午|下午|오전|오후)?[\s\d:apmAPM.น]+)?$/i;
+  var SUB_HOUR_RE = /^(?:about\s+)?(\d{1,4})\s*(?:s|sec|secs|second|seconds|วิ|วินาที|秒|с|сек\.?|секунд[аыу]?|초|m|min|mins|minute|minutes|น\.|นาที|分钟|分鐘|分|мин\.?|минут[аыу]?|분)(?:\s*(?:ago|ที่แล้ว|前|назад|전))?$/i;
+  var ONE_UNIT_TODAY_RE = /^(?:(?:about\s+)?(?:a|an)\s+(?:second|sec|minute|min|hour|hr)(?:\s+ago)?|(?:минуту|час)\s+назад)$/i;
+  var HOURS_RE = /^(?:about\s+)?(\d{1,3})\s*(?:h|hr|hrs|hour|hours|ชม\.?|ชั่วโมง|小时|小時|时|ч\.?|час(?:а|ов)?|시간)(?:\s*(?:ago|ที่แล้ว|前|назад|전))?$/i;
+  var ONE_UNIT_PREV_RE = /^(?:(?:about\s+)?(?:a|an)\s+(?:day|week|month|year)(?:\s+ago)?|(?:день|неделю|месяц|год)\s+назад)$/i;
+  var DAYS_PLUS_RE = /^(?:about\s+)?(\d{1,4})\s*(?:d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years|วัน|สัปดาห์|เดือน|ปี|天|日|周|週|星期|个月|個月|年|д\.?|дн\.?|день|дня|дней|нед\.?|недел[иьюя]|мес\.?|месяц(?:а|ев)?|г\.?|год(?:а)?|лет|일|주|개월|달|년)(?:\s*(?:ago|ที่แล้ว|前|назад|전))?$/i;
+  var TIME_SUFFIX_RE = /(?:[\s,]+(?:at|เวลา|в)\s+\d{1,2}[:.]\d{2}(?:\s*(?:am|pm|น\.?))?|[\s,]+(?:上午|下午|오전|오후)\s*\d{1,2}[:.]\d{2}|[\s,]+\d{1,2}:\d{2}(?:\s*(?:am|pm))?)$/i;
+  var ISO_DATE_RE = /^(\d{4})-(\d{1,2})-(\d{1,2})$/;
+  var ZH_DATE_RE = /^(?:(\d{4})\s*年\s*)?(\d{1,2})\s*月\s*(\d{1,2})\s*日$/;
+  var KO_DATE_RE = /^(?:(\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일$/;
+  var DAY_MONTH_RE = /^(\d{1,2})\s+([^\d\s,]+?)(?:[\s,]+(?:พ\.ศ\.?\s*)?(\d{4})(?:\s*г\.?)?)?$/i;
+  var MONTH_DAY_RE = /^([A-Za-z.]+)\s+(\d{1,2})(?:[\s,]+(\d{4}))?$/i;
+
+  function compareCalendarDate(year, month, day, nowMs) {
+    if (month < 1 || month > 12 || day < 1 || day > 31) return "unknown";
+    var ref = typeof nowMs === "number" && Number.isFinite(nowMs) ? new Date(nowMs) : new Date();
+    var curYear = ref.getFullYear(), curMonth = ref.getMonth() + 1, curDay = ref.getDate();
+    if (year !== null) {
+      var y = year >= 2400 ? year - 543 : year; // Thai Buddhist Era (พ.ศ.) -> CE
+      if (y < 2000 || y > curYear + 1) return "unknown";
+      var targetNum = y * 10000 + month * 100 + day;
+      var curNum = curYear * 10000 + curMonth * 100 + curDay;
+      if (targetNum === curNum) return "today";
+      return targetNum < curNum ? "previous" : "unknown";
+    }
+    return month === curMonth && day === curDay ? "today" : "previous";
+  }
+
+  function classifyPostAge(label, nowMs) {
+    if (typeof label !== "string") return "unknown";
+    var s = label
+      .replace(INVISIBLE_RE, "")
+      .replace(/\u00A0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(EDGE_PUNCT_RE, "")
+      .trim();
+    if (!s || s.length > 64) return "unknown";
+
+    if (JUST_NOW_RE.test(s) || TODAY_WORD_RE.test(s) || SUB_HOUR_RE.test(s) || ONE_UNIT_TODAY_RE.test(s)) return "today";
+    var hm = HOURS_RE.exec(s);
+    if (hm) {
+      var hrs = parseInt(hm[1], 10);
+      return Number.isFinite(hrs) && hrs < 24 ? "today" : "previous";
+    }
+    if (YESTERDAY_WORD_RE.test(s) || ONE_UNIT_PREV_RE.test(s)) return "previous";
+    var dm = DAYS_PLUS_RE.exec(s);
+    if (dm && parseInt(dm[1], 10) >= 1) return "previous";
+
+    var datePart = s.replace(TIME_SUFFIX_RE, "").replace(/[\s,]+$/, "");
+    var m;
+    if ((m = ISO_DATE_RE.exec(datePart))) {
+      return compareCalendarDate(parseInt(m[1], 10), parseInt(m[2], 10), parseInt(m[3], 10), nowMs);
+    }
+    if ((m = ZH_DATE_RE.exec(datePart)) || (m = KO_DATE_RE.exec(datePart))) {
+      return compareCalendarDate(m[1] ? parseInt(m[1], 10) : null, parseInt(m[2], 10), parseInt(m[3], 10), nowMs);
+    }
+    if ((m = DAY_MONTH_RE.exec(datePart))) {
+      var mon = MONTHS[m[2].toLowerCase()];
+      if (mon) return compareCalendarDate(m[3] ? parseInt(m[3], 10) : null, mon, parseInt(m[1], 10), nowMs);
+    }
+    if ((m = MONTH_DAY_RE.exec(datePart))) {
+      var mon2 = MONTHS[m[1].toLowerCase()];
+      if (mon2) return compareCalendarDate(m[3] ? parseInt(m[3], 10) : null, mon2, parseInt(m[2], 10), nowMs);
+    }
+    return "unknown";
+  }
+
+  function visibleTimeText(el) {
+    if (!el) return "";
+    if (!el.childNodes || !el.childNodes.length) return el.textContent || "";
+    var parts = [];
+    for (var i = 0; i < el.childNodes.length; i++) {
+      var n = el.childNodes[i];
+      if (n.nodeType === 3) {
+        parts.push(n.textContent || "");
+      } else if (n.nodeType === 1) {
+        if (n.getAttribute && n.getAttribute("aria-hidden") === "true") continue;
+        parts.push(visibleTimeText(n));
+      }
+    }
+    return parts.join("");
+  }
+
+  function classifyNodeTimestamp(el, nowMs) {
+    if (!el) return "unknown";
+    var attrs = [el.getAttribute && el.getAttribute("aria-label"), el.getAttribute && el.getAttribute("title")];
+    for (var i = 0; i < attrs.length; i++) {
+      if (!attrs[i]) continue;
+      var c = classifyPostAge(attrs[i], nowMs);
+      if (c !== "unknown") return c;
+    }
+    if (el.querySelectorAll) {
+      var labeled = el.querySelectorAll("[aria-label], abbr[title], time, [title]");
+      for (var j = 0; j < labeled.length; j++) {
+        var sub = labeled[j];
+        var v = (sub.getAttribute && (sub.getAttribute("aria-label") || sub.getAttribute("title"))) || sub.textContent || "";
+        var sc = classifyPostAge(v, nowMs);
+        if (sc !== "unknown") return sc;
+      }
+    }
+    var vis = visibleTimeText(el);
+    var vc = classifyPostAge(vis, nowMs);
+    if (vc !== "unknown") return vc;
+    return classifyPostAge(el.textContent || "", nowMs);
+  }
+
+  /**
+   * Reads only the post's displayed timestamp bucket ("today" | "previous" | "unknown") from header metadata.
+   * Never reads author names or profile links (strict zero-PII extraction).
+   */
+  function postAgeBucket(unit, nowMs) {
+    var h = postHeader(unit), name = h.name, scope = h.header;
+    var links = scope.querySelectorAll("a[href], a[data-waydidi-href]");
+    for (var i = 0; i < links.length; i++) {
+      var a = links[i];
+      if (inComment(a, unit) || a.closest(MESSAGE) || (name && name.contains(a))) continue;
+      var real = a.getAttribute("href") || "", found = a.getAttribute("data-waydidi-href") || "";
+      var href = POST_LINK.test(real) ? real : found || real;
+      var isPostLink = POST_LINK.test(href) && !COMMENT.test(href);
+      var isHiddenTime = /^(?:\?|#|\/\?)/.test(real);
+      if (!isPostLink && !isHiddenTime) continue;
+      var bucket = classifyNodeTimestamp(a, nowMs);
+      if (bucket !== "unknown") return bucket;
+    }
+    var nodes = scope.querySelectorAll("abbr[title], time, span, a");
+    for (var j = 0; j < nodes.length; j++) {
+      var el = nodes[j];
+      if (inComment(el, unit) || el.closest(MESSAGE) || (name && name.contains(el))) continue;
+      if (el.closest('[role="button"], [role="toolbar"]')) continue;
+      if (el.tagName !== "ABBR" && el.tagName !== "TIME" && el.children && el.children.length > 0 && !el.getAttribute("aria-label") && !el.getAttribute("title")) continue;
+      var b = classifyNodeTimestamp(el, nowMs);
+      if (b !== "unknown") return b;
+    }
+    return "unknown";
+  }
+
+  // Pinned / Featured group announcement labels (EN, TH, ZH, RU, KO). Checked only outside post message & comments.
+  var PINNED_LABEL = /^(?:pinned(?:\s+post)?|featured(?:\s+post)?|โพสต์ที่ปักหมุด|ปักหมุด|ที่ปักหมุด|โพสต์แนะนำ|เนื้อหาแนะนำ|置顶(?:帖|帖子)?|置頂(?:帖|帖子)?|精选(?:帖|帖子)?|精選(?:帖|帖子)?|закреплено|закрепл[её]нная\s+публикация|закрепл[её]нный\s+пост|рекомендуемое|избранное|고정됨|고정(?:된)?\s*게시물|추천\s*게시물)$/i;
+
+  function isPinnedLabel(label) {
+    if (typeof label !== "string") return false;
+    var s = label
+      .replace(INVISIBLE_RE, "")
+      .replace(/\u00A0/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .replace(EDGE_PUNCT_RE, "")
+      .trim();
+    return Boolean(s && s.length <= 48 && PINNED_LABEL.test(s));
+  }
+
+  function isPinnedPost(unit) {
+    var name = postHeader(unit).name;
+    var nodes = unit.querySelectorAll("span, div, a, [aria-label]");
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (inComment(el, unit) || el.closest(MESSAGE) || (name && name.contains(el))) continue;
+      var aria = el.getAttribute && el.getAttribute("aria-label");
+      if (aria && isPinnedLabel(aria)) return true;
+      if (!el.children || el.children.length === 0) {
+        if (isPinnedLabel(el.textContent || "")) return true;
+      }
+    }
+    return false;
   }
 
   // The "See more" button at the end of a long post's text (English, Thai, Chinese, Russian, Korean).
@@ -295,5 +491,13 @@
     return lines.join("\n").slice(0, 20000);
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findPosts: findPosts, diagnose: diagnose, sample: sample, revealLinks: revealLinks, expandPosts: expandPosts });
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, {
+    findPosts: findPosts,
+    diagnose: diagnose,
+    sample: sample,
+    revealLinks: revealLinks,
+    expandPosts: expandPosts,
+    classifyPostAge: classifyPostAge,
+    isPinnedLabel: isPinnedLabel,
+  });
 })(typeof window !== "undefined" ? window : globalThis);

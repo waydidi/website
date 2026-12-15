@@ -5,6 +5,7 @@
   var target = document.getElementById("target"), collectAutoSwitch = document.getElementById("collectAutoSwitch");
   var REASONS = {
     enough: "Done: reached your lead target.",
+    today_done: "Done: collected today's new posts.",
     looked: "Stopped: looked at 1,000 posts in this run without reaching the target (safety stop).",
     end: "Done: reached the end of the feed (the page stopped loading more posts).",
     time: "Done: the time limit for one run was reached.",
@@ -366,10 +367,22 @@
   function stopSwitchCountdown() {
     if (switchTimer !== null) { clearInterval(switchTimer); switchTimer = null; }
   }
+  function formatPassLabel(pass) {
+    if (pass === "today") return "Pass 1/2 (Today's new posts)";
+    if (pass === "previous") return "Pass 2/2 (Previous days)";
+    return "";
+  }
   function formatSwitchText(r) {
     var sec = typeof r.nextAt === "number" ? Math.max(0, Math.ceil((r.nextAt - Date.now()) / 1000)) : 0;
     var groupNum = typeof r.groupIndex === "number" && r.groupIndex > 0 ? r.groupIndex : 1;
     var nextName = r.nextGroupName ? String(r.nextGroupName) : "next group";
+    var nextPassLabel = formatPassLabel(r.nextPass);
+    if (r.pass === "today" && r.nextPass === "previous") {
+      return "Pass 1/2 complete · Rolling to " + nextPassLabel + " · " + nextName + " in " + sec + "s…";
+    }
+    if (nextPassLabel) {
+      return nextPassLabel + " · Group " + groupNum + " done · Switching to " + nextName + " in " + sec + "s…";
+    }
     return "Group " + groupNum + " done · Switching to " + nextName + " in " + sec + "s…";
   }
   function updateSwitchCountdown() {
@@ -423,7 +436,11 @@
         var text = "";
         if (run) {
           if (isCollecting) {
-            text = "Collecting… " + progress;
+            var passLabel = formatPassLabel(run.pass);
+            var groupSuffix = run.groupName ? " · " + run.groupName : "";
+            text = passLabel
+              ? passLabel + groupSuffix + " · " + progress
+              : "Collecting (Today first)" + groupSuffix + "… " + progress;
           } else if (typeof run.groupsCount === "number" && run.groupsCount >= 2) {
             text = "Done: collected " + run.groupsCount + " groups (" + run.leads + " leads · " + run.posts + " posts looked at).";
             if (run.reason === "limit") text += " Daily limit reached.";

@@ -71,23 +71,30 @@
     return Promise.resolve();
   }
 
-  async function doScan(expand) {
-    if (!loaded || location.pathname.indexOf("/groups/") !== 0) return { posts: 0, leads: 0, visible: 0 };
-    if (await isReplyTab() || await isFollowupTab()) return { posts: 0, leads: 0, visible: 0 };
+  async function doScan(expand, passMode) {
+    if (!loaded || location.pathname.indexOf("/groups/") !== 0) return { posts: 0, leads: 0, visible: 0, items: [] };
+    if (await isReplyTab() || await isFollowupTab()) return { posts: 0, leads: 0, visible: 0, items: [] };
     // Facebook fills in a post's hidden link when a mouse moves over its time: hover those once, give it a moment.
     // During a Collect run (only), "See more" is tapped too, so the whole post is read before it is judged.
     var waited = window.WaydidiLeads.revealLinks(document) + (expand === true ? window.WaydidiLeads.expandPosts(document) : 0);
     if (waited) await new Promise(function (r) { setTimeout(r, 700); });
     var all = window.WaydidiLeads.findPosts(document, { names: names }), visible = all.length;
-    var fresh = all.filter(function (p) { return !seen[key(p.url)]; });
-    if (!fresh.length) return { posts: 0, leads: 0, visible: visible };
+    var items = all.map(function (p) {
+      return { key: key(p.url), ageBucket: p.ageBucket || "unknown", pinned: Boolean(p.pinned) };
+    });
+    // During Pass 1 ("today"), only send today/unknown posts; previous-day posts stay unseen for Pass 2 ("previous").
+    var eligible = passMode === "today"
+      ? all.filter(function (p) { return p.ageBucket !== "previous"; })
+      : all;
+    var fresh = eligible.filter(function (p) { return !seen[key(p.url)]; });
+    if (!fresh.length) return { posts: 0, leads: 0, visible: visible, items: items };
     if (Date.now() < retryAt) return null;
     var posts = 0, leads = 0;
     try {
       for (var i = 0; i < fresh.length; i += BATCH) {
         var batch = fresh.slice(i, i + BATCH).map(function (p) { return { url: p.url, text: p.text.slice(0, MAX_TEXT), groupName: p.groupName, skip: p.skip }; });
         var res = await chrome.runtime.sendMessage({ type: "posts", posts: batch });
-        if (!res || !res.ok) { retryAt = Date.now() + RETRY_MS; return posts ? { posts: posts, leads: leads, visible: visible } : null; }
+        if (!res || !res.ok) { retryAt = Date.now() + RETRY_MS; return posts ? { posts: posts, leads: leads, visible: visible, items: items } : null; }
         batch.forEach(function (p) { seen[key(p.url)] = true; });
         remember();
         posts += batch.length;
@@ -97,15 +104,15 @@
       }
     } catch {
       retryAt = Date.now() + RETRY_MS; // the extension was reloaded or the network is down: try again in a minute
-      return posts ? { posts: posts, leads: leads, visible: visible } : null;
+      return posts ? { posts: posts, leads: leads, visible: visible, items: items } : null;
     }
     if (posts > 0 && !runAbort) touchCollectGroup("browse", leads, all[0] && all[0].groupName);
-    return { posts: posts, leads: leads, visible: visible };
+    return { posts: posts, leads: leads, visible: visible, items: items };
   }
 
   // One scan at a time, in order (the page watcher and a Collect run never overlap).
-  function scan(expand) {
-    var next = chain.then(function () { return doScan(expand === true); });
+  function scan(expand, passMode) {
+    var next = chain.then(function () { return doScan(expand === true, passMode || "all"); });
     chain = next.catch(function () {});
     return next;
   }
@@ -140,8 +147,12 @@
     } catch { /* ignore */ }
   }
 
-  async function startRun(commandId) {
+  async function startRun(commandId, runOpts) {
+    var opts = runOpts || {};
     var remoteId = typeof commandId === "string" && REMOTE_CMD_ID_RE.test(commandId) ? commandId : "";
+    var passMode = opts.pass === "today" || opts.pass === "previous" ? opts.pass : "all";
+    var sweepContinuation = Boolean(remoteId && opts.sweepContinuation === true);
+    var runGroupName = currentGroupName(opts.groupName || "");
     if (runAbort) {
       reportRemoteCollectResult(remoteId, "busy", 0, 0, false);
       return;
@@ -152,55 +163,66 @@
       return;
     }
     if (location.pathname.indexOf("/groups/") !== 0) {
-      setRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
+      setRun({ state: "done", reason: "notgroup", posts: 0, leads: 0, pass: passMode, groupName: runGroupName });
       reportRemoteCollectResult(remoteId, "notgroup", 0, 0, false);
       return;
     }
     // The target is lead posts: posts the website's free filter keeps (adverts, long stays and chat do not count).
     var stored = await chrome.storage.local.get({ runs: {}, target: 50 });
-    var target = Math.min(100, Math.max(5, parseInt(stored.target, 10) || 50));
+    var storedTarget = Math.min(100, Math.max(5, parseInt(stored.target, 10) || 50));
+    var target = typeof opts.maxLeads === "number" && Number.isFinite(opts.maxLeads) && opts.maxLeads >= 1
+      ? Math.min(storedTarget, Math.floor(opts.maxLeads))
+      : storedTarget;
     var runs = stored.runs && stored.runs.day === day() ? stored.runs : { day: day(), count: 0 };
-    if (runs.count >= MAX_RUNS_PER_DAY) {
-      setRun({ state: "done", reason: "limit", posts: 0, leads: 0 });
-      reportRemoteCollectResult(remoteId, "limit", 0, 0, false);
-      return;
+    var chargedRun = false;
+    // A multi-group 2-pass sweep pays 1 daily run on its first hop; continuation hops in the same sweep do not
+    // consume extra daily runs or get artificially blocked mid-sweep.
+    if (!sweepContinuation) {
+      if (runs.count >= MAX_RUNS_PER_DAY) {
+        setRun({ state: "done", reason: "limit", posts: 0, leads: 0, pass: passMode, groupName: runGroupName });
+        reportRemoteCollectResult(remoteId, "limit", 0, 0, false);
+        return;
+      }
+      runs.count++;
+      chargedRun = true;
+      chrome.storage.local.set({ runs: runs });
     }
-    runs.count++;
-    chrome.storage.local.set({ runs: runs });
     var read = false;
     var finalReason = "problem", finalPosts = 0, finalLeads = 0;
     clearTimeout(timer);
     runAbort = new AbortController();
     var lastPosts = sentPosts, lastLeads = sentLeads; // only posts sent after Collect was pressed count
-    setRun({ state: "running", posts: 0, leads: 0, target: target });
+    setRun({ state: "running", posts: 0, leads: 0, target: target, pass: passMode, groupName: runGroupName });
     try {
       var result = await window.WaydidiLeads.collect({
         scan: async function () {
-          var r = await scan(true); // a Collect run taps "See more"
+          var r = await scan(true, passMode); // a Collect run taps "See more"
           if (!r) return null;
-          var out = { posts: sentPosts - lastPosts, leads: sentLeads - lastLeads, visible: r.visible };
+          var out = { posts: sentPosts - lastPosts, leads: sentLeads - lastLeads, visible: r.visible, items: r.items || [] };
           lastPosts = sentPosts; lastLeads = sentLeads;
           return out;
         },
-        signal: runAbort.signal, maxLeads: target,
-        onStep: function (p) { setRun({ state: "running", posts: p.posts, leads: p.leads, target: target }); },
+        signal: runAbort.signal,
+        maxLeads: target,
+        pass: passMode,
+        onStep: function (p) { setRun({ state: "running", posts: p.posts, leads: p.leads, target: target, pass: passMode, groupName: runGroupName }); },
       });
       read = Boolean(result.read);
       finalReason = result.reason || "end";
       finalPosts = result.posts || 0;
       finalLeads = result.leads || 0;
-      setRun({ state: "done", reason: finalReason, posts: finalPosts, leads: finalLeads, target: target, diag: window.WaydidiLeads.diagnose(document), free: !read });
-      if (result.read === true && finalReason !== "problem" && finalReason !== "notgroup") await touchCollectGroup("run", finalLeads, "");
+      setRun({ state: "done", reason: finalReason, posts: finalPosts, leads: finalLeads, target: target, pass: passMode, groupName: runGroupName, diag: window.WaydidiLeads.diagnose(document), free: chargedRun && !read });
+      if (result.read === true && finalReason !== "problem" && finalReason !== "notgroup") await touchCollectGroup("run", finalLeads, runGroupName);
     } catch {
       finalReason = "problem";
       finalPosts = 0;
       finalLeads = 0;
-      setRun({ state: "done", reason: "problem", posts: 0, leads: 0, free: true });
+      setRun({ state: "done", reason: "problem", posts: 0, leads: 0, pass: passMode, groupName: runGroupName, free: chargedRun });
     } finally {
       runAbort = null;
       // A run that could not read a single post (unreadable page, sending refused at once, stopped straight away) did not
       // scroll through anyone's posts, so it does not use up one of the day's runs.
-      if (!read) await giveRunBack(runs.day);
+      if (chargedRun && !read) await giveRunBack(runs.day);
       reportRemoteCollectResult(remoteId, finalReason, finalPosts, finalLeads, read);
     }
   }
@@ -214,7 +236,12 @@
         sendResponse({ ok: true, started: false, reason: "notgroup" });
         return;
       }
-      startRun(message.commandId);
+      startRun(message.commandId, {
+        pass: message.pass,
+        groupName: message.groupName,
+        sweepContinuation: message.sweepContinuation === true,
+        maxLeads: message.maxLeads,
+      });
       sendResponse({ ok: true, started: true });
       return;
     }

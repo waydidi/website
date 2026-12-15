@@ -4,6 +4,11 @@
   "use strict";
 
   var MAX_COLLECT_GROUPS = 50;
+  var MAX_SWEEP_GROUPS = 10;
+  var MAX_SWEEP_HOPS = 20;
+  var PASS_TODAY = "today";
+  var PASS_PREVIOUS = "previous";
+  var PASS_ALL = "all";
   var MAX_GROUP_NAME = 120;
   var STALE_MS = 12 * 3600000;
   var GROUP_KEY_RE = /^[A-Za-z0-9._-]{1,100}$/;
@@ -28,6 +33,16 @@
     var key = validGroupKey(rawKey);
     if (!key) return null;
     return "https://www.facebook.com/groups/" + encodeURIComponent(key) + "/?sorting_setting=CHRONOLOGICAL";
+  }
+
+  function isChronologicalGroupUrl(rawUrl) {
+    if (typeof rawUrl !== "string" || rawUrl.length > 2000) return false;
+    var u;
+    try { u = new URL(rawUrl); } catch { return false; }
+    if (u.protocol !== "https:" || (u.hostname !== "www.facebook.com" && u.hostname !== "web.facebook.com")) return false;
+    var parts = u.pathname.split("/").filter(Boolean);
+    if (parts.length !== 2 || parts[0] !== "groups" || !validGroupKey(parts[1])) return false;
+    return u.searchParams.get("sorting_setting") === "CHRONOLOGICAL";
   }
 
   function extractGroupKeyFromUrl(rawUrl) {
@@ -119,6 +134,81 @@
 
   function nextCollectGroup(groups) {
     return nextCollectGroupExcluding(groups, null);
+  }
+
+  function shouldUseTwoPass(groups, activeKey, autoSwitch) {
+    if (!autoSwitch) return false;
+    var clean = sanitizeCollectGroups(groups), unique = {}, count = 0;
+    for (var i = 0; i < clean.length; i++) {
+      if (!clean[i].enabled) continue;
+      var k = clean[i].key.toLowerCase();
+      if (!unique[k]) { unique[k] = true; count++; }
+    }
+    var ak = validGroupKey(activeKey);
+    if (ak && !unique[ak.toLowerCase()]) { unique[ak.toLowerCase()] = true; count++; }
+    return count >= 2;
+  }
+
+  function normalizeKeyList(list) {
+    var out = [], seen = {};
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length; i++) {
+      var k = validGroupKey(list[i]);
+      if (!k) continue;
+      var lk = k.toLowerCase();
+      if (!seen[lk]) { seen[lk] = true; out.push(k); }
+    }
+    return out;
+  }
+
+  /**
+   * Pure two-pass multi-group sweep planner:
+   * Pass 1 ("today") sweeps every enabled group first for today's new posts.
+   * Pass 2 ("previous") rolls through groups that stopped Pass 1 with "today_done" to collect previous-day posts.
+   */
+  function nextTwoPassStep(groups, state) {
+    var clean = sanitizeCollectGroups(groups);
+    var st = state || {};
+    var maxGroups = typeof st.maxGroups === "number" && Number.isFinite(st.maxGroups) && st.maxGroups > 0
+      ? Math.floor(st.maxGroups)
+      : MAX_SWEEP_GROUPS;
+    var pass = st.pass === PASS_TODAY || st.pass === PASS_PREVIOUS || st.pass === PASS_ALL ? st.pass : PASS_TODAY;
+    var pass1Visited = normalizeKeyList(st.pass1Visited);
+    var previousQueue = normalizeKeyList(st.previousQueue);
+    var pass2Visited = normalizeKeyList(st.pass2Visited);
+    var pass2Set = {};
+    for (var i = 0; i < pass2Visited.length; i++) pass2Set[pass2Visited[i].toLowerCase()] = true;
+
+    var byKey = {};
+    for (var j = 0; j < clean.length; j++) byKey[clean[j].key.toLowerCase()] = clean[j];
+
+    function pickNextPrevious() {
+      for (var p = 0; p < previousQueue.length; p++) {
+        var qKey = previousQueue[p], lk = qKey.toLowerCase();
+        if (pass2Set[lk]) continue;
+        var g = byKey[lk];
+        if (g && !g.enabled) continue;
+        return {
+          pass: PASS_PREVIOUS,
+          group: g || { key: qKey, name: qKey, lastCollectedAt: null, lastLeads: 0, enabled: true },
+        };
+      }
+      return null;
+    }
+
+    if (pass === PASS_TODAY) {
+      if (pass1Visited.length < maxGroups) {
+        var nextToday = nextCollectGroupExcluding(clean, pass1Visited);
+        if (nextToday) return { pass: PASS_TODAY, group: nextToday };
+      }
+      return pickNextPrevious();
+    }
+    if (pass === PASS_PREVIOUS) return pickNextPrevious();
+    if (pass1Visited.length < maxGroups) {
+      var nextAll = nextCollectGroupExcluding(clean, pass1Visited);
+      if (nextAll) return { pass: PASS_ALL, group: nextAll };
+    }
+    return null;
   }
 
   function isStale(lastCollectedAt, now) {
@@ -226,10 +316,16 @@
 
   root.WaydidiCollectPlan = {
     MAX_COLLECT_GROUPS: MAX_COLLECT_GROUPS,
+    MAX_SWEEP_GROUPS: MAX_SWEEP_GROUPS,
+    MAX_SWEEP_HOPS: MAX_SWEEP_HOPS,
+    PASS_TODAY: PASS_TODAY,
+    PASS_PREVIOUS: PASS_PREVIOUS,
+    PASS_ALL: PASS_ALL,
     STALE_MS: STALE_MS,
     validGroupKey: validGroupKey,
     cleanGroupName: cleanGroupName,
     buildCollectGroupUrl: buildCollectGroupUrl,
+    isChronologicalGroupUrl: isChronologicalGroupUrl,
     extractGroupKeyFromUrl: extractGroupKeyFromUrl,
     validFollowupPostUrl: validFollowupPostUrl,
     canonicalPostUrl: canonicalPostUrl,
@@ -237,6 +333,8 @@
     sortCollectGroups: sortCollectGroups,
     nextCollectGroup: nextCollectGroup,
     nextCollectGroupExcluding: nextCollectGroupExcluding,
+    shouldUseTwoPass: shouldUseTwoPass,
+    nextTwoPassStep: nextTwoPassStep,
     isStale: isStale,
     countDue: countDue,
     formatAge: formatAge,
