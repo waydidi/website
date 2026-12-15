@@ -6,6 +6,11 @@ import { PrivacyChoices } from "@/components/privacy-choices";
 // each non-empty entry is appended to the copyright line.
 const LEGAL_IDS: string[] = [];
 
+export const FOOTER_COPYRIGHT = [
+  "© Copyright 2026 Waydidi Travel, all rights reserved",
+  ...LEGAL_IDS,
+].join(" · ");
+
 const PAYMENT_LOGOS: {
   name: string;
   src: string;
@@ -66,15 +71,11 @@ const PAYMENT_LOGOS: {
 
 export function FooterLegal(props: { locale?: Locale }) {
   void props.locale;
-  const legalLine = [
-    "© Copyright 2026 Waydidi Travel, all rights reserved",
-    ...LEGAL_IDS,
-  ].join(" · ");
 
   return (
     <div
       data-end-footer="true"
-      className="mt-7 border-t border-white/15 pt-6 text-center text-white"
+      className="text-center text-white"
     >
       {/* Mobile wraps cleanly into 4 card badges + 2 transfer badges (Wise left of Revolut); sm+ centers all 6 in one balanced row. */}
       <ul
@@ -100,18 +101,6 @@ export function FooterLegal(props: { locale?: Locale }) {
 
       <div className="mt-5 flex justify-center text-sm text-white/95">
         <PrivacyChoices />
-      </div>
-
-      <div
-        data-footer-copyright="true"
-        className="mt-6 border-t border-white/15 pt-5 text-center"
-      >
-        <p className="text-[14px] leading-6 text-white/95 sm:text-[15px]">
-          {legalLine}
-        </p>
-        <p className="mt-1 text-[13px] leading-5 text-white/80 sm:text-[14px]">
-          DBD Registration No.: 16912020130
-        </p>
       </div>
     </div>
   );
