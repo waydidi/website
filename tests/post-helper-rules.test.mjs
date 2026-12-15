@@ -82,17 +82,50 @@ test('the model replies are read into checked values; bad replies are refused', 
   assert.equal(r.parseComposed('{"comment":""}'), null);
 });
 
-test('closings follow the playbook: sales get one WhatsApp line, info gets a sign-off, social gets nothing; em dashes are removed', () => {
+test('closings follow the playbook: sales and adjacent get one WhatsApp line, info and social get no sign-off; em dashes are removed', () => {
   const wa = '+66 63 206 4884';
   const sales = r.withClosing('sales', 'Easier with bags — what date?', wa, 0);
   assert.match(sales, /^Easier with bags, what date\?\n\nWant an exact number to stack up against buses or ferries\? Send your route and dates to WhatsApp \+66 63 206 4884 and we'll reply with one clear all-in quote, zero pressure\.$/);
   assert.equal(r.withClosing('adjacent', 'Hi', wa, 1, { mood: 'family' }).includes('Keeping strollers, spare bags, and snacks safely in the car'), true);
   assert.equal(r.withClosing('sales', 'Message us on WhatsApp +66 63 206 4884', wa, 0), 'Message us on WhatsApp +66 63 206 4884', 'no second WhatsApp line');
-  const info = r.withClosing('info', 'Karon is quieter.', wa, 2);
-  assert.match(info, /More honest Thailand route tips and local travel notes at Waydidi Travel\.$/); assert.doesNotMatch(info, /WhatsApp/);
+  for (const seed of [0, 1, 2]) {
+    const info = r.withClosing('info', 'Karon is quieter.', wa, seed);
+    assert.equal(info, 'Karon is quieter.', 'info comments must not append any Waydidi sign-off');
+    assert.doesNotMatch(info, /Waydidi|WhatsApp/i);
+  }
   assert.equal(r.withClosing('social', 'Welcome!', wa, 0), 'Welcome!');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"sales"}').replyType, 'sales');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"weird"}').replyType, 'info');
+});
+
+test('cleanComment strips Markdown asterisks (***, **, *, bullet lines, stray *) while keeping line breaks and punctuation', () => {
+  const raw = [
+    '**Kata Beach** is calmer than *Patong* and ***great*** for families.',
+    '',
+    '* **Morning:** Grand Palace & Wat Pho (go early!).',
+    '  * *Afternoon:* Chao Phraya boat ride — super easy.',
+    '* Note: 5* resorts near the south end, *unclosed bold**.',
+  ].join('\n');
+  const cleaned = r.cleanComment(raw);
+  assert.equal(
+    cleaned,
+    [
+      'Kata Beach is calmer than Patong and great for families.',
+      '',
+      '- Morning: Grand Palace & Wat Pho (go early!).',
+      '- Afternoon: Chao Phraya boat ride, super easy.',
+      '- Note: 5 resorts near the south end, unclosed bold.',
+    ].join('\n'),
+  );
+  assert.equal(cleaned.includes('*'), false, 'zero literal asterisks may remain');
+
+  // Also guaranteed through withClosing for info and sales
+  const info = r.withClosing('info', '**Karon** has *wide* sand.\n* Quiet at night*', '+66 63 206 4884', 1);
+  assert.equal(info, 'Karon has wide sand.\n- Quiet at night');
+  const sales = r.withClosing('sales', '**Day 1:** BKK to Pattaya.', '+66 63 206 4884', 0, { mood: 'excited' });
+  assert.ok(sales.startsWith('Day 1: BKK to Pattaya.\n\n'));
+  assert.equal(sales.includes('*'), false);
+  assert.match(sales, /WhatsApp \+66 63 206 4884/);
 });
 
 // The same check as the extension's isSalesComment (extensions/fb-leads/replier.js): it attaches the QR picture.
