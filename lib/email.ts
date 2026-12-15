@@ -11,6 +11,7 @@ export type { EmailDelivery } from "@/lib/email-delivery-rules";
 import { publicSiteUrl } from "@/lib/site";
 import { fullName as personFullName } from "@/lib/person-name";
 import { WHATSAPP } from "@/lib/contact";
+import { WAYDIDI_BANK_TRANSFER } from "@/lib/bank-transfer-details";
 import { offlineConfirmationLabel, paymentLabel } from "@/lib/payment-methods";
 
 type ConfirmationEmailInput = {
@@ -150,6 +151,22 @@ export function prepareConfirmationEmail(input: ConfirmationEmailInput): Prepare
   const ferry: [string, string][] = vehicleClass && (outFerry || backFerry) ? [["Included", `Koh Chang car ferry tickets for ${vehicleClass.passengers} people (${ferryLeg})`]] : [];
   const closing: [string, string][] = [["Price", price], ...ferry, ["Payment method", payment], ...(input.extras?.cancellationPolicy ? [["Cancellation option",input.extras.cancellationPolicy] as [string,string]] : [])];
   const blocks = roundTrip ? [outbound, [...back, ...closing]] : [[...outbound, ...closing]];
+  const showBankTransfer = input.paymentMethod === "transfer" && input.paymentStatus !== "paid" && input.paymentStatus !== "partially_refunded" && input.total > 0;
+  const bankTransferLines: [string, string][] = showBankTransfer ? [
+    ["Bank Name", WAYDIDI_BANK_TRANSFER.bankNameFull],
+    ["Account Name", WAYDIDI_BANK_TRANSFER.accountHolderName],
+    ["Account Number", WAYDIDI_BANK_TRANSFER.accountNumberDisplay],
+    ["SWIFT / BIC", WAYDIDI_BANK_TRANSFER.swiftBic],
+    ["Bank Address", WAYDIDI_BANK_TRANSFER.bankAddress],
+    ["Reference", input.reference],
+  ] : [];
+  const bankTransferHtml = showBankTransfer
+    ? `<div style="margin:0 0 18px;padding:16px 18px;border:1px solid #edf0f4;border-radius:12px;background:#f8fafc">
+<p style="margin:0 0 10px;font-size:15px;font-weight:700;color:#211726">Bank Transfer Details (Wise / Revolut / Thai Bank)</p>
+<p style="margin:0 0 10px;font-size:14px;line-height:1.65;color:#211726">${bankTransferLines.map(([label, value]) => `${escapeHtml(label)}: <strong>${escapeHtml(value)}</strong>`).join("<br>")}</p>
+<p style="margin:0;font-size:13px;line-height:1.5;color:#586579">Wise: select ${escapeHtml(WAYDIDI_BANK_TRANSFER.bankNameShort)}. Revolut: First name ${escapeHtml(WAYDIDI_BANK_TRANSFER.accountHolderFirstName)}, Last name ${escapeHtml(WAYDIDI_BANK_TRANSFER.accountHolderLastName)} (${escapeHtml(WAYDIDI_BANK_TRANSFER.accountHolderNote)}).</p>
+</div>`
+    : "";
   const p = (inner: string, extra = "") => `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:#211726${extra}">${inner}</p>`;
   const blockHtml = (lines: [string, string][]) => p(lines.map(([label, value]) => `${escapeHtml(label)}: <strong>${escapeHtml(value)}</strong>`).join("<br>"));
   const html = `<!doctype html>
@@ -161,6 +178,7 @@ export function prepareConfirmationEmail(input: ConfirmationEmailInput): Prepare
 ${p(escapeHtml(greeting))}
 ${p("Warm greetings from Waydidi Travel. We are pleased to confirm your booking with the following details:")}
 ${blocks.map(blockHtml).join("\n")}
+${bankTransferHtml}
 ${input.rideUrl ? `${p("Follow your ride here: your driver's name, car and live trip status appear on this page once a driver is assigned.")}
 <p style="margin:0 0 20px"><a href="${escapeHtml(input.rideUrl)}" style="display:inline-block;background:#F27A1A;color:#ffffff;text-decoration:none;font-weight:700;font-size:15px;padding:12px 22px;border-radius:10px">Open your ride status</a></p>` : ""}
 ${p("Please find your official booking confirmation as a PDF file in this email.")}
@@ -172,6 +190,12 @@ ${p("Best regards,<br>Waydidi Team")}
   const text = [
     greeting, "", "Warm greetings from Waydidi Travel. We are pleased to confirm your booking with the following details:", "",
     ...blocks.flatMap((lines) => [...lines.map(([label, value]) => `${label}: ${value}`), ""]),
+    ...(showBankTransfer ? [
+      "Bank Transfer Details (Wise / Revolut / Thai Bank)",
+      ...bankTransferLines.map(([label, value]) => `${label}: ${value}`),
+      `Wise: select ${WAYDIDI_BANK_TRANSFER.bankNameShort}. Revolut: First name ${WAYDIDI_BANK_TRANSFER.accountHolderFirstName}, Last name ${WAYDIDI_BANK_TRANSFER.accountHolderLastName} (${WAYDIDI_BANK_TRANSFER.accountHolderNote}).`,
+      "",
+    ] : []),
     ...(input.rideUrl ? [`Follow your ride status here: ${input.rideUrl}`, ""] : []),
     "Please find your official booking confirmation as a PDF file in this email.", "",
     `If you have any questions before your trip, feel free to contact us via WhatsApp: ${WHATSAPP}`, "",

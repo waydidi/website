@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { cashReceiptStatements } from "@/lib/cash-collection";
 import { getFile, putFile } from "@/lib/file-store";
 import { readSlip, slipOcrConfigured } from "@/lib/payment-slip-ocr";
-import { assessSlip, SLIP_REASONS, SLIP_TYPES, slipConfig, validApprovalAmount, type SlipExtraction, type SlipMime, type SlipReason, type SlipStatus } from "@/lib/payment-slip-rules";
+import { assessSlip, resolveSlipConfig, SLIP_REASONS, SLIP_TYPES, validApprovalAmount, type SlipExtraction, type SlipMime, type SlipReason, type SlipStatus } from "@/lib/payment-slip-rules";
 import { sha256Bytes } from "@/lib/security";
 import { isChargeableStatus } from "@/lib/booking-status";
 import { isOfflinePayment } from "@/lib/payment-methods";
@@ -62,9 +62,8 @@ export async function slipsForBooking(reference: string) {
 
 export type SubmitResult = { ok: true; slip: ReturnType<typeof customerSlipView> } | { ok: false; status: number; error: string };
 
-export async function submitSlip(input: { reference: string; customerId: string; bytes: Uint8Array; mime: SlipMime; now?: Date }): Promise<SubmitResult> {
-  const config = slipConfig(vars());
-  if (!config) return { ok: false, status: 404, error: "Slip upload is not available." };
+export async function submitSlip(input: { reference: string; customerId: string | null; bytes: Uint8Array; mime: SlipMime; now?: Date }): Promise<SubmitResult> {
+  const config = resolveSlipConfig(vars());
   await ensureSlipTable();
   // A repeated upload of the same image (a retry, a double tap) returns the first result.
   const hash = await sha256Bytes(input.bytes);
