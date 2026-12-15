@@ -25,7 +25,7 @@ import { acknowledgeEdit, approveChange, cancelBookingFromTelegram, declineChang
 import { postCallbackAllowed, postCommandRoute } from "@/lib/post-helper-rules";
 import { handlePostCallback, handlePostCommand } from "@/lib/telegram/post-helper";
 import { parseCollectCommand, parseCollectSwitchCommand, parseLeadCallback, parseReplyQueueCommand } from "@/lib/fb-leads-rules";
-import { handleCollectCommand, handleCollectSwitchCommand, handleLeadApprove, handleLeadCallback, handleRemoteCallback, handleReplyQueueCommand } from "@/lib/telegram/fb-leads";
+import { handleCollectCommand, handleCollectSwitchCommand, handleLeadApprove, handleLeadCallback, handleLeadPreApprove, handleLeadUnapprove, handleRemoteCallback, handleReplyQueueCommand } from "@/lib/telegram/fb-leads";
 import { letAiAnswer } from "@/lib/cee/ask-first";
 import { addStaffMessage, assign, conversationById, conversationForPrivateMessage, conversationForTelegramMessage, refreshCard, setStatus, telegramClientId } from "@/lib/website-chat";
 
@@ -81,9 +81,12 @@ async function handleCallback(q: NonNullable<Update["callback_query"]>) {
     const lead = parseLeadCallback(q.data ?? ""), chat = String(q.message?.chat.id ?? "");
     if (!lead || !telegramCommentChatId() || chat !== telegramCommentChatId() || q.from.is_bot) return answerCallback(q.id, "This button doesn't work here.", true);
     const member = await approved(q.from);
-    // Post to Facebook: only the Waydidi team may approve a comment that Chrome then posts.
-    if (lead.action === "approve") return handleLeadApprove(lead.id, { name: member?.display_name ?? q.from.first_name ?? "member", telegramUserId: String(q.from.id), isTeam: Boolean(member) }, q.id, chat, q.message?.message_id);
-    return handleLeadCallback(lead.action, lead.id, { name: member?.display_name ?? q.from.first_name ?? "member", telegramUserId: String(q.from.id) }, q.id, chat, q.message?.message_id);
+    const who = { name: member?.display_name ?? q.from.first_name ?? "member", telegramUserId: String(q.from.id), isTeam: Boolean(member) };
+    // Post to Facebook / Pre-approve / Unapprove: only the Waydidi team may approve a comment that Chrome then posts.
+    if (lead.action === "approve") return handleLeadApprove(lead.id, who, q.id, chat, q.message?.message_id);
+    if (lead.action === "pre_approve") return handleLeadPreApprove(lead.id, who, q.id, chat, q.message?.message_id);
+    if (lead.action === "unapprove") return handleLeadUnapprove(lead.id, who, q.id, chat, q.message?.message_id);
+    return handleLeadCallback(lead.action, lead.id, { name: who.name, telegramUserId: who.telegramUserId }, q.id, chat, q.message?.message_id);
   }
   // Buttons under a comment draft: in the Comment group (or the Admin group until one is set up).
   if ((q.data ?? "").startsWith("ph_") && postCallbackAllowed(String(q.message?.chat.id ?? ""), telegramChatId(), telegramCommentChatId())) {

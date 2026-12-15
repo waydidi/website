@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { COLLECT_TARGET_DEFAULT, DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_COLLECT_RUNS_PER_DAY, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseCollectSwitchCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
+import { COLLECT_TARGET_DEFAULT, DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_COLLECT_RUNS_PER_DAY, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseCollectSwitchCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyCrossGapSec, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
 import { constantTimeEqual } from "@/lib/security";
 import { assistantFailure } from "@/lib/assistant-error-rules";
 import { esc } from "@/lib/telegram/cards";
@@ -156,8 +156,8 @@ const CROSS_POST_DAYS = 7;
 const sha256Hex = async (text: string, bytes = 12) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].slice(0, bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 const textHash = (text: string) => sha256Hex(normalisedText(text), 12);
 
-type Lead = { id: string; group_name: string; post_url: string; post_text: string; routed_json?: string | null; status: string; attempts: number; priority?: number | null; reply_type?: string | null; skip_reason?: string | null; reliable: number | null; comment: string | null; details_html: string | null; keyboard_json: string | null; comment_message_id: number | null; link_message_id: number | null; marked_by: string | null; marked_at: string | null; post_approved_by?: string | null; post_approved_at?: string | null; ready_message_id?: number | null };
-const COLS = "id,group_name,post_url,post_text,routed_json,status,attempts,priority,reply_type,skip_reason,reliable,comment,details_html,keyboard_json,comment_message_id,link_message_id,marked_by,marked_at,post_approved_by,post_approved_at,ready_message_id";
+type Lead = { id: string; group_name: string; post_url: string; post_text: string; routed_json?: string | null; status: string; attempts: number; priority?: number | null; reply_type?: string | null; skip_reason?: string | null; reliable: number | null; comment: string | null; details_html: string | null; keyboard_json: string | null; comment_message_id: number | null; link_message_id: number | null; marked_by: string | null; marked_at: string | null; post_approved_by?: string | null; post_approved_at?: string | null; ready_message_id?: number | null; reply_claimed_at?: string | null };
+const COLS = "id,group_name,post_url,post_text,routed_json,status,attempts,priority,reply_type,skip_reason,reliable,comment,details_html,keyboard_json,comment_message_id,link_message_id,marked_by,marked_at,post_approved_by,post_approved_at,ready_message_id,reply_claimed_at";
 const getLead = (id: string) => db().prepare(`SELECT ${COLS} FROM fb_leads WHERE id=?`).bind(id).first<Lead>();
 const isLeadHot = (lead: Lead) => isHotLead({ priority: lead.priority, replyType: lead.reply_type, postText: lead.post_text, skipReason: lead.skip_reason });
 
@@ -173,6 +173,7 @@ function linkMessage(lead: Lead) {
   const notReady = lead.reliable === 0 ? paragraphs.find((p) => p.startsWith("⚠️ Not ready to post:"))?.split(". ")[0] ?? "⚠️ Not ready to post" : "";
   const lines = [type, ...(notReady ? [notReady] : [])];
   if (lead.marked_by && (lead.status === "posted" || lead.status === "skipped")) lines.push(`<b>${STATUS_LINE[lead.status]}</b> by ${esc(lead.marked_by)} · ${esc(thaiStamp(new Date(lead.marked_at ?? Date.now())))}`);
+  else if (lead.status === "sent" && lead.post_approved_at && lead.post_approved_by) lines.push(`✅ <b>อนุมัติรอส่ง</b> โดย ${esc(lead.post_approved_by)} · ${esc(thaiStamp(new Date(lead.post_approved_at)))}`);
   const hotPrefix = isLeadHot(lead) ? `⚡ <b>HOT LEAD</b> · ${esc(hotLeadTag(lead.post_text))}\n` : "";
   return `${hotPrefix}📌 <b>${esc(lead.group_name)}</b>\n${esc(lead.post_url)}\n\n${lines.join("\n")}`;
 }
@@ -185,10 +186,20 @@ function linkMessage(lead: Lead) {
  */
 function linkKeyboard(lead: Lead): InlineKeyboard {
   if (lead.status !== "sent") return [];
-  const rows: InlineKeyboard = [[{ text: "Posted", callback_data: `fl_posted:${lead.id}` }, { text: "Skip", callback_data: `fl_skip:${lead.id}` }]];
-  // With the reply queue on, one more button opens the post in the browser that has the extension, which puts the
-  // comment in Facebook's comment box for a person to check and post. Only for drafts that are ready to post.
-  if (replyQueueOn() && lead.reliable !== 0) rows.push([{ text: "Open in Chrome", url: replyTabUrl(lead.post_url, lead.id) }]);
+  const rows: InlineKeyboard = [];
+  if (autoPostOn() && lead.reliable !== 0) {
+    if (!lead.post_approved_at) {
+      rows.push([{ text: "✅ อนุมัติส่ง", callback_data: `fl_pre:${lead.id}` }, { text: "Skip", callback_data: `fl_skip:${lead.id}` }]);
+    } else {
+      rows.push([{ text: "ยกเลิกอนุมัติ", callback_data: `fl_unpre:${lead.id}` }, { text: "Skip", callback_data: `fl_skip:${lead.id}` }]);
+    }
+    rows.push([{ text: "Posted", callback_data: `fl_posted:${lead.id}` }, { text: "Open in Chrome", url: replyTabUrl(lead.post_url, lead.id) }]);
+  } else {
+    rows.push([{ text: "Posted", callback_data: `fl_posted:${lead.id}` }, { text: "Skip", callback_data: `fl_skip:${lead.id}` }]);
+    // With the reply queue on, one more button opens the post in the browser that has the extension, which puts the
+    // comment in Facebook's comment box for a person to check and post. Only for drafts that are ready to post.
+    if (replyQueueOn() && lead.reliable !== 0) rows.push([{ text: "Open in Chrome", url: replyTabUrl(lead.post_url, lead.id) }]);
+  }
   const saveRow = (JSON.parse(lead.keyboard_json ?? "[]") as InlineKeyboard).find((row) => row.some((b) => (b.callback_data ?? "").startsWith("ph_save:")));
   if (saveRow) rows.push(saveRow.map((b) => ({ ...b, text: b.text.replace(/^💾\s*/, "") }))); // no emoji, to match Posted/Skip
   return rows;
@@ -309,8 +320,8 @@ export async function handleLeadCallback(action: LeadAction, id: string, who: { 
   await answerCallback(queryId, action === "posted" ? "Marked as posted. Thank you!" : "Skipped.");
 }
 
-/** Seconds Chrome waits after "ส่ง Comment" is tapped before it presses send (owner's choice). */
-export const SEND_DELAY_SECONDS = 15;
+/** Seconds Chrome waits after approval before it presses send. */
+export const SEND_DELAY_SECONDS = 4;
 type ReadyState = "waiting" | "approved" | "posted" | "skipped" | "failed" | "closed" | "hand_qr";
 /**
  * The message under a lead while its comment waits in Chrome (send from Telegram, FB_LEADS_AUTO_POST_ENABLED). Staff
@@ -357,9 +368,66 @@ export async function handleLeadApprove(id: string, who: { name: string; telegra
   if (target) await editIn(chatId, target, m.text, m.keyboard).catch(() => undefined);
 }
 
-export type ReplyLead = { id: string; url: string; comment: string; groupName: string };
+/**
+ * Batch pre-approve directly on the lead card in Telegram (FB_LEADS_AUTO_POST_ENABLED): team members only, first tap
+ * wins. Chrome prioritizes pre-approved leads and sends them automatically after SEND_DELAY_SECONDS once ready.
+ */
+export async function handleLeadPreApprove(id: string, who: { name: string; telegramUserId: string; isTeam: boolean }, queryId: string, chatId: string, messageId: number | undefined, at = new Date()) {
+  if (!autoPostOn()) return answerCallback(queryId, "การส่งจาก Telegram ปิดอยู่", true);
+  if (!who.isTeam) return answerCallback(queryId, `เฉพาะทีม Waydidi เท่านั้นที่อนุมัติส่งได้ ขอให้เจ้าของเพิ่ม Telegram ID ของคุณ: ${who.telegramUserId}`, true);
+  await ensureLeadTables();
+  const res = await db().prepare("UPDATE fb_leads SET post_approved_by=?,post_approved_at=?,updated_at=? WHERE id=? AND status='sent' AND reliable=1 AND hand_reason IS NULL AND post_approved_at IS NULL")
+    .bind(who.name.slice(0, 80), at.toISOString(), at.toISOString(), id).run();
+  const lead = await getLead(id);
+  if (!lead) return answerCallback(queryId, "ไม่พบลีดนี้", true);
+  if (!res.meta.changes) {
+    return answerCallback(queryId, lead.post_approved_by ? `${lead.post_approved_by} อนุมัติไปแล้ว` : "ตอนนี้อนุมัติลีดนี้ไม่ได้", true);
+  }
+  await answerCallback(queryId, "อนุมัติแล้ว เข้าคิวส่งอัตโนมัติใน Chrome");
+  const target = lead.link_message_id ?? messageId;
+  if (target) await editIn(chatId, target, linkMessage(lead), linkKeyboard(lead)).catch(() => undefined);
+  // If the tab is already open waiting, update the waiting message so Chrome picks it up immediately.
+  const lapsed = new Date(at.getTime() - REPLY_CLAIM_MIN * 60_000).toISOString();
+  if (lead.ready_message_id && lead.reply_claimed_at && lead.reply_claimed_at >= lapsed) {
+    await showReady(lead, "approved");
+  }
+}
+
+/**
+ * Cancel a pre-approval before Chrome claims the lead. Once Chrome has opened the post (reply_claimed_at IS NOT NULL),
+ * refuses and tells the user to Skip or close the tab.
+ */
+export async function handleLeadUnapprove(id: string, who: { name: string; telegramUserId: string; isTeam: boolean }, queryId: string, chatId: string, messageId: number | undefined, at = new Date()) {
+  if (!autoPostOn()) return answerCallback(queryId, "การส่งจาก Telegram ปิดอยู่", true);
+  if (!who.isTeam) return answerCallback(queryId, `เฉพาะทีม Waydidi เท่านั้นที่ยกเลิกอนุมัติได้ ขอให้เจ้าของเพิ่ม Telegram ID ของคุณ: ${who.telegramUserId}`, true);
+  await ensureLeadTables();
+  const res = await db().prepare("UPDATE fb_leads SET post_approved_by=NULL,post_approved_at=NULL,updated_at=? WHERE id=? AND status='sent' AND post_approved_at IS NOT NULL AND reply_claimed_at IS NULL")
+    .bind(at.toISOString(), id).run();
+  const lead = await getLead(id);
+  if (!lead) return answerCallback(queryId, "ไม่พบลีดนี้", true);
+  if (!res.meta.changes) {
+    if (lead.status === "sent" && lead.post_approved_at && lead.reply_claimed_at) {
+      return answerCallback(queryId, "Chrome กำลังเปิดโพสต์นี้อยู่แล้ว กรุณากดข้ามหรือปิดแท็บ", true);
+    }
+    return answerCallback(queryId, "ตอนนี้ยกเลิกการอนุมัติไม่ได้", true);
+  }
+  await answerCallback(queryId, "ยกเลิกการอนุมัติแล้ว");
+  const target = lead.link_message_id ?? messageId;
+  if (target) await editIn(chatId, target, linkMessage(lead), linkKeyboard(lead)).catch(() => undefined);
+}
+
+export type ReplyLead = { id: string; url: string; comment: string; groupName: string; preApproved: boolean };
 export type ReplyQuota = { postedToday: number; dailyCap: number };
-export type ReplyAnswer = ({ lead: ReplyLead } & ReplyQuota) | ({ groups: ReplyGroup[] } & ReplyQuota) | { leads: FollowupLead[] } | ({ wait: "limit" | "empty" } & ReplyQuota) | ({ wait: "gap"; retryAt: string } & ReplyQuota) | { done: "posted" | "skipped" | "released" | "failed" | "ready" | "notified" | "duplicate" | "capped" } | { status: string; approved: boolean } | { error: "already_marked" | "not_found" | "off" };
+export type ReplyAnswer =
+  | ({ lead: ReplyLead } & ReplyQuota)
+  | ({ groups: ReplyGroup[] } & ReplyQuota)
+  | { leads: FollowupLead[] }
+  | ({ wait: "limit" | "empty" } & ReplyQuota)
+  | ({ wait: "gap"; retryAt: string; scope?: "global" | "group" } & ReplyQuota)
+  | { done: "ready"; approved: boolean }
+  | { done: "posted" | "skipped" | "released" | "failed" | "notified" | "duplicate" | "capped" }
+  | { status: string; approved: boolean }
+  | { error: "already_marked" | "not_found" | "off" };
 const EXTENSION = { name: "Chrome extension", telegramUserId: "extension" };
 
 /**
@@ -473,7 +541,7 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
       const sent = await sendTo(telegramCommentChatId(), m.text, m.keyboard, lead.link_message_id ?? undefined);
       await db().prepare("UPDATE fb_leads SET ready_message_id=? WHERE id=? AND ready_message_id IS NULL").bind(sent.message_id, req.id).run();
     }
-    return { done: "ready" };
+    return { done: "ready", approved: Boolean(lead.post_approved_at) };
   }
   if (req.action === "auto_failed") {
     // Chrome could not send it (the comment never appeared, or the tab was closed after ส่ง Comment). The approval is
@@ -486,8 +554,12 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     else await sendTo(telegramCommentChatId(), `⚠️ <b>Chrome ส่งคอมเมนต์ไม่ได้</b> กรุณาโพสต์เอง · ${esc(before.group_name)}\n${esc(before.post_url)}`, undefined, before.link_message_id ?? undefined).catch(() => undefined);
     return { done: "failed" };
   }
-  const cap = replyDailyCap(vars().FB_LEADS_REPLY_DAILY_CAP), gapMs = replyGapMin(vars().FB_LEADS_REPLY_GAP_MIN) * 60_000;
-  const dayStart = thaiDayStart(now), gapStart = new Date(now.getTime() - gapMs).toISOString();
+  const cap = replyDailyCap(vars().FB_LEADS_REPLY_DAILY_CAP);
+  const sameGroupGapMs = replyGapMin(vars().FB_LEADS_REPLY_GAP_MIN) * 60_000;
+  const crossGroupGapMs = Math.min(sameGroupGapMs, replyCrossGapSec(vars().FB_LEADS_REPLY_CROSS_GAP_SEC) * 1000);
+  const dayStart = thaiDayStart(now);
+  const sameGapStart = new Date(now.getTime() - sameGroupGapMs).toISOString();
+  const crossGapStart = new Date(now.getTime() - crossGroupGapMs).toISOString();
   const lapsed = new Date(now.getTime() - REPLY_CLAIM_MIN * 60_000).toISOString();
   const open = "status='sent' AND reliable=1 AND COALESCE(comment,'')<>'' AND (reply_claimed_at IS NULL OR reply_claimed_at<?)";
   const postedStats = () => db().prepare("SELECT COUNT(*) AS n, MAX(marked_at) AS last FROM fb_leads WHERE status='posted' AND marked_at>=?").bind(dayStart).first<{ n: number; last: string | null }>();
@@ -501,20 +573,50 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     return { groups: mergeReplyGroups(results).slice(0, 50), postedToday: Number(posted?.n ?? 0), dailyCap: cap };
   }
   const groups = req.action === "next" && !req.id ? req.groups ?? [] : [];
-  const pick = req.id ? `SELECT id FROM fb_leads WHERE id=? AND ${open}` : `SELECT id FROM fb_leads WHERE ${open}${groups.length ? ` AND group_key IN (${groups.map(() => "?").join(",")})` : ""} ORDER BY priority DESC, created_at DESC LIMIT 1`;
-  // The claim, the daily cap and the gap are one statement, so two browsers at once cannot pass either. A new claim
-  // starts clean: no ส่ง Comment message or approval left from an earlier tab.
-  const claimed = await db().prepare(`UPDATE fb_leads SET reply_claimed_at=?,ready_message_id=NULL,hand_reason=NULL,post_approved_by=NULL,post_approved_at=NULL,updated_at=? WHERE id=(${pick}) AND ${open}
+  const groupPlaceholders = groups.map(() => "?").join(",");
+  const sameGroupMatch = "(p.group_key=fb_leads.group_key OR (COALESCE(TRIM(p.group_name),'')<>'' AND LOWER(TRIM(p.group_name))=LOWER(TRIM(fb_leads.group_name))))";
+  const sameGroupAliasMatch = groups.length
+    ? `(p.group_key IN (${groupPlaceholders}) OR (COALESCE(TRIM(p.group_name),'')<>'' AND LOWER(TRIM(p.group_name))=LOWER(TRIM(fb_leads.group_name))))`
+    : sameGroupMatch;
+  const pickOrder = "ORDER BY CASE WHEN post_approved_at IS NOT NULL THEN 1 ELSE 0 END DESC, priority DESC, created_at DESC LIMIT 1";
+  const pick = req.id
+    ? `SELECT id FROM fb_leads WHERE id=? AND ${open}`
+    : groups.length
+      ? `SELECT id FROM fb_leads WHERE ${open} AND group_key IN (${groupPlaceholders}) ${pickOrder}`
+      : `SELECT id FROM fb_leads WHERE ${open} AND NOT EXISTS (SELECT 1 FROM fb_leads p WHERE p.status='posted' AND ${sameGroupMatch} AND p.marked_at>?) ${pickOrder}`;
+  const pickBinds = req.id ? [req.id, lapsed] : groups.length ? [lapsed, ...groups] : [lapsed, sameGapStart];
+  const sameGroupClause = `AND NOT EXISTS (SELECT 1 FROM fb_leads p WHERE p.status='posted' AND ${sameGroupAliasMatch} AND p.marked_at>?)`;
+  const sameGroupBinds = groups.length ? [...groups, sameGapStart] : [sameGapStart];
+  // The claim, daily cap, global cross-group floor, and same-group cooldown are one atomic statement.
+  // Pre-approvals (ready_message_id IS NULL) are preserved across claim; stale/lapsed tabs (ready_message_id IS NOT NULL) start clean.
+  const claimed = await db().prepare(`UPDATE fb_leads SET reply_claimed_at=?,post_approved_by=CASE WHEN ready_message_id IS NULL THEN post_approved_by ELSE NULL END,post_approved_at=CASE WHEN ready_message_id IS NULL THEN post_approved_at ELSE NULL END,ready_message_id=NULL,hand_reason=NULL,updated_at=? WHERE id=(${pick}) AND ${open}
       AND (SELECT COUNT(*) FROM fb_leads WHERE status='posted' AND marked_at>=?)<?
       AND NOT EXISTS (SELECT 1 FROM fb_leads WHERE status='posted' AND marked_at>?)
-      RETURNING id,post_url,comment,group_name`)
-    .bind(at, at, ...(req.id ? [req.id, lapsed] : [lapsed, ...groups]), lapsed, dayStart, cap, gapStart).first<{ id: string; post_url: string; comment: string; group_name: string }>();
+      ${sameGroupClause}
+      RETURNING id,post_url,comment,group_name,post_approved_at`)
+    .bind(at, at, ...pickBinds, lapsed, dayStart, cap, crossGapStart, ...sameGroupBinds)
+    .first<{ id: string; post_url: string; comment: string; group_name: string; post_approved_at: string | null }>();
   const posted = await postedStats();
   const postedToday = Number(posted?.n ?? 0);
-  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name }, postedToday, dailyCap: cap };
-  // Nothing claimed: say why, so the extension waits or stops.
+  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at) }, postedToday, dailyCap: cap };
+  // Nothing claimed: say why, so the extension waits, switches groups, or stops.
   if (postedToday >= cap) return { wait: "limit", postedToday, dailyCap: cap };
-  if (posted?.last && posted.last > gapStart) return { wait: "gap", retryAt: new Date(new Date(posted.last).getTime() + gapMs).toISOString(), postedToday, dailyCap: cap };
+  if (posted?.last && posted.last > crossGapStart) return { wait: "gap", scope: "global", retryAt: new Date(new Date(posted.last).getTime() + crossGroupGapMs).toISOString(), postedToday, dailyCap: cap };
+  let groupLast: string | null = null;
+  if (req.id) {
+    const row = await db().prepare("SELECT MAX(p.marked_at) AS last FROM fb_leads t JOIN fb_leads p ON p.status='posted' AND (p.group_key=t.group_key OR (COALESCE(TRIM(p.group_name),'')<>'' AND LOWER(TRIM(p.group_name))=LOWER(TRIM(t.group_name)))) AND p.marked_at>? WHERE t.id=? AND t.status='sent' AND t.reliable=1 AND COALESCE(t.comment,'')<>'' AND (t.reply_claimed_at IS NULL OR t.reply_claimed_at<?)")
+      .bind(sameGapStart, req.id, lapsed).first<{ last: string | null }>();
+    groupLast = row?.last ?? null;
+  } else if (groups.length) {
+    const row = await db().prepare(`SELECT MAX(p.marked_at) AS last FROM fb_leads t JOIN fb_leads p ON p.status='posted' AND (p.group_key IN (${groupPlaceholders}) OR (COALESCE(TRIM(p.group_name),'')<>'' AND LOWER(TRIM(p.group_name))=LOWER(TRIM(t.group_name)))) AND p.marked_at>? WHERE t.group_key IN (${groupPlaceholders}) AND t.status='sent' AND t.reliable=1 AND COALESCE(t.comment,'')<>'' AND (t.reply_claimed_at IS NULL OR t.reply_claimed_at<?)`)
+      .bind(...groups, sameGapStart, ...groups, lapsed).first<{ last: string | null }>();
+    groupLast = row?.last ?? null;
+  } else {
+    const row = await db().prepare("SELECT MIN(g.last_posted) AS last FROM (SELECT t.group_key, MAX(p.marked_at) AS last_posted FROM fb_leads t JOIN fb_leads p ON p.status='posted' AND (p.group_key=t.group_key OR (COALESCE(TRIM(p.group_name),'')<>'' AND LOWER(TRIM(p.group_name))=LOWER(TRIM(t.group_name)))) AND p.marked_at>? WHERE t.status='sent' AND t.reliable=1 AND COALESCE(t.comment,'')<>'' AND (t.reply_claimed_at IS NULL OR t.reply_claimed_at<?) GROUP BY t.group_key) g")
+      .bind(sameGapStart, lapsed).first<{ last: string | null }>();
+    groupLast = row?.last ?? null;
+  }
+  if (groupLast) return { wait: "gap", scope: "group", retryAt: new Date(new Date(groupLast).getTime() + sameGroupGapMs).toISOString(), postedToday, dailyCap: cap };
   return { wait: "empty", postedToday, dailyCap: cap };
 }
 

@@ -182,7 +182,7 @@ test('background.js: concurrency guard, atomic replyDone without 30s delay, repl
   await Promise.all([p1, p2]);
   assert.equal(createdTabs.length, 1, 'opening guard prevents duplicate tabs');
   assert.ok(alarmsCleared >= 2);
-  assert.deepEqual(sessionStore.replyTabs[101], { id: 'aaaaaaaaaaaaaaaa', comment: 'Hi!', groupName: 'Phuket Travel', auto: false });
+  assert.deepEqual(sessionStore.replyTabs[101], { id: 'aaaaaaaaaaaaaaaa', comment: 'Hi!', groupName: 'Phuket Travel', auto: false, preApproved: false });
   assert.equal(localStore.replyRun.nextAt, null);
 
   // 3. replyDone("skipped") immediately calls openNext() directly (no 30s alarm) and schedules exact gap alarm + nextAt when server replies wait:"gap".
@@ -198,4 +198,280 @@ test('background.js: concurrency guard, atomic replyDone without 30s delay, repl
   assert.equal(typeof localStore.replyRun.nextAt, 'number');
   assert.equal(localStore.replyRun.postedToday, 13);
   assert.equal(localStore.replyRun.dailyCap, 60);
+});
+
+test('background.js: multi-group interleaving skips group-scoped cooldown to Group B, forwards preApproved/approved, and uses 8-25s jitter on earliest retryAt', async () => {
+  const bgSource = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/background.js', import.meta.url)), 'utf8');
+  const localStore = {
+    token: 't'.repeat(32),
+    replyMode: 'telegram',
+    replyGroups: {
+      per: 5,
+      groups: [
+        { key: 'groupA', name: 'Group A', on: true, keys: ['groupA'] },
+        { key: 'groupB', name: 'Group B', on: true, keys: ['groupB'] },
+      ],
+    },
+  };
+  const sessionStore = {};
+  const createdTabs = [];
+  const alarmsCreated = [];
+  let nextTabId = 200;
+  const askedGroups = [];
+  let fetchHandler = async () => ({ status: 200, ok: true, json: async () => ({}) });
+  let onMessageFn = null;
+
+  const bgSandbox = {
+    console,
+    Date,
+    Math: Object.assign(Object.create(Math), { random: () => 0.5 }), // deterministic jitter: 8000 + 0.5 * 17000 = 16500ms
+    Object,
+    Array,
+    Promise,
+    JSON,
+    String,
+    Number,
+    Boolean,
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout: () => {},
+    importScripts: (...files) => { for (const f of files) { const s = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/' + f, import.meta.url)), 'utf8'); vm.runInContext(s, bgSandbox); } },
+    fetch: async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === 'next') askedGroups.push(body.groups || null);
+      return fetchHandler(body);
+    },
+    chrome: {
+      action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+      alarms: {
+        create: (name, info) => alarmsCreated.push({ name, info }),
+        clear: () => {},
+        onAlarm: { addListener: () => {} },
+      },
+      tabs: {
+        create: async ({ url }) => { const t = { id: ++nextTabId, url }; createdTabs.push(t); return t; },
+        remove: async () => {},
+        onRemoved: { addListener: () => {} },
+      },
+      storage: {
+        local: {
+          get: async (defs) => {
+            const out = {};
+            for (const k of Object.keys(defs)) out[k] = k in localStore ? JSON.parse(JSON.stringify(localStore[k])) : defs[k];
+            return out;
+          },
+          set: async (patch) => { Object.assign(localStore, JSON.parse(JSON.stringify(patch))); },
+        },
+        session: {
+          get: async (defs) => {
+            const out = {};
+            for (const k of Object.keys(defs)) out[k] = k in sessionStore ? JSON.parse(JSON.stringify(sessionStore[k])) : defs[k];
+            return out;
+          },
+          set: async (patch) => { Object.assign(sessionStore, JSON.parse(JSON.stringify(patch))); },
+        },
+      },
+      runtime: {
+        id: 'ext-test',
+        onMessage: { addListener: (fn) => { onMessageFn = fn; } },
+      },
+    },
+  };
+  bgSandbox.self = bgSandbox;
+  vm.createContext(bgSandbox);
+  vm.runInContext(bgSource, bgSandbox);
+
+  const sendMsg = (msg, tabId) => new Promise((resolve) => {
+    onMessageFn(msg, { id: 'ext-test', tab: tabId ? { id: tabId } : undefined }, resolve);
+  });
+
+  // 1. Group A is in group-scoped cooldown -> openNext interleaves immediately to Group B (preApproved: true).
+  const retryA = new Date(Date.now() + 120_000).toISOString();
+  fetchHandler = async (b) => {
+    if (b.action === 'next' && b.groups && b.groups[0] === 'groupA') {
+      return { status: 200, ok: true, json: async () => ({ wait: 'gap', scope: 'group', retryAt: retryA, postedToday: 1, dailyCap: 60 }) };
+    }
+    if (b.action === 'next' && b.groups && b.groups[0] === 'groupB') {
+      return { status: 200, ok: true, json: async () => ({ lead: { id: 'bbbbbbbbbbbbbbbb', url: 'https://www.facebook.com/groups/groupB/posts/2/#waydidi-reply=bbbbbbbbbbbbbbbb', comment: 'Hello B', groupName: 'Group B', preApproved: true }, postedToday: 1, dailyCap: 60 }) };
+    }
+    if (b.action === 'ready') return { status: 200, ok: true, json: async () => ({ done: 'ready', approved: true }) };
+    return { status: 200, ok: true, json: async () => ({}) };
+  };
+  await sendMsg({ type: 'reply-start' });
+  assert.deepEqual(askedGroups, [['groupA'], ['groupB']]);
+  assert.equal(createdTabs.length, 1);
+  assert.equal(sessionStore.replyTabs[201].preApproved, true);
+  assert.equal(alarmsCreated.length, 0, 'no sleep when Group B had a ready lead');
+
+  // reply-ready forwards approved: true to reply.js.
+  const rdy = await sendMsg({ type: 'reply-ready' }, 201);
+  assert.equal(rdy.ok, true);
+  assert.equal(rdy.approved, true);
+
+  // 2. When ALL ticked groups return scope: "group" cooldown, schedules alarm on EARLIEST retryAt + 8-25s jitter.
+  askedGroups.length = 0;
+  alarmsCreated.length = 0;
+  const earlyMs = Date.now() + 60_000;
+  const lateMs = Date.now() + 150_000;
+  fetchHandler = async (b) => {
+    if (b.action === 'next' && b.groups && b.groups[0] === 'groupB') {
+      return { status: 200, ok: true, json: async () => ({ wait: 'gap', scope: 'group', retryAt: new Date(lateMs).toISOString(), postedToday: 2, dailyCap: 60 }) };
+    }
+    if (b.action === 'next' && b.groups && b.groups[0] === 'groupA') {
+      return { status: 200, ok: true, json: async () => ({ wait: 'gap', scope: 'group', retryAt: new Date(earlyMs).toISOString(), postedToday: 2, dailyCap: 60 }) };
+    }
+    return { status: 200, ok: true, json: async () => ({}) };
+  };
+  await sendMsg({ type: 'reply-start' });
+  assert.equal(askedGroups.length, 2, 'tried both ticked groups');
+  assert.equal(alarmsCreated.length, 1);
+  assert.equal(alarmsCreated[0].info.when, earlyMs + 16500, 'schedules on earliest retryAt + deterministic 16.5s jitter');
+
+  // 3. When server returns scope: "global", stops immediately without asking the second group.
+  askedGroups.length = 0;
+  alarmsCreated.length = 0;
+  const globalMs = Date.now() + 45_000;
+  fetchHandler = async () => ({ status: 200, ok: true, json: async () => ({ wait: 'gap', scope: 'global', retryAt: new Date(globalMs).toISOString(), postedToday: 2, dailyCap: 60 }) });
+  await sendMsg({ type: 'reply-start' });
+  assert.equal(askedGroups.length, 1, 'global floor stops without polling second group');
+  assert.equal(alarmsCreated.length, 1);
+  assert.equal(alarmsCreated[0].info.when, globalMs + 16500);
+});
+
+test('reply.js: pre-approved fast-path skips polling and submits after 4s countdown; QR failure NEVER auto-sends', async () => {
+  const replySource = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/reply.js', import.meta.url)), 'utf8');
+
+  async function runReplyScenario({ readyResponse, qrResult, lead }) {
+    const sentMsgs = [];
+    const barTexts = [];
+    const timeoutDelays = [];
+    let submitCalls = 0;
+    const fakeEl = () => {
+      const el = {
+        id: '',
+        textContent: '',
+        className: '',
+        children: [],
+        shadowRoot: null,
+        attachShadow() {
+          const msgEl = { textContent: '' };
+          const grpEl = { textContent: '', remove() {} };
+          const navEl = { appendChild(c) { this.children.push(c); }, children: [] };
+          this.shadowRoot = {
+            set innerHTML(_) {},
+            querySelector(sel) {
+              if (sel === '.msg') return msgEl;
+              if (sel === '.grp') return grpEl;
+              if (sel === 'nav') return navEl;
+              return null;
+            },
+          };
+          Object.defineProperty(msgEl, 'textContent', {
+            get() { return this._t || ''; },
+            set(v) { this._t = v; barTexts.push(v); },
+          });
+          return this.shadowRoot;
+        },
+        appendChild(c) { this.children.push(c); return c; },
+        addEventListener() {},
+        remove() {},
+      };
+      return el;
+    };
+    const elements = new Map();
+    const box = { textContent: lead.comment };
+    const doc = {
+      readyState: 'complete',
+      body: fakeEl(),
+      documentElement: fakeEl(),
+      getElementById(id) { return elements.get(id) || null; },
+      createElement() { return fakeEl(); },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    doc.documentElement.appendChild = (c) => { if (c.id) elements.set(c.id, c); return c; };
+
+    const win = {
+      location: { hash: '' },
+      addEventListener() {},
+      WaydidiLeads: {
+        findCommentBox: () => box,
+        ourComments: () => 0,
+        commentsLike: () => 0,
+        likePost: async () => 'already',
+        fillComment: async () => 'filled',
+        tagName: async () => 'absent',
+        isSalesComment: () => Boolean(qrResult),
+        attachPicture: async () => qrResult || 'attached',
+        submitComment: () => { submitCalls++; return 'sent'; },
+        unavailablePage: () => false,
+        details: () => '{}',
+      },
+    };
+    const sandbox = {
+      window: win,
+      document: doc,
+      location: win.location,
+      navigator: { clipboard: { writeText: async () => {} } },
+      atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+      Uint8Array,
+      File: class FakeFile { constructor(parts, name, opts) { this.name = name; this.type = opts?.type; } },
+      Date,
+      Math,
+      Promise,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      setTimeout: (fn, ms) => { timeoutDelays.push(ms); fn(); return 1; },
+      clearTimeout: () => {},
+      setInterval: () => 1,
+      clearInterval: () => {},
+      chrome: {
+        runtime: {
+          sendMessage: async (msg) => {
+            sentMsgs.push(msg);
+            if (msg.type === 'reply-draft') return { lead };
+            if (msg.type === 'reply-ready') return readyResponse;
+            if (msg.type === 'reply-hand') return { ok: true };
+            return { ok: true };
+          },
+        },
+        storage: {
+          local: {
+            get: async (defs) => Object.assign({}, defs, { names: ['Waydidi Travel'], qr: { name: 'qr.png', data: 'data:image/png;base64,AA==' } }),
+            set: async () => {},
+          },
+        },
+      },
+    };
+    vm.runInNewContext(replySource, sandbox);
+    // Flush microtask chain
+    for (let i = 0; i < 15; i++) await new Promise((r) => setImmediate(r));
+    return { sentMsgs, barTexts, timeoutDelays, submitCalls };
+  }
+
+  // 1. Pre-approved fast-path: skips reply-status polling, runs 4000ms countdown, submits comment.
+  const pre = await runReplyScenario({
+    readyResponse: { ok: true, approved: true },
+    qrResult: null,
+    lead: { id: 'cccccccccccccccc', comment: 'Helpful travel answer.', groupName: 'Phuket Travel', auto: true, preApproved: true },
+  });
+  assert.ok(pre.sentMsgs.some((m) => m.type === 'reply-ready'));
+  assert.ok(pre.sentMsgs.some((m) => m.type === 'reply-sending'));
+  assert.equal(pre.sentMsgs.some((m) => m.type === 'reply-status'), false, 'never polls reply-status when already pre-approved');
+  assert.ok(pre.barTexts.some((t) => /^Pre-approved in Telegram\. Sending in \d+s…$/.test(t)));
+  assert.ok(pre.timeoutDelays.includes(4000), '4s SEND_DELAY_MS countdown');
+  assert.equal(pre.submitCalls, 1);
+
+  // 2. QR failure on a pre-approved sales comment: calls reply-hand (qr) and NEVER auto-sends!
+  const qrFail = await runReplyScenario({
+    readyResponse: { ok: true, approved: true },
+    qrResult: 'failed',
+    lead: { id: 'dddddddddddddddd', comment: 'WhatsApp +66 63 206 4884', groupName: 'Phuket Travel', auto: true, preApproved: true },
+  });
+  assert.ok(qrFail.sentMsgs.some((m) => m.type === 'reply-hand' && m.reason === 'qr'));
+  assert.equal(qrFail.sentMsgs.some((m) => m.type === 'reply-ready'), false, 'QR failure never triggers reply-ready');
+  assert.equal(qrFail.sentMsgs.some((m) => m.type === 'reply-sending'), false, 'QR failure never auto-sends');
+  assert.equal(qrFail.submitCalls, 0);
 });

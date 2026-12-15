@@ -230,10 +230,18 @@ export function reliability(d: { factCount: number; stale: boolean; replyType?: 
 }
 
 export type LeadAction = "posted" | "skipped";
-/** A Posted / Skip button (`fl_posted:<id>`, `fl_skip:<id>`), or Post to Facebook (`fl_go:<id>`, approve). */
-export function parseLeadCallback(data: string): { action: LeadAction | "approve"; id: string } | null {
-  const m = /^fl_(posted|skip|go):([a-f0-9]{16})$/.exec(data);
-  return m ? { action: m[1] === "posted" ? "posted" : m[1] === "go" ? "approve" : "skipped", id: m[2] } : null;
+export type LeadCallbackAction = LeadAction | "approve" | "pre_approve" | "unapprove";
+/** A Posted / Skip button (`fl_posted:<id>`, `fl_skip:<id>`), Post to Facebook (`fl_go:<id>`, approve), or batch pre-approve / unapprove (`fl_pre:<id>`, `fl_unpre:<id>`). */
+export function parseLeadCallback(data: string): { action: LeadCallbackAction; id: string } | null {
+  const m = /^fl_(posted|skip|go|pre|unpre):([a-f0-9]{16})$/.exec(data);
+  if (!m) return null;
+  const action: LeadCallbackAction =
+    m[1] === "posted" ? "posted"
+    : m[1] === "go" ? "approve"
+    : m[1] === "pre" ? "pre_approve"
+    : m[1] === "unpre" ? "unapprove"
+    : "skipped";
+  return { action, id: m[2] };
 }
 
 /** "06/11/2026 14:05" in Thailand time. */
@@ -248,6 +256,9 @@ export function thaiStamp(d: Date) {
 export const DEFAULT_REPLY_DAILY_CAP = 60;
 export const MAX_REPLY_DAILY_CAP = 100;
 export const DEFAULT_REPLY_GAP_MIN = 3;
+export const DEFAULT_REPLY_CROSS_GAP_SEC = 60;
+export const MIN_REPLY_CROSS_GAP_SEC = 30;
+export const MAX_REPLY_CROSS_GAP_SEC = 600;
 /** A lead opened in a tab and not marked within this time goes back to the queue (the tab was left or the browser closed). */
 export const REPLY_CLAIM_MIN = 15;
 
@@ -261,10 +272,16 @@ export function replyDailyCap(raw: string | undefined) {
   return Number.isInteger(n) && n >= 1 && n <= MAX_REPLY_DAILY_CAP ? n : DEFAULT_REPLY_DAILY_CAP;
 }
 
-/** Minutes between two comments posted through the queue (FB_LEADS_REPLY_GAP_MIN, 1 to 60, default 3). */
+/** Minutes between two comments posted in the same group through the queue (FB_LEADS_REPLY_GAP_MIN, 1 to 60, default 3). */
 export function replyGapMin(raw: string | undefined) {
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 && n <= 60 ? n : DEFAULT_REPLY_GAP_MIN;
+}
+
+/** Seconds between two comments posted in different groups through the queue (FB_LEADS_REPLY_CROSS_GAP_SEC, 30 to 600, default 60). */
+export function replyCrossGapSec(raw: string | undefined) {
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= MIN_REPLY_CROSS_GAP_SEC && n <= MAX_REPLY_CROSS_GAP_SEC ? n : DEFAULT_REPLY_CROSS_GAP_SEC;
 }
 
 /**

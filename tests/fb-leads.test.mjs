@@ -28,7 +28,7 @@ const draftOf = (over = {}) => async (text) => ({ id: 'd' + text.length, text, p
 function sender() { const sent = []; let id = 100; return { sent, send: async (chat, text, keyboard) => { sent.push({ chat, text, keyboard }); return { message_id: ++id, chat: { id: Number(chat) } }; } }; }
 const lead = (n) => db.prepare("SELECT * FROM fb_leads WHERE post_key=?").bind(String(1000000 + n)).first();
 
-beforeEach(async () => { await fl.ensureLeadTables(); await db.prepare('DELETE FROM fb_leads').run(); await db.prepare('DELETE FROM fb_lead_followups').run(); tgCalls.length = 0; env.FB_LEADS_ENABLED = 'true'; delete env.FB_LEADS_DAILY_LIMIT; delete env.FB_LEADS_REPLY_QUEUE_ENABLED; delete env.FB_LEADS_REPLY_DAILY_CAP; delete env.FB_LEADS_REPLY_GAP_MIN; delete env.FB_LEADS_AUTO_POST_ENABLED; delete env.FB_LEADS_SILENT_NORMAL; delete env.FB_LEADS_FOLLOWUP_ENABLED; });
+beforeEach(async () => { await fl.ensureLeadTables(); await db.prepare('DELETE FROM fb_leads').run(); await db.prepare('DELETE FROM fb_lead_followups').run(); tgCalls.length = 0; env.FB_LEADS_ENABLED = 'true'; delete env.FB_LEADS_DAILY_LIMIT; delete env.FB_LEADS_REPLY_QUEUE_ENABLED; delete env.FB_LEADS_REPLY_DAILY_CAP; delete env.FB_LEADS_REPLY_GAP_MIN; delete env.FB_LEADS_REPLY_CROSS_GAP_SEC; delete env.FB_LEADS_AUTO_POST_ENABLED; delete env.FB_LEADS_SILENT_NORMAL; delete env.FB_LEADS_FOLLOWUP_ENABLED; });
 
 test('ingest: not found while off, 401 without the right token, 400 for a bad body', async () => {
   env.FB_LEADS_ENABLED = '';
@@ -509,7 +509,7 @@ async function waitingLead() {
   await sentLeads(1);
   const { id } = (await fl.replyQueue({ action: 'next' }, now)).lead;
   tgCalls.length = 0;
-  assert.deepEqual(await fl.replyQueue({ action: 'ready', id }, now), { done: 'ready' });
+  assert.deepEqual(await fl.replyQueue({ action: 'ready', id }, now), { done: 'ready', approved: false });
   return id;
 }
 
@@ -522,11 +522,11 @@ test('ready: once the comment is in the box, the team gets a message under the l
   assert.equal(m.reply_parameters.message_id, row.link_message_id, 'a reply to the lead');
   assert.match(m.text, /📝 <b>วางคอมเมนต์ใน Chrome แล้ว รอส่ง<\/b> · Thai Travel/);
   assert.match(m.text, /Take the train &amp; then a taxi &lt;3/, 'the comment itself, escaped');
-  assert.match(m.text, /Chrome จะส่งใน 15 วินาที/);
+  assert.match(m.text, /Chrome จะส่งใน 4 วินาที/);
   assert.deepEqual(m.reply_markup.inline_keyboard, [[{ text: 'ส่ง Comment', callback_data: `fl_go:${id}` }, { text: 'ข้าม', callback_data: `fl_skip:${id}` }]]);
   assert.equal(row.ready_message_id, 1, 'the message id is kept (the fake Telegram answers 1)');
   // The same tab reloaded: the same message is updated, not a second one.
-  assert.deepEqual(await fl.replyQueue({ action: 'ready', id }, at(1)), { done: 'ready' });
+  assert.deepEqual(await fl.replyQueue({ action: 'ready', id }, at(1)), { done: 'ready', approved: false });
   assert.equal(sends().length, 1);
   assert.deepEqual(await fl.replyQueue({ action: 'status', id }, at(1)), { status: 'sent', approved: false });
 });
@@ -557,10 +557,10 @@ test('ส่ง Comment: only the team, only while the comment waits in an open 
   assert.match(answers().at(-1), /เฉพาะทีม Waydidi/);
   assert.equal((await lead(1)).post_approved_at, null, 'a refused tap changes nothing');
   await Promise.all([fl.handleLeadApprove(id, team, 'q2', '-200', 1, now), fl.handleLeadApprove(id, { ...team, name: 'Bo' }, 'q3', '-200', 1, now)]);
-  assert.equal(answers().filter((t) => /^กดส่งแล้ว Chrome จะส่งใน 15 วินาที/.test(t)).length, 1, 'approved once');
+  assert.equal(answers().filter((t) => /^กดส่งแล้ว Chrome จะส่งใน 4 วินาที/.test(t)).length, 1, 'approved once');
   assert.equal(answers().filter((t) => /กดส่งไปแล้ว$/.test(t)).length, 1);
   const edit = edits().at(-1).body;
-  assert.match(edit.text, /⏳ <b>(Ann|Bo) กดส่งแล้ว<\/b> · Chrome จะส่งใน 15 วินาที/);
+  assert.match(edit.text, /⏳ <b>(Ann|Bo) กดส่งแล้ว<\/b> · Chrome จะส่งใน 4 วินาที/);
   assert.deepEqual(edit.reply_markup.inline_keyboard, [], 'buttons gone once tapped');
   assert.deepEqual(await fl.replyQueue({ action: 'status', id }, at(1)), { status: 'sent', approved: true });
   // Chrome sends it: the waiting message becomes "posted", and no extra message is added.
@@ -852,4 +852,130 @@ test('v2.0 followups & followup_hit: 4KB body cap, 7d/14d windows, SHA-256 dedup
   const newFup = await db.prepare("SELECT reply_snippet FROM fb_lead_followups WHERE lead_id=? LIMIT 1").bind(l1.id).first();
   assert.equal(oldFup.reply_snippet, '', 'reply_snippet cleared after 90 days');
   assert.ok(newFup.reply_snippet.length > 0, 'recent reply_snippet preserved');
+});
+
+test('batch pre-approval: team-only auth, first-tap-wins, card updates, unapprove guard, priority, preservation across claim, and ready approved flag', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  env.FB_LEADS_AUTO_POST_ENABLED = 'true';
+  // Create two leads: lead 2 has higher priority (strong route+date), lead 1 is lower priority.
+  await fl.queueLeads([
+    { groupKey: 'phuket', postKey: '1000001', url: post(1).url.replace('thaitravel', 'phuket'), text: 'Which beach is nicest in Phuket?', groupName: 'Phuket Travel' },
+    { groupKey: 'phuket', postKey: '1000002', url: post(2).url.replace('thaitravel', 'phuket'), text: 'Need a van from Bangkok to Pattaya on 3 Jan for 6 people', groupName: 'Phuket Travel' },
+  ], now, { sort: null });
+  const s = sender();
+  await fl.processLeads({ draft: draftOf(), send: s.send, now: () => now, batch: 2 });
+  const l1 = await lead(1), l2 = await lead(2);
+  assert.ok(l2.priority > l1.priority);
+
+  // Delivered card keyboard when autoPostOn() is true has ✅ อนุมัติส่ง (fl_pre) + Skip, Posted + Open in Chrome.
+  const l1LinkMsg = s.sent.find((m) => m.text.includes('1000001'));
+  assert.deepEqual(l1LinkMsg.keyboard, [
+    [{ text: '✅ อนุมัติส่ง', callback_data: `fl_pre:${l1.id}` }, { text: 'Skip', callback_data: `fl_skip:${l1.id}` }],
+    [{ text: 'Posted', callback_data: `fl_posted:${l1.id}` }, { text: 'Open in Chrome', url: `${post(1).url.replace('thaitravel', 'phuket')}#waydidi-reply=${l1.id}` }],
+  ]);
+
+  // Non-team member is refused on pre-approve and unapprove.
+  tgCalls.length = 0;
+  await fl.handleLeadPreApprove(l1.id, { name: 'Stranger', telegramUserId: '99', isTeam: false }, 'q0', '-200', l1.link_message_id, now);
+  assert.match(answers().at(-1), /เฉพาะทีม Waydidi/);
+  assert.equal((await lead(1)).post_approved_at, null);
+
+  // Concurrent pre-approve: atomic first tap wins; card updated with อนุมัติรอส่ง + ยกเลิกอนุมัติ button.
+  tgCalls.length = 0;
+  await Promise.all([
+    fl.handleLeadPreApprove(l1.id, team, 'q1', '-200', l1.link_message_id, now),
+    fl.handleLeadPreApprove(l1.id, { ...team, name: 'Bo', telegramUserId: '8' }, 'q2', '-200', l1.link_message_id, now),
+  ]);
+  assert.equal(answers().filter((t) => t === 'อนุมัติแล้ว เข้าคิวส่งอัตโนมัติใน Chrome').length, 1);
+  assert.equal(answers().filter((t) => /อนุมัติไปแล้ว$/.test(t)).length, 1);
+  const preEdit = edits().at(-1).body;
+  assert.match(preEdit.text, /✅ <b>อนุมัติรอส่ง<\/b> โดย (Ann|Bo) · 06\/11\/2026 12:00/);
+  assert.equal(preEdit.reply_markup.inline_keyboard[0][0].callback_data, `fl_unpre:${l1.id}`);
+
+  // Unapprove before claim works and reverts card to unapproved; then pre-approve again.
+  tgCalls.length = 0;
+  await fl.handleLeadUnapprove(l1.id, { name: 'Stranger', telegramUserId: '99', isTeam: false }, 'qu0', '-200', l1.link_message_id, now);
+  assert.match(answers().at(-1), /เฉพาะทีม Waydidi/);
+  await fl.handleLeadUnapprove(l1.id, team, 'qu1', '-200', l1.link_message_id, now);
+  assert.equal(answers().at(-1), 'ยกเลิกการอนุมัติแล้ว');
+  assert.equal((await lead(1)).post_approved_at, null);
+  assert.equal(edits().at(-1).body.reply_markup.inline_keyboard[0][0].callback_data, `fl_pre:${l1.id}`);
+
+  await fl.handleLeadPreApprove(l1.id, team, 'qp2', '-200', l1.link_message_id, now);
+
+  // Pre-approved lead 1 is prioritized ahead of higher-priority unapproved lead 2, keeps post_approved_at, and returns preApproved: true.
+  const next = await fl.replyQueue({ action: 'next' }, now);
+  assert.equal(next.lead.id, l1.id, 'pre-approved lead claimed before higher-priority unapproved lead');
+  assert.equal(next.lead.preApproved, true);
+  assert.ok((await lead(1)).post_approved_at, 'post_approved_at preserved across claim');
+
+  // Unapprove is refused once claimed by Chrome.
+  tgCalls.length = 0;
+  await fl.handleLeadUnapprove(l1.id, team, 'qu2', '-200', l1.link_message_id, now);
+  assert.equal(answers().at(-1), 'Chrome กำลังเปิดโพสต์นี้อยู่แล้ว กรุณากดข้ามหรือปิดแท็บ');
+  assert.ok((await lead(1)).post_approved_at);
+
+  // action: "ready" returns approved: true immediately for pre-approved lead.
+  const rdy = await fl.replyQueue({ action: 'ready', id: l1.id }, now);
+  assert.deepEqual(rdy, { done: 'ready', approved: true });
+
+  // Recovering from a lapsed stale tab that ALREADY had ready_message_id clears post_approved_at (safety guard).
+  const staleClaim = await fl.replyQueue({ action: 'next', id: l1.id }, at(20));
+  assert.equal(staleClaim.lead.id, l1.id);
+  assert.equal(staleClaim.lead.preApproved, false);
+  assert.equal((await lead(1)).post_approved_at, null);
+
+  // Pre-approving a lead that is ALREADY open and waiting in Chrome updates ready_message_id immediately.
+  tgCalls.length = 0;
+  await fl.replyQueue({ action: 'ready', id: l1.id }, at(20));
+  tgCalls.length = 0;
+  await fl.handleLeadPreApprove(l1.id, team, 'qp3', '-200', l1.link_message_id, at(21));
+  assert.ok(edits().some((e) => /กดส่งแล้ว<\/b> · Chrome จะส่งใน 4 วินาที/.test(e.body.text)));
+  assert.deepEqual(await fl.replyQueue({ action: 'status', id: l1.id }, at(21)), { status: 'sent', approved: true });
+});
+
+test('per-group pacing vs cross-group floor: Group B opens after 60s while Group A cools down for 3 min (including aliases)', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  env.FB_LEADS_REPLY_GAP_MIN = '3';
+  env.FB_LEADS_REPLY_CROSS_GAP_SEC = '60';
+  const atSec = (s) => new Date(now.getTime() + s * 1000);
+  await fl.queueLeads([
+    { groupKey: 'khaolakcommunity', postKey: '1000001', url: post(1).url.replace('thaitravel', 'khaolakcommunity'), text: post(1).text, groupName: 'Khao Lak Community' },
+    { groupKey: '984508081894004', postKey: '1000002', url: post(2).url.replace('thaitravel', '984508081894004'), text: post(2).text, groupName: 'Khao Lak Community' },
+    { groupKey: 'phuket', postKey: '1000003', url: post(3).url.replace('thaitravel', 'phuket'), text: post(3).text, groupName: 'Phuket Travel' },
+  ], now, { sort: null });
+  await fl.processLeads({ draft: draftOf(), send: sender().send, now: () => now, batch: 3 });
+
+  // Post lead 1 in Group A (khaolakcommunity) at t=0.
+  const first = await fl.replyQueue({ action: 'next', groups: ['khaolakcommunity'] }, atSec(0));
+  assert.ok(first.lead);
+  assert.equal(first.lead.id, (await lead(1)).id);
+  await fl.replyQueue({ action: 'posted', id: first.lead.id }, atSec(0));
+
+  // At t=30s: global cross-group floor (60s) blocks BOTH Group A and Group B with scope: "global".
+  const gA30 = await fl.replyQueue({ action: 'next', groups: ['khaolakcommunity', '984508081894004'] }, atSec(30));
+  assert.equal(gA30.wait, 'gap');
+  assert.equal(gA30.scope, 'global');
+  assert.equal(gA30.retryAt, atSec(60).toISOString());
+
+  const gB30 = await fl.replyQueue({ action: 'next', groups: ['phuket'] }, atSec(30));
+  assert.equal(gB30.wait, 'gap');
+  assert.equal(gB30.scope, 'global');
+
+  // At t=61s: Group A (including its numeric alias 984508081894004!) is STILL blocked with scope: "group" until t=180s.
+  const gA61 = await fl.replyQueue({ action: 'next', groups: ['khaolakcommunity', '984508081894004'] }, atSec(61));
+  assert.equal(gA61.wait, 'gap');
+  assert.equal(gA61.scope, 'group');
+  assert.equal(gA61.retryAt, atSec(180).toISOString());
+
+  // At t=61s: unfiltered next ALSO skips cooling-down Group A and immediately claims Group B (phuket)!
+  const gB61 = await fl.replyQueue({ action: 'next' }, atSec(61));
+  assert.ok(gB61.lead);
+  assert.equal(gB61.lead.id, (await lead(3)).id);
+  await fl.replyQueue({ action: 'posted', id: gB61.lead.id }, atSec(61));
+
+  // At t=181s (120s after Group B, 181s after Group A): Group A alias lead 2 is now unblocked and claimed!
+  const gA181 = await fl.replyQueue({ action: 'next', groups: ['khaolakcommunity', '984508081894004'] }, atSec(181));
+  assert.ok(gA181.lead);
+  assert.equal(gA181.lead.id, (await lead(2)).id);
 });

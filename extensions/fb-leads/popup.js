@@ -37,12 +37,12 @@
   var DEFAULT_DAILY_CAP = 60;
   var MODE_COPY = {
     telegram: {
-      desc: "Wait for ส่ง Comment in Telegram (15s delay)",
-      always: "Sends only after someone taps ส่ง Comment in Telegram (15 seconds later). Keep this browser open and signed in to the Facebook account that comments.",
+      desc: "Wait for ส่ง Comment in Telegram (4s delay; pre-approved sends auto)",
+      always: "Sends 4 seconds after someone taps ส่ง Comment or pre-approves in Telegram (pre-approved leads send automatically after 4 seconds). Keep this browser open and signed in to the Facebook account that comments.",
     },
     direct: {
-      desc: "Review & click Post in Chrome (faster, no 15s wait)",
-      always: "Fills the drafted comment in Chrome for direct review and posting (no 15s Telegram wait). Keep this browser open and signed in to the Facebook account that comments.",
+      desc: "Review & click Post in Chrome (faster, no 4s wait)",
+      always: "Fills the drafted comment in Chrome for direct review and posting (no 4s Telegram wait). Keep this browser open and signed in to the Facebook account that comments.",
     },
   };
   // The group list: saved order and ticks (chrome.storage "replyGroups"), merged with the groups the website says have
