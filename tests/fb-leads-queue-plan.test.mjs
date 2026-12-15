@@ -302,10 +302,20 @@ test('background.js: multi-group interleaving skips group-scoped cooldown to Gro
   assert.equal(sessionStore.replyTabs[201].preApproved, true);
   assert.equal(alarmsCreated.length, 0, 'no sleep when Group B had a ready lead');
 
-  // reply-ready forwards approved: true to reply.js.
+  // reply-ready forwards approved: true to reply.js when done === "ready".
   const rdy = await sendMsg({ type: 'reply-ready' }, 201);
   assert.equal(rdy.ok, true);
   assert.equal(rdy.approved, true);
+
+  // reply-ready forwards status and sets approved: false when lead was skipped mid-claim (even if server returned approved: true without done: "ready").
+  fetchHandler = async (b) => {
+    if (b.action === 'ready') return { status: 200, ok: true, json: async () => ({ status: 'skipped', approved: true }) };
+    return { status: 200, ok: true, json: async () => ({}) };
+  };
+  const rdySkipped = await sendMsg({ type: 'reply-ready' }, 201);
+  assert.equal(rdySkipped.ok, true);
+  assert.equal(rdySkipped.status, 'skipped');
+  assert.equal(rdySkipped.approved, false);
 
   // 2. When ALL ticked groups return scope: "group" cooldown, schedules alarm on EARLIEST retryAt + 8-25s jitter.
   askedGroups.length = 0;
@@ -474,4 +484,16 @@ test('reply.js: pre-approved fast-path skips polling and submits after 4s countd
   assert.equal(qrFail.sentMsgs.some((m) => m.type === 'reply-ready'), false, 'QR failure never triggers reply-ready');
   assert.equal(qrFail.sentMsgs.some((m) => m.type === 'reply-sending'), false, 'QR failure never auto-sends');
   assert.equal(qrFail.submitCalls, 0);
+
+  // 3. Pre-approved lead skipped in Telegram mid-claim: reply-ready returns status: "skipped" -> aborts via done("skipped"), never submits!
+  const skippedMidClaim = await runReplyScenario({
+    readyResponse: { ok: true, status: 'skipped', approved: false },
+    qrResult: null,
+    lead: { id: 'eeeeeeeeeeeeeeee', comment: 'Helpful travel answer.', groupName: 'Phuket Travel', auto: true, preApproved: true },
+  });
+  assert.ok(skippedMidClaim.sentMsgs.some((m) => m.type === 'reply-ready'));
+  assert.ok(skippedMidClaim.sentMsgs.some((m) => m.type === 'reply-done' && m.action === 'skipped'));
+  assert.equal(skippedMidClaim.sentMsgs.some((m) => m.type === 'reply-sending'), false, 'skipped lead never enters send countdown');
+  assert.equal(skippedMidClaim.sentMsgs.some((m) => m.type === 'reply-status'), false, 'skipped lead never starts polling');
+  assert.equal(skippedMidClaim.submitCalls, 0);
 });

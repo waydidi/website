@@ -979,3 +979,50 @@ test('per-group pacing vs cross-group floor: Group B opens after 60s while Group
   assert.ok(gA181.lead);
   assert.equal(gA181.lead.id, (await lead(2)).id);
 });
+
+test('pre-approved lead skipped mid-claim returns approved: false on ready/status; release and auto_failed refresh Telegram lead card', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  env.FB_LEADS_AUTO_POST_ENABLED = 'true';
+  await fl.queueLeads([
+    { groupKey: 'phuket', postKey: '1000001', url: post(1).url.replace('thaitravel', 'phuket'), text: post(1).text, groupName: 'Phuket Travel' },
+    { groupKey: 'phuket', postKey: '1000002', url: post(2).url.replace('thaitravel', 'phuket'), text: post(2).text, groupName: 'Phuket Travel' },
+    { groupKey: 'phuket', postKey: '1000003', url: post(3).url.replace('thaitravel', 'phuket'), text: post(3).text, groupName: 'Phuket Travel' },
+  ], now, { sort: null });
+  await fl.processLeads({ draft: draftOf(), send: sender().send, now: () => now, batch: 3 });
+  const l1 = await lead(1), l2 = await lead(2), l3 = await lead(3);
+
+  // (a) Skip a pre-approved lead mid-claim (while Chrome is filling): clears post_approved_at/by and ready returns { status: "skipped", approved: false }.
+  await fl.handleLeadPreApprove(l1.id, team, 'q_pre1', '-200', l1.link_message_id, now);
+  const c1 = await fl.replyQueue({ action: 'next', id: l1.id }, now);
+  assert.equal(c1.lead.preApproved, true);
+  await fl.handleLeadCallback('skipped', l1.id, team, 'q_skip1', '-200', l1.link_message_id, at(1));
+  const afterSkip = await lead(1);
+  assert.equal(afterSkip.status, 'skipped');
+  assert.equal(afterSkip.post_approved_at, null);
+  assert.equal(afterSkip.post_approved_by, null);
+  assert.deepEqual(await fl.replyQueue({ action: 'ready', id: l1.id }, at(1)), { status: 'skipped', approved: false });
+  assert.deepEqual(await fl.replyQueue({ action: 'status', id: l1.id }, at(1)), { status: 'skipped', approved: false });
+
+  // (b) release on a pre-approved lead refreshes link_message_id back to ✅ อนุมัติส่ง (fl_pre) without อนุมัติรอส่ง.
+  await fl.handleLeadPreApprove(l2.id, team, 'q_pre2', '-200', l2.link_message_id, at(2));
+  await fl.replyQueue({ action: 'next', id: l2.id }, at(2));
+  tgCalls.length = 0;
+  assert.deepEqual(await fl.replyQueue({ action: 'release', id: l2.id }, at(3)), { done: 'released' });
+  const relCardEdit = edits().find((e) => e.body.message_id === l2.link_message_id);
+  assert.ok(relCardEdit, 'release edits link_message_id when pre-approval is cleared');
+  assert.doesNotMatch(relCardEdit.body.text, /อนุมัติรอส่ง/);
+  assert.equal(relCardEdit.body.reply_markup.inline_keyboard[0][0].text, '✅ อนุมัติส่ง');
+  assert.equal(relCardEdit.body.reply_markup.inline_keyboard[0][0].callback_data, `fl_pre:${l2.id}`);
+
+  // (c) auto_failed on a pre-approved lead also refreshes link_message_id back to ✅ อนุมัติส่ง (fl_pre).
+  await fl.handleLeadPreApprove(l3.id, team, 'q_pre3', '-200', l3.link_message_id, at(4));
+  await fl.replyQueue({ action: 'next', id: l3.id }, at(4));
+  await fl.replyQueue({ action: 'ready', id: l3.id }, at(4));
+  tgCalls.length = 0;
+  assert.deepEqual(await fl.replyQueue({ action: 'auto_failed', id: l3.id }, at(5)), { done: 'failed' });
+  const failCardEdit = edits().find((e) => e.body.message_id === l3.link_message_id);
+  assert.ok(failCardEdit, 'auto_failed edits link_message_id when pre-approval is cleared');
+  assert.doesNotMatch(failCardEdit.body.text, /อนุมัติรอส่ง/);
+  assert.equal(failCardEdit.body.reply_markup.inline_keyboard[0][0].text, '✅ อนุมัติส่ง');
+  assert.equal(failCardEdit.body.reply_markup.inline_keyboard[0][0].callback_data, `fl_pre:${l3.id}`);
+});

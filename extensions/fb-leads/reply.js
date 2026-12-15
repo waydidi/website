@@ -149,6 +149,7 @@
       ask({ type: "reply-ready" }).then(function (r) {
         if (finished) return;
         if (!r || !r.ok) return bar(r && r.off ? "Sending from Telegram is switched off on the website. Press Post on Facebook yourself." : "Telegram could not be told. Press Post on Facebook yourself.", common);
+        if (r.status && r.status !== "sent") return done(r.status === "posted" ? "posted" : "skipped");
         if (r.approved === true) return startSendCountdown("Pre-approved in Telegram.");
         bar((note ? note + " " : "") + "Waiting for ส่ง Comment in Telegram. You can also press Post on Facebook yourself.", common);
         var poll = setInterval(function () {

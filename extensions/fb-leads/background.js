@@ -266,7 +266,13 @@ async function replyReady(tabId) {
   var entry = (await replyTabs())[tabId];
   if (!entry) return { ok: false };
   var r = await replyCall({ action: "ready", id: entry.id });
-  return { ok: r.status === 200, approved: Boolean(r.data && r.data.approved), off: r.status === 409 && r.data && r.data.error === "off", message: r.status === 200 ? "" : replyProblem(r.status) };
+  return {
+    ok: r.status === 200,
+    status: r.data && r.data.status,
+    approved: Boolean(r.data && r.data.done === "ready" && r.data.approved),
+    off: r.status === 409 && r.data && r.data.error === "off",
+    message: r.status === 200 ? "" : replyProblem(r.status),
+  };
 }
 /** Chrome cannot send this comment itself (the QR picture could not be added): the team is told in Telegram. */
 async function replyHand(tabId, reason) {

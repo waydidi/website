@@ -301,7 +301,11 @@ Send the post in again to retry.`).catch(() => undefined);
  * extension at the same moment cannot both count; the Telegram link message is updated to show who marked it.
  */
 async function markLead(action: LeadAction, id: string, who: { name: string; telegramUserId: string }, at: Date, edit: { chatId?: string; messageId?: number } = {}) {
-  const res = await db().prepare("UPDATE fb_leads SET status=?,marked_by=?,marked_by_id=?,marked_at=?,reply_claimed_at=NULL,updated_at=? WHERE id=? AND status='sent'")
+  const res = await db().prepare(
+    action === "skipped"
+      ? "UPDATE fb_leads SET status=?,marked_by=?,marked_by_id=?,marked_at=?,reply_claimed_at=NULL,post_approved_by=NULL,post_approved_at=NULL,updated_at=? WHERE id=? AND status='sent'"
+      : "UPDATE fb_leads SET status=?,marked_by=?,marked_by_id=?,marked_at=?,reply_claimed_at=NULL,updated_at=? WHERE id=? AND status='sent'",
+  )
     .bind(action, who.name.slice(0, 80), who.telegramUserId, at.toISOString(), at.toISOString(), id).run();
   const lead = await getLead(id);
   const target = lead?.link_message_id ?? edit.messageId;
@@ -494,7 +498,13 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     // The tab was closed without posting: back in the queue; a waiting ส่ง Comment message says so and loses its buttons.
     const before = await getLead(req.id);
     const res = await db().prepare("UPDATE fb_leads SET reply_claimed_at=NULL,ready_message_id=NULL,hand_reason=NULL,post_approved_by=NULL,post_approved_at=NULL,updated_at=? WHERE id=? AND status='sent'").bind(at, req.id).run();
-    if (res.meta.changes && before) await showReady(before, "closed");
+    if (res.meta.changes && before) {
+      if (before.post_approved_at && before.link_message_id) {
+        const after = await getLead(req.id);
+        if (after?.link_message_id) await editIn(telegramCommentChatId(), after.link_message_id, linkMessage(after), linkKeyboard(after)).catch(() => undefined);
+      }
+      await showReady(before, "closed");
+    }
     return { done: "released" };
   }
   if (req.action === "posted" || req.action === "skipped") {
@@ -532,7 +542,7 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     const res = await db().prepare("UPDATE fb_leads SET reply_claimed_at=?,updated_at=? WHERE id=? AND status='sent' AND reply_claimed_at IS NOT NULL").bind(at, at, req.id).run();
     const lead = await getLead(req.id);
     if (!lead) return { error: "not_found" };
-    if (req.action === "status" || !res.meta.changes) return { status: lead.status, approved: Boolean(lead.post_approved_at) };
+    if (req.action === "status" || !res.meta.changes) return { status: lead.status, approved: lead.status === "sent" && Boolean(lead.post_approved_at) };
     // ready: the comment is in the box. The team is told under the lead, with ส่ง Comment (once per tab; a reload of
     // the same tab updates the same message).
     const m = readyMessage(lead, lead.post_approved_at ? "approved" : "waiting");
@@ -550,6 +560,10 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     const res = await db().prepare("UPDATE fb_leads SET post_approved_by=NULL,post_approved_at=NULL,reply_claimed_at=NULL,ready_message_id=NULL,hand_reason=NULL,updated_at=? WHERE id=? AND status='sent' AND (post_approved_at IS NOT NULL OR ready_message_id IS NOT NULL)").bind(at, req.id).run();
     if (!before) return { error: "not_found" };
     if (!res.meta.changes) return { error: "already_marked" };
+    if (before.post_approved_at && before.link_message_id) {
+      const after = await getLead(req.id);
+      if (after?.link_message_id) await editIn(telegramCommentChatId(), after.link_message_id, linkMessage(after), linkKeyboard(after)).catch(() => undefined);
+    }
     if (before.ready_message_id) await showReady(before, "failed");
     else await sendTo(telegramCommentChatId(), `⚠️ <b>Chrome ส่งคอมเมนต์ไม่ได้</b> กรุณาโพสต์เอง · ${esc(before.group_name)}\n${esc(before.post_url)}`, undefined, before.link_message_id ?? undefined).catch(() => undefined);
     return { done: "failed" };
