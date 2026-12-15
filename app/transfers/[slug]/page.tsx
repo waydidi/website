@@ -27,7 +27,15 @@ import { env } from "cloudflare:workers";
 import { WaydidiFooter } from "@/components/home/footer";
 import { WAYDIDI_TRIPADVISOR_URL } from "@/components/home/tripadvisor-reviews";
 import { RouteReviewsStrip } from "@/components/reviews/route-reviews-strip";
-import { JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema, type Crumb } from "@/components/seo";
+import {
+  JsonLd,
+  SHARE_IMAGE,
+  breadcrumbSchema,
+  faqSchema,
+  transferRouteMetaDescription,
+  transferRouteSchema,
+  type Crumb,
+} from "@/components/seo";
 import { TransferBookingCard } from "@/components/transfers/transfer-booking-card";
 import { TransferMoreRoutes } from "@/components/transfers/transfer-more-routes";
 import { TransferPhotoGallery } from "@/components/transfers/transfer-photo-gallery";
@@ -84,9 +92,14 @@ export async function generateMetadata({
   const { slug } = await params;
   const data = await resolveTransferRoutePage(slug);
   if (!data) return {};
-  const { route, indexable } = data;
+  const { route, pricesMinor, indexable } = data;
   const title = `Private car transfer from ${route.from.name} to ${route.to.name} | Waydidi`;
-  const description = en["transfers.description"];
+  const description = transferRouteMetaDescription({
+    fromName: route.from.name,
+    toName: route.to.name,
+    durationText: formatDuration(route.durationMinutes),
+    pricesMinor,
+  });
   const url = `${SITE_URL}/transfers/${route.slug}`;
   return {
     title,
@@ -178,27 +191,16 @@ export default async function TransferPage({
     { q: en["transfers.faq.time.q"], a: en["transfers.faq.time.a"] },
   ];
 
-  const url = `${SITE_URL}/transfers/${route.slug}`;
-  const serviceSchema = {
-    "@context": "https://schema.org",
-    "@type": "Service",
-    name: routeTitle,
-    serviceType: "Private passenger transfer",
-    url,
-    provider: { "@type": "Organization", name: "Waydidi", url: SITE_URL },
-    ...(pricesMinor
-      ? {
-          offers: Object.entries(pricesMinor).map(([id, minor]) => ({
-            "@type": "Offer",
-            name: VEHICLES[id as VehicleId]?.name ?? id,
-            priceCurrency: "THB",
-            price: minor / 100,
-            url,
-            description: en["transfers.estimate"],
-          })),
-        }
-      : {}),
-  };
+  const serviceSchema = transferRouteSchema({
+    slug: route.slug,
+    fromName: route.from.name,
+    toName: route.to.name,
+    distanceKm,
+    durationText,
+    pricesMinor,
+    reviewCount: routeReviews.totalCount,
+    averageRating: routeReviews.averageRating,
+  });
 
   const hubs = indexable
     ? [...new Set([route.from.destination, route.to.destination])]

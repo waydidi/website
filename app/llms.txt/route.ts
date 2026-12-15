@@ -1,4 +1,8 @@
 import { env } from "cloudflare:workers";
-import { discoveryResponse } from "@/lib/mcp/discovery";
+import { buildLlmsResponse } from "@/lib/llms";
+
 export const dynamic = "force-dynamic";
-export function GET() { return discoveryResponse("/llms.txt", env.MCP_PUBLIC === "1"); }
+
+export function GET() {
+  return buildLlmsResponse("summary", env.MCP_PUBLIC === "1");
+}
