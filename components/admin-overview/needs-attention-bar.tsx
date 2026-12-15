@@ -33,7 +33,7 @@ const ALERT_DEFS: {
   { key: "changeRequests", label: "Change requests", href: "/admin/bookings", tone: "warning" },
   { key: "ticketsToArrange", label: "Tickets to arrange", href: "/admin/gifts", tone: "brand" },
   { key: "agencyApplications", label: "New agencies", href: "/admin/agencies", tone: "neutral" },
-  { key: "driverApplications", label: "New drivers", href: "/admin/drivers", tone: "neutral" },
+  { key: "driverApplications", label: "New drivers", href: "/admin/drivers?tab=applications", tone: "neutral" },
 ];
 
 const PILL_TONE: Record<AttentionTone, string> = {

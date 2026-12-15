@@ -3,7 +3,7 @@
 import { ArrowUpDown, Car, Download, Eye, IdCard, Plus, Search, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { DriverCreateForm } from "@/components/driver-create-form";
+import { DriverCreateForm, type DriverCreateInitialValues } from "@/components/driver-create-form";
 import { DriverDeleteButton } from "@/components/driver-delete-button";
 import { DriverProfileButton } from "@/components/drivers-admin/driver-profile-button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,6 +15,26 @@ const TABS: [Tab, string][] = [["all", "All"], ["active", "Active"], ["inactive"
 const SORTS = [["newest", "Newest first"], ["oldest", "Oldest first"], ["name", "Name A–Z"]] as const;
 const TYPE_LABEL: Record<string, string> = { sedan: "Sedan", suv: "SUV", minivan: "Minivan" };
 const VEHICLE: Record<string, string> = { sedan: "Sedan", suv: "SUV", van: "Van / minivan", none: "No vehicle yet" };
+
+export function formatDriverApplicationReference(id: string): string {
+  return `DRV-${id.replace(/[^a-zA-Z0-9]/g, "").slice(0, 6).toUpperCase()}`;
+}
+
+export function buildDriverPrefillFromApplication(app: ApplicationRow): DriverCreateInitialValues {
+  return {
+    fullName: app.name,
+    phone: app.phone,
+    email: app.email,
+    baseLocation: app.area,
+    vehicle: app.vehicle !== "none" ? (VEHICLE[app.vehicle] ?? app.vehicle) : "",
+    vehicleType:
+      app.vehicle === "van"
+        ? "minivan"
+        : app.vehicle === "sedan" || app.vehicle === "suv"
+          ? app.vehicle
+          : "",
+  };
+}
 
 // Pill with a dot, like the reference table's Payment / Fulfilment chips.
 const PILL: Record<string, [string, string]> = {
@@ -49,7 +69,10 @@ export function DriversWorkspace({ data, initialTab }: { data: DriverManagement;
   const [searchOpen, setSearchOpen] = useState(false);
   const [sort, setSort] = useState(0);
   const [adding, setAdding] = useState(false);
+  const [prefillDriver, setPrefillDriver] = useState<DriverCreateInitialValues | null>(null);
   const [viewing, setViewing] = useState<ApplicationRow | null>(null);
+  const [notifyApplicant, setNotifyApplicant] = useState(true);
+  const [statusNotice, setStatusNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { stats } = data;
@@ -65,13 +88,24 @@ export function DriversWorkspace({ data, initialTab }: { data: DriverManagement;
     return [...found].sort((a, b) => key === "name" ? a.name.localeCompare(b.name) : key === "oldest" ? a.joined.localeCompare(b.joined) : b.joined.localeCompare(a.joined));
   }, [data, tab, query, sort]);
 
-  async function setStatus(app: ApplicationRow, status: string) {
-    setBusy(true); setError("");
+  async function setStatus(app: ApplicationRow, status: "reviewed" | "approved" | "declined") {
+    setBusy(true); setError(""); setStatusNotice("");
     try {
-      const res = await fetch("/api/admin/driver-applications", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: app.id, status }) });
-      const out = await res.json().catch(() => ({})) as { error?: string };
+      const res = await fetch("/api/admin/driver-applications", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: app.id, status, notifyApplicant }),
+      });
+      const out = (await res.json().catch(() => ({}))) as { error?: string; reference?: string; emailSent?: boolean };
       if (!res.ok) throw new Error(out.error ?? "Status could not be saved.");
       setViewing({ ...app, status });
+      const statusLabel = PILL[status]?.[0]?.toLowerCase() ?? status;
+      const emailNote = out.emailSent
+        ? status === "approved"
+          ? " · Confirmation email sent to driver"
+          : " · Status email sent to driver"
+        : "";
+      setStatusNotice(`Marked ${statusLabel}${emailNote}`);
       router.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "Status could not be saved."); }
     finally { setBusy(false); }
@@ -88,7 +122,7 @@ export function DriversWorkspace({ data, initialTab }: { data: DriverManagement;
     {/* Actions */}
     <div className="-mt-[52px] mb-6 flex justify-end gap-2">
       <button type="button" onClick={exportCsv} className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 text-[15px] text-slate-800 hover:bg-slate-50"><Download size={16} />Export</button>
-      <button type="button" onClick={() => setAdding(true)} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 text-[15px] font-semibold text-white hover:bg-brand-strong"><Plus size={17} strokeWidth={2.5} />Add driver</button>
+      <button type="button" onClick={() => { setPrefillDriver(null); setAdding(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 text-[15px] font-semibold text-white hover:bg-brand-strong"><Plus size={17} strokeWidth={2.5} />Add driver</button>
     </div>
 
     {/* Numbers */}
@@ -143,7 +177,7 @@ export function DriversWorkspace({ data, initialTab }: { data: DriverManagement;
                     <DriverProfileButton driverId={r.id} driverName={r.name} vehicleType={r.vehicleType} onSaved={() => router.refresh()} />
                     <DriverDeleteButton driverId={r.id} driverName={r.name} onDeleted={() => router.refresh()} />
                   </div>
-                : <button type="button" onClick={() => setViewing(r)} aria-label={`Review ${r.name}`} title="Review application" className="text-slate-500 hover:text-brand-darker"><Eye size={19} /></button>}
+                : <button type="button" onClick={() => { setStatusNotice(""); setError(""); setViewing(r); }} aria-label={`Review ${r.name}`} title="Review application" className="text-slate-500 hover:text-brand-darker"><Eye size={19} /></button>}
             </td>
           </tr>)}
         </tbody>
@@ -151,19 +185,25 @@ export function DriversWorkspace({ data, initialTab }: { data: DriverManagement;
     </div>
 
     {/* Add driver */}
-    <Dialog open={adding} onOpenChange={setAdding}>
+    <Dialog open={adding} onOpenChange={(o) => { setAdding(o); if (!o) setPrefillDriver(null); }}>
       <DialogContent className="max-h-[90vh] overflow-y-auto rounded-[28px] border-0 bg-white sm:max-w-2xl">
         <DialogHeader><DialogTitle className="text-2xl font-black">Add driver</DialogTitle><DialogDescription>Enter identity, vehicle, location, licence, and payment details.</DialogDescription></DialogHeader>
-        <DriverCreateForm onCreated={() => { setAdding(false); router.refresh(); }} />
+        <DriverCreateForm key={prefillDriver?.email ?? "new"} initialValues={prefillDriver ?? undefined} onCreated={() => { setAdding(false); setPrefillDriver(null); router.refresh(); }} />
       </DialogContent>
     </Dialog>
 
     {/* Application details */}
-    <Dialog open={viewing != null} onOpenChange={(o) => { if (!o) setViewing(null); }}>
+    <Dialog open={viewing != null} onOpenChange={(o) => { if (!o) { setViewing(null); setStatusNotice(""); } }}>
       <DialogContent showCloseButton={false} className="max-h-[90dvh] overflow-y-auto rounded-[28px] border-0 bg-white p-6 text-night sm:max-w-xl">
         <DialogHeader className="flex-row items-center justify-between gap-3 text-left">
-          <div className="min-w-0"><DialogTitle className="truncate text-[24px] font-semibold">{viewing?.name}</DialogTitle><DialogDescription>{viewing && `${viewing.applicantType === "fleet" ? "Fleet owner" : "Individual driver"} · applied ${day(viewing.joined)}`}</DialogDescription></div>
-          <button type="button" onClick={() => setViewing(null)} aria-label="Close" className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100 hover:bg-orange-50"><X size={22} /></button>
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <DialogTitle className="truncate text-[24px] font-semibold">{viewing?.name}</DialogTitle>
+              {viewing && <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[12px] font-semibold text-slate-700">{formatDriverApplicationReference(viewing.id)}</span>}
+            </div>
+            <DialogDescription>{viewing && `${viewing.applicantType === "fleet" ? "Fleet owner" : "Individual driver"} · applied ${day(viewing.joined)}`}</DialogDescription>
+          </div>
+          <button type="button" onClick={() => { setViewing(null); setStatusNotice(""); }} aria-label="Close" className="grid size-11 shrink-0 place-items-center rounded-full bg-slate-100 hover:bg-orange-50"><X size={22} /></button>
         </DialogHeader>
         {viewing && <div className="grid gap-4 py-3 text-[15px]">
           <dl className="grid grid-cols-2 gap-3">
@@ -172,10 +212,20 @@ export function DriversWorkspace({ data, initialTab }: { data: DriverManagement;
           </dl>
           {viewing.message && <p className="whitespace-pre-line rounded-xl bg-slate-50 p-3 text-slate-700">{viewing.message}</p>}
           <div className="flex flex-wrap items-center gap-2"><span className="text-[13px] text-slate-500">Status</span><Pill status={viewing.status} /></div>
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[14px] text-slate-700">
+            <input
+              type="checkbox"
+              checked={notifyApplicant}
+              onChange={(e) => setNotifyApplicant(e.target.checked)}
+              className="size-4 rounded border-slate-300 accent-brand"
+            />
+            <span>Email applicant when approving or declining</span>
+          </label>
+          {statusNotice && <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-[13px] font-semibold text-emerald-700">{statusNotice}</p>}
           <div className="flex flex-wrap gap-2">
             {(["reviewed", "approved", "declined"] as const).filter((s) => s !== viewing.status).map((s) =>
               <button key={s} type="button" disabled={busy} onClick={() => setStatus(viewing, s)} className="h-10 rounded-full border border-slate-200 px-4 font-medium hover:border-brand disabled:opacity-50">Mark {PILL[s][0].toLowerCase()}</button>)}
-            {viewing.status === "approved" && <button type="button" onClick={() => { setViewing(null); setAdding(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 font-semibold text-white"><Plus size={16} />Add as driver</button>}
+            {viewing.status === "approved" && <button type="button" onClick={() => { setPrefillDriver(buildDriverPrefillFromApplication(viewing)); setViewing(null); setStatusNotice(""); setAdding(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-full bg-brand px-4 font-semibold text-white"><Plus size={16} />Add as driver</button>}
           </div>
         </div>}
       </DialogContent>
