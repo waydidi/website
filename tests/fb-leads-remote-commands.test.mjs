@@ -1474,7 +1474,7 @@ test("extension background.js auto-switch: revision sync before command, multi-g
     assert.equal(h.tabsCreated.length, 1);
   }
 
-  // 4) Hard-stop reasons (touched, hidden, stopped, unreadable, tab_closed) abort sweep immediately; MAX_RUNS_PER_DAY=4 stops switch
+  // 4) Hard-stop reasons (touched, hidden, stopped, unreadable, tab_closed) abort sweep immediately; MAX_RUNS_PER_DAY=20 stops switch
   {
     for (const hardReason of ["touched", "hidden", "stopped", "unreadable"]) {
       const h = createBgHarness({ collectAutoSwitch: true });
@@ -1524,12 +1524,34 @@ test("extension background.js auto-switch: revision sync before command, multi-g
     assert.equal(hTab.sessionStore.remoteCollectJob, null);
     assert.ok(hTab.fetchCalls.some((f) => f.body.action === "complete" && f.body.id === "1234000000000002" && f.body.result.reason === "tab_closed" && f.body.result.leads === 10));
 
-    // Daily limit (runsToday === 4) stops switching after Group 1
+    // Daily limit (runsToday === 4) STILL continues switching under v2.3.0 20-group daily cap;
+    // runsToday === 20 stops switching after Group 1.
     const nowDay = (() => {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     })();
-    const hLim = createBgHarness({ collectAutoSwitch: true, runs: { day: nowDay, count: 3 } });
+    const hUnderCap = createBgHarness({ collectAutoSwitch: true, runs: { day: nowDay, count: 4 } });
+    hUnderCap.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+      command: { id: "1234000000000004", kind: "collect_next", groupKey: null },
+      serverTime: new Date().toISOString(),
+    });
+    await hUnderCap.sandbox.remotePoll();
+    hUnderCap.localStore.runs = { day: nowDay, count: 5 };
+    await hUnderCap.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "1234000000000004",
+      groupKey: "khaolak",
+      groupName: "Khao Lak",
+      reason: "enough",
+      posts: 25,
+      leads: 10,
+      read: true,
+    });
+    assert.ok(hUnderCap.alarmsCreated.some((a) => a.name === "collect-switch-next"), "runsToday=5 must continue switching under 20/day cap");
+
+    const hLim = createBgHarness({ collectAutoSwitch: true, runs: { day: nowDay, count: 19 } });
     hLim.setNextPoll({
       ok: true,
       settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
@@ -1537,7 +1559,7 @@ test("extension background.js auto-switch: revision sync before command, multi-g
       serverTime: new Date().toISOString(),
     });
     await hLim.sandbox.remotePoll();
-    hLim.localStore.runs = { day: nowDay, count: 4 };
+    hLim.localStore.runs = { day: nowDay, count: 20 };
     await hLim.dispatchMsg({
       type: "remote-collect-result",
       commandId: "1234000000000003",

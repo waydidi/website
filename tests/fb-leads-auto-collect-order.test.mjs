@@ -629,3 +629,510 @@ test('background.js v2.2.0: collect-add-bulk, collect-move, custom 1->2->3 auto-
   assert.ok(progCall);
   assert.equal('targetMode' in progCall.body, false, 'must not send unknown targetMode key to backend progress API');
 });
+
+test('runner.js v2.3.0: virtualized feed progress via seen.posts > 0, sentinel nudge on stuck, non-smooth fallback, and stuckSteps=6', async () => {
+  const runnerBox = loadExt('runner.js');
+  const collect = runnerBox.WaydidiLeads.collect;
+  const defs = runnerBox.WaydidiLeads.collectDefaults;
+  assert.equal(defs.stuckSteps, 6);
+  assert.deepEqual(plain(defs.catchUpMs), [3500, 6500]);
+  assert.deepEqual(plain(defs.readMs), [2000, 6000]);
+
+  // 1) Virtualized feed: scrollY and scrollHeight stay flat, but scan() keeps returning new posts (seen.posts > 0).
+  //    Must NOT prematurely stop with "end"; reaches target of 30 posts!
+  {
+    const doc = {
+      hidden: false,
+      documentElement: { scrollHeight: 2400 },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const flatWin = {
+      innerHeight: 800,
+      scrollY: 1600,
+      location: { pathname: '/groups/virtualized/' },
+      document: doc,
+      scrollBy() {}, // flat viewport
+      scrollTo() {}, // flat viewport
+    };
+    let calls = 0;
+    const res = await collect({
+      win: flatWin,
+      targetMode: 'posts',
+      maxPosts: 30,
+      maxLeads: Infinity,
+      sleep: async () => {},
+      rng: () => 0.5,
+      scan: async () => {
+        calls++;
+        return { posts: 3, leads: 1, visible: 5 };
+      },
+    });
+    assert.equal(res.reason, 'enough');
+    assert.equal(res.posts, 30);
+    assert.equal(res.leads, 10);
+    assert.equal(calls, 10);
+  }
+
+  // 2) Sentinel nudge when stuck: nudges up below scrollHeight, sleeps 350ms, scrolls to bottom;
+  //    if IntersectionObserver loads new height after the nudge, stuck resets and run continues;
+  //    otherwise requires stuckSteps (6) consecutive stuck cycles before "end".
+  {
+    let y = 3200;
+    let h = 4000;
+    const scrollToCalls = [];
+    const sleepCalls = [];
+    let nudgeCount = 0;
+    const doc = {
+      hidden: false,
+      documentElement: {
+        get scrollHeight() { return h; },
+      },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const sentinelWin = {
+      innerHeight: 800,
+      get scrollY() { return y; },
+      location: { pathname: '/groups/sentinel/' },
+      document: doc,
+      scrollBy({ top }) { y = Math.min(h - 800, Math.max(0, y + top)); },
+      scrollTo({ top, behavior }) {
+        scrollToCalls.push({ top, behavior });
+        const clamped = Math.min(h - 800, Math.max(0, top));
+        if (clamped < y) {
+          y = clamped;
+          nudgeCount++;
+        } else {
+          y = clamped;
+          // On the 1st sentinel re-entry, simulate Facebook lazy-loading 1200px of new feed
+          if (nudgeCount === 1 && top >= h) h += 1200;
+        }
+      },
+    };
+    const res = await collect({
+      win: sentinelWin,
+      targetMode: 'posts',
+      maxPosts: 50,
+      maxLeads: Infinity,
+      sleep: async (ms) => { sleepCalls.push(ms); },
+      rng: () => 0.5,
+      scan: async () => ({ posts: 0, leads: 0, visible: 4 }),
+    });
+    assert.equal(res.reason, 'end');
+    assert.equal(h, 5200, 'sentinel nudge unlocked lazy-loaded batch');
+    assert.ok(nudgeCount >= 7, '1 recovery nudge + 6 final stuck nudges before end');
+    assert.ok(scrollToCalls.some((c) => c.top < 3200 && c.behavior === 'instant'), 'nudged up above bottom');
+    assert.ok(sleepCalls.includes(350), 'paused ~350ms after nudge');
+  }
+
+  // 3) Throttled / reduced-motion browser where behavior: "smooth" does not move scrollY:
+  //    falls back to non-smooth scroll and reaches target cleanly.
+  {
+    let y = 0;
+    const h = 20000;
+    const behaviorsSeen = [];
+    const doc = {
+      hidden: false,
+      documentElement: { scrollHeight: h },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const throttledWin = {
+      innerHeight: 800,
+      get scrollY() { return y; },
+      location: { pathname: '/groups/throttled/' },
+      document: doc,
+      scrollBy({ top, behavior }) {
+        behaviorsSeen.push('by:' + behavior);
+        if (behavior === 'smooth') return; // ignored by throttled browser
+        y = Math.min(h - 800, Math.max(0, y + top));
+      },
+      scrollTo({ top, behavior }) {
+        behaviorsSeen.push('to:' + behavior);
+        if (behavior === 'smooth') return;
+        y = Math.min(h - 800, Math.max(0, top));
+      },
+    };
+    const res = await collect({
+      win: throttledWin,
+      targetMode: 'posts',
+      maxPosts: 15,
+      maxLeads: Infinity,
+      sleep: async () => {},
+      rng: () => 0.5,
+      scan: async () => ({ posts: 5, leads: 2, visible: 5 }),
+    });
+    assert.equal(res.reason, 'enough');
+    assert.equal(res.posts, 15);
+    assert.ok(y > 0, 'viewport advanced via instant fallback');
+    assert.ok(behaviorsSeen.includes('by:instant'), 'used non-smooth scrollBy fallback');
+  }
+});
+
+test('content.js v2.3.0: pre-run schedule() race fix (is-collect-tab + 15s credit), explicit target/targetMode override, and 20/day cap', async () => {
+  const ctSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/content.js', import.meta.url)), 'utf8');
+
+  async function runContentScenario({ initialStorage = {}, collectTab = false, postsPerFind = 6, collectMsg = { type: 'collect' }, delayBeforeCollectMs = 0 }) {
+    let onMessage = null;
+    let nowMs = 1_700_000_000_000;
+    const setCalls = [];
+    let expandCalls = 0;
+    let passedCollectOpts = null;
+    let collectResult = null;
+    const postsList = Array.from({ length: postsPerFind }, (_, i) => ({
+      url: `https://www.facebook.com/groups/kohchang/posts/${2000000 + i}/`,
+      text: `Looking for a driver #${i}`,
+      groupName: 'Koh Chang',
+    }));
+
+    const FakeDate = class extends Date {
+      constructor(...a) { super(...(a.length ? a : [nowMs])); }
+      static now() { return nowMs; }
+    };
+
+    const sandbox = {
+      console,
+      Date: FakeDate,
+      Math,
+      Promise,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      AbortController,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      MutationObserver: class { observe() {} },
+      location: { href: 'https://www.facebook.com/groups/kohchang/', pathname: '/groups/kohchang/', hash: '' },
+      document: { title: 'Koh Chang | Facebook', body: {} },
+      window: {},
+      chrome: {
+        runtime: {
+          id: 'ext-v23',
+          onMessage: { addListener: (fn) => { onMessage = fn; } },
+          sendMessage: async (msg) => {
+            if (msg.type === 'is-reply-tab') return { reply: false };
+            if (msg.type === 'is-followup-tab') return { followup: false };
+            if (msg.type === 'is-collect-tab') return { collect: collectTab };
+            if (msg.type === 'posts') return { ok: true, accepted: msg.posts.length, skipped: Math.floor(msg.posts.length / 2), duplicates: 0 };
+            return { ok: true };
+          },
+        },
+        storage: {
+          local: {
+            get: (defaults, cb) => {
+              const out = {};
+              for (const k of Object.keys(defaults)) {
+                out[k] = k in initialStorage ? JSON.parse(JSON.stringify(initialStorage[k])) : defaults[k];
+              }
+              if (typeof cb === 'function') cb(out);
+              return Promise.resolve(out);
+            },
+            set: (patch) => {
+              Object.assign(initialStorage, JSON.parse(JSON.stringify(patch)));
+              setCalls.push(JSON.parse(JSON.stringify(patch)));
+              return Promise.resolve();
+            },
+          },
+          onChanged: { addListener: () => {} },
+        },
+      },
+    };
+    sandbox.window = sandbox;
+    sandbox.WaydidiLeads = {
+      revealLinks: () => 0,
+      expandPosts: () => { expandCalls++; return 0; },
+      findPosts: () => postsList,
+      collect: async (opts) => {
+        passedCollectOpts = opts;
+        const r = await opts.scan();
+        collectResult = { reason: 'enough', posts: r.posts, leads: r.leads, read: r.visible > 0 };
+        return collectResult;
+      },
+      diagnose: () => ({}),
+      sample: () => [],
+    };
+
+    vm.createContext(sandbox);
+    vm.runInContext(ctSrc, sandbox);
+    await new Promise((r) => setTimeout(r, 15));
+
+    nowMs += delayBeforeCollectMs;
+    onMessage(collectMsg, { id: 'ext-v23' }, () => {});
+    await new Promise((r) => setTimeout(r, 25));
+
+    return { passedCollectOpts, collectResult, expandCalls, runWrites: setCalls.filter((c) => c.run).map((c) => c.run) };
+  }
+
+  // 1) Auto-opened collect tab: is-collect-tab=true holds off passive schedule(), so startRun expands & counts all 6 posts
+  const owned = await runContentScenario({ collectTab: true, postsPerFind: 6 });
+  assert.equal(owned.collectResult.posts, 6);
+  assert.equal(owned.collectResult.leads, 3);
+  assert.equal(owned.expandCalls, 1, 'See more expanded inside startRun');
+
+  // 2) User-opened tab where passive schedule() ran 3s earlier: startRun credits the 6 pre-run posts / 3 leads
+  const credited = await runContentScenario({ collectTab: false, postsPerFind: 6, delayBeforeCollectMs: 3000 });
+  assert.equal(credited.collectResult.posts, 6, 'pre-run posts within 15s are credited instead of lost');
+  assert.equal(credited.collectResult.leads, 3, 'pre-run leads within 15s are credited instead of lost');
+
+  // 3) Stale passive scan (>15s ago) is NOT credited
+  const stale = await runContentScenario({ collectTab: false, postsPerFind: 6, delayBeforeCollectMs: 20_000 });
+  assert.equal(stale.collectResult.posts, 0, 'posts sent >15s ago are not credited');
+
+  // 4) Explicit { target, targetMode } on collect message overrides stale storage values
+  const override = await runContentScenario({
+    initialStorage: { sent: [], target: 10, collectTargetMode: 'leads' },
+    collectTab: true,
+    collectMsg: { type: 'collect', target: 30, targetMode: 'posts' },
+  });
+  assert.equal(override.passedCollectOpts.targetMode, 'posts');
+  assert.equal(override.passedCollectOpts.maxPosts, 30);
+  assert.ok(override.runWrites.every((r) => r.target === 30 && r.targetMode === 'posts'));
+
+  // 5) MAX_RUNS_PER_DAY = 20: count=19 runs, count=20 hits limit
+  const dayKey = (() => {
+    const d = new Date(1_700_000_000_000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  })();
+  const at19 = await runContentScenario({
+    initialStorage: { sent: [], runs: { day: dayKey, count: 19 } },
+    collectTab: true,
+  });
+  assert.equal(at19.collectResult.reason, 'enough', '19/20 runs today still runs');
+
+  const at20 = await runContentScenario({
+    initialStorage: { sent: [], runs: { day: dayKey, count: 20 } },
+    collectTab: true,
+  });
+  assert.equal(at20.collectResult, null, '20/20 runs today stops before collect');
+  assert.equal(at20.runWrites.at(-1).reason, 'limit');
+});
+
+test('background.js v2.3.0: collect-start explicit target/targetMode persistence & forwarding, is-collect-tab, 20-group sweep, server-safe remote cap, and groupsSummary', async () => {
+  const queuePlanSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/queue-plan.js', import.meta.url)), 'utf8');
+  const collectPlanSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/collect-plan.js', import.meta.url)), 'utf8');
+  const bgSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/background.js', import.meta.url)), 'utf8');
+
+  function makeBg(initialLocal = {}) {
+    const localStore = {
+      token: 't'.repeat(32),
+      enabled: true,
+      remoteControlEnabled: true,
+      remoteClientId: '11111111-1111-4111-8111-111111111111',
+      collectAutoSwitch: true,
+      target: 10,
+      collectTargetMode: 'leads',
+      runs: {},
+      run: null,
+      replyRun: {},
+      collectGroups: Array.from({ length: 6 }, (_, i) => ({
+        key: `group${i + 1}`,
+        name: `Group ${i + 1}`,
+        lastCollectedAt: null,
+        lastLeads: 0,
+        enabled: true,
+      })),
+      ...initialLocal,
+    };
+    const sessionStore = { replyTabs: {}, followupTabs: {}, remoteCollectJob: null };
+    const tabMessages = [];
+    const fetchCalls = [];
+    const openTabs = new Map();
+    let nextTabId = 700;
+    let onMessage = null;
+    let onAlarm = null;
+    let activeTab = null;
+
+    const makeStorage = (store) => ({
+      get: async (defs) => {
+        const out = {};
+        for (const [k, v] of Object.entries(defs)) out[k] = k in store ? structuredClone(store[k]) : v;
+        return out;
+      },
+      set: async (patch) => { Object.assign(store, structuredClone(patch)); },
+    });
+
+    const sandbox = {
+      console,
+      URL,
+      Date,
+      Math,
+      Promise,
+      Set,
+      Map,
+      Object,
+      Array,
+      Number,
+      String,
+      Boolean,
+      RegExp,
+      JSON,
+      TextEncoder,
+      Uint8Array,
+      crypto,
+      encodeURIComponent,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      importScripts: () => {},
+      fetch: async (url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}'));
+        fetchCalls.push({ url: String(url), body });
+        return { status: 200, ok: true, json: async () => ({ ok: true }) };
+      },
+      chrome: {
+        runtime: {
+          id: 'ext-v23',
+          onInstalled: { addListener: () => {} },
+          onStartup: { addListener: () => {} },
+          onMessage: { addListener: (fn) => { onMessage = fn; } },
+        },
+        storage: {
+          local: makeStorage(localStore),
+          session: makeStorage(sessionStore),
+          onChanged: { addListener: () => {} },
+        },
+        action: { setBadgeText: () => {}, setBadgeBackgroundColor: () => {} },
+        alarms: {
+          create: () => {},
+          clear: () => {},
+          onAlarm: { addListener: (fn) => { onAlarm = fn; } },
+        },
+        tabs: {
+          query: async () => (activeTab ? [activeTab] : []),
+          create: async (opts) => {
+            const id = ++nextTabId;
+            const t = { id, url: opts.url, status: 'complete' };
+            openTabs.set(id, t);
+            return t;
+          },
+          get: async (id) => {
+            if (!openTabs.has(id)) throw new Error('No tab');
+            return openTabs.get(id);
+          },
+          remove: async (id) => { openTabs.delete(id); },
+          sendMessage: async (tabId, msg) => {
+            tabMessages.push({ tabId, msg: structuredClone(msg) });
+            return { ok: true, started: true };
+          },
+          onUpdated: { addListener: () => {} },
+          onRemoved: { addListener: () => {} },
+        },
+        scripting: { executeScript: async () => {} },
+      },
+    };
+    sandbox.self = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(queuePlanSrc, sandbox);
+    vm.runInContext(collectPlanSrc, sandbox);
+    vm.runInContext(bgSrc, sandbox);
+
+    const send = (msg, tabId) => new Promise((resolve) => {
+      const handled = onMessage(msg, { id: 'ext-v23', tab: tabId !== undefined ? { id: tabId } : undefined }, (r) => resolve(structuredClone(r)));
+      if (!handled) resolve(undefined);
+    });
+
+    return {
+      sandbox,
+      localStore,
+      sessionStore,
+      tabMessages,
+      fetchCalls,
+      setActiveTab: (t) => { activeTab = t; if (t) openTabs.set(t.id, t); },
+      fireAlarm: async (name) => { await onAlarm({ name }); },
+      send,
+    };
+  }
+
+  // 1) collect-start with explicit { target: 30, targetMode: "posts" } persists BEFORE triggering and forwards to content.js
+  const h = makeBg({ target: 10, collectTargetMode: 'leads' });
+  h.setActiveTab({ id: 50, url: 'https://www.google.com/', status: 'complete' });
+  const startRes = await h.send({ type: 'collect-start', target: 30, targetMode: 'posts' });
+  assert.deepEqual(startRes, { ok: true, started: true });
+  assert.equal(h.localStore.target, 30, 'explicit target persisted to storage');
+  assert.equal(h.localStore.collectTargetMode, 'posts', 'explicit targetMode persisted to storage');
+  assert.equal(h.tabMessages[0].msg.type, 'collect');
+  assert.equal(h.tabMessages[0].msg.target, 30, 'explicit target forwarded to content.js');
+  assert.equal(h.tabMessages[0].msg.targetMode, 'posts', 'explicit targetMode forwarded to content.js');
+
+  // is-collect-tab returns true for active collect tab and false for unrelated tabs
+  const activeTabId = h.sessionStore.remoteCollectJob.tabId;
+  assert.deepEqual(await h.send({ type: 'is-collect-tab' }, activeTabId), { collect: true });
+  assert.deepEqual(await h.send({ type: 'is-collect-tab' }, activeTabId + 99), { collect: false });
+
+  // 2) Sweep all 6 groups (> old 4/day cap) and verify groupsSummary records every group's stop reason
+  const sweepId = h.sessionStore.remoteCollectJob.sweepId;
+  const reasons = ['enough', 'end', 'enough', 'enough', 'end', 'enough'];
+  for (let i = 0; i < 6; i++) {
+    await h.send({
+      type: 'remote-collect-result',
+      commandId: sweepId,
+      groupKey: `group${i + 1}`,
+      groupName: `Group ${i + 1}`,
+      reason: reasons[i],
+      posts: reasons[i] === 'enough' ? 30 : 12,
+      leads: reasons[i] === 'enough' ? 8 : 3,
+      read: true,
+    });
+    if (i < 5) {
+      assert.equal(h.sessionStore.remoteCollectJob.phase, 'cooldown', `group ${i + 1} continues rotating`);
+      await h.fireAlarm('collect-switch-next');
+      assert.equal(h.tabMessages.at(-1).msg.target, 30, 'forwarded target preserved across switches');
+      assert.equal(h.tabMessages.at(-1).msg.targetMode, 'posts', 'forwarded targetMode preserved across switches');
+    }
+  }
+  assert.equal(h.sessionStore.remoteCollectJob, null);
+  assert.equal(h.localStore.run.state, 'done');
+  assert.equal(h.localStore.run.reason, 'rotation_done');
+  assert.equal(h.localStore.run.groupsCount, 6);
+  assert.equal(h.localStore.run.target, 30);
+  assert.equal(h.localStore.run.targetMode, 'posts');
+  assert.deepEqual(h.localStore.run.groupsSummary, [
+    { name: 'Group 1', leads: 8, posts: 30, reason: 'enough' },
+    { name: 'Group 2', leads: 3, posts: 12, reason: 'end' },
+    { name: 'Group 3', leads: 8, posts: 30, reason: 'enough' },
+    { name: 'Group 4', leads: 8, posts: 30, reason: 'enough' },
+    { name: 'Group 5', leads: 3, posts: 12, reason: 'end' },
+    { name: 'Group 6', leads: 8, posts: 30, reason: 'enough' },
+  ]);
+
+  // 3) Clamping: out-of-range target values (999 -> 100, 1 -> 5) are clamped on collect-start
+  const hClamp = makeBg({ collectAutoSwitch: false });
+  hClamp.setActiveTab({ id: 88, url: 'https://www.facebook.com/groups/group1/', status: 'complete' });
+  await hClamp.send({ type: 'collect-start', target: 999, targetMode: 'invalid' });
+  assert.equal(hClamp.localStore.target, 100);
+  assert.equal(hClamp.tabMessages[0].msg.target, 100);
+  assert.equal(hClamp.tabMessages[0].msg.targetMode, 'leads');
+
+  // 4) Remote 6-group sweep keeps progress.groupIndex <= 4 and complete.result.groups.length <= 4 (server-safe)
+  const hRemote = makeBg({ target: 30, collectTargetMode: 'posts' });
+  await hRemote.sandbox.executeRemoteCommand('11111111-1111-4111-8111-111111111111', {
+    id: 'abcd1234abcd5678',
+    kind: 'collect_next',
+    groupKey: null,
+  });
+  for (let i = 0; i < 6; i++) {
+    await hRemote.send({
+      type: 'remote-collect-result',
+      commandId: 'abcd1234abcd5678',
+      groupKey: `group${i + 1}`,
+      groupName: `Group ${i + 1}`,
+      reason: 'enough',
+      posts: 30,
+      leads: 5,
+      read: true,
+    });
+    if (i < 5) await hRemote.fireAlarm('collect-switch-next');
+  }
+  const progressCalls = hRemote.fetchCalls.filter((c) => c.body.action === 'progress');
+  assert.equal(progressCalls.length, 5);
+  assert.ok(progressCalls.every((c) => c.body.groupIndex >= 1 && c.body.groupIndex <= 4), 'remote progress groupIndex capped at 4 for server schema');
+  const completeCall = hRemote.fetchCalls.find((c) => c.body.action === 'complete');
+  assert.ok(completeCall);
+  assert.equal(completeCall.body.result.groups.length, 4, 'remote complete groups array capped at 4 for server schema');
+  assert.equal(completeCall.body.result.groupsVisited, 6);
+  assert.equal(hRemote.localStore.run.groupsCount, 6);
+  assert.equal(hRemote.localStore.run.groupsSummary.length, 6);
+});

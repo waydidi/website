@@ -104,11 +104,12 @@ test("scrolls past posts it already sent, to reach new ones (it does not call th
 test("ends only when the page really stops moving and growing", async ({ page }) => {
   const out = await run(page, { scan: "known", pageHeightFactor: 2.5, maxMs: 10 ** 9, clockStepMs: 1 });
   expect(out.result.reason).toBe("end");
-  expect(out.result.steps).toBeLessThan(12);
-  // Each stuck-looking screen gets one catch-up scroll-to-bottom and one longer wait (3 to 6s) before it counts,
-  // in case Facebook was just about to load more — this is what the owner's "end of feed" report turned out to need.
+  expect(out.result.steps).toBeGreaterThanOrEqual(6);
+  expect(out.result.steps).toBeLessThan(16);
+  // Each stuck-looking screen gets a sentinel nudge + catch-up scroll-to-bottom and one longer wait (3.5 to 6.5s)
+  // before it counts against stuckSteps (6), in case Facebook was just about to load more.
   expect(out.scrollTos).toBeGreaterThan(0);
-  expect(out.sleeps.filter((ms) => ms >= 3000 && ms <= 6000).length).toBeGreaterThan(0);
+  expect(out.sleeps.filter((ms) => ms >= 3500 && ms <= 6500).length).toBeGreaterThan(0);
 });
 
 test("a screen that looks stuck but grows once given the extra catch-up wait is not treated as the end", async ({ page }) => {

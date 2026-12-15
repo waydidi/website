@@ -707,3 +707,115 @@ test("custom group order renders 1 -> 2 -> 3 badges, next-in-order tooltip, and 
   await expect(cRows.nth(0).locator(".cg-down")).toBeDisabled();
   await expect(cRows.nth(1).locator(".cg-up")).toBeDisabled();
 });
+
+test("Collect click reads live unblurred target + targetMode, clamps 5..100, persists, and forwards directly in collect-start", async ({ page }) => {
+  await open(page, { target: 50, collectTargetMode: "leads" }, []);
+
+  // Type 30 directly into #target WITHOUT blurring, then click Collect immediately
+  const targetInput = page.locator("#target");
+  await targetInput.focus();
+  await targetInput.fill("30");
+  await page.locator("#collect").click();
+
+  const startMsgs = await page.evaluate(() =>
+    (window as unknown as { sent: Record<string, unknown>[] }).sent.filter((m) => m.type === "collect-start"),
+  );
+  expect(startMsgs).toHaveLength(1);
+  expect(startMsgs[0]).toEqual({ type: "collect-start", target: 30, targetMode: "leads" });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data.target)).toBe(30);
+
+  // Switch to Total posts, type out-of-range value 250 without blur -> clamps to 100 and sends targetMode: "posts"
+  await page.locator("#targetModePosts").click();
+  await targetInput.focus();
+  await targetInput.fill("250");
+  await page.locator("#collect").click();
+
+  const allStarts = await page.evaluate(() =>
+    (window as unknown as { sent: Record<string, unknown>[] }).sent.filter((m) => m.type === "collect-start"),
+  );
+  expect(allStarts).toHaveLength(2);
+  expect(allStarts[1]).toEqual({ type: "collect-start", target: 100, targetMode: "posts" });
+  await expect(targetInput).toHaveValue("100");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data)).toMatchObject({
+    target: 100,
+    collectTargetMode: "posts",
+  });
+});
+
+test("daily free-run copy reflects 20-group cap and completed runs render per-group groupsSummary safely", async ({ page }) => {
+  await open(
+    page,
+    {
+      collectAutoSwitch: true,
+      run: {
+        state: "done",
+        reason: "rotation_done",
+        target: 30,
+        targetMode: "leads",
+        groupsCount: 3,
+        leads: 47,
+        posts: 182,
+        free: true,
+        at: Date.now(),
+        groupsSummary: [
+          { name: "Khao Lak Community", leads: 30, posts: 74, reason: "enough" },
+          { name: "Phuket Travel Tips", leads: 12, posts: 88, reason: "end" },
+          { name: "<img src=x onerror=alert(1)> Krabi", leads: 5, posts: 20, reason: "limit" },
+        ],
+      },
+    },
+    [],
+  );
+
+  // Free run copy reports the updated 20-run daily cap (not 4)
+  await expect(page.locator("#run")).toContainText("This run did not count towards today's 20.");
+  await expect(page.locator("#run")).not.toContainText("today's 4");
+
+  // Per-group breakdown renders cleanly in #runGroups with safe textContent
+  const groupRows = page.locator("#runGroups .rg-row");
+  await expect(page.locator("#runGroups")).toBeVisible();
+  await expect(groupRows).toHaveCount(3);
+
+  await expect(groupRows.nth(0).locator(".rg-name")).toHaveText("Khao Lak Community");
+  await expect(groupRows.nth(0).locator(".rg-reason")).toHaveText("Reached target");
+  await expect(groupRows.nth(0).locator(".rg-meta")).toHaveText("30/30 leads · 74 posts");
+
+  await expect(groupRows.nth(1).locator(".rg-name")).toHaveText("Phuket Travel Tips");
+  await expect(groupRows.nth(1).locator(".rg-reason")).toHaveText("End of feed");
+  await expect(groupRows.nth(1).locator(".rg-meta")).toHaveText("12/30 leads · 88 posts");
+
+  await expect(groupRows.nth(2).locator(".rg-name")).toHaveText("<img src=x onerror=alert(1)> Krabi");
+  await expect(groupRows.nth(2).locator(".rg-reason")).toHaveText("Daily limit");
+  await expect(groupRows.nth(2).locator(".rg-meta")).toHaveText("5/30 leads · 20 posts");
+  await expect(page.locator("#runGroups img")).toHaveCount(0);
+
+  // Posts mode shows posts/target · leads
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({
+      run: {
+        state: "done",
+        reason: "stopped",
+        target: 40,
+        targetMode: "posts",
+        groupsCount: 1,
+        leads: 6,
+        posts: 28,
+        at: Date.now(),
+        groupsSummary: [{ name: "Chiang Mai Travelers", leads: 6, posts: 28, reason: "stopped" }],
+      },
+    });
+  });
+  await expect(groupRows).toHaveCount(1);
+  await expect(groupRows.nth(0).locator(".rg-meta")).toHaveText("28/40 posts · 6 leads");
+  await expect(groupRows.nth(0).locator(".rg-reason")).toHaveText("Stopped");
+
+  // Hides while collecting again
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({
+      run: { state: "running", target: 40, targetMode: "posts", leads: 1, posts: 5, at: Date.now() },
+    });
+  });
+  await expect(page.locator("#runGroups")).toBeHidden();
+});
