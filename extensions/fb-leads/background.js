@@ -53,7 +53,7 @@ async function send(posts) {
 // website holds the daily cap and the gap, so they apply to every browser together.
 // Groups: the popup's ticked groups are worked in their order, a set number of posted comments in each before the next,
 // looping (queue-plan.js). With no groups listed, any group's lead is taken, strongest first, as before.
-var REPLY_ENDPOINT = ENDPOINT + "/reply", ALARM = "reply-next", SETTLE_MS = 1500;
+var REPLY_ENDPOINT = ENDPOINT + "/reply", ALARM = "reply-next", SETTLE_MS = 800;
 var opening = false;
 
 function getReplyMode(raw) {
@@ -107,7 +107,8 @@ async function openNext() {
     var plan = run.plan && run.plan.groups && run.plan.groups.length ? run.plan : null;
     var where = function () { return plan ? WaydidiPlan.describe(plan) + ". " : ""; };
     var lastQuota = {};
-    // Each ticked group is asked in turn; one with nothing ready is passed over. All of them empty: the run is done.
+    var earliestRetryAt = null;
+    // Each ticked group is asked in turn; one with nothing ready (or in its per-group cooldown while another group is ready) is passed over.
     for (var tries = 0; tries < (plan ? plan.groups.length : 1); tries++) {
       var group = plan ? WaydidiPlan.current(plan) : null;
       var r = await replyCall(group ? { action: "next", groups: group.keys && group.keys.length ? group.keys : [group.key] } : { action: "next" });
@@ -116,16 +117,23 @@ async function openNext() {
       lastQuota = quotaPatch(d);
       if (d.lead) {
         var tab = await chrome.tabs.create({ url: d.lead.url, active: true });
-        await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, groupName: d.lead.groupName || "", auto: auto });
+        var preApproved = Boolean(d.lead.preApproved);
+        await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, groupName: d.lead.groupName || "", auto: auto, preApproved: preApproved });
         return await setReplyRun(Object.assign({
           plan: plan,
           nextAt: null,
-          message: where() + (auto ? "The comment is in the open tab. Waiting for ส่ง Comment in Telegram." : "The comment is in the open tab. Review and press Post on Facebook."),
+          message: where() + (auto ? (preApproved ? "The comment is in the open tab. Pre-approved in Telegram — sending shortly." : "The comment is in the open tab. Waiting for ส่ง Comment in Telegram.") : "The comment is in the open tab. Review and press Post on Facebook."),
         }, lastQuota));
       }
       if (d.wait === "gap") {
-        // A little extra after the website's gap, different each time.
-        var when = Math.max(Date.now() + 30000, new Date(d.retryAt).getTime() + 20000 + Math.random() * 70000);
+        var retryMs = new Date(d.retryAt).getTime();
+        if (plan && plan.groups.length > 1 && d.scope === "group") {
+          if (Number.isFinite(retryMs) && (earliestRetryAt === null || retryMs < earliestRetryAt)) earliestRetryAt = retryMs;
+          plan = WaydidiPlan.nextGroup(plan);
+          continue;
+        }
+        // A little extra after the website's gap, different each time (8-25s natural jitter, 10s floor).
+        var when = Math.max(Date.now() + 10000, retryMs + 8000 + Math.random() * 17000);
         chrome.alarms.create(ALARM, { when: when });
         return await setReplyRun(Object.assign({
           plan: plan,
@@ -135,6 +143,15 @@ async function openNext() {
       }
       if (d.wait === "limit") return await setReplyRun(Object.assign({ active: false, plan: plan, nextAt: null, message: "Done: today's comment limit is reached." }, lastQuota));
       if (plan) plan = WaydidiPlan.nextGroup(plan); // this group has nothing ready: the next one
+    }
+    if (earliestRetryAt !== null) {
+      var nextWhen = Math.max(Date.now() + 10000, earliestRetryAt + 8000 + Math.random() * 17000);
+      chrome.alarms.create(ALARM, { when: nextWhen });
+      return await setReplyRun(Object.assign({
+        plan: plan,
+        nextAt: nextWhen,
+        message: where() + "Next comment at " + new Date(nextWhen).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (pause between comments).",
+      }, lastQuota));
     }
     await setReplyRun(Object.assign({ active: false, plan: plan, nextAt: null, message: plan ? "Done: no drafted comments are waiting in the chosen groups." : "Done: no drafted comments are waiting." }, lastQuota));
   } finally {
@@ -233,6 +250,7 @@ async function replyDraft(tabId, id) {
       comment: r.data.lead.comment,
       groupName: r.data.lead.groupName || "",
       auto: getReplyMode(s.replyMode) === "telegram",
+      preApproved: Boolean(r.data.lead.preApproved),
     };
     await setReplyTab(tabId, tabEntry);
     return { lead: tabEntry };
@@ -242,13 +260,19 @@ async function replyDraft(tabId, id) {
 
 // ---- Send from Telegram (off on the website until FB_LEADS_AUTO_POST_ENABLED=true) ----
 // Always on in the extension: a reply tab does not wait for you to press Post: once the
-// comment is in the box, reply.js tells the website ("ready"), the team gets a message under the lead with ส่ง Comment,
-// and reply.js asks every few seconds ("status"). After the tap it waits 15 seconds and presses send itself.
+// comment is in the box, reply.js tells the website ("ready"), the team gets a message under the lead with ส่ง Comment
+// (or it was already pre-approved in Telegram), and reply.js presses send itself 4 seconds after approval.
 async function replyReady(tabId) {
   var entry = (await replyTabs())[tabId];
   if (!entry) return { ok: false };
   var r = await replyCall({ action: "ready", id: entry.id });
-  return { ok: r.status === 200, off: r.status === 409 && r.data && r.data.error === "off", message: r.status === 200 ? "" : replyProblem(r.status) };
+  return {
+    ok: r.status === 200,
+    status: r.data && r.data.status,
+    approved: Boolean(r.data && r.data.done === "ready" && r.data.approved),
+    off: r.status === 409 && r.data && r.data.error === "off",
+    message: r.status === 200 ? "" : replyProblem(r.status),
+  };
 }
 /** Chrome cannot send this comment itself (the QR picture could not be added): the team is told in Telegram. */
 async function replyHand(tabId, reason) {

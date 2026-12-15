@@ -171,7 +171,7 @@ test("reply mode segmented toggle switches between telegram and direct, persists
   await open(page, {}, [{ key: "khaolak", name: "Khao Lak Community", waiting: 9 }]);
   await expect(page.locator("#modeTelegram")).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("#modeDirect")).toHaveAttribute("aria-checked", "false");
-  await expect(page.locator("#modeDesc")).toContainText("Wait for ส่ง Comment in Telegram (15s delay)");
+  await expect(page.locator("#modeDesc")).toContainText("Wait for ส่ง Comment in Telegram (4s delay");
   await expect(page.locator(".always")).toContainText("Likes the post first");
   await expect(page.locator(".always")).toContainText("ส่ง Comment");
   await expect(page.locator(".shortcuts")).toContainText("Tab shortcuts: Alt+P Posted · Alt+S Skip · Alt+C Copy");
