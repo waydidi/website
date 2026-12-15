@@ -853,3 +853,55 @@ test('v2.0 followups & followup_hit: 4KB body cap, 7d/14d windows, SHA-256 dedup
   assert.equal(oldFup.reply_snippet, '', 'reply_snippet cleared after 90 days');
   assert.ok(newFup.reply_snippet.length > 0, 'recent reply_snippet preserved');
 });
+
+test('non-travel posts skip cleanly as not_travel across Layer 1 and Layer 2 while tourist classes and transport asks still queue', async () => {
+  const drummingText = 'Hello everyone! Looking for any drumming classes or drumming teacher here on the island, for 1-2 weekly lessons. Thank you';
+  const sortCalls = [];
+  const sort = async (text) => {
+    sortCalls.push(text);
+    if (/knitting circle/i.test(text)) {
+      return { routed: routedOf({ topic: 'island-knitting-circle', kind: 'other', replyType: 'info' }), skipReason: 'not_travel' };
+    }
+    return { routed: routedOf({ topic: 'travel-lead', kind: 'travel', replyType: 'info' }), skipReason: '' };
+  };
+
+  const res = await fl.queueLeads([
+    { groupKey: 'phangan', postKey: '1000001', url: post(1).url, text: drummingText, groupName: 'Koh Phangan Community' },
+    { groupKey: 'phangan', postKey: '1000002', url: post(2).url, text: 'Looking for a reliable plumber or AC repair technician on the island', groupName: 'Koh Phangan Community' },
+    { groupKey: 'phangan', postKey: '1000003', url: post(3).url, text: 'Anyone know a local knitting circle meetup on the island?', groupName: 'Koh Phangan Community' },
+    { groupKey: 'phangan', postKey: '1000004', url: post(4).url, text: 'Looking for a great Thai cooking class in Koh Phangan, any recommendations?', groupName: 'Koh Phangan Community' },
+    { groupKey: 'phangan', postKey: '1000005', url: post(5).url, text: 'Best Muay Thai camp or scuba diving PADI lessons on the island?', groupName: 'Koh Phangan Community' },
+    { groupKey: 'phangan', postKey: '1000006', url: post(6).url, text: 'Need a driver to take my kids to drumming class every Tuesday', groupName: 'Koh Phangan Community' },
+  ], now, { sort });
+
+  assert.deepEqual(res, { accepted: 6, duplicates: 0, skipped: 3 });
+  // Layer 1 skipped posts 1 and 2 before AI sorter was ever called.
+  assert.equal(sortCalls.some((t) => /drumming classes|plumber/i.test(t)), false, 'Layer 1 non-travel posts spend zero AI tokens');
+  assert.deepEqual([(await lead(1)).status, (await lead(1)).skip_reason], ['not_lead', 'not_travel']);
+  assert.deepEqual([(await lead(2)).status, (await lead(2)).skip_reason], ['not_lead', 'not_travel']);
+  // Layer 2 AI sorter skipped post 3 as not_travel.
+  assert.deepEqual([(await lead(3)).status, (await lead(3)).skip_reason], ['not_lead', 'not_travel']);
+  // Tourist activities and transport asks still queued.
+  assert.equal((await lead(4)).status, 'queued');
+  assert.equal((await lead(5)).status, 'queued');
+  assert.equal((await lead(6)).status, 'queued');
+
+  // Also verify processLeads closes a previously queued post if drafting returns skipReason: 'not_travel' (no Telegram sent).
+  await fl.queueLeads([{ groupKey: 'phangan', postKey: '1000007', url: post(7).url, text: 'Anyone know a local pottery club on the island?', groupName: 'Koh Phangan Community' }], now, { sort: null });
+  assert.equal((await lead(7)).status, 'queued');
+  const s = sender();
+  const draftedTexts = [];
+  await fl.processLeads({
+    draft: async (t) => {
+      draftedTexts.push(t);
+      if (/pottery club/i.test(t)) return draftOf({ replyType: 'info', skipReason: 'not_travel', parts: [] })(t);
+      return draftOf()(t);
+    },
+    send: s.send,
+    now: () => now,
+    batch: 10,
+  });
+  assert.equal(draftedTexts.some((t) => /drumming classes|plumber|knitting circle/i.test(t)), false);
+  assert.deepEqual([(await lead(7)).status, (await lead(7)).skip_reason], ['not_lead', 'not_travel']);
+  assert.equal(s.sent.length, 6, 'only the 3 real travel/transport leads sent (2 messages each)');
+});

@@ -162,12 +162,14 @@ export function withAreaTopic(routed: Routed): Routed {
 }
 /**
  * Why the AI sorter says a post is not a Facebook lead ("" = it is one): its post type when not a real request, a
- * question clearly about another country, or chat. Used when a post arrives and again before drafting.
+ * question clearly about another country, chat, or a non-travel topic (kind === "other"). Used when a post arrives
+ * and again before drafting.
  */
-export function leadSkipReason(routed: Pick<Routed, "postType" | "inThailand" | "replyType">): string {
+export function leadSkipReason(routed: Pick<Routed, "postType" | "inThailand" | "replyType"> & { kind?: Routed["kind"] }): string {
   if (routed.postType !== "request") return routed.postType;
   if (routed.inThailand === "no") return "not_thailand";
   if (routed.replyType === "social") return "chat";
+  if (routed.kind === "other") return "not_travel";
   return "";
 }
 function sortPost(o: Record<string, unknown>): Pick<Routed, "advert" | "postType" | "inThailand" | "area"> {
@@ -185,7 +187,14 @@ export function parseRouted(raw: string): Routed | null {
   const n = (v: unknown, d: number, max: number) => { const x = Math.round(Number(v)); return Number.isFinite(x) ? Math.min(max, Math.max(0, x)) : d; };
   const route = r && text(r.pickup, 120) && text(r.dropoff, 120) ? { pickup: text(r.pickup, 120), dropoff: text(r.dropoff, 120), passengers: Math.max(1, n(r.passengers, 2, 30)), bags: n(r.bags, 2, 40) } : null;
   const replyType: ReplyType = o.replyType === "sales" || o.replyType === "adjacent" || o.replyType === "social" ? o.replyType : "info";
-  return { language: o.language === "th" || o.language === "zh" || o.language === "en" ? o.language : "other", kind: o.kind === "transport" ? "transport" : o.kind === "travel" ? "travel" : "other", replyType, topic, question, timeSensitive: o.timeSensitive === true, route, ...sortPost(o), mood: MOODS.includes(o.mood as Mood) ? o.mood as Mood : "none" };
+  const kind: Routed["kind"] = o.kind === "transport" || o.kind === "travel" || o.kind === "other"
+    ? o.kind
+    : replyType === "sales" || replyType === "adjacent"
+      ? "transport"
+      : replyType === "social"
+        ? "other"
+        : "travel";
+  return { language: o.language === "th" || o.language === "zh" || o.language === "en" ? o.language : "other", kind, replyType, topic, question, timeSensitive: o.timeSensitive === true, route, ...sortPost(o), mood: MOODS.includes(o.mood as Mood) ? o.mood as Mood : "none" };
 }
 export function parseFacts(raw: string): ProposedFact[] {
   const o = jsonObject(raw);
