@@ -323,3 +323,58 @@ test('collect-plan: nextCollectGroupExcluding skips visited keys case-insensitiv
   // Ignores invalid keys in excludedKeys safely
   assert.equal(CP.nextCollectGroupExcluding(groups, ['', '../evil', 'feed']).key, 'KhaoLakGroup');
 });
+
+test('collect-plan: isChronologicalGroupUrl, shouldUseTwoPass, and two-pass sweep ordering (all groups today first -> then previous)', () => {
+  assert.equal(CP.isChronologicalGroupUrl('https://www.facebook.com/groups/phuket/?sorting_setting=CHRONOLOGICAL'), true);
+  assert.equal(CP.isChronologicalGroupUrl('https://web.facebook.com/groups/phuket?sorting_setting=CHRONOLOGICAL&ref=1'), true);
+  for (const nonChrono of [
+    'https://www.facebook.com/groups/phuket/',
+    'https://www.facebook.com/groups/phuket/?sorting_setting=TOP_POSTS',
+    'https://www.facebook.com/groups/phuket/posts/1234567/?sorting_setting=CHRONOLOGICAL',
+    'https://www.facebook.com/groups/feed/?sorting_setting=CHRONOLOGICAL',
+    'https://evil.com/groups/phuket/?sorting_setting=CHRONOLOGICAL',
+    'not-a-url',
+  ]) {
+    assert.equal(CP.isChronologicalGroupUrl(nonChrono), false, 'should reject non-chronological: ' + nonChrono);
+  }
+
+  const groups = [
+    { key: 'g1', name: 'Group One', lastCollectedAt: null, enabled: true },
+    { key: 'g2', name: 'Group Two', lastCollectedAt: 1000, enabled: true },
+    { key: 'g3', name: 'Group Three', lastCollectedAt: 2000, enabled: true },
+    { key: 'disabled', name: 'Disabled', lastCollectedAt: null, enabled: false },
+  ];
+
+  assert.equal(CP.shouldUseTwoPass(groups, 'g1', false), false);
+  assert.equal(CP.shouldUseTwoPass([{ key: 'g1', name: 'G1', enabled: true }], 'g1', true), false);
+  assert.equal(CP.shouldUseTwoPass([{ key: 'g1', name: 'G1', enabled: true }], 'g2', true), true);
+  assert.equal(CP.shouldUseTwoPass(groups, 'g1', true), true);
+
+  // Pass 1 sweeps g1 -> g2 -> g3; g1 & g3 stopped with today_done (queued for Pass 2), g2 reached end (not queued).
+  const s1 = CP.nextTwoPassStep(groups, { pass: 'today', pass1Visited: ['g1'], previousQueue: ['g1'], pass2Visited: [] });
+  assert.equal(s1.pass, 'today');
+  assert.equal(s1.group.key, 'g2');
+
+  const s2 = CP.nextTwoPassStep(groups, { pass: 'today', pass1Visited: ['g1', 'g2'], previousQueue: ['g1'], pass2Visited: [] });
+  assert.equal(s2.pass, 'today');
+  assert.equal(s2.group.key, 'g3');
+
+  // After g3 finishes Pass 1, rolls into Pass 2 ("previous") starting with g1, then g3, skipping g2
+  const s3 = CP.nextTwoPassStep(groups, { pass: 'today', pass1Visited: ['g1', 'g2', 'g3'], previousQueue: ['g1', 'g3'], pass2Visited: [] });
+  assert.equal(s3.pass, 'previous');
+  assert.equal(s3.group.key, 'g1');
+
+  const s4 = CP.nextTwoPassStep(groups, { pass: 'previous', pass1Visited: ['g1', 'g2', 'g3'], previousQueue: ['g1', 'g3'], pass2Visited: ['g1'] });
+  assert.equal(s4.pass, 'previous');
+  assert.equal(s4.group.key, 'g3');
+
+  const s5 = CP.nextTwoPassStep(groups, { pass: 'previous', pass1Visited: ['g1', 'g2', 'g3'], previousQueue: ['g1', 'g3'], pass2Visited: ['g1', 'g3'] });
+  assert.equal(s5, null);
+
+  // Disabled mid-sweep group is skipped in Pass 2
+  const groupsWithG3Disabled = groups.map((g) => (g.key === 'g3' ? { ...g, enabled: false } : g));
+  assert.equal(
+    CP.nextTwoPassStep(groupsWithG3Disabled, { pass: 'previous', pass1Visited: ['g1', 'g2', 'g3'], previousQueue: ['g1', 'g3'], pass2Visited: ['g1'] }),
+    null,
+  );
+});

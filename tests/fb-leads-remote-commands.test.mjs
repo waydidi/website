@@ -1524,7 +1524,8 @@ test("extension background.js auto-switch: revision sync before command, multi-g
     assert.equal(hTab.sessionStore.remoteCollectJob, null);
     assert.ok(hTab.fetchCalls.some((f) => f.body.action === "complete" && f.body.id === "1234000000000002" && f.body.result.reason === "tab_closed" && f.body.result.leads === 10));
 
-    // Daily limit (runsToday === 4) stops switching after Group 1
+    // Daily limit: 4th sweep (runsToday 3 -> 4 on hop 1) finishes its sweep across groups (sweepContinuation=true);
+    // starting a 5th sweep when runsToday === 4 fails with daily_limit, and exceeding cap mid-sweep stops switching.
     const nowDay = (() => {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -1548,9 +1549,37 @@ test("extension background.js auto-switch: revision sync before command, multi-g
       leads: 10,
       read: true,
     });
+    assert.equal(hLim.sessionStore.remoteCollectJob.phase, "cooldown", "4th sweep should continue to Group 2");
+    assert.ok(hLim.alarmsCreated.some((a) => a.name === "collect-switch-next"));
+    await hLim.fireAlarm("collect-switch-next");
+    assert.equal(hLim.tabMessages[hLim.tabMessages.length - 1].msg.sweepContinuation, true);
+
+    // If runsToday exceeds cap (5 > 4) mid-sweep -> stops switching with reason="limit"
+    hLim.localStore.runs = { day: nowDay, count: 5 };
+    await hLim.dispatchMsg({
+      type: "remote-collect-result",
+      commandId: "1234000000000003",
+      groupKey: "phuket",
+      groupName: "Phuket Tips",
+      reason: "enough",
+      posts: 15,
+      leads: 5,
+      read: true,
+    });
     assert.equal(hLim.sessionStore.remoteCollectJob, null);
-    assert.ok(!hLim.alarmsCreated.some((a) => a.name === "collect-switch-next"));
     assert.ok(hLim.fetchCalls.some((f) => f.body.action === "complete" && f.body.result.reason === "limit"));
+
+    // Starting a new 5th sweep when runsToday === 4 fails immediately with daily_limit
+    const hFifth = createBgHarness({ collectAutoSwitch: true, runs: { day: nowDay, count: 4 } });
+    hFifth.setNextPoll({
+      ok: true,
+      settings: { collectAutoSwitch: true, collectTarget: 50, revision: 0, updatedAt: null },
+      command: { id: "1234000000000004", kind: "collect_next", groupKey: null },
+      serverTime: new Date().toISOString(),
+    });
+    await hFifth.sandbox.remotePoll();
+    assert.equal(hFifth.sessionStore.remoteCollectJob, null);
+    assert.ok(hFifth.fetchCalls.some((f) => f.body.action === "fail" && f.body.reason === "daily_limit"));
   }
 
   // 5) Local collect-start on non-group tab with collectAutoSwitch=true opens next rotation group;

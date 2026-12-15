@@ -19,6 +19,8 @@
     backChance: 0.1,          // now and then scroll back up a little, as people do
     hiddenGraceMs: 2 * 60 * 1000, // the tab may be hidden this long at a stretch (a quick check elsewhere) before it stops
     catchUpMs: [3000, 6000],  // one extra wait, only when a screen looks stuck, before it counts against the end-of-feed tally
+    pass: "all",              // "today" (stop after previousStreakStop consecutive non-pinned previous-day posts) | "previous" | "all"
+    previousStreakStop: 3,    // consecutive non-pinned previous-day posts before Pass 1 ends cleanly with reason "today_done"
   };
 
   function between(rng, range) { return range[0] + rng() * (range[1] - range[0]); }
@@ -39,6 +41,7 @@
     var sleep = o.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var rng = o.rng || Math.random, now = o.now || Date.now;
     var stop = "", posts = 0, leads = 0, steps = 0, started = now(), stuck = 0, blank = 0, everRead = false, hiddenSince = null;
+    var encountered = {}, consecutivePrevious = 0;
     var lastY = win.scrollY || 0, lastH = doc.documentElement.scrollHeight;
     function halt(reason) { if (!stop) stop = reason; }
 
@@ -66,11 +69,22 @@
         if (!seen) { halt("problem"); break; }
         posts += seen.posts; leads += seen.leads;
         if (o.onStep) o.onStep({ posts: posts, leads: leads, steps: steps });
-        if (leads >= o.maxLeads) { halt("enough"); break; }
-        if (posts >= o.maxPosts) { halt("looked"); break; }
-
         // Posts already sent earlier still count as "readable": scrolling past them to reach new ones is the job.
         if (seen.visible > 0) { everRead = true; blank = 0; } else if (!everRead) blank++;
+        if (leads >= o.maxLeads) { halt("enough"); break; }
+        if (posts >= o.maxPosts) { halt("looked"); break; }
+        if (o.pass === "today" && Array.isArray(seen.items)) {
+          for (var idx = 0; idx < seen.items.length; idx++) {
+            var item = seen.items[idx];
+            if (!item || item.pinned) continue;
+            var itemKey = item.key || item.url;
+            if (!itemKey || encountered[itemKey]) continue;
+            encountered[itemKey] = true;
+            if (item.ageBucket === "previous") consecutivePrevious++;
+            else if (item.ageBucket === "today") consecutivePrevious = 0;
+          }
+          if (consecutivePrevious >= o.previousStreakStop) { halt("today_done"); break; }
+        }
         if (blank >= o.blankSteps) { halt("unreadable"); break; }
 
         // Read for a while, then move on: a different distance and pause every time, sometimes back up a little.
