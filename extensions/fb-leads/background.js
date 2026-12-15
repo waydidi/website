@@ -305,8 +305,8 @@ function serializeCollect(fn) {
 function normalizeCollectOrderMode(raw) {
   return raw === "stalest" ? "stalest" : "custom";
 }
-function normalizeCollectTargetMode(raw) {
-  return raw === "posts" ? "posts" : "leads";
+function normalizeCollectTargetMode() {
+  return "leads";
 }
 async function readCollectGroups() {
   var s = await chrome.storage.local.get({ collectGroups: [] });
@@ -1092,9 +1092,8 @@ async function collectStart(msg) {
   });
   var orderMode = normalizeCollectOrderMode(s.collectOrderMode);
   var hasExplicitTarget = opts.target !== undefined && opts.target !== null && Number.isFinite(parseInt(opts.target, 10));
-  var hasExplicitMode = opts.targetMode === "posts" || opts.targetMode === "leads";
   var target = hasExplicitTarget ? clampCollectTarget(opts.target) : clampCollectTarget(s.target);
-  var targetMode = hasExplicitMode ? opts.targetMode : normalizeCollectTargetMode(s.collectTargetMode);
+  var targetMode = normalizeCollectTargetMode(opts.targetMode);
   if (!s.enabled) {
     await setLocalRun({ state: "done", reason: "paused", posts: 0, leads: 0, target: target, targetMode: targetMode });
     return { ok: true, started: false, reason: "paused" };
@@ -1105,7 +1104,7 @@ async function collectStart(msg) {
   }
   var storagePatch = {};
   if (hasExplicitTarget) storagePatch.target = target;
-  if (hasExplicitMode) storagePatch.collectTargetMode = targetMode;
+  if (s.collectTargetMode !== "leads") storagePatch.collectTargetMode = "leads";
   if (Object.keys(storagePatch).length) {
     await chrome.storage.local.set(storagePatch);
   }

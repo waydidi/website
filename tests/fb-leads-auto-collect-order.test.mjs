@@ -185,16 +185,16 @@ test('collect-plan: orderedCollectGroups, nextCollectGroup, and nextCollectGroup
   assert.equal(CP.nextCollectGroupExcluding(groups, ['first_recent', 'second_older', 'third_never'], { orderMode: 'custom' }), null);
 });
 
-test('runner.js: targetMode "posts" stops at maxPosts with reason "enough"; "leads" preserves existing behavior', async () => {
+test('runner.js v2.4.0: ignores legacy targetMode "posts", stops with "enough" only on maxLeads, supports Infinity caps and shrinking virtualized feeds', async () => {
   const runnerBox = loadExt('runner.js');
   const collect = runnerBox.WaydidiLeads.collect;
   assert.equal(runnerBox.WaydidiLeads.collectDefaults.targetMode, 'leads');
 
-  function makeFakeWin() {
+  function makeFakeWin(height = 40000) {
     let y = 0;
     const doc = {
       hidden: false,
-      documentElement: { scrollHeight: 40000 },
+      documentElement: { scrollHeight: height },
       addEventListener() {},
       removeEventListener() {},
     };
@@ -208,8 +208,8 @@ test('runner.js: targetMode "posts" stops at maxPosts with reason "enough"; "lea
     };
   }
 
-  // targetMode: "posts", 0 leads -> stops at posts >= 12 with reason "enough" (NOT "looked")
-  const rPostsZero = await collect({
+  // Legacy targetMode: "posts" with 0 leads & finite maxPosts -> hits "looked" safety stop (NOT "enough")
+  const rLegacyZero = await collect({
     win: makeFakeWin(),
     targetMode: 'posts',
     maxPosts: 12,
@@ -218,45 +218,82 @@ test('runner.js: targetMode "posts" stops at maxPosts with reason "enough"; "lea
     rng: () => 0.5,
     scan: async () => ({ posts: 4, leads: 0, visible: 6 }),
   });
-  assert.deepEqual(plain(rPostsZero), { reason: 'enough', posts: 12, leads: 0, steps: 2, read: true });
+  assert.deepEqual(plain(rLegacyZero), { reason: 'looked', posts: 12, leads: 0, steps: 2, read: true });
 
-  // targetMode: "posts", leads >= maxLeads -> does NOT stop early on leads
-  const rPostsHighLeads = await collect({
+  // Legacy targetMode: "posts" stops with "enough" as soon as leads >= maxLeads (even before maxPosts)
+  const rLegacyLeads = await collect({
     win: makeFakeWin(),
     targetMode: 'posts',
-    maxPosts: 12,
-    maxLeads: 2,
+    maxPosts: 100,
+    maxLeads: 6,
     sleep: async () => {},
     rng: () => 0.5,
     scan: async () => ({ posts: 4, leads: 3, visible: 6 }),
   });
-  assert.deepEqual(plain(rPostsHighLeads), { reason: 'enough', posts: 12, leads: 9, steps: 2, read: true });
+  assert.deepEqual(plain(rLegacyLeads), { reason: 'enough', posts: 8, leads: 6, steps: 1, read: true });
 
-  // targetMode: "leads" (default) -> stops at maxLeads with "enough", or maxPosts with "looked"
-  const rLeads = await collect({
-    win: makeFakeWin(),
-    targetMode: 'leads',
-    maxLeads: 6,
-    maxPosts: 100,
+  // maxPosts: Infinity + maxSteps: Infinity collects 30 leads past >1,000 non-lead posts and >1,500 steps
+  let sparseCalls = 0;
+  const rUnlimited = await collect({
+    win: makeFakeWin(2_000_000),
+    maxLeads: 30,
+    maxPosts: Infinity,
+    maxSteps: Infinity,
     sleep: async () => {},
     rng: () => 0.5,
-    scan: async () => ({ posts: 4, leads: 2, visible: 6 }),
+    scan: async () => {
+      sparseCalls++;
+      return { posts: 2, leads: sparseCalls % 55 === 0 ? 1 : 0, visible: 6 };
+    },
   });
-  assert.deepEqual(plain(rLeads), { reason: 'enough', posts: 12, leads: 6, steps: 2, read: true });
+  assert.equal(rUnlimited.reason, 'enough');
+  assert.equal(rUnlimited.leads, 30);
+  assert.ok(rUnlimited.posts > 1000, 'looked past >1,000 posts without hitting "looked"');
+  assert.ok(rUnlimited.steps > 1500, 'scrolled past >1,500 steps without hitting "steps"');
 
-  const rLooked = await collect({
-    win: makeFakeWin(),
-    targetMode: 'leads',
-    maxLeads: 50,
-    maxPosts: 12,
-    sleep: async () => {},
-    rng: () => 0.5,
-    scan: async () => ({ posts: 4, leads: 0, visible: 6 }),
-  });
-  assert.deepEqual(plain(rLooked), { reason: 'looked', posts: 12, leads: 0, steps: 2, read: true });
+  // Virtualized feed shrinking above the viewport (scrollHeight & scrollY drop between steps) does not falsely trigger "end"
+  {
+    let y = 12000;
+    let h = 15000;
+    let stepCalls = 0;
+    const doc = {
+      hidden: false,
+      documentElement: { get scrollHeight() { return h; } },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    const shrinkWin = {
+      innerHeight: 800,
+      get scrollY() { return y; },
+      location: { pathname: '/groups/virtual-shrink/' },
+      document: doc,
+      scrollBy({ top }) { y = Math.min(h - 800, Math.max(0, y + top)); },
+      scrollTo({ top }) { y = Math.min(h - 800, Math.max(0, top)); },
+    };
+    const rShrink = await collect({
+      win: shrinkWin,
+      maxLeads: 1,
+      maxPosts: Infinity,
+      maxSteps: Infinity,
+      stuckSteps: 3,
+      sleep: async () => {},
+      rng: () => 0.5,
+      scan: async () => {
+        stepCalls++;
+        if (stepCalls >= 2 && stepCalls <= 6) {
+          // Simulate React virtualizer collapsing offscreen posts above the viewport
+          h -= 1200;
+          y = Math.max(0, y - 1200);
+        }
+        return { posts: 0, leads: stepCalls === 8 ? 1 : 0, visible: 6 };
+      },
+    });
+    assert.equal(rShrink.reason, 'enough', 'real scroll movement after virtualized shrink is not treated as stuck');
+    assert.equal(rShrink.leads, 1);
+  }
 });
 
-test('content.js: passes targetMode ("posts" vs "leads") to WaydidiLeads.collect and persists targetMode in setRun', async () => {
+test('content.js v2.4.0: forces targetMode "leads" regardless of legacy storage and passes Infinity caps + stuckSteps=10 to collect', async () => {
   const ctSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/content.js', import.meta.url)), 'utf8');
 
   async function runContentWithStorage(initialStorage) {
@@ -340,19 +377,23 @@ test('content.js: passes targetMode ("posts" vs "leads") to WaydidiLeads.collect
     return { passedCollectOpts, runWrites };
   }
 
-  // 1. collectTargetMode: "posts"
-  const postsRun = await runContentWithStorage({ sent: [], target: 25, collectTargetMode: 'posts' });
-  assert.equal(postsRun.passedCollectOpts.targetMode, 'posts');
-  assert.equal(postsRun.passedCollectOpts.maxPosts, 25);
-  assert.equal(postsRun.passedCollectOpts.maxLeads, Infinity);
-  assert.ok(postsRun.runWrites.length >= 3);
-  assert.ok(postsRun.runWrites.every((r) => r.targetMode === 'posts' && r.target === 25));
+  // 1. Legacy collectTargetMode: "posts" in storage is forced to "leads" with Infinity caps & stuckSteps=10
+  const legacyPostsRun = await runContentWithStorage({ sent: [], target: 30, collectTargetMode: 'posts' });
+  assert.equal(legacyPostsRun.passedCollectOpts.targetMode, 'leads');
+  assert.equal(legacyPostsRun.passedCollectOpts.maxLeads, 30);
+  assert.equal(legacyPostsRun.passedCollectOpts.maxPosts, Infinity);
+  assert.equal(legacyPostsRun.passedCollectOpts.maxSteps, Infinity);
+  assert.equal(legacyPostsRun.passedCollectOpts.stuckSteps, 10);
+  assert.ok(legacyPostsRun.runWrites.length >= 3);
+  assert.ok(legacyPostsRun.runWrites.every((r) => r.targetMode === 'leads' && r.target === 30));
 
-  // 2. Invalid collectTargetMode normalizes to "leads"
+  // 2. Invalid collectTargetMode normalizes to "leads" with Infinity caps & stuckSteps=10
   const leadsRun = await runContentWithStorage({ sent: [], target: 40, collectTargetMode: 'bogus' });
   assert.equal(leadsRun.passedCollectOpts.targetMode, 'leads');
   assert.equal(leadsRun.passedCollectOpts.maxLeads, 40);
-  assert.equal(leadsRun.passedCollectOpts.maxPosts, undefined);
+  assert.equal(leadsRun.passedCollectOpts.maxPosts, Infinity);
+  assert.equal(leadsRun.passedCollectOpts.maxSteps, Infinity);
+  assert.equal(leadsRun.passedCollectOpts.stuckSteps, 10);
   assert.ok(leadsRun.runWrites.every((r) => r.targetMode === 'leads' && r.target === 40));
 });
 
@@ -537,16 +578,20 @@ test('background.js v2.2.0: collect-add-bulk, collect-move, custom 1->2->3 auto-
   assert.equal(open1.key, 'group1');
   assert.equal(h.tabsCreated[0].url, 'https://www.facebook.com/groups/group1/?sorting_setting=CHRONOLOGICAL');
 
-  // 2. Full custom-order 1 -> 2 -> 3 local auto-switch sweep from a non-group tab, preserving targetMode: "posts"
+  // 2. Full custom-order 1 -> 2 -> 3 local auto-switch sweep from a non-group tab; legacy collectTargetMode: "posts" is forced to "leads"
+  assert.equal(h.sandbox.normalizeCollectTargetMode('posts'), 'leads');
+  assert.equal(h.sandbox.normalizeCollectTargetMode('leads'), 'leads');
+  assert.equal(h.sandbox.normalizeCollectTargetMode(undefined), 'leads');
   h.tabsCreated.length = 0;
   h.setActiveTab({ id: 1, url: 'https://www.google.com/', status: 'complete' });
   const started = await h.send({ type: 'collect-start' });
   assert.deepEqual(started, { ok: true, started: true });
   assert.equal(h.tabsCreated[0].url, 'https://www.facebook.com/groups/group1/?sorting_setting=CHRONOLOGICAL');
   const sweepId = h.sessionStore.remoteCollectJob.sweepId;
-  assert.equal(h.sessionStore.remoteCollectJob.targetMode, 'posts');
+  assert.equal(h.sessionStore.remoteCollectJob.targetMode, 'leads');
+  assert.equal(h.localStore.collectTargetMode, 'leads', 'legacy storage "posts" is healed to "leads"');
 
-  // Group 1 finishes -> cooldown schedules Group 2 (NOT Group 3) with targetMode: "posts"
+  // Group 1 finishes -> cooldown schedules Group 2 (NOT Group 3) with targetMode: "leads"
   await h.send({
     type: 'remote-collect-result',
     commandId: sweepId,
@@ -559,7 +604,7 @@ test('background.js v2.2.0: collect-add-bulk, collect-move, custom 1->2->3 auto-
   });
   assert.equal(h.sessionStore.remoteCollectJob.nextGroupKey, 'group2');
   assert.equal(h.localStore.run.state, 'switching');
-  assert.equal(h.localStore.run.targetMode, 'posts');
+  assert.equal(h.localStore.run.targetMode, 'leads');
 
   await h.fireAlarm('collect-switch-next');
   assert.equal(h.tabsCreated[1].url, 'https://www.facebook.com/groups/group2/?sorting_setting=CHRONOLOGICAL');
@@ -580,7 +625,7 @@ test('background.js v2.2.0: collect-add-bulk, collect-move, custom 1->2->3 auto-
   await h.fireAlarm('collect-switch-next');
   assert.equal(h.tabsCreated[2].url, 'https://www.facebook.com/groups/group3/?sorting_setting=CHRONOLOGICAL');
 
-  // Group 3 finishes -> rotation_done with targetMode: "posts" and combined totals
+  // Group 3 finishes -> rotation_done with targetMode: "leads" and combined totals
   await h.send({
     type: 'remote-collect-result',
     commandId: sweepId,
@@ -597,7 +642,7 @@ test('background.js v2.2.0: collect-add-bulk, collect-move, custom 1->2->3 auto-
   assert.equal(h.localStore.run.posts, 90);
   assert.equal(h.localStore.run.leads, 15);
   assert.equal(h.localStore.run.groupsCount, 3);
-  assert.equal(h.localStore.run.targetMode, 'posts');
+  assert.equal(h.localStore.run.targetMode, 'leads');
 
   // 3. Explicit collectOrderMode: "stalest" uses stalest-first order in executeRemoteCommand(collect_next)
   const hStale = makeBg({
@@ -658,9 +703,8 @@ test('runner.js v2.3.0: virtualized feed progress via seen.posts > 0, sentinel n
     let calls = 0;
     const res = await collect({
       win: flatWin,
-      targetMode: 'posts',
-      maxPosts: 30,
-      maxLeads: Infinity,
+      maxLeads: 10,
+      maxPosts: Infinity,
       sleep: async () => {},
       rng: () => 0.5,
       scan: async () => {
@@ -712,9 +756,8 @@ test('runner.js v2.3.0: virtualized feed progress via seen.posts > 0, sentinel n
     };
     const res = await collect({
       win: sentinelWin,
-      targetMode: 'posts',
-      maxPosts: 50,
-      maxLeads: Infinity,
+      maxLeads: 50,
+      maxPosts: Infinity,
       sleep: async (ms) => { sleepCalls.push(ms); },
       rng: () => 0.5,
       scan: async () => ({ posts: 0, leads: 0, visible: 4 }),
@@ -756,15 +799,15 @@ test('runner.js v2.3.0: virtualized feed progress via seen.posts > 0, sentinel n
     };
     const res = await collect({
       win: throttledWin,
-      targetMode: 'posts',
-      maxPosts: 15,
-      maxLeads: Infinity,
+      maxLeads: 6,
+      maxPosts: Infinity,
       sleep: async () => {},
       rng: () => 0.5,
       scan: async () => ({ posts: 5, leads: 2, visible: 5 }),
     });
     assert.equal(res.reason, 'enough');
     assert.equal(res.posts, 15);
+    assert.equal(res.leads, 6);
     assert.ok(y > 0, 'viewport advanced via instant fallback');
     assert.ok(behaviorsSeen.includes('by:instant'), 'used non-smooth scrollBy fallback');
   }
@@ -882,15 +925,18 @@ test('content.js v2.3.0: pre-run schedule() race fix (is-collect-tab + 15s credi
   const stale = await runContentScenario({ collectTab: false, postsPerFind: 6, delayBeforeCollectMs: 20_000 });
   assert.equal(stale.collectResult.posts, 0, 'posts sent >15s ago are not credited');
 
-  // 4) Explicit { target, targetMode } on collect message overrides stale storage values
+  // 4) Explicit { target } on collect message overrides stale storage values, while targetMode: "posts" is forced to "leads"
   const override = await runContentScenario({
-    initialStorage: { sent: [], target: 10, collectTargetMode: 'leads' },
+    initialStorage: { sent: [], target: 10, collectTargetMode: 'posts' },
     collectTab: true,
     collectMsg: { type: 'collect', target: 30, targetMode: 'posts' },
   });
-  assert.equal(override.passedCollectOpts.targetMode, 'posts');
-  assert.equal(override.passedCollectOpts.maxPosts, 30);
-  assert.ok(override.runWrites.every((r) => r.target === 30 && r.targetMode === 'posts'));
+  assert.equal(override.passedCollectOpts.targetMode, 'leads');
+  assert.equal(override.passedCollectOpts.maxLeads, 30);
+  assert.equal(override.passedCollectOpts.maxPosts, Infinity);
+  assert.equal(override.passedCollectOpts.maxSteps, Infinity);
+  assert.equal(override.passedCollectOpts.stuckSteps, 10);
+  assert.ok(override.runWrites.every((r) => r.target === 30 && r.targetMode === 'leads'));
 
   // 5) MAX_RUNS_PER_DAY = 20: count=19 runs, count=20 hits limit
   const dayKey = (() => {
@@ -1046,16 +1092,16 @@ test('background.js v2.3.0: collect-start explicit target/targetMode persistence
     };
   }
 
-  // 1) collect-start with explicit { target: 30, targetMode: "posts" } persists BEFORE triggering and forwards to content.js
+  // 1) collect-start with explicit { target: 30, targetMode: "posts" } persists target=30, NEVER persists "posts", and forwards targetMode: "leads"
   const h = makeBg({ target: 10, collectTargetMode: 'leads' });
   h.setActiveTab({ id: 50, url: 'https://www.google.com/', status: 'complete' });
   const startRes = await h.send({ type: 'collect-start', target: 30, targetMode: 'posts' });
   assert.deepEqual(startRes, { ok: true, started: true });
   assert.equal(h.localStore.target, 30, 'explicit target persisted to storage');
-  assert.equal(h.localStore.collectTargetMode, 'posts', 'explicit targetMode persisted to storage');
+  assert.equal(h.localStore.collectTargetMode, 'leads', 'never persists "posts" to storage');
   assert.equal(h.tabMessages[0].msg.type, 'collect');
   assert.equal(h.tabMessages[0].msg.target, 30, 'explicit target forwarded to content.js');
-  assert.equal(h.tabMessages[0].msg.targetMode, 'posts', 'explicit targetMode forwarded to content.js');
+  assert.equal(h.tabMessages[0].msg.targetMode, 'leads', 'targetMode always forced to "leads"');
 
   // is-collect-tab returns true for active collect tab and false for unrelated tabs
   const activeTabId = h.sessionStore.remoteCollectJob.tabId;
@@ -1080,7 +1126,7 @@ test('background.js v2.3.0: collect-start explicit target/targetMode persistence
       assert.equal(h.sessionStore.remoteCollectJob.phase, 'cooldown', `group ${i + 1} continues rotating`);
       await h.fireAlarm('collect-switch-next');
       assert.equal(h.tabMessages.at(-1).msg.target, 30, 'forwarded target preserved across switches');
-      assert.equal(h.tabMessages.at(-1).msg.targetMode, 'posts', 'forwarded targetMode preserved across switches');
+      assert.equal(h.tabMessages.at(-1).msg.targetMode, 'leads', 'targetMode stays "leads" across switches');
     }
   }
   assert.equal(h.sessionStore.remoteCollectJob, null);
@@ -1088,7 +1134,7 @@ test('background.js v2.3.0: collect-start explicit target/targetMode persistence
   assert.equal(h.localStore.run.reason, 'rotation_done');
   assert.equal(h.localStore.run.groupsCount, 6);
   assert.equal(h.localStore.run.target, 30);
-  assert.equal(h.localStore.run.targetMode, 'posts');
+  assert.equal(h.localStore.run.targetMode, 'leads');
   assert.deepEqual(h.localStore.run.groupsSummary, [
     { name: 'Group 1', leads: 8, posts: 30, reason: 'enough' },
     { name: 'Group 2', leads: 3, posts: 12, reason: 'end' },

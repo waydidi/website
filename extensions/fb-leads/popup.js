@@ -2,8 +2,7 @@
 (function () {
   "use strict";
   var enabled = document.getElementById("enabled"), collect = document.getElementById("collect"), stopButton = document.getElementById("stop");
-  var target = document.getElementById("target"), targetLabel = document.getElementById("targetLabel"), collectAutoSwitch = document.getElementById("collectAutoSwitch");
-  var targetModeLeads = document.getElementById("targetModeLeads"), targetModePosts = document.getElementById("targetModePosts");
+  var target = document.getElementById("target"), collectAutoSwitch = document.getElementById("collectAutoSwitch");
   var REASONS = {
     enough: "Done: reached your lead target.",
     looked: "Stopped: looked at 1,000 posts in this run without reaching the target (safety stop).",
@@ -56,7 +55,7 @@
     if (reason === "limit" || reason === "looked" || reason === "time" || reason === "steps" || reason === "hidden" || reason === "problem" || reason === "unreadable") return " warn";
     return "";
   }
-  function renderRunGroups(run, targetMode) {
+  function renderRunGroups(run) {
     if (!runGroupsBox) return;
     runGroupsBox.textContent = "";
     var list = run && run.state === "done" && Array.isArray(run.groupsSummary) ? run.groupsSummary : [];
@@ -65,7 +64,6 @@
       return;
     }
     var hasTarget = typeof run.target === "number" && run.target > 0;
-    var postsMode = targetMode === "posts";
     list.forEach(function (g) {
       if (!g || typeof g !== "object") return;
       var row = el("div", "rg-row");
@@ -81,9 +79,7 @@
 
       var leadsNum = Number(g.leads) || 0;
       var postsNum = Number(g.posts) || 0;
-      var metaText = postsMode
-        ? postsNum + (hasTarget ? "/" + run.target : "") + " posts · " + leadsNum + " leads"
-        : leadsNum + (hasTarget ? "/" + run.target : "") + " leads · " + postsNum + " posts";
+      var metaText = leadsNum + (hasTarget ? "/" + run.target : "") + " leads · " + postsNum + " posts";
       var metaEl = el("div", "rg-meta", metaText);
 
       row.appendChild(head);
@@ -122,48 +118,10 @@
   var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
   var nextAt = null, countdownTimer = null;
   var collectGroups = [], activeTab = null, autoSwitchOn = false;
-  var collectTargetMode = "leads", collectOrderMode = "custom", isCollectingNow = false;
+  var collectOrderMode = "custom", isCollectingNow = false;
   var switchRun = null, switchTimer = null;
 
-  function normalizeTargetMode(raw) { return raw === "posts" ? "posts" : "leads"; }
   function normalizeOrderMode(raw) { return raw === "stalest" ? "stalest" : "custom"; }
-
-  function drawCollectTargetMode() {
-    var postsMode = collectTargetMode === "posts";
-    if (targetModeLeads) {
-      targetModeLeads.setAttribute("aria-checked", postsMode ? "false" : "true");
-      targetModeLeads.disabled = isCollectingNow;
-    }
-    if (targetModePosts) {
-      targetModePosts.setAttribute("aria-checked", postsMode ? "true" : "false");
-      targetModePosts.disabled = isCollectingNow;
-    }
-    if (targetLabel) {
-      targetLabel.textContent = postsMode ? "Total posts to collect" : "Lead posts to collect";
-    }
-  }
-
-  function setCollectTargetMode(next) {
-    if (isCollectingNow) return;
-    var mode = normalizeTargetMode(next);
-    if (mode === collectTargetMode) return;
-    collectTargetMode = mode;
-    drawCollectTargetMode();
-    chrome.storage.local.set({ collectTargetMode: mode });
-  }
-
-  if (targetModeLeads && targetModePosts) {
-    [targetModeLeads, targetModePosts].forEach(function (btn) {
-      btn.addEventListener("click", function () { setCollectTargetMode(btn.getAttribute("data-target-mode")); });
-      btn.addEventListener("keydown", function (e) {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
-        e.preventDefault();
-        var next = btn === targetModeLeads ? targetModePosts : targetModeLeads;
-        setCollectTargetMode(next.getAttribute("data-target-mode"));
-        next.focus();
-      });
-    });
-  }
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
@@ -590,10 +548,9 @@
 
   function render() {
     renderReply();
-    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectTargetMode: "leads", collectOrderMode: "custom", collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
+    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectOrderMode: "custom", collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
       enabled.checked = s.enabled;
       if (document.activeElement !== target) target.value = s.target;
-      collectTargetMode = normalizeTargetMode(s.collectTargetMode);
       collectOrderMode = normalizeOrderMode(s.collectOrderMode);
       autoSwitchOn = Boolean(s.collectAutoSwitch);
       if (collectAutoSwitch) collectAutoSwitch.checked = autoSwitchOn;
@@ -612,27 +569,18 @@
       collect.hidden = isCollecting; stopButton.hidden = !isCollecting;
       target.disabled = isCollecting;
       if (collectAutoSwitch) collectAutoSwitch.disabled = isCollecting;
-      drawCollectTargetMode();
       if (isSwitching) {
         syncSwitchCountdown(true, run);
-        renderRunGroups(null, collectTargetMode);
+        renderRunGroups(null);
       } else {
         syncSwitchCountdown(false, null);
-        var runTargetMode = normalizeTargetMode((run && run.targetMode) || collectTargetMode);
         // Leads are posts the website's free filter keeps; the rest of the posts looked at were ignored.
-        // While running: "7 of 50 leads" (or "18 of 50 posts · 4 leads" in posts mode).
         var progress = "";
         if (run) {
-          if (runTargetMode === "posts") {
-            progress = isCollecting
-              ? run.posts + (run.target ? " of " + run.target : "") + " posts · " + run.leads + " leads"
-              : run.posts + " posts" + (run.target ? " (target " + run.target + ")" : "") + " · " + run.leads + " leads";
-          } else {
-            var leadText = isCollecting
-              ? run.leads + (run.target ? " of " + run.target : "") + " leads"
-              : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "");
-            progress = leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored";
-          }
+          var leadText = isCollecting
+            ? run.leads + (run.target ? " of " + run.target : "") + " leads"
+            : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "");
+          progress = leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored";
         }
         var text = "";
         if (run) {
@@ -643,10 +591,7 @@
             if (run.reason === "limit") text += " Daily limit reached.";
             else if (run.reason && run.reason !== "rotation_done" && run.reason !== "enough" && run.reason !== "end" && REASONS[run.reason]) text += " " + REASONS[run.reason];
           } else {
-            var doneLabel = runTargetMode === "posts" && run.reason === "enough"
-              ? "Done: reached your post target."
-              : (REASONS[run.reason] || "Done.");
-            text = doneLabel + (run.posts ? " " + progress + "." : "");
+            text = (REASONS[run.reason] || "Done.") + (run.posts ? " " + progress + "." : "");
           }
         }
         if (run && !isCollecting && run.free) text += " This run did not count towards today's " + DAILY_COLLECT_CAP + ".";
@@ -655,7 +600,7 @@
             (run.diag.hidden !== undefined ? ", " + run.diag.hidden + " hidden links, " + run.diag.tried + " tries, " + run.diag.pageData + " found in page data" : "") + ".";
         }
         document.getElementById("run").textContent = text;
-        renderRunGroups(!isCollecting ? run : null, runTargetMode);
+        renderRunGroups(!isCollecting ? run : null);
       }
       if (Array.isArray(s.collectGroups)) applyCollectGroups(s.collectGroups);
       else drawCollectRotation();
@@ -724,11 +669,9 @@
   });
   collect.addEventListener("click", function () {
     var targetValue = clampCollectTarget(target.value);
-    var mode = normalizeTargetMode(targetModePosts && targetModePosts.getAttribute("aria-checked") === "true" ? "posts" : collectTargetMode);
     target.value = String(targetValue);
-    collectTargetMode = mode;
-    chrome.storage.local.set({ target: targetValue, collectTargetMode: mode });
-    chrome.runtime.sendMessage({ type: "collect-start", target: targetValue, targetMode: mode });
+    chrome.storage.local.set({ target: targetValue, collectTargetMode: "leads" });
+    chrome.runtime.sendMessage({ type: "collect-start", target: targetValue, targetMode: "leads" });
   });
   stopButton.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "collect-stop" }); });
   chrome.storage.onChanged.addListener(render);

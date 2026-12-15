@@ -55,7 +55,7 @@ class FakeElement {
 function createPopupHarness(initialStore = {}) {
   const ids = [
     "enabled", "collect", "stop", "target", "targetLabel", "collectAutoSwitch",
-    "targetModeLeads", "targetModePosts", "collectDue", "collectAdd", "collectNext",
+    "collectDue", "collectAdd", "collectNext",
     "collectPaste", "collectPasteAdd", "collectGroups", "collectNote",
     "replyStart", "replyStop", "groups", "per",
     "quota", "quotaCount", "quotaBadge", "quotaTrack", "quotaFill",
@@ -65,11 +65,8 @@ function createPopupHarness(initialStore = {}) {
   ];
   const elements = new Map(ids.map((id) => [id, new FakeElement("div", id)]));
   elements.get("target").value = "50";
+  elements.get("targetLabel").textContent = "Lead posts to collect";
   elements.get("per").value = "10";
-  elements.get("targetModeLeads").setAttribute("data-target-mode", "leads");
-  elements.get("targetModeLeads").setAttribute("aria-checked", "true");
-  elements.get("targetModePosts").setAttribute("data-target-mode", "posts");
-  elements.get("targetModePosts").setAttribute("aria-checked", "false");
   elements.get("modeTelegram").setAttribute("data-mode", "telegram");
   elements.get("modeDirect").setAttribute("data-mode", "direct");
 
@@ -150,8 +147,17 @@ function createPopupHarness(initialStore = {}) {
   return { elements, data, sent, chrome, document };
 }
 
-test("popup.js: clicking Collect reads unblurred target input (30), clamps 5..100, persists, and sends target + targetMode", () => {
-  const h = createPopupHarness({ target: 50, collectTargetMode: "leads" });
+test("popup.html: omits Collect target segmented toggle and displays Lead posts to collect label", () => {
+  const html = readFileSync(fileURLToPath(new URL("../extensions/fb-leads/popup.html", import.meta.url)), "utf8");
+  assert.doesNotMatch(html, /id="collectTargetMode"/);
+  assert.doesNotMatch(html, /id="targetModeLeads"/);
+  assert.doesNotMatch(html, /id="targetModePosts"/);
+  assert.match(html, /<span id="targetLabel">Lead posts to collect<\/span>/);
+  assert.match(html, /id="replyMode"/);
+});
+
+test("popup.js: clicking Collect reads unblurred target input, clamps 5..100, persists leads mode, and sends targetMode: 'leads'", () => {
+  const h = createPopupHarness({ target: 50, collectTargetMode: "posts" });
   const targetEl = h.elements.get("target");
   const collectEl = h.elements.get("collect");
 
@@ -166,21 +172,26 @@ test("popup.js: clicking Collect reads unblurred target input (30), clamps 5..10
   assert.equal(h.data.target, 30);
   assert.equal(h.data.collectTargetMode, "leads");
 
-  // Switch to Total posts + type out-of-range 2 without blur -> clamps to 5 and sends posts mode
-  h.elements.get("targetModePosts").dispatch("click");
+  // Out-of-range low value 2 without blur -> clamps to 5 and stays in leads mode
   targetEl.value = "2";
   collectEl.dispatch("click");
 
+  // Out-of-range high value 250 without blur -> clamps to 100 and stays in leads mode
+  targetEl.value = "250";
+  collectEl.dispatch("click");
+
   const allStarts = h.sent.filter((m) => m.type === "collect-start");
-  assert.equal(allStarts.length, 2);
-  assert.deepEqual(allStarts[1], { type: "collect-start", target: 5, targetMode: "posts" });
-  assert.equal(targetEl.value, "5");
-  assert.equal(h.data.target, 5);
-  assert.equal(h.data.collectTargetMode, "posts");
+  assert.equal(allStarts.length, 3);
+  assert.deepEqual(allStarts[1], { type: "collect-start", target: 5, targetMode: "leads" });
+  assert.deepEqual(allStarts[2], { type: "collect-start", target: 100, targetMode: "leads" });
+  assert.equal(targetEl.value, "100");
+  assert.equal(h.data.target, 100);
+  assert.equal(h.data.collectTargetMode, "leads");
 });
 
-test("popup.js: free-run copy reflects 20-run daily cap and groupsSummary renders safe DOM rows with stop reasons", () => {
+test("popup.js: locks progress, done copy, free-run 20-cap, and groupsSummary to leads-only even with legacy posts storage", () => {
   const h = createPopupHarness({
+    collectTargetMode: "posts",
     run: {
       state: "done",
       reason: "rotation_done",
@@ -216,29 +227,39 @@ test("popup.js: free-run copy reflects 20-run daily cap and groupsSummary render
   assert.equal(row1.childNodes[0].childNodes[1].textContent, "End of feed");
   assert.equal(row1.childNodes[1].textContent, "12/30 leads · 50 posts");
 
-  // Posts mode switches breakdown to posts/target · leads
+  // Legacy run.targetMode === "posts" still renders leads-only done copy and leads-only per-group summary
   h.chrome.storage.local.set({
+    collectTargetMode: "posts",
     run: {
       state: "done",
-      reason: "limit",
+      reason: "enough",
       target: 25,
       targetMode: "posts",
       groupsCount: 1,
-      leads: 4,
-      posts: 19,
+      leads: 25,
+      posts: 60,
       at: Date.now(),
-      groupsSummary: [{ name: "Samui Expats", leads: 4, posts: 19, reason: "limit" }],
+      groupsSummary: [{ name: "Samui Expats", leads: 25, posts: 60, reason: "enough" }],
     },
   });
+  assert.equal(
+    h.elements.get("run").textContent,
+    "Done: reached your lead target. 25 leads (target 25) · 60 posts looked at · 35 ignored.",
+  );
   assert.equal(runGroups.hidden, false);
   assert.equal(runGroups.childNodes.length, 1);
-  assert.equal(runGroups.childNodes[0].childNodes[0].childNodes[1].textContent, "Daily limit");
-  assert.equal(runGroups.childNodes[0].childNodes[1].textContent, "19/25 posts · 4 leads");
+  assert.equal(runGroups.childNodes[0].childNodes[0].childNodes[1].textContent, "Reached target");
+  assert.equal(runGroups.childNodes[0].childNodes[1].textContent, "25/25 leads · 60 posts");
 
-  // Running state hides groupsSummary
+  // Running state with legacy run.targetMode === "posts" renders leads-only progress and hides groupsSummary
   h.chrome.storage.local.set({
-    run: { state: "running", target: 25, targetMode: "posts", leads: 1, posts: 3, at: Date.now() },
+    collectTargetMode: "posts",
+    run: { state: "running", target: 25, targetMode: "posts", leads: 4, posts: 18, at: Date.now() },
   });
+  assert.equal(
+    h.elements.get("run").textContent,
+    "Collecting… 4 of 25 leads · 18 posts looked at · 14 ignored",
+  );
   assert.equal(runGroups.hidden, true);
   assert.equal(runGroups.childNodes.length, 0);
 });

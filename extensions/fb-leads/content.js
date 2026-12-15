@@ -187,13 +187,12 @@
       reportRemoteCollectResult(remoteId, "notgroup", 0, 0, false);
       return;
     }
-    // The target is either lead posts (default) or total posts looked at, depending on collectTargetMode.
-    // Explicit target / targetMode from the collect message take priority over storage to prevent popup races.
+    // Collect strictly targets lead posts (never total posts), ignoring any legacy collectTargetMode: "posts".
+    // Explicit target from the collect message takes priority over storage to prevent popup races.
     var stored = await chrome.storage.local.get({ runs: {}, target: 50, collectTargetMode: "leads" });
     var hasExplicitTarget = opts.target !== undefined && opts.target !== null && Number.isFinite(parseInt(opts.target, 10));
     var target = Math.min(100, Math.max(5, parseInt(hasExplicitTarget ? opts.target : stored.target, 10) || 50));
-    var hasExplicitMode = opts.targetMode === "posts" || opts.targetMode === "leads";
-    var targetMode = (hasExplicitMode ? opts.targetMode : stored.collectTargetMode) === "posts" ? "posts" : "leads";
+    var targetMode = "leads";
     var runs = stored.runs && stored.runs.day === day() ? stored.runs : { day: day(), count: 0 };
     if (runs.count >= MAX_RUNS_PER_DAY) {
       setRun({ state: "done", reason: "limit", posts: 0, leads: 0, target: target, targetMode: targetMode });
@@ -221,14 +220,12 @@
         },
         signal: runAbort.signal,
         targetMode: targetMode,
+        maxLeads: target,
+        maxPosts: Infinity,
+        maxSteps: Infinity,
+        stuckSteps: 10,
         onStep: function (p) { setRun({ state: "running", posts: p.posts, leads: p.leads, target: target, targetMode: targetMode }); },
       };
-      if (targetMode === "posts") {
-        collectOpts.maxPosts = target;
-        collectOpts.maxLeads = Infinity;
-      } else {
-        collectOpts.maxLeads = target;
-      }
       var result = await window.WaydidiLeads.collect(collectOpts);
       read = Boolean(result.read);
       finalReason = result.reason || "end";

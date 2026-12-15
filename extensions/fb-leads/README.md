@@ -45,11 +45,12 @@ post are read too. It only taps that button inside the message, never a link, so
 
 - when it has your target number of **lead posts**: posts that pass both the word rules and the AI sorter, which the
   website runs the moment a post arrives, so the count matches the comments you get (a few may still be marked
-  "Needs your check"). Skipped posts and posts sent before do not count; it scrolls past them. There is **no time
-  limit**. A safety stop ends a run that looked at 1,000 posts without reaching the target;
-- at the real end of the feed: the page stops moving and stops growing for 3 scrolls in a row. Each time a screen
-  looks stuck, it first scrolls decisively to the true bottom and waits a bit longer (3 to 6 seconds, once), in case
-  Facebook was just about to load more — only after that still shows nothing does it count against the 3;
+  "Needs your check"). Skipped posts and posts sent before do not count; it scrolls past them. There is **no time,
+  post-count, or scroll-step limit** on a live run — it keeps scrolling until your lead posts target is reached;
+- at the real end of the feed: the page stops moving and stops growing for 10 scrolls in a row. Each time a screen
+  looks stuck, it nudges slightly up, scrolls decisively to the true bottom, and waits a bit longer (3.5 to 6.5
+  seconds), in case Facebook was just about to load more — only after that still shows nothing does it count against
+  the 10;
 - if no post on the page can be read: the popup says so and shows how many posts the page has, how many with a post
   link and how many with text, which tells the developer what changed on Facebook;
 - the moment you touch the page (wheel, keys, mouse) or leave the group; switching to another tab for a quick check is
@@ -60,7 +61,7 @@ post are read too. It only taps that button inside the message, never a link, so
 
 At this pace a run often takes 20 to 40 minutes: if 1 post in 6 is a lead, 50 leads means looking at about 300 posts.
 The AI drafts at most `FB_LEADS_DAILY_LIMIT` posts a day (default 80, up to 3 per minute); extra leads wait for the next day, strongest
-first. At most **4 runs a day**; a run that could not read a single post does not count. Press **Stop** in the popup to
+first. At most **20 runs a day**; a run that could not read a single post does not count. Press **Stop** in the popup to
 end a run early. Scrolling and tapping by script is the part Facebook is most likely to notice, so keep these limits.
 
 ## What is collected and what is skipped

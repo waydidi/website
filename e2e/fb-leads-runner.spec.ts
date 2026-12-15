@@ -15,7 +15,7 @@ const PAGE = "https://www.facebook.com/groups/test/";
 // Facebook's own "load more" had just landed a moment after the scroll — simulating a slower, not a genuinely empty, feed.
 // pageHeightFactor: sets the page height to this many screens tall, relative to the real viewport (desktop vs the
 // "phone" project have very different heights), instead of a fixed pixel count; takes over from pageHeight when given.
-type Opts = { scan?: "posts" | "known" | "blank" | "fail"; leadsPerStep?: number; rng?: number[] | number; maxMs?: number; clockStepMs?: number; hide?: number; hideUntilCall?: number; hiddenGraceMs?: number; touchAt?: number; leaveAt?: number; abortAt?: number; targetMode?: "leads" | "posts"; maxPosts?: number; maxLeads?: number; maxSteps?: number; pageHeight?: number; pageHeightFactor?: number; growOnCatchUpAt?: number };
+type Opts = { scan?: "posts" | "known" | "blank" | "fail"; postsPerStep?: number; leadsPerStep?: number; leadEveryStep?: number; rng?: number[] | number; maxMs?: number; clockStepMs?: number; hide?: number; hideUntilCall?: number; hiddenGraceMs?: number; touchAt?: number; leaveAt?: number; abortAt?: number; targetMode?: "leads" | "posts"; maxPosts?: number; maxLeads?: number; maxSteps?: number; pageHeight?: number; pageHeightFactor?: number; growOnCatchUpAt?: number };
 type Out = { result: { reason: string; posts: number; leads: number; steps: number; read: boolean }; scrolls: number[]; sleeps: number[]; scrollTos: number; clicks: number; height: number };
 
 async function run(page: Page, opts: Opts = {}): Promise<Out> {
@@ -57,7 +57,8 @@ async function run(page: Page, opts: Opts = {}): Promise<Out> {
         if (o.scan === "fail") return null;
         if (o.scan === "blank") return { posts: 0, leads: 0, visible: 0 };
         if (o.scan === "known") return { posts: 0, leads: 0, visible: 6 };
-        return { posts: 4, leads: o.leadsPerStep ?? 1, visible: 6 };
+        const leads = o.leadEveryStep ? (calls % o.leadEveryStep === 0 ? 1 : 0) : (o.leadsPerStep ?? 1);
+        return { posts: o.postsPerStep ?? 4, leads, visible: 6 };
       },
     });
     return { result, scrolls, sleeps, scrollTos, clicks, height: window.innerHeight };
@@ -158,16 +159,32 @@ test("staying hidden longer than the grace period stops the run, with reason \"h
   expect(out.result.steps).toBe(5); // 2 steps visible, then hidden through steps 3,4,5 (30s > 25s grace) before halting
 });
 
-test("targetMode \"posts\" stops with reason \"enough\" at maxPosts regardless of lead count", async ({ page }) => {
-  // 0 leads per step: posts target (12) still completes with "enough", never "looked".
+test("ignores legacy targetMode \"posts\" and only stops with \"enough\" once maxLeads is reached", async ({ page }) => {
+  // Even if an older caller passes targetMode: "posts", leads >= maxLeads governs "enough".
+  const reachesLeads = await run(page, { targetMode: "posts", maxLeads: 6, maxPosts: 100, leadsPerStep: 2 });
+  expect(reachesLeads.result).toMatchObject({ reason: "enough", leads: 6, posts: 12, read: true });
+
+  // With 0 leads and an explicit finite maxPosts safety cap, stops with "looked" (NOT "enough").
   const zeroLeads = await run(page, { targetMode: "posts", maxPosts: 12, maxLeads: 50, leadsPerStep: 0 });
-  expect(zeroLeads.result).toMatchObject({ reason: "enough", posts: 12, leads: 0, read: true });
+  expect(zeroLeads.result).toMatchObject({ reason: "looked", posts: 12, leads: 0, read: true });
 
-  // High leads per step: does NOT stop early when leads >= maxLeads; keeps going until posts >= maxPosts.
-  const highLeads = await run(page, { targetMode: "posts", maxPosts: 12, maxLeads: 2, leadsPerStep: 3 });
-  expect(highLeads.result).toMatchObject({ reason: "enough", posts: 12, leads: 9, read: true });
-
-  // Safety stops still apply in posts mode (e.g. user touches the page).
-  const touched = await run(page, { targetMode: "posts", maxPosts: 100, touchAt: 2 });
+  // Safety stops still apply (e.g. user touches the page).
+  const touched = await run(page, { targetMode: "posts", maxPosts: 100, maxLeads: 50, touchAt: 2 });
   expect(touched.result).toMatchObject({ reason: "touched", steps: 2 });
+});
+
+test("with maxPosts: Infinity and maxSteps: Infinity, collects maxLeads past 1,000+ non-lead posts and 1,500+ steps", async ({ page }) => {
+  // 1 lead every 55 scans (1,650 scans -> 1,649 scroll steps, 3,300 posts looked at) reaches 30 leads without "looked" or "steps".
+  const out = await run(page, {
+    maxLeads: 30,
+    maxPosts: Infinity,
+    maxSteps: Infinity,
+    postsPerStep: 2,
+    leadEveryStep: 55,
+    pageHeight: 2_000_000,
+    rng: 0.5,
+  });
+  expect(out.result).toMatchObject({ reason: "enough", leads: 30, read: true });
+  expect(out.result.posts).toBeGreaterThan(1000);
+  expect(out.result.steps).toBeGreaterThan(1500);
 });
