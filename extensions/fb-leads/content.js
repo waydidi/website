@@ -156,12 +156,13 @@
       reportRemoteCollectResult(remoteId, "notgroup", 0, 0, false);
       return;
     }
-    // The target is lead posts: posts the website's free filter keeps (adverts, long stays and chat do not count).
-    var stored = await chrome.storage.local.get({ runs: {}, target: 50 });
+    // The target is either lead posts (default) or total posts looked at, depending on collectTargetMode.
+    var stored = await chrome.storage.local.get({ runs: {}, target: 50, collectTargetMode: "leads" });
     var target = Math.min(100, Math.max(5, parseInt(stored.target, 10) || 50));
+    var targetMode = stored.collectTargetMode === "posts" ? "posts" : "leads";
     var runs = stored.runs && stored.runs.day === day() ? stored.runs : { day: day(), count: 0 };
     if (runs.count >= MAX_RUNS_PER_DAY) {
-      setRun({ state: "done", reason: "limit", posts: 0, leads: 0 });
+      setRun({ state: "done", reason: "limit", posts: 0, leads: 0, target: target, targetMode: targetMode });
       reportRemoteCollectResult(remoteId, "limit", 0, 0, false);
       return;
     }
@@ -172,9 +173,9 @@
     clearTimeout(timer);
     runAbort = new AbortController();
     var lastPosts = sentPosts, lastLeads = sentLeads; // only posts sent after Collect was pressed count
-    setRun({ state: "running", posts: 0, leads: 0, target: target });
+    setRun({ state: "running", posts: 0, leads: 0, target: target, targetMode: targetMode });
     try {
-      var result = await window.WaydidiLeads.collect({
+      var collectOpts = {
         scan: async function () {
           var r = await scan(true); // a Collect run taps "See more"
           if (!r) return null;
@@ -182,20 +183,28 @@
           lastPosts = sentPosts; lastLeads = sentLeads;
           return out;
         },
-        signal: runAbort.signal, maxLeads: target,
-        onStep: function (p) { setRun({ state: "running", posts: p.posts, leads: p.leads, target: target }); },
-      });
+        signal: runAbort.signal,
+        targetMode: targetMode,
+        onStep: function (p) { setRun({ state: "running", posts: p.posts, leads: p.leads, target: target, targetMode: targetMode }); },
+      };
+      if (targetMode === "posts") {
+        collectOpts.maxPosts = target;
+        collectOpts.maxLeads = Infinity;
+      } else {
+        collectOpts.maxLeads = target;
+      }
+      var result = await window.WaydidiLeads.collect(collectOpts);
       read = Boolean(result.read);
       finalReason = result.reason || "end";
       finalPosts = result.posts || 0;
       finalLeads = result.leads || 0;
-      setRun({ state: "done", reason: finalReason, posts: finalPosts, leads: finalLeads, target: target, diag: window.WaydidiLeads.diagnose(document), free: !read });
+      setRun({ state: "done", reason: finalReason, posts: finalPosts, leads: finalLeads, target: target, targetMode: targetMode, diag: window.WaydidiLeads.diagnose(document), free: !read });
       if (result.read === true && finalReason !== "problem" && finalReason !== "notgroup") await touchCollectGroup("run", finalLeads, "");
     } catch {
       finalReason = "problem";
       finalPosts = 0;
       finalLeads = 0;
-      setRun({ state: "done", reason: "problem", posts: 0, leads: 0, free: true });
+      setRun({ state: "done", reason: "problem", posts: 0, leads: 0, target: target, targetMode: targetMode, free: true });
     } finally {
       runAbort = null;
       // A run that could not read a single post (unreadable page, sending refused at once, stopped straight away) did not
