@@ -7,11 +7,11 @@
   "use strict";
 
   var DEFAULTS = {
-    targetMode: "leads",      // "leads" (stop at maxLeads, safety stop at maxPosts) | "posts" (stop at maxPosts with reason "enough")
+    targetMode: "leads",      // always "leads": stop with "enough" only when leads >= maxLeads
     maxLeads: 50,             // lead posts to collect in one run (the popup's "Lead posts to collect"); ignored posts do not count
-    maxPosts: 1000,           // safety stop in "leads" mode, or target posts count in "posts" mode
+    maxPosts: 1000,           // optional safety stop when finite (content.js passes Infinity for live runs)
     maxMs: Infinity,          // no time limit by default: a run goes until it has its leads
-    maxSteps: 1500,           // safety stop: screens scrolled in one run
+    maxSteps: 1500,           // optional safety stop when finite (content.js passes Infinity for live runs)
     stuckSteps: 6,            // this many scrolls in a row with no new posts and no movement/growth = end of the feed
     blankSteps: 4,            // this many screens in a row with no readable post at all = we cannot read this page
     readMs: [2000, 6000],     // normal pause on a screen, like reading quickly (owner chose about a third faster)
@@ -36,7 +36,6 @@
     // Options left undefined keep their default (so a missing value never switches a limit off).
     var o = Object.assign({}, DEFAULTS);
     Object.keys(options || {}).forEach(function (k) { if (options[k] !== undefined) o[k] = options[k]; });
-    var targetMode = o.targetMode === "posts" ? "posts" : "leads";
     var win = o.win || window, doc = win.document;
     var sleep = o.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
     var rng = o.rng || Math.random, now = o.now || Date.now;
@@ -68,12 +67,8 @@
         if (!seen) { halt("problem"); break; }
         posts += seen.posts; leads += seen.leads;
         if (o.onStep) o.onStep({ posts: posts, leads: leads, steps: steps });
-        if (targetMode === "posts") {
-          if (posts >= o.maxPosts) { halt("enough"); break; }
-        } else {
-          if (leads >= o.maxLeads) { halt("enough"); break; }
-          if (posts >= o.maxPosts) { halt("looked"); break; }
-        }
+        if (leads >= o.maxLeads) { halt("enough"); break; }
+        if (posts >= o.maxPosts) { halt("looked"); break; }
 
         // Posts already sent earlier still count as "readable": scrolling past them to reach new ones is the job.
         if (seen.visible > 0) { everRead = true; blank = 0; } else if (!everRead) blank++;
@@ -84,6 +79,7 @@
         var back = steps > 0 && rng() < o.backChance;
         var distance = back ? -Math.round(height * (0.1 + rng() * 0.2)) : Math.round(height * (0.4 + rng() * 0.45));
         var prevY = win.scrollY || 0;
+        var prevH = doc.documentElement.scrollHeight;
         win.scrollBy({ top: distance, behavior: "smooth" });
         steps++;
         await sleep(rng() < o.longReadChance ? between(rng, o.longReadMs) : between(rng, o.readMs));
@@ -99,9 +95,11 @@
           y = win.scrollY || 0; h = doc.documentElement.scrollHeight;
         }
 
-        // Virtualized Facebook feeds can keep scrollHeight flat as new posts stream in: new posts discovered on this
-        // step count as real progress alongside viewport movement or document growth.
-        var grew = seen.posts > 0 || y > lastY + 5 || h > lastH + 5;
+        // Virtualized Facebook feeds can keep scrollHeight flat or shrink it when unmounting older posts above the
+        // viewport: compare against both lastY/lastH and pre-step prevY/prevH, plus new posts discovered on this step.
+        var baseY = Math.min(lastY, prevY);
+        var baseH = Math.min(lastH, prevH);
+        var grew = seen.posts > 0 || y > baseY + 5 || h > baseH + 5;
         if (!back && !grew) {
           // Re-trigger Facebook's infinite-scroll IntersectionObserver sentinel by nudging up slightly, then scrolling
           // cleanly to the real bottom (with a non-smooth fallback if smooth scroll does not move scrollY).
@@ -116,13 +114,13 @@
           await sleep(between(rng, o.catchUpMs));
           if (stop) break;
           y = win.scrollY || 0; h = doc.documentElement.scrollHeight;
-          if (y <= beforeBottomY + 5 && y <= lastY + 5) {
+          if (y <= beforeBottomY + 5 && y <= baseY + 5) {
             win.scrollTo({ top: doc.documentElement.scrollHeight, behavior: "instant" });
             await sleep(between(rng, o.catchUpMs));
             if (stop) break;
             y = win.scrollY || 0; h = doc.documentElement.scrollHeight;
           }
-          grew = y > lastY + 5 || h > lastH + 5;
+          grew = y > baseY + 5 || h > baseH + 5;
         }
         if (!back) stuck = grew ? 0 : stuck + 1;
         lastY = y; lastH = h;
