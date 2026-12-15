@@ -2,7 +2,8 @@
 (function () {
   "use strict";
   var enabled = document.getElementById("enabled"), collect = document.getElementById("collect"), stopButton = document.getElementById("stop");
-  var target = document.getElementById("target"), collectAutoSwitch = document.getElementById("collectAutoSwitch");
+  var target = document.getElementById("target"), targetLabel = document.getElementById("targetLabel"), collectAutoSwitch = document.getElementById("collectAutoSwitch");
+  var targetModeLeads = document.getElementById("targetModeLeads"), targetModePosts = document.getElementById("targetModePosts");
   var REASONS = {
     enough: "Done: reached your lead target.",
     looked: "Stopped: looked at 1,000 posts in this run without reaching the target (safety stop).",
@@ -24,6 +25,7 @@
   };
 
   var collectDue = document.getElementById("collectDue"), collectAdd = document.getElementById("collectAdd"), collectNext = document.getElementById("collectNext");
+  var collectPaste = document.getElementById("collectPaste"), collectPasteAdd = document.getElementById("collectPasteAdd");
   var collectGroupsBox = document.getElementById("collectGroups"), collectNote = document.getElementById("collectNote");
   var replyStart = document.getElementById("replyStart"), replyStop = document.getElementById("replyStop");
   var groupsBox = document.getElementById("groups"), per = document.getElementById("per");
@@ -51,7 +53,48 @@
   var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
   var nextAt = null, countdownTimer = null;
   var collectGroups = [], activeTab = null, autoSwitchOn = false;
+  var collectTargetMode = "leads", collectOrderMode = "custom", isCollectingNow = false;
   var switchRun = null, switchTimer = null;
+
+  function normalizeTargetMode(raw) { return raw === "posts" ? "posts" : "leads"; }
+  function normalizeOrderMode(raw) { return raw === "stalest" ? "stalest" : "custom"; }
+
+  function drawCollectTargetMode() {
+    var postsMode = collectTargetMode === "posts";
+    if (targetModeLeads) {
+      targetModeLeads.setAttribute("aria-checked", postsMode ? "false" : "true");
+      targetModeLeads.disabled = isCollectingNow;
+    }
+    if (targetModePosts) {
+      targetModePosts.setAttribute("aria-checked", postsMode ? "true" : "false");
+      targetModePosts.disabled = isCollectingNow;
+    }
+    if (targetLabel) {
+      targetLabel.textContent = postsMode ? "Total posts to collect" : "Lead posts to collect";
+    }
+  }
+
+  function setCollectTargetMode(next) {
+    if (isCollectingNow) return;
+    var mode = normalizeTargetMode(next);
+    if (mode === collectTargetMode) return;
+    collectTargetMode = mode;
+    drawCollectTargetMode();
+    chrome.storage.local.set({ collectTargetMode: mode });
+  }
+
+  if (targetModeLeads && targetModePosts) {
+    [targetModeLeads, targetModePosts].forEach(function (btn) {
+      btn.addEventListener("click", function () { setCollectTargetMode(btn.getAttribute("data-target-mode")); });
+      btn.addEventListener("keydown", function (e) {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        e.preventDefault();
+        var next = btn === targetModeLeads ? targetModePosts : targetModeLeads;
+        setCollectTargetMode(next.getAttribute("data-target-mode"));
+        next.focus();
+      });
+    });
+  }
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
@@ -64,47 +107,56 @@
   }
 
   function applyCollectGroups(list) {
-    collectGroups = CollectPlan ? CollectPlan.sortCollectGroups(list) : [];
+    collectGroups = CollectPlan ? CollectPlan.orderedCollectGroups(list, collectOrderMode) : [];
     drawCollectRotation();
   }
 
   function updateCollectButtonLabel() {
     var tabKey = CollectPlan && activeTab && activeTab.url ? CollectPlan.extractGroupKeyFromUrl(activeTab.url) : "";
-    var hasEnabledGroup = Boolean(CollectPlan && CollectPlan.nextCollectGroup(collectGroups));
+    var hasEnabledGroup = Boolean(CollectPlan && CollectPlan.nextCollectGroup(collectGroups, { orderMode: collectOrderMode }));
     collect.textContent = !tabKey && autoSwitchOn && hasEnabledGroup ? "Collect rotation" : "Collect from this group";
   }
 
   function drawCollectRotation() {
     if (!CollectPlan || !collectGroupsBox) return;
     var now = Date.now();
-    var sorted = CollectPlan.sortCollectGroups(collectGroups);
-    var due = CollectPlan.countDue(sorted, now);
+    var ordered = CollectPlan.orderedCollectGroups(collectGroups, collectOrderMode);
+    var due = CollectPlan.countDue(ordered, now);
     collectDue.textContent = due + " due";
     collectDue.className = "due-pill" + (due > 0 ? " due" : "");
 
     var tabKey = activeTab && activeTab.url ? CollectPlan.extractGroupKeyFromUrl(activeTab.url) : "";
-    var alreadyAdded = Boolean(tabKey && sorted.some(function (g) { return g.key.toLowerCase() === tabKey.toLowerCase(); }));
-    collectAdd.disabled = !tabKey || alreadyAdded;
+    var alreadyAdded = Boolean(tabKey && ordered.some(function (g) { return g.key.toLowerCase() === tabKey.toLowerCase(); }));
+    collectAdd.disabled = isCollectingNow || !tabKey || alreadyAdded;
     collectAdd.title = !tabKey ? "Open a Facebook group page first" : alreadyAdded ? "This group is already in rotation" : "Add this Facebook group to rotation";
 
-    var next = CollectPlan.nextCollectGroup(sorted);
+    if (collectPaste) collectPaste.disabled = isCollectingNow;
+    if (collectPasteAdd) collectPasteAdd.disabled = isCollectingNow;
+
+    var next = CollectPlan.nextCollectGroup(ordered, { orderMode: collectOrderMode });
     collectNext.disabled = !next;
-    collectNext.title = next ? "Open " + next.name + " (chronological)" : "Add an enabled group below first";
+    collectNext.title = next
+      ? "Open " + next.name + (collectOrderMode === "custom" ? " (next in order)" : " (chronological)")
+      : "Add an enabled group below first";
     updateCollectButtonLabel();
 
     collectGroupsBox.textContent = "";
-    if (!sorted.length) {
+    if (!ordered.length) {
       var empty = el("div", "hint", "Open a Facebook group and click + Add this group.");
       empty.style.padding = "6px 8px";
       collectGroupsBox.appendChild(empty);
       return;
     }
 
-    sorted.forEach(function (g) {
+    var isCustom = collectOrderMode === "custom";
+    var enabledOrder = 0;
+
+    ordered.forEach(function (g, idx) {
       var row = el("div", "cg" + (g.enabled ? "" : " off"));
       var box = el("input");
       box.type = "checkbox";
       box.checked = g.enabled;
+      box.disabled = isCollectingNow;
       box.setAttribute("aria-label", "Include " + g.name + " in rotation");
       box.addEventListener("change", function () {
         collectNote.textContent = "";
@@ -113,6 +165,10 @@
         });
       });
       row.appendChild(box);
+
+      if (isCustom) {
+        row.appendChild(el("span", "cg-n", g.enabled ? String(++enabledOrder) : "–"));
+      }
 
       var info = el("div", "cg-info");
       var nameEl = el("span", "cg-name", g.name);
@@ -126,6 +182,35 @@
       row.appendChild(info);
 
       var actions = el("div", "cg-actions");
+      if (isCustom) {
+        var upBtn = el("button", "cg-btn cg-move cg-up", "▲");
+        upBtn.type = "button";
+        upBtn.title = "Move " + g.name + " up";
+        upBtn.setAttribute("aria-label", "Move " + g.name + " up");
+        upBtn.disabled = isCollectingNow || idx === 0;
+        upBtn.addEventListener("click", function () {
+          collectNote.textContent = "";
+          chrome.runtime.sendMessage({ type: "collect-move", key: g.key, direction: "up" }, function (res) {
+            if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) applyCollectGroups(res.groups);
+          });
+        });
+
+        var downBtn = el("button", "cg-btn cg-move cg-down", "▼");
+        downBtn.type = "button";
+        downBtn.title = "Move " + g.name + " down";
+        downBtn.setAttribute("aria-label", "Move " + g.name + " down");
+        downBtn.disabled = isCollectingNow || idx === ordered.length - 1;
+        downBtn.addEventListener("click", function () {
+          collectNote.textContent = "";
+          chrome.runtime.sendMessage({ type: "collect-move", key: g.key, direction: "down" }, function (res) {
+            if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) applyCollectGroups(res.groups);
+          });
+        });
+
+        actions.appendChild(upBtn);
+        actions.appendChild(downBtn);
+      }
+
       var openBtn = el("button", "cg-btn cg-open", "↗");
       openBtn.type = "button";
       openBtn.title = "Open " + g.name;
@@ -141,6 +226,7 @@
       removeBtn.type = "button";
       removeBtn.title = "Remove " + g.name;
       removeBtn.setAttribute("aria-label", "Remove " + g.name);
+      removeBtn.disabled = isCollectingNow;
       removeBtn.addEventListener("click", function () {
         collectNote.textContent = "";
         chrome.runtime.sendMessage({ type: "collect-remove", key: g.key }, function (res) {
@@ -159,7 +245,49 @@
     if (!CollectPlan) return;
     chrome.runtime.sendMessage({ type: "collect-list" }, function (res) {
       if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) {
+        if (res.orderMode) collectOrderMode = normalizeOrderMode(res.orderMode);
         if (res.groups.length || !collectGroups.length) applyCollectGroups(res.groups);
+      }
+    });
+  }
+
+  function submitBulkPaste() {
+    if (!CollectPlan || !collectPaste || isCollectingNow) return;
+    var raw = collectPaste.value;
+    collectNote.textContent = "";
+    chrome.runtime.sendMessage({ type: "collect-add-bulk", input: raw }, function (res) {
+      if (chrome.runtime.lastError || !res) return;
+      if (Array.isArray(res.groups)) applyCollectGroups(res.groups);
+      if (!res.ok) {
+        collectNote.textContent = res.error || "Could not add group URLs.";
+        return;
+      }
+      var added = typeof res.addedCount === "number" ? res.addedCount : 0;
+      var dupes = typeof res.skippedDuplicates === "number" ? res.skippedDuplicates : 0;
+      var invalid = typeof res.invalidCount === "number" ? res.invalidCount : 0;
+      var truncated = typeof res.truncatedCount === "number" ? res.truncatedCount : 0;
+      if (added > 0) collectPaste.value = "";
+      if (res.error && added === 0) {
+        collectNote.textContent = res.error;
+        return;
+      }
+      var parts = [];
+      parts.push(added > 0 ? "Added " + added + " " + (added === 1 ? "group" : "groups") : "No new groups added");
+      if (dupes > 0) parts.push(dupes + " " + (dupes === 1 ? "duplicate" : "duplicates") + " skipped");
+      if (invalid > 0) parts.push(invalid + " invalid");
+      if (truncated > 0) parts.push(truncated + " over limit");
+      collectNote.textContent = parts.join(" · ");
+    });
+  }
+
+  if (collectPasteAdd) {
+    collectPasteAdd.addEventListener("click", submitBulkPaste);
+  }
+  if (collectPaste) {
+    collectPaste.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        submitBulkPaste();
       }
     });
   }
@@ -393,9 +521,11 @@
 
   function render() {
     renderReply();
-    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
+    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectTargetMode: "leads", collectOrderMode: "custom", collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
       enabled.checked = s.enabled;
       if (document.activeElement !== target) target.value = s.target;
+      collectTargetMode = normalizeTargetMode(s.collectTargetMode);
+      collectOrderMode = normalizeOrderMode(s.collectOrderMode);
       autoSwitchOn = Boolean(s.collectAutoSwitch);
       if (collectAutoSwitch) collectAutoSwitch.checked = autoSwitchOn;
       document.getElementById("problem").textContent = s.problem || "";
@@ -409,17 +539,31 @@
       var isFreshRun = Boolean(run && typeof run.at === "number" && Date.now() - run.at < 5 * 60000);
       var isSwitching = Boolean(isFreshRun && run.state === "switching");
       var isCollecting = Boolean(isFreshRun && (run.state === "running" || run.state === "switching"));
+      isCollectingNow = isCollecting;
       collect.hidden = isCollecting; stopButton.hidden = !isCollecting;
       target.disabled = isCollecting;
       if (collectAutoSwitch) collectAutoSwitch.disabled = isCollecting;
+      drawCollectTargetMode();
       if (isSwitching) {
         syncSwitchCountdown(true, run);
       } else {
         syncSwitchCountdown(false, null);
+        var runTargetMode = normalizeTargetMode((run && run.targetMode) || collectTargetMode);
         // Leads are posts the website's free filter keeps; the rest of the posts looked at were ignored.
-        // While running: "7 of 50 leads"; at the end: "52 leads (target 50)" (the last batch can go a little past it).
-        var leadText = run ? (isCollecting ? run.leads + (run.target ? " of " + run.target : "") + " leads" : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "")) : "";
-        var progress = run ? leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored" : "";
+        // While running: "7 of 50 leads" (or "18 of 50 posts · 4 leads" in posts mode).
+        var progress = "";
+        if (run) {
+          if (runTargetMode === "posts") {
+            progress = isCollecting
+              ? run.posts + (run.target ? " of " + run.target : "") + " posts · " + run.leads + " leads"
+              : run.posts + " posts" + (run.target ? " (target " + run.target + ")" : "") + " · " + run.leads + " leads";
+          } else {
+            var leadText = isCollecting
+              ? run.leads + (run.target ? " of " + run.target : "") + " leads"
+              : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "");
+            progress = leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored";
+          }
+        }
         var text = "";
         if (run) {
           if (isCollecting) {
@@ -429,7 +573,10 @@
             if (run.reason === "limit") text += " Daily limit reached.";
             else if (run.reason && run.reason !== "rotation_done" && run.reason !== "enough" && run.reason !== "end" && REASONS[run.reason]) text += " " + REASONS[run.reason];
           } else {
-            text = (REASONS[run.reason] || "Done.") + (run.posts ? " " + progress + "." : "");
+            var doneLabel = runTargetMode === "posts" && run.reason === "enough"
+              ? "Done: reached your post target."
+              : (REASONS[run.reason] || "Done.");
+            text = doneLabel + (run.posts ? " " + progress + "." : "");
           }
         }
         if (run && !isCollecting && run.free) text += " This run did not count towards today's 4.";

@@ -24,17 +24,24 @@
   .due-pill.due { background: #fef3c7; color: #92400e; border: 1px solid #f5cf78; }
   .rotation-actions { display: flex; gap: 6px; margin-bottom: 6px; }
   .rotation-actions button { flex: 1; margin: 0; padding: 5px 8px; font-size: 12px; font-weight: 600; border-radius: 7px; white-space: nowrap; }
-  .cgroups { background: #fff; border: 1px solid #dfe7e2; border-radius: 7px; max-height: 132px; overflow: auto; }
-  .cg { display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-top: 1px solid #edf2ef; font-size: 12.5px; margin: 0; }
+  .cg-paste-wrap { display: flex; flex-direction: column; gap: 5px; margin-bottom: 6px; }
+  .cg-paste { width: 100%; resize: vertical; min-height: 44px; padding: 5px 7px; font: 12px/1.35 system-ui, sans-serif; color: #1c2b24; background: #fff; border: 1px solid #d4e0d9; border-radius: 7px; }
+  .cg-paste:disabled { background: #f2f5f3; color: #8a9a92; }
+  .cg-paste-row { display: flex; justify-content: flex-end; }
+  .cg-paste-row button { margin: 0; padding: 4px 10px; font-size: 12px; font-weight: 600; border-radius: 7px; }
+  .cgroups { background: #fff; border: 1px solid #dfe7e2; border-radius: 7px; max-height: 152px; overflow: auto; }
+  .cg { display: flex; align-items: center; gap: 5px; padding: 5px 6px; border-top: 1px solid #edf2ef; font-size: 12.5px; margin: 0; }
   .cg:first-child { border-top: 0; }
   .cg.off { color: #8a9a92; }
+  .cg-n { width: 15px; color: #51635a; font-weight: 700; font-size: 12px; flex-shrink: 0; text-align: center; font-variant-numeric: tabular-nums; }
+  .cg.off .cg-n { color: #8a9a92; font-weight: 500; }
   .cg-info { flex: 1; min-width: 0; line-height: 1.25; }
   .cg-name { display: block; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cg-age { display: block; font-size: 11px; color: #51635a; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .cg-age.stale { color: #b45309; font-weight: 600; }
   .cg.off .cg-age { color: #8a9a92; font-weight: 400; }
-  .cg-actions { display: flex; gap: 3px; flex-shrink: 0; }
-  .cg-btn { margin: 0; padding: 0; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; background: #eef3f0; color: #1c2b24; font-size: 12px; line-height: 1; }
+  .cg-actions { display: flex; gap: 2px; flex-shrink: 0; }
+  .cg-btn { margin: 0; padding: 0; width: 20px; height: 20px; display: inline-flex; align-items: center; justify-content: center; border-radius: 5px; background: #eef3f0; color: #1c2b24; font-size: 11px; line-height: 1; }
   .cg-btn:hover:not(:disabled) { background: #dce7e1; }
   .cg-remove:hover:not(:disabled) { background: #fbe4e2; color: #a12a1c; }
   .quota { background: #f6faf8; border: 1px solid #dce7e1; border-radius: 9px; padding: 8px 10px; margin: 8px 0; }
@@ -87,7 +94,14 @@
 <body>
 <h1>Waydidi Facebook Leads</h1>
 <label><input id="enabled" type="checkbox"> Send posts while I browse groups</label>
-<label for="target">Lead posts to collect <input id="target" type="number" min="5" max="100" step="5" value="50" style="width:60px"></label>
+<div class="mode-wrap">
+  <div class="mode-label">Collect target</div>
+  <div id="collectTargetMode" class="segmented" role="radiogroup" aria-label="Collect target">
+    <button id="targetModeLeads" type="button" role="radio" aria-checked="true" data-target-mode="leads">Lead posts</button>
+    <button id="targetModePosts" type="button" role="radio" aria-checked="false" data-target-mode="posts">Total posts</button>
+  </div>
+</div>
+<label for="target"><span id="targetLabel">Lead posts to collect</span> <input id="target" type="number" min="5" max="100" step="5" value="50" style="width:60px"></label>
 <label><input id="collectAutoSwitch" type="checkbox"> Auto-switch to next group in rotation</label>
 <div>
   <button id="collect">Collect from this group</button><button id="stop" class="secondary" hidden>Stop</button>
@@ -104,6 +118,12 @@
   <div class="rotation-actions">
     <button id="collectAdd" type="button" class="secondary" disabled title="Open a Facebook group page first">+ Add this group</button>
     <button id="collectNext" type="button" disabled title="Add an enabled group below first">Open next group</button>
+  </div>
+  <div class="cg-paste-wrap">
+    <textarea id="collectPaste" class="cg-paste" rows="2" placeholder="Paste Facebook group URLs (one per line or comma-separated)" aria-label="Paste Facebook group URLs"></textarea>
+    <div class="cg-paste-row">
+      <button id="collectPasteAdd" type="button" class="secondary">Add URLs</button>
+    </div>
   </div>
   <div id="collectGroups" class="cgroups"><div class="hint" style="padding:6px 8px">Open a Facebook group and click + Add this group.</div></div>
   <div id="collectNote" class="hint"></div>
