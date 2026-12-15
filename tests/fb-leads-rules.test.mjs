@@ -284,3 +284,47 @@ test('v2.0 readReplyRequest followups/followup_hit validation, sanitization, and
     { key: 'phuket', name: 'Phuket Travel', waiting: 1, hot: 0, keys: ['phuket'] },
   ]);
 });
+
+test('non-travel resident/lesson/service posts are skipped as not_travel; tourist classes and transport asks still queue', () => {
+  const reason = (t) => { const x = r.screenPost(t); return x.queue ? 'queue' : x.reason; };
+  for (const t of [
+    'Hello everyone! Looking for any drumming classes or drumming teacher here on the island, for 1-2 weekly lessons. Thank you',
+    'Anyone recommend a guitar teacher in Koh Samui?',
+    'Looking for piano lessons for my daughter, 2 weekly lessons',
+    'Can anyone recommend a private tutor for math in Chiang Mai?',
+    'Looking for an English tutor in Phuket for my kids',
+    'Any good kindergarten or preschool near Rawai?',
+    'Looking for a reliable babysitter or nanny on Koh Lanta',
+    'Need a plumber in Hua Hin urgently, sink is leaking',
+    'Anyone know a good electrician on Koh Chang?',
+    'Looking for AC repair / aircon cleaning near Patong',
+    'Our washing machine broke, any washing machine repair recommended?',
+    'Looking for a house cleaner or maid service twice a week',
+    'Can anyone recommend a good vet or pet grooming on the island?',
+    'Looking for a cat sitter for next week in Chiang Mai',
+    'หาที่เรียนตีกลองหรือครูสอนกลองบนเกาะครับ',
+    'มีใครแนะนำครูสอนกีตาร์หรือเรียนเปียโนแถวนี้ไหมคะ',
+    'หาครูสอนดนตรีหรือติวเตอร์แถวภูเก็ตค่ะ',
+    'หาพี่เลี้ยงเด็กแถวพัทยาครับ',
+    'แนะนำช่างประปา ช่างไฟ หรือช่างแอร์หน่อยค่ะ',
+  ]) assert.equal(reason(t), 'not_travel', t);
+
+  // Critical false-positive guards: tourist activities, visitor classes, and transport to non-travel classes MUST queue.
+  for (const t of [
+    'Anyone recommend a great Thai cooking class in Chiang Mai?',
+    'Best cooking class in Phuket for families?',
+    'Looking for a Muay Thai class or Muay Thai camp in Koh Samui',
+    'Where to do Muay Thai training in Phuket for a week?',
+    'Best scuba diving lessons or PADI Open Water course on Koh Tao?',
+    'Any freediving course or snorkeling tours on Koh Lanta?',
+    'Looking for surfing lessons or kitesurfing lessons in Kata beach',
+    'Where can I book paddleboard / SUP lessons in Krabi?',
+    'Looking for a yoga retreat in Koh Phangan next month',
+    'Need a driver to take my kids to drumming class every Tuesday',
+    'Need a private airport transfer from BKK to Pattaya for 4 people',
+    'Best hotel near Karon beach with cold AC?',
+    'Where to eat good seafood on Koh Samet?',
+    'Best nightlife in Phuket and ferry times to Phi Phi?',
+    'Thailand tourist visa rules and 7-day itinerary tips?',
+  ]) assert.equal(reason(t), 'queue', t);
+});
