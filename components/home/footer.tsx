@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { WaydidiWordmark } from "@/components/waydidi-logo";
-import { FooterLegal } from "@/components/footer-legal";
+import { FOOTER_COPYRIGHT, FooterLegal } from "@/components/footer-legal";
 import { FooterSupportRow } from "@/components/footer-support-row";
 import { FooterLinkGroup as FooterLinks } from "@/components/footer-link-group";
 import { getMessages, translate, type Locale, type MessageKey } from "@/lib/i18n";
@@ -59,24 +59,32 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
         className="border-t border-white/15 bg-black/[0.12]"
       >
         <div className="mx-auto max-w-[1200px] px-5 pb-10 pt-8 sm:px-3">
-          <div className="flex flex-wrap gap-x-5 gap-y-3 text-sm leading-relaxed text-white/90">
-            <Link href="/terms" className="transition hover:text-white hover:underline">
-              {t("footer.terms")}
-            </Link>
-            <Link href="/privacy" className="transition hover:text-white hover:underline">
-              {t("footer.privacy")}
-            </Link>
-            <Link href="/refund-policy" className="transition hover:text-white hover:underline">
-              {t("footer.cancellationPolicy")}
-            </Link>
-            <Link href="/safety-driver-standards" className="transition hover:text-white hover:underline">
-              {t("footer.safetyStandards")}
-            </Link>
-            <Link href="/luggage-policy" className="transition hover:text-white hover:underline">
-              {t("footer.luggagePolicy")}
-            </Link>
-          </div>
           <FooterLegal locale={locale} />
+          <div
+            data-footer-copyright="true"
+            className="mt-6 flex flex-col gap-3 border-t border-white/15 pt-6 text-left lg:flex-row lg:items-center lg:justify-between"
+          >
+            <p className="text-[13.5px] leading-6 text-white/90">
+              {FOOTER_COPYRIGHT}
+            </p>
+            <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13.5px] leading-6 text-white/90 lg:justify-end">
+              <Link href="/terms" className="transition hover:text-white hover:underline">
+                {t("footer.terms")}
+              </Link>
+              <Link href="/privacy" className="transition hover:text-white hover:underline">
+                {t("footer.privacy")}
+              </Link>
+              <Link href="/refund-policy" className="transition hover:text-white hover:underline">
+                {t("footer.cancellationPolicy")}
+              </Link>
+              <Link href="/safety-driver-standards" className="transition hover:text-white hover:underline">
+                {t("footer.safetyStandards")}
+              </Link>
+              <Link href="/luggage-policy" className="transition hover:text-white hover:underline">
+                {t("footer.luggagePolicy")}
+              </Link>
+            </div>
+          </div>
         </div>
       </div>
     </footer>

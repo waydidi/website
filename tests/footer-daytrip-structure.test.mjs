@@ -30,9 +30,24 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
     assert.match(src, /data-footer-legal-band="true"/, `${name} marks darker legal band`);
     assert.match(src, /bg-black\/\[0\.12\]/, `${name} uses darker bottom legal band`);
 
-    const termsIdx = src.indexOf('href="/terms"');
     const legalIdx = src.indexOf("<FooterLegal");
-    assert.ok(termsIdx > -1 && legalIdx > termsIdx, `${name} orders Terms -> FooterLegal`);
+    const copyrightIdx = src.indexOf('data-footer-copyright="true"');
+    const copyrightTextIdx = src.indexOf("{FOOTER_COPYRIGHT}");
+    const termsIdx = src.indexOf('href="/terms"');
+    const luggageIdx = src.indexOf('href="/luggage-policy"');
+    assert.ok(
+      legalIdx > -1 &&
+        copyrightIdx > legalIdx &&
+        copyrightTextIdx > copyrightIdx &&
+        termsIdx > copyrightTextIdx &&
+        luggageIdx > termsIdx,
+      `${name} orders FooterLegal -> bottom copyright row (copyright left, legal links right)`,
+    );
+    assert.match(
+      src,
+      /data-footer-copyright="true"[\s\S]*border-t border-white\/15[\s\S]*lg:flex-row lg:items-center lg:justify-between/,
+      `${name} places copyright on the left and legal links on the right of the same bottom row`,
+    );
     assert.doesNotMatch(
       src,
       /<PrivacyChoices/,
@@ -107,17 +122,31 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   const legal = read("components/footer-legal.tsx");
   assert.match(legal, /data-end-footer="true"/);
   assert.doesNotMatch(legal, /bg-brand/, "FooterLegal stays transparent inside the darker bottom legal band");
+  assert.doesNotMatch(
+    legal,
+    /data-end-footer="true"[\s\S]*border-t border-white\/15/,
+    "FooterLegal omits redundant top hairline inside data-footer-legal-band",
+  );
   assert.match(legal, /© Copyright 2026 Waydidi Travel, all rights reserved/);
-  assert.match(legal, /DBD Registration No\.: 16912020130/);
-  assert.match(legal, /data-footer-copyright="true"[\s\S]*border-t border-white\/15/);
+  assert.doesNotMatch(
+    legal,
+    /DBD Registration No\.: 16912020130/,
+    "FooterLegal must not render DBD Registration No.",
+  );
   const paymentIdx = legal.indexOf('aria-label="Accepted payment methods"');
   const choicesIdx = legal.indexOf("<PrivacyChoices");
-  const copyrightIdx = legal.indexOf('data-footer-copyright="true"');
-  const dbdIdx = legal.indexOf("DBD Registration No.: 16912020130");
   assert.ok(
-    paymentIdx > -1 && choicesIdx > paymentIdx && copyrightIdx > choicesIdx && dbdIdx > copyrightIdx,
-    "FooterLegal orders Accepted payment methods -> PrivacyChoices -> bottom Copyright section -> DBD Registration No.",
+    paymentIdx > -1 && choicesIdx > paymentIdx,
+    "FooterLegal orders Accepted payment methods -> PrivacyChoices",
   );
+});
+
+test("HomeFaq renders the 5 default booking FAQ items cleanly without the category tab strip", () => {
+  const faq = read("components/home/home-faq.tsx");
+  assert.match(faq, /id="home-faq-heading"/);
+  assert.match(faq, /BOOKING_FAQ_COUNT = 5/);
+  assert.match(faq, /faq\.booking\.\$\{i \+ 1\}\.q/);
+  assert.doesNotMatch(faq, /role="tablist"|role="tab"|role="tabpanel"/);
 });
 
 test("footer components contain no placeholder social circles or fake App Store / Google Play links", () => {
