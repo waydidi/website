@@ -215,45 +215,45 @@ export function parseComposed(raw: string): { comment: string } | null {
   return comment ? { comment } : null;
 }
 
-// Closings follow the owner's playbook: a booking enquiry gets one WhatsApp line, an information reply gets a light
-// signoff and no number, a social comment gets nothing.
-// A booking enquiry's line matches the poster's mood (owner's wording, five each). Every line keeps "WhatsApp" and the
-// number: the extension attaches the QR picture only to a comment that has both (isSalesComment in replier.js).
+// Closings follow the owner's playbook: a booking enquiry gets one crisp 1-sentence low-friction micro-commitment CTA
+// (12–24 words), an information reply gets a light signoff and no number, a social comment gets nothing.
+// Every sales line keeps "WhatsApp" and "{n}": the extension attaches the QR picture only to a comment that has both
+// (isSalesComment in extensions/fb-leads/replier.js).
 export const SALES_CLOSINGS: Record<Mood, string[]> = {
   excited: [
-    "This trip is going to be a blast. Whenever you want a private car that runs on your clock instead of a tour bus schedule, drop your dates on WhatsApp {n} and we'll map out the legs.",
-    "Such a fun route to look forward to. Ping us on WhatsApp {n} with your dates and we'll sort the airport runs and sightseeing days so you just enjoy the ride.",
-    "You're set up for a great Thailand run. If you want a local driver ready for late starts, extra beach stops, or spontaneous food detours, WhatsApp {n} anytime.",
-    "Love how this itinerary is shaping up. Message us on WhatsApp {n} with your rough dates and we'll keep all the between-city drives completely effortless.",
-    "Already sounds like a top trip. Send your dates over to WhatsApp {n} whenever you're ready and we'll build the rides right around your plans.",
+    "Drop your rough dates here or message WhatsApp {n} and we'll line up a flexible private car.",
+    "Reply with your dates or ping WhatsApp {n} and we'll sort the airport runs and sightseeing days.",
+    "Share your route here or on WhatsApp {n} if you want a local driver ready for spontaneous stops.",
+    "Message WhatsApp {n} with your rough dates anytime and we'll keep the between-city drives completely effortless.",
+    "Drop your dates here or on WhatsApp {n} whenever you're ready and we'll build the rides around your plan.",
   ],
   stressed: [
-    "Easy fix, we sort last-minute and late-night pickups every single day. Send your flight number and hotel to WhatsApp {n} and we'll lock in a car fast.",
-    "Take this one straight off your plate. WhatsApp {n} with where you're starting, where you're heading, and your pickup time, and we'll reply quickly.",
-    "No need to scramble on arrival. Drop your landing time and hotel name on WhatsApp {n} and we'll track the flight so your driver is waiting when you walk out.",
-    "Totally manageable, even on short notice. Message WhatsApp {n} with your route and bag count and we'll get you a clear answer right away.",
-    "If you want this settled before you board so you can switch off, WhatsApp {n} with your pickup details and we'll confirm the driver quickly.",
+    "Send your flight number and hotel on WhatsApp {n} and we'll lock in a private car fast.",
+    "Drop your pickup time here or message WhatsApp {n} and we'll confirm a driver right away.",
+    "Message WhatsApp {n} with your landing time and hotel so your driver is waiting when you walk out.",
+    "Reply with your route and bag count or ping WhatsApp {n} for a fast, confirmed pickup.",
+    "Share your arrival details on WhatsApp {n} before you board and we'll take the pickup off your plate.",
   ],
   family: [
-    "With kids and luggage, having a cold AC van wait while everyone grabs food or takes a breather changes the whole day. Send your dates and headcount to WhatsApp {n} and we'll match the right vehicle.",
-    "Keeping strollers, spare bags, and snacks safely in the car while you explore beats herding everyone onto group buses. Message WhatsApp {n} and we'll pace the days around your family.",
-    "Send how many are travelling and roughly how many suitcases you're bringing to WhatsApp {n}, and we'll make sure everyone has room to stretch out.",
-    "Travelling with little ones or older parents is way smoother when you call the nap and coffee stops. WhatsApp {n} with your dates and hotel and we'll map out an easy pace.",
-    "Zero rushing for tour-bus departure times when the car is yours for the day. Drop your group size and dates on WhatsApp {n} and we'll pull options together.",
+    "Reply with your headcount and suitcase count or WhatsApp {n} and we'll match the right family vehicle.",
+    "Drop your dates and hotel here or message WhatsApp {n} to sort a spacious, cold-AC van.",
+    "Share how many are travelling on WhatsApp {n} and we'll make sure everyone and every bag fits comfortably.",
+    "Message WhatsApp {n} with your dates and kids' ages and we'll pace the drives around your family.",
+    "Drop your group size here or on WhatsApp {n} and we'll pull together easy, private door-to-door options.",
   ],
   price: [
-    "Want an exact number to stack up against buses or ferries? Send your route and dates to WhatsApp {n} and we'll reply with one clear all-in quote, zero pressure.",
-    "Drop your pickup, drop-off, and group size on WhatsApp {n} and we'll send one straight upfront quote with every inclusion spelled out so comparing is easy.",
-    "Once you split one private car or van across a few people, the per-person cost often surprises folks. Message WhatsApp {n} with your route and we'll give you the real figure.",
-    "Happy to give you a clean number to weigh against your other options. WhatsApp {n} with where you're going, when, and how many bags you have.",
-    "Send the exact legs and dates to WhatsApp {n} and we'll shoot back a straightforward price so you can decide what makes the most sense.",
+    "Drop your arrival date here or message WhatsApp {n} and we'll confirm the exact all-in fare.",
+    "Reply with your route and group size or WhatsApp {n} for one straight upfront quote, zero pressure.",
+    "Share your pickup, drop-off, and bag count on WhatsApp {n} and we'll send the real all-in figure.",
+    "Message WhatsApp {n} with your route and dates to get a clean all-in number to compare.",
+    "Drop your legs and dates here or on WhatsApp {n} and we'll shoot back one straightforward price.",
   ],
   unsure: [
-    "Still bouncing ideas around? Message us on WhatsApp {n} with how many days you have and what vibe you like, happy to talk it through with zero pressure to book.",
-    "You definitely don't need every day locked in yet. Send your rough dates to WhatsApp {n} and we'll help you figure out which legs make sense and which to skip.",
-    "First Thailand trips come with a hundred small logistics questions, and that's completely normal. Ask away on WhatsApp {n}, no booking needed.",
-    "If it helps to sense-check your route with someone who knows the roads locally, drop us a note on WhatsApp {n} and we'll walk through a couple of clean options.",
-    "Not sure yet which stops fit comfortably without spending all day in traffic? WhatsApp {n} with your dates and wishlist and we'll help trim it into a smooth plan.",
+    "Reply with your dates here or message WhatsApp {n} if you'd like to talk routes through, zero pressure.",
+    "Share your rough dates on WhatsApp {n} and we'll help trim the legs into an easy plan.",
+    "Drop how many days you have here or on WhatsApp {n}, happy to sense-check your route with no booking needed.",
+    "Message WhatsApp {n} with your wishlist anytime and we'll walk through a couple of clean local options.",
+    "Ask away here or on WhatsApp {n} with your rough dates and we'll help map what actually fits.",
   ],
 };
 /** A post with no clear mood gets a line that suits anyone: the price and unsure sets. */
@@ -281,10 +281,344 @@ export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(se
 /** Removes em dashes (the playbook never uses them) and tidies spaces. */
 export const cleanComment = (s: string) => s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim();
 
+/** Counts words cleanly across spaces/newlines for word-budget checks and telemetry. */
+export const countWords = (s: string) => {
+  const trimmed = s.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+};
+
+// Qualifying question cues that COMPOSE might append at the end of a sales/adjacent draft right before withClosing()
+// adds SALES_CLOSINGS — stripping them eliminates the "Two-Voice Seam" double-CTA friction.
+const QUALIFYING_QUESTION_RE = /\b(?:when\s+(?:do|are|will)\s+you|what\s+(?:date|dates|day|time|hotel|flight|airport|route|vibe|area)|which\s+(?:hotel|airport|pier|beach|date|dates)|how\s+many\s+(?:people|pax|adults?|kids?|children|bags?|suitcases?|days?|nights?|of\s+you)|where\s+(?:are\s+you|will\s+you)\s+(?:staying|landing|heading|going|flying|starting)|(?:would|do)\s+you\s+(?:want|like|need)\s+(?:us|me|a\s+quote|to\s+arrange|help)|want\s+(?:us|me)\s+to\s+(?:check|quote|arrange|sort|price)|need\s+a\s+(?:quote|driver|car|van|pickup)|travel\s+dates?|landing\s+time|pickup\s+(?:hotel|time|location)|bag\s+count|suitcase\s+count|group\s+size)\b/i;
+
+/**
+ * Strips a trailing dangling qualifying question sentence/paragraph before SALES_CLOSINGS is appended so a sales or
+ * adjacent comment never ends with two competing CTAs ("Two-Voice Seam"). Keeps single-sentence bodies intact.
+ */
+export function stripTrailingQualifyingQuestion(body: string): string {
+  const clean = body.trim();
+  if (!/[?？]$/.test(clean)) return clean;
+
+  // Case 1: trailing paragraph is purely a qualifying question.
+  const paraBreak = clean.lastIndexOf("\n\n");
+  if (paraBreak > 0) {
+    const tailPara = clean.slice(paraBreak + 2).trim();
+    const headPara = clean.slice(0, paraBreak).trim();
+    if (tailPara.length <= 220 && QUALIFYING_QUESTION_RE.test(tailPara) && !/[.!]\s+\S/.test(tailPara) && countWords(headPara) >= 2) {
+      return headPara;
+    }
+  }
+
+  // Case 2: last sentence after '.', '!', '?', or '\n' is a qualifying question.
+  const boundaryRe = /([.!?]\s+|\n+)([^.!?\n]+[?？])$/;
+  const match = boundaryRe.exec(clean);
+  if (match) {
+    const tailSentence = match[2].trim();
+    const head = clean.slice(0, match.index + (match[1].startsWith("\n") ? 0 : 1)).trim();
+    if (tailSentence.length <= 220 && QUALIFYING_QUESTION_RE.test(tailSentence) && countWords(head) >= 2) {
+      return head;
+    }
+  }
+  return clean;
+}
+
 /** `closing`: the poster's mood and the group's recent comments, so the sales line fits the post and rotates per group. */
 export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[] } = {}): string {
   const body = cleanComment(comment);
-  if (type === "sales" || type === "adjacent") return /whatsapp/i.test(body) ? body : `${body}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`;
+  if (type === "sales" || type === "adjacent") {
+    if (/whatsapp/i.test(body)) return body;
+    const trimmed = stripTrailingQualifyingQuestion(body);
+    return `${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`;
+  }
   if (type === "info") return /waydidi/i.test(body) ? body : `${body}\n\n${pick(SIGNOFFS, seed)}`;
   return body;
+}
+
+// ---- P1: 4-Archetype Silhouette Rotator ----
+
+export const COMMENT_ARCHETYPES = ["quick_punch", "insider_tip", "itinerary", "empathetic_relief"] as const;
+export type CommentArchetype = typeof COMMENT_ARCHETYPES[number];
+
+export type ArchetypeSpec = {
+  archetype: CommentArchetype;
+  label: string;
+  minWords: number;
+  maxWords: number;
+  hardMaxWords: number;
+  shape: string;
+};
+
+const ARCHETYPE_SPECS: Record<CommentArchetype, ArchetypeSpec> = {
+  quick_punch: {
+    archetype: "quick_punch",
+    label: "Quick Punch",
+    minWords: 35,
+    maxWords: 65,
+    hardMaxWords: 75,
+    shape: "1 to 2 short punchy paragraphs (fast local dispatcher tone, direct answer first, zero fluff)",
+  },
+  insider_tip: {
+    archetype: "insider_tip",
+    label: "Insider Tip",
+    minWords: 65,
+    maxWords: 105,
+    hardMaxWords: 115,
+    shape: "2 to 3 short scannable paragraphs (practical logistics breakdown with a concrete local road, timing, or luggage detail)",
+  },
+  empathetic_relief: {
+    archetype: "empathetic_relief",
+    label: "Empathetic Relief",
+    minWords: 60,
+    maxWords: 95,
+    hardMaxWords: 105,
+    shape: "2 short calm paragraphs (reassuring practical verdict first, stress-free door-to-door path second)",
+  },
+  itinerary: {
+    archetype: "itinerary",
+    label: "Mini-Itinerary",
+    minWords: 100,
+    maxWords: 160,
+    hardMaxWords: 180,
+    shape: "1 to 2 sentence reaction plus a concise day-by-day list (Day 1: ...), no unverified times or prices",
+  },
+};
+
+export function archetypeSpec(archetype: CommentArchetype, replyType?: ReplyType): ArchetypeSpec {
+  const base = ARCHETYPE_SPECS[archetype];
+  if (replyType === "info" || replyType === "social") {
+    return {
+      ...base,
+      minWords: 40,
+      maxWords: 80,
+      hardMaxWords: 90,
+      shape: "1 to 2 concise peer-tip paragraphs (pure helpful local answer, zero pitch)",
+    };
+  }
+  return base;
+}
+
+const ITINERARY_INTENT_RE = /\b(?:itinerary|day[- ]?by[- ]?day|what\s+to\s+do|things\s+to\s+do|how\s+to\s+spend|suggestions?\s+(?:of|for)\s+what\s+to\s+do|plan(?:ning)?\s+(?:a|our|my)\s+(?:\d+[- ]?day|trip|week)|multi[- ]?day\s+(?:plan|trip|tour|itinerary))\b|แพลนเที่ยว|จัดทริป|เที่ยวไหนดี|行程|攻略/i;
+const MULTI_DAY_STAY_RE = /\b(?:(?:[2-9]|1\d)\s*(?:days?|nights?|weeks?)\s+in\b|(?:two|three|four|five|six|seven|eight|nine|ten)\s*(?:days?|nights?|weeks?)\s+in\b)/i;
+const DIRECT_TRANSFER_ASK_RE = /\b(?:how\s+much|price|cost|fare|rate|taxi|cab|transfer|driver|pickup|pick[- ]?up|shuttle|van)\b/i;
+
+/**
+ * Picks one of 4 distinct comment silhouettes based on post intent and mood while avoiding the last 2–3 archetypes
+ * used in the same Facebook group (recentArchetypes, newest first).
+ */
+export function pickArchetype(
+  routed: Pick<Routed, "replyType" | "mood" | "route">,
+  postText: string,
+  recentArchetypes: readonly string[],
+  seed: number,
+): CommentArchetype {
+  const selling = routed.replyType === "sales" || routed.replyType === "adjacent";
+  const explicitItinerary = ITINERARY_INTENT_RE.test(postText);
+  const multiDayStay = MULTI_DAY_STAY_RE.test(postText) && !(routed.replyType === "sales" && routed.route && DIRECT_TRANSFER_ASK_RE.test(postText));
+  if (selling && (explicitItinerary || multiDayStay)) {
+    return "itinerary";
+  }
+
+  const mood = routed.mood && routed.mood !== "none" ? routed.mood : "none";
+  let candidates: CommentArchetype[];
+  if (mood === "stressed" || mood === "family") {
+    candidates = ["empathetic_relief", "insider_tip", "quick_punch"];
+  } else if (mood === "price" || (routed.replyType === "sales" && routed.route)) {
+    candidates = ["quick_punch", "insider_tip", "empathetic_relief"];
+  } else if (mood === "unsure" || mood === "excited") {
+    candidates = ["insider_tip", "empathetic_relief", "quick_punch"];
+  } else {
+    candidates = ["insider_tip", "quick_punch", "empathetic_relief"];
+  }
+
+  const validRecent = recentArchetypes.filter((a): a is CommentArchetype =>
+    (COMMENT_ARCHETYPES as readonly string[]).includes(a),
+  );
+  const last3 = new Set(validRecent.slice(0, 3));
+  const fresh3 = candidates.filter((c) => !last3.has(c));
+  if (fresh3.length > 0) return fresh3[0];
+
+  const last2 = new Set(validRecent.slice(0, 2));
+  const fresh2 = candidates.filter((c) => !last2.has(c));
+  if (fresh2.length > 0) return fresh2[0];
+
+  // All candidates appeared in the last 2–3 comments: pick the one seen longest ago, seed breaks ties.
+  const lastUse = (a: CommentArchetype) => {
+    const i = validRecent.indexOf(a);
+    return i < 0 ? Infinity : i;
+  };
+  const oldest = Math.max(...candidates.map(lastUse));
+  const oldestPool = candidates.filter((c) => lastUse(c) === oldest);
+  return pick(oldestPool, seed);
+}
+
+// ---- P1: Mood-Specific Risk Reversal Injection ----
+
+const RISK_REVERSALS: Record<Mood | "none", string> = {
+  stressed: "We track your flight number and wait up to 60 mins free after landing.",
+  family: "Spacious private vehicles with room for full-size suitcases and child seats on request.",
+  price: "Fixed per-car price (not per person) with highway tolls included and no surprise fees.",
+  unsure: "Free cancellation up to 24 hours before pickup, with no pressure to lock dates in today.",
+  excited: "Private car running on your schedule with flexible food, coffee, or photo stops along the way.",
+  none: "Fixed per-car all-in price with free cancellation up to 24 hours before pickup.",
+};
+
+/** Returns ONE factual Waydidi risk-reversal guarantee matching the poster's mood. */
+export function riskReversalForMood(mood: Mood | "none" | undefined): string {
+  return (mood && mood in RISK_REVERSALS ? RISK_REVERSALS[mood] : RISK_REVERSALS.none);
+}
+
+// ---- P0: Hallucination Price Guard ----
+
+const THB_PREFIX_RE = /\b(?:THB|BHT)\s*(\d+(?:,\d{3})*(?:\.\d+)?k?)(?:\s*(?:-|–|to)\s*(?:(?:THB|BHT)\s*)?(\d+(?:,\d{3})*(?:\.\d+)?k?))?/gi;
+const BAHT_SYMBOL_PREFIX_RE = /฿\s*(\d+(?:,\d{3})*(?:\.\d+)?k?)(?:\s*(?:-|–|to)\s*(?:฿\s*)?(\d+(?:,\d{3})*(?:\.\d+)?k?))?/gi;
+const THB_SUFFIX_RE = /(\d+(?:,\d{3})*(?:\.\d+)?k?)(?:\s*(?:-|–|to)\s*(\d+(?:,\d{3})*(?:\.\d+)?k?))?\s*(?:THB|baht|bht|฿|บาท)(?=$|[\s.,;:!?)\]/'"-])/gi;
+
+function parsePriceToken(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.endsWith("k")) {
+    const n = Number(trimmed.slice(0, -1).replace(/,/g, ""));
+    return Number.isFinite(n) && n > 0 ? Math.round(n * 1000) : null;
+  }
+  const n = Number(trimmed.replace(/,/g, ""));
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
+}
+
+/** Extracts all THB / Baht / ฿ numeric price amounts mentioned in a text, in order of appearance. */
+export function extractThbPrices(text: string): number[] {
+  const found: number[] = [];
+  const seen = new Set<number>();
+  const add = (raw: string | undefined) => {
+    const n = parsePriceToken(raw);
+    if (n !== null && !seen.has(n)) {
+      seen.add(n);
+      found.push(n);
+    }
+  };
+  for (const re of [THB_PREFIX_RE, BAHT_SYMBOL_PREFIX_RE, THB_SUFFIX_RE]) {
+    re.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      add(m[1]);
+      add(m[2]);
+    }
+  }
+  return found;
+}
+
+function numberAppearsIn(sourceText: string, amount: number): boolean {
+  if (!sourceText) return false;
+  const plain = String(amount);
+  const formatted = amount.toLocaleString("en-US");
+  const escaped = plain === formatted ? plain : `(?:${formatted.replace(/,/g, ",?")})`;
+  const exactRe = new RegExp(`(?<!\\d)${escaped}(?!\\d)`);
+  if (exactRe.test(sourceText)) return true;
+  // Also allow shorthand k notation in source text (e.g. "1.5k" -> 1500)
+  if (amount >= 1000 && amount % 100 === 0) {
+    const kVal = String(amount / 1000).replace(/\.0$/, "");
+    if (new RegExp(`(?<!\\d)${kVal.replace(".", "\\.")}k(?![a-z0-9])`, "i").test(sourceText)) return true;
+  }
+  return false;
+}
+
+const PASSENGER_COUNT_RE = /\b(\d{1,2})\s*(?:people|pax|persons?|adults?|travell?ers?|travelers?|passengers?|guests?|of\s+us)\b|\bfamily\s+of\s+(\d{1,2})\b|\bfor\s+(\d{1,2})\b/gi;
+const WORD_COUNTS: [RegExp, number][] = [
+  [/\b(?:two|couple)\b/i, 2],
+  [/\bthree\b/i, 3],
+  [/\bfour\b/i, 4],
+  [/\bfive\b/i, 5],
+  [/\bsix\b/i, 6],
+  [/\bseven\b/i, 7],
+  [/\beight\b/i, 8],
+  [/\bnine\b/i, 9],
+  [/\bten\b/i, 10],
+];
+
+function inferredPassengerCounts(postText: string, comment: string, explicitPassengers?: number): number[] {
+  const counts = new Set<number>();
+  if (explicitPassengers && explicitPassengers >= 2 && explicitPassengers <= 30) counts.add(explicitPassengers);
+  for (const src of [postText, comment]) {
+    PASSENGER_COUNT_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = PASSENGER_COUNT_RE.exec(src)) !== null) {
+      const n = Number(m[1] ?? m[2] ?? m[3]);
+      if (Number.isInteger(n) && n >= 2 && n <= 30) counts.add(n);
+    }
+    for (const [re, n] of WORD_COUNTS) {
+      if (re.test(src)) counts.add(n);
+    }
+  }
+  return [...counts];
+}
+
+export type PriceAuditResult = {
+  ok: boolean;
+  foundPricesThb: number[];
+  unverifiedPrices: number[];
+};
+
+/**
+ * Pure Hallucination Price Guard: audits every THB / Baht / ฿ figure in a drafted comment.
+ * Allows a figure ONLY if it matches:
+ * - an approved Waydidi quote car price (exact) or per-person split `Math.round(carPrice / passengers)` within ±10 THB,
+ * - a number appearing verbatim in verifiedFacts, OR
+ * - a number appearing verbatim in postText.
+ */
+export function auditCommentPrices(
+  comment: string,
+  allowedPricesThb: readonly number[],
+  postText: string,
+  verifiedFacts: readonly KeptFact[],
+  options?: { passengers?: number },
+): PriceAuditResult {
+  const foundPricesThb = extractThbPrices(comment);
+  if (foundPricesThb.length === 0) {
+    return { ok: true, foundPricesThb: [], unverifiedPrices: [] };
+  }
+
+  const validAllowed = allowedPricesThb.filter((n) => Number.isFinite(n) && n > 0).map((n) => Math.round(n));
+  const paxCounts = inferredPassengerCounts(postText, comment, options?.passengers);
+  const factCorpus = verifiedFacts.map((f) => f.claim).join("\n");
+
+  const unverifiedPrices: number[] = [];
+  for (const amount of foundPricesThb) {
+    const matchesCar = validAllowed.includes(amount);
+    const matchesSplit = !matchesCar && validAllowed.some((carPrice) =>
+      paxCounts.some((pax) => Math.abs(amount - Math.round(carPrice / pax)) <= 10),
+    );
+    const matchesFact = !matchesCar && !matchesSplit && numberAppearsIn(factCorpus, amount);
+    const matchesPost = !matchesCar && !matchesSplit && !matchesFact && numberAppearsIn(postText, amount);
+    if (!matchesCar && !matchesSplit && !matchesFact && !matchesPost) {
+      unverifiedPrices.push(amount);
+    }
+  }
+
+  return {
+    ok: unverifiedPrices.length === 0,
+    foundPricesThb,
+    unverifiedPrices,
+  };
+}
+
+/**
+ * Safely strips sentences or clauses carrying unverified THB price claims from a drafted comment body while leaving
+ * valid advice intact. Run before `withClosing()` so the unified WhatsApp CTA stays intact.
+ */
+export function stripUnverifiedPriceClaims(comment: string, unverifiedPrices: readonly number[]): string {
+  if (!unverifiedPrices.length) return comment;
+  const badSet = new Set(unverifiedPrices.map((n) => Math.round(n)));
+  const paragraphs = comment.split(/\n{2,}/);
+  const keptParagraphs: string[] = [];
+
+  for (const para of paragraphs) {
+    const sentences = para.split(/(?<=[.!?])\s+/);
+    const keptSentences = sentences.filter((sentence) => {
+      const prices = extractThbPrices(sentence);
+      return !prices.some((p) => badSet.has(p));
+    });
+    const rebuilt = keptSentences.join(" ").trim();
+    if (rebuilt) keptParagraphs.push(rebuilt);
+  }
+
+  return cleanComment(keptParagraphs.join("\n\n"));
 }

@@ -82,11 +82,14 @@ test('the model replies are read into checked values; bad replies are refused', 
   assert.equal(r.parseComposed('{"comment":""}'), null);
 });
 
-test('closings follow the playbook: sales get one WhatsApp line, info gets a sign-off, social gets nothing; em dashes are removed', () => {
+test('closings follow the playbook: sales get one WhatsApp line (stripping trailing qualifying questions to prevent Two-Voice Seam), info gets a sign-off, social gets nothing; em dashes are removed', () => {
   const wa = '+66 63 206 4884';
-  const sales = r.withClosing('sales', 'Easier with bags — what date?', wa, 0);
-  assert.match(sales, /^Easier with bags, what date\?\n\nWant an exact number to stack up against buses or ferries\? Send your route and dates to WhatsApp \+66 63 206 4884 and we'll reply with one clear all-in quote, zero pressure\.$/);
-  assert.equal(r.withClosing('adjacent', 'Hi', wa, 1, { mood: 'family' }).includes('Keeping strollers, spare bags, and snacks safely in the car'), true);
+  const sales = r.withClosing('sales', 'Four suitcases need an SUV — roads take 2 hours. When do you land?', wa, 0);
+  assert.doesNotMatch(sales, /When do you land\?/, 'dangling qualifying question stripped before SALES_CLOSINGS');
+  assert.match(sales, /^Four suitcases need an SUV, roads take 2 hours\.\n\nDrop your arrival date here or message WhatsApp \+66 63 206 4884 and we'll confirm the exact all-in fare\.$/);
+  const paraSeam = r.withClosing('adjacent', 'Suvarnabhumi immigration usually takes 45-60 mins.\n\nWhat dates are you looking at?', wa, 1, { mood: 'family' });
+  assert.doesNotMatch(paraSeam, /What dates are you looking at\?/);
+  assert.equal(paraSeam.includes('Drop your dates and hotel here or message WhatsApp +66 63 206 4884'), true);
   assert.equal(r.withClosing('sales', 'Message us on WhatsApp +66 63 206 4884', wa, 0), 'Message us on WhatsApp +66 63 206 4884', 'no second WhatsApp line');
   const info = r.withClosing('info', 'Karon is quieter.', wa, 2);
   assert.match(info, /More honest Thailand route tips and local travel notes at Waydidi Travel\.$/); assert.doesNotMatch(info, /WhatsApp/);
@@ -99,7 +102,7 @@ test('closings follow the playbook: sales get one WhatsApp line, info gets a sig
 const qrSales = (t) => /whats\s?app/i.test(t) && /\+?\d[\d\s-]{7,}\d/.test(t);
 const aiCliches = /hidden gems|buckle up|vibrant|unforgettable|delve into|tapestry|your best bet is|the trade-off is/i;
 
-test('sales closings: five per mood, all different, each passes replier isSalesComment QR check with no em dash or AI cliches', () => {
+test('sales closings: five per mood, 1 crisp sentence (12-24 words), all different, each passes replier isSalesComment QR check with no em dash or AI cliches', () => {
   const wa = '+66 63 206 4884', all = [];
   for (const mood of r.MOODS) {
     const lines = r.SALES_CLOSINGS[mood];
@@ -111,6 +114,10 @@ test('sales closings: five per mood, all different, each passes replier isSalesC
       assert.equal(qrSales(t), true, t);
       assert.doesNotMatch(t, /—/);
       assert.doesNotMatch(t, aiCliches, t);
+      // 1 crisp sentence (no mid-string sentence break) and 12-24 words.
+      assert.doesNotMatch(t, /[.!?]\s+\S/, `must be 1 sentence: ${t}`);
+      const words = r.countWords(t);
+      assert.ok(words >= 12 && words <= 24, `expected 12-24 words, got ${words}: ${t}`);
       all.push(t);
     }
   }
@@ -216,4 +223,45 @@ test('leadSkipReason skips explicit kind "other" as not_travel, and parseRouted 
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"info","kind":"bogus"}').kind, 'travel');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"social"}').kind, 'other');
   assert.equal(r.leadSkipReason(r.parseRouted('{"topic":"a","question":"b","replyType":"info"}')), '');
+});
+
+test('4-archetype silhouette rotator selects itinerary for multi-day asks and avoids last 2-3 group archetypes', () => {
+  assert.deepEqual([...r.COMMENT_ARCHETYPES], ['quick_punch', 'insider_tip', 'itinerary', 'empathetic_relief']);
+
+  // Multi-day itinerary ask -> always "itinerary".
+  const itin = r.pickArchetype({ replyType: 'adjacent', mood: 'family', route: null }, 'We have 5 days in Phuket with kids, what to do?', ['itinerary'], 0);
+  assert.equal(itin, 'itinerary');
+  assert.deepEqual([r.archetypeSpec('itinerary').minWords, r.archetypeSpec('itinerary').maxWords, r.archetypeSpec('itinerary').hardMaxWords], [100, 160, 180]);
+
+  // Consecutive posts in the same group rotate cleanly through 3 distinct silhouettes.
+  const recent = [];
+  const priceAsk = { replyType: 'sales', mood: 'price', route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 2, bags: 2 } };
+  for (let i = 0; i < 3; i++) {
+    const a = r.pickArchetype(priceAsk, 'How much is a taxi from BKK to Pattaya?', recent, 0);
+    assert.ok(!recent.includes(a), `post ${i + 1} repeated ${a}`);
+    recent.unshift(a);
+  }
+  assert.deepEqual(recent, ['empathetic_relief', 'insider_tip', 'quick_punch']);
+
+  // 4th post picks the least-recently-used silhouette ('quick_punch').
+  assert.equal(r.pickArchetype(priceAsk, 'How much is a taxi from BKK to Pattaya?', recent, 0), 'quick_punch');
+
+  // Stressed / family defaults to empathetic_relief when fresh.
+  assert.equal(r.pickArchetype({ replyType: 'sales', mood: 'stressed', route: null }, 'Landing at midnight with toddlers', [], 0), 'empathetic_relief');
+  assert.deepEqual([r.archetypeSpec('quick_punch').minWords, r.archetypeSpec('quick_punch').maxWords], [35, 65]);
+  assert.deepEqual([r.archetypeSpec('insider_tip').minWords, r.archetypeSpec('insider_tip').maxWords], [65, 105]);
+  assert.deepEqual([r.archetypeSpec('empathetic_relief').minWords, r.archetypeSpec('empathetic_relief').maxWords], [60, 95]);
+  assert.deepEqual([r.archetypeSpec('insider_tip', 'info').minWords, r.archetypeSpec('insider_tip', 'info').maxWords], [40, 80]);
+});
+
+test('riskReversalForMood returns one factual Waydidi guarantee per mood with no em dashes', () => {
+  for (const mood of [...r.MOODS, 'none', undefined]) {
+    const line = r.riskReversalForMood(mood);
+    assert.ok(line.length >= 25, String(mood));
+    assert.doesNotMatch(line, /—/);
+  }
+  assert.match(r.riskReversalForMood('stressed'), /60 mins free/);
+  assert.match(r.riskReversalForMood('family'), /child seats|suitcases/i);
+  assert.match(r.riskReversalForMood('price'), /tolls included/i);
+  assert.match(r.riskReversalForMood('unsure'), /24 hours/i);
 });

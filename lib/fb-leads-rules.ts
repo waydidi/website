@@ -290,10 +290,20 @@ export const normalisedText = (text: string) => text.toLowerCase().replace(/\s+/
 export const isLead = (replyType: string) => replyType === "sales" || replyType === "adjacent" || replyType === "info";
 
 /**
- * Ready to post only when at least one fact passed the source checks and saved knowledge is not out of date.
- * Otherwise the draft is still sent, marked "Needs your check" with the reason.
+ * Ready to post only when no unverified THB price was flagged, at least one fact passed the source checks, and saved
+ * knowledge is not out of date. Otherwise the draft is still sent, marked "Needs your check" with the reason.
  */
-export function reliability(d: { factCount: number; stale: boolean; replyType?: string; searched?: boolean }): { reliable: true } | { reliable: false; reason: string } {
+export function reliability(d: {
+  factCount: number;
+  stale: boolean;
+  replyType?: string;
+  searched?: boolean;
+  priceGuardTriggered?: boolean;
+  unverifiedPrices?: readonly number[];
+}): { reliable: true } | { reliable: false; reason: string } {
+  if (d.priceGuardTriggered || (d.unverifiedPrices && d.unverifiedPrices.length > 0)) {
+    return { reliable: false, reason: "comment contained an unverified THB price (blocked by price guard)" };
+  }
   if (d.stale) return { reliable: false, reason: "the saved facts are time-sensitive and over 3 months old" };
   // A booking request is answered with the Waydidi offer and one question, without a web search: it has no web facts
   // to check, so it is ready to post. (The price, if any, comes from Waydidi's own price table.)

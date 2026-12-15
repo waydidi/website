@@ -412,3 +412,79 @@ test('non-travel posts (kind "other") skip with skipReason "not_travel" and 0 se
     else globalThis.__phTest.env.TELEGRAM_BOT_TOKEN = origBotToken;
   }
 });
+
+test('COMPOSE passes dynamic archetype, wordBudget, and mood riskReversal in user JSON while keeping system cacheable', async () => {
+  let systemText = '';
+  const m = model({
+    router: routedJson({ replyType: 'sales', kind: 'transport', topic: 'late-dmk-hua-hin', mood: 'stressed', route: { pickup: 'DMK', dropoff: 'Hua Hin', passengers: 4, bags: 4 } }),
+    compose: JSON.stringify({ comment: 'At 11:45pm with two tired toddlers, the highway to Hua Hin is empty and takes about 3 hours. Our private van tracks your flight and waits 60 mins free. When do you land?' }),
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) systemText = body.system[0].text;
+      return m.create(body);
+    },
+  };
+  const d = await ph.draftForPost(
+    'Landing at DMK at 11:45pm with two tired toddlers, heading to Hua Hin',
+    { client: spy, now: () => now },
+    { leadsOnly: true, noSearchForBookings: true, recentArchetypes: ['quick_punch'] },
+  );
+  assert.equal(d.archetype, 'empathetic_relief');
+  assert.equal(m.calls.composeInputs[0].archetype, 'empathetic_relief');
+  assert.deepEqual([m.calls.composeInputs[0].wordBudget.min, m.calls.composeInputs[0].wordBudget.max], [60, 95]);
+  assert.match(m.calls.composeInputs[0].riskReversal, /60 mins free/);
+  // System prompt enforces 85/15 autonomy framing and forbids double CTAs, with zero em dashes.
+  assert.match(systemText, /85% specific local value and 15% effortless offer/);
+  assert.match(systemText, /Autonomy-Supportive Framing/);
+  assert.match(systemText, /DO NOT end with a qualifying question/);
+  assert.doesNotMatch(systemText, /—/);
+  // Two-Voice Seam: trailing "When do you land?" stripped before single WhatsApp closing.
+  assert.doesNotMatch(d.parts[0], /When do you land\?/);
+  assert.match(d.parts[1], /Style: Empathetic Relief/);
+  assert.ok(d.wordCount > 10);
+});
+
+test('priceBoard fallback supplies live D1 fare when defaultQuote fails or router route is null; price guard blocks invented THB', async () => {
+  const routedNoRoute = routedJson({ replyType: 'sales', kind: 'transport', topic: 'bkk-pattaya-board', mood: 'price', route: null });
+  const priceBoard = async () => ({
+    ok: true,
+    kind: 'transfer',
+    summary: 'Suvarnabhumi Airport (BKK) → Pattaya, 4 passengers, 4 bags',
+    cars: [{ vehicle: 'comfort_suv', name: 'SUV', seats: 4, bags: 4, price: 2100, bookUrl: 'https://waydidi.com/?x=1' }],
+    notes: [],
+  });
+
+  // 1. Price board fallback works even when router returned route: null.
+  const mOk = model({
+    router: routedNoRoute,
+    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. Our fixed private transfer starts from THB 2,100 (about 525 THB each, tolls included).' }),
+  });
+  const okDraft = await ph.draftForPost(
+    'How much for a taxi from BKK to Pattaya for 4 adults with 4 suitcases?',
+    { client: mOk, priceBoard, now: () => now },
+    { leadsOnly: true, noSearchForBookings: true },
+  );
+  assert.equal(mOk.calls.composeInputs[0].waydidiQuote.cars[0].priceThb, 2100);
+  assert.equal(mOk.calls.composeInputs[0].waydidiQuote.cars[0].perPersonApproxThb, 525);
+  assert.equal(okDraft.hasPrice, true);
+  assert.equal(okDraft.priceGuardTriggered, false);
+  assert.deepEqual(okDraft.unverifiedPrices, []);
+
+  // 2. Hallucination Price Guard catches and strips unverified THB figure and flags draft not-ready.
+  const mBad = model({
+    router: routedNoRoute,
+    compose: JSON.stringify({ comment: 'Roads take about 2 hours. Our private sedan costs THB 1,299 all-in.' }),
+  });
+  const badDraft = await ph.draftForPost(
+    'How much for a taxi from BKK to Pattaya?',
+    { client: mBad, priceBoard: async () => ({ ok: false, reason: 'No published D1 price.', handover: true }), now: () => now },
+    { leadsOnly: true, noSearchForBookings: true },
+  );
+  assert.equal(badDraft.priceGuardTriggered, true);
+  assert.deepEqual(badDraft.unverifiedPrices, [1299]);
+  assert.equal(badDraft.hasPrice, false);
+  assert.doesNotMatch(badDraft.parts[0], /1,299|1299/);
+  assert.match(badDraft.parts[0], /Roads take about 2 hours\./);
+  assert.match(badDraft.parts[1], /Price guard:/);
+});
