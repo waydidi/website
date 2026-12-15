@@ -1,29 +1,111 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTurnstile } from "@/components/use-turnstile";
-import { CheckCircle2 } from "lucide-react";
+import { WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
+import { Check, CheckCircle2, Copy, MessageCircle } from "lucide-react";
 
 const field = "mt-1.5 h-12 w-full min-w-0 rounded-xl border border-[#DCDFE6] bg-[#F4F5F8] px-4 text-[16px] text-[#111] outline-none focus:border-[#111] focus:bg-white";
 const label = "block text-[13px] font-semibold text-[#111]";
+
+export const DRIVER_DOCUMENT_CHECKLIST = [
+  "Valid Thai public (commercial) driving licence",
+  "Thai ID card or passport",
+  "Vehicle registration book (Blue book / Green book)",
+  "Insurance covering paying passengers",
+] as const;
+
+export function buildDriverWhatsAppUrl({
+  reference,
+  fullName,
+  city,
+}: {
+  reference?: string | null;
+  fullName: string;
+  city: string;
+}) {
+  const lines = [
+    "Hi Waydidi team, I just submitted my driver application and would like to send my documents.",
+    reference ? `Reference: ${reference}` : null,
+    fullName ? `Name: ${fullName}` : null,
+    city ? `City: ${city}` : null,
+  ].filter(Boolean);
+  return `${WHATSAPP_URL}?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+type SubmittedApplication = {
+  fullName: string;
+  email: string;
+  city: string;
+  reference: string | null;
+  applicantEmailSent?: boolean;
+};
+
+type DriverApplyResponse = {
+  ok?: boolean;
+  id?: string;
+  reference?: string;
+  error?: string;
+  notifications?: {
+    telegram?: boolean;
+    applicantEmail?: boolean;
+    opsEmail?: boolean;
+  };
+};
 
 // Driver application (Daytrip-style "Register online" step).
 export function DriverForm() {
   const [type, setType] = useState<"individual" | "fleet">("individual");
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+  const [submitted, setSubmitted] = useState<SubmittedApplication | null>(null);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const turnstile = useTurnstile("driver_apply");
+
+  useEffect(() => () => {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+  }, []);
+
+  async function copyReference(reference: string) {
+    try {
+      await navigator.clipboard?.writeText(reference);
+      setCopied(true);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+      copyTimer.current = setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  }
+
+  function resetForm() {
+    if (copyTimer.current) clearTimeout(copyTimer.current);
+    setCopied(false);
+    setSubmitted(null);
+    setError("");
+    setDone(false);
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = { ...Object.fromEntries(new FormData(event.currentTarget).entries()), applicantType: type };
+    const formData = Object.fromEntries(new FormData(event.currentTarget).entries());
+    const data = { ...formData, applicantType: type };
     setBusy(true); setError("");
     try {
       const res = await fetch("/api/drivers", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...data, turnstileToken: await turnstile.getToken() }) });
-      const body = (await res.json().catch(() => ({}))) as { error?: string };
+      const body = (await res.json().catch(() => ({}))) as DriverApplyResponse;
       if (!res.ok) { setError(body.error ?? "Something went wrong. Please try again."); return; }
+      const reference = typeof body.reference === "string" && body.reference.trim() ? body.reference.trim() : null;
+      setSubmitted({
+        fullName: String(formData.fullName ?? "").trim(),
+        email: String(formData.email ?? "").trim(),
+        city: String(formData.city ?? "").trim(),
+        reference,
+        applicantEmailSent: body.notifications?.applicantEmail,
+      });
+      setCopied(false);
       setDone(true);
     } catch {
       setError("We couldn't send your application. Check your connection and try again.");
@@ -32,11 +114,80 @@ export function DriverForm() {
     }
   }
 
-  if (done) return <div className="rounded-[28px] bg-white p-8 text-center">
-    <CheckCircle2 className="mx-auto text-[#0E9F6E]" size={44} aria-hidden="true" />
-    <p className="mt-4 text-[22px] font-bold tracking-[-.02em]">Application received</p>
-    <p className="mt-2 text-[15px] leading-6 text-[#5B5B5B]">Thanks for applying. Our operations team will review your details and contact you about the next steps and documents.</p>
-  </div>;
+  if (done) {
+    const whatsappHref = buildDriverWhatsAppUrl({
+      reference: submitted?.reference,
+      fullName: submitted?.fullName ?? "",
+      city: submitted?.city ?? "",
+    });
+    const showEmailSent = submitted?.applicantEmailSent !== false && Boolean(submitted?.email);
+
+    return <div className="rounded-[28px] bg-white p-6 text-[#111] sm:p-8">
+      <div className="text-center">
+        <span className="mx-auto grid size-14 place-items-center rounded-full bg-[#E8F7EE] text-[#0E9F6E]">
+          <CheckCircle2 size={32} aria-hidden="true" />
+        </span>
+        <h3 className="mt-4 text-[22px] font-bold tracking-[-.02em] sm:text-[26px]">Application received</h3>
+        {submitted?.reference && (
+          <div className="mt-4 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[#E3E5EA] bg-[#F4F5F8] py-1.5 pl-4 pr-1.5">
+            <span className="text-[13px] font-semibold text-[#111]">
+              Reference: <span className="font-mono tracking-wide">{submitted.reference}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => copyReference(submitted.reference!)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-white px-3 text-[12px] font-semibold text-[#111] shadow-xs transition hover:bg-[#111] hover:text-white"
+            >
+              {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {copied ? "Copied!" : "Copy"}
+            </button>
+          </div>
+        )}
+        <p className="mx-auto mt-3 max-w-[520px] text-[15px] leading-6 text-[#5B5B5B]">
+          {showEmailSent
+            ? <>We&apos;ve sent a confirmation email to <span className="font-semibold text-[#111]">{submitted?.email}</span>.</>
+            : "Our operations team has received your application."}
+        </p>
+      </div>
+
+      <div className="mt-6 rounded-2xl border border-[#E3E5EA] bg-[#F4F5F8] p-5 text-left">
+        <p className="text-[15px] font-bold text-[#111]">Step 2: Prepare your documents</p>
+        <p className="mt-1 text-[13px] leading-5 text-[#5B5B5B]">
+          Send clear photos of these four documents on WhatsApp so our operations team can verify your account faster:
+        </p>
+        <ol className="mt-4 grid gap-2.5 sm:grid-cols-2">
+          {DRIVER_DOCUMENT_CHECKLIST.map((item, idx) => (
+            <li key={item} className="flex items-start gap-2.5 rounded-xl bg-white p-3 text-[14px] leading-5 text-[#111]">
+              <span className="mt-0.5 grid size-5 shrink-0 place-items-center rounded-full bg-[#FFF1E0] text-[11px] font-bold text-brand-darker">
+                {idx + 1}
+              </span>
+              <span>{item}</span>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div className="mt-6 flex flex-col items-center gap-3">
+        <a
+          href={whatsappHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-brand px-7 text-[15px] font-bold text-white transition hover:bg-[#F07A00] sm:w-auto"
+        >
+          <MessageCircle size={18} aria-hidden="true" />
+          Send documents on WhatsApp
+        </a>
+        <p className="text-[12px] text-[#5B5B5B]">WhatsApp {WHATSAPP}</p>
+        <button
+          type="button"
+          onClick={resetForm}
+          className="mt-1 text-[13px] font-semibold text-[#5B5B5B] underline underline-offset-4 hover:text-[#111]"
+        >
+          Submit another application
+        </button>
+      </div>
+    </div>;
+  }
 
   const tab = (value: "individual" | "fleet", text: string) => <button type="button" onClick={() => setType(value)} aria-pressed={type === value} className={`h-10 flex-1 rounded-full text-[14px] font-semibold ${type === value ? "bg-white text-[#111] shadow-sm" : "text-[#666]"}`}>{text}</button>;
 

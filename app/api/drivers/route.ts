@@ -4,7 +4,18 @@ import { getDb } from "@/db";
 import { driverApplications } from "@/db/schema";
 import { env } from "cloudflare:workers";
 import { overRateLimit } from "@/lib/customer-auth";
+import {
+  buildDriverApplicationTelegramCard,
+  formatDriverApplicationRef,
+  type DriverApplicationSummary,
+} from "@/lib/driver-application-ref";
+import {
+  sendDriverApplicationConfirmationEmail,
+  sendDriverApplicationOpsAlertEmail,
+} from "@/lib/email";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
+import { publicSiteUrl } from "@/lib/site";
+import { sendCard, telegramConfigured } from "@/lib/telegram/client";
 import { TURNSTILE_FAILED, verifyTurnstile } from "@/lib/turnstile";
 
 const schema = z.object({
@@ -34,7 +45,67 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: issue?.message ?? "Check the form.", field: issue?.path.join(".") }, { status: 400 });
   }
   const { company: _honeypot, ...input } = parsed.data;
-  await getDb().insert(driverApplications).values({ id: crypto.randomUUID(), ...input, vehicleYear: input.vehicleYear || null, fleetSize: input.fleetSize || null, languages: input.languages || null, message: input.message || null, createdAt: new Date().toISOString() });
-  console.info("Driver application received", { type: input.applicantType, city: input.city });
-  return NextResponse.json({ ok: true });
+  void _honeypot;
+  const id = crypto.randomUUID();
+  const reference = formatDriverApplicationRef(id);
+  const summary: DriverApplicationSummary = {
+    id,
+    reference,
+    applicantType: input.applicantType,
+    fullName: input.fullName,
+    email: input.email,
+    phone: input.phone,
+    city: input.city,
+    vehicle: input.vehicle,
+    vehicleYear: input.vehicleYear || null,
+    fleetSize: input.fleetSize || null,
+    languages: input.languages || null,
+    message: input.message || null,
+  };
+  await getDb().insert(driverApplications).values({
+    id,
+    ...input,
+    vehicleYear: summary.vehicleYear,
+    fleetSize: summary.fleetSize,
+    languages: summary.languages,
+    message: summary.message,
+    createdAt: new Date().toISOString(),
+  });
+
+  const baseUrl = publicSiteUrl(env.WAYDIDI_PUBLIC_URL);
+  const telegramTask = async (): Promise<boolean> => {
+    if (!telegramConfigured()) return false;
+    const card = buildDriverApplicationTelegramCard(summary, baseUrl);
+    await sendCard(card.text, card.keyboard);
+    return true;
+  };
+
+  const [tgResult, applicantResult, opsResult] = await Promise.allSettled([
+    telegramTask(),
+    sendDriverApplicationConfirmationEmail(summary),
+    sendDriverApplicationOpsAlertEmail({ ...summary, origin: baseUrl }),
+  ]);
+
+  const telegram = tgResult.status === "fulfilled" && tgResult.value === true;
+  if (tgResult.status === "rejected") {
+    console.error("Driver application Telegram notify failed", { reference, code: "telegram_delivery_failed" });
+  }
+  const applicantEmail = applicantResult.status === "fulfilled" && applicantResult.value.status === "sent";
+  if (applicantResult.status === "rejected") {
+    console.error("Driver application confirmation email failed", { reference, code: "email_exception" });
+  } else if (applicantResult.value.status !== "sent") {
+    console.info("Driver application confirmation email not sent", { reference, status: applicantResult.value.status, code: applicantResult.value.failureCode ?? "unknown" });
+  }
+  const opsEmail = opsResult.status === "fulfilled" && opsResult.value.status === "sent";
+  if (opsResult.status === "rejected") {
+    console.error("Driver application ops alert email failed", { reference, code: "email_exception" });
+  } else if (opsResult.value.status !== "sent") {
+    console.info("Driver application ops alert email not sent", { reference, status: opsResult.value.status, code: opsResult.value.failureCode ?? "unknown" });
+  }
+
+  console.info("Driver application received", { reference, type: input.applicantType, city: input.city, telegram, applicantEmail, opsEmail });
+  return NextResponse.json(
+    { ok: true, id, reference, notifications: { telegram, applicantEmail, opsEmail } },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

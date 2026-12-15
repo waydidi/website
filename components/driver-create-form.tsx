@@ -15,12 +15,23 @@ export type CreatedDriver = {
   carImageKey?: string | null;
 };
 
+export type DriverCreateInitialValues = {
+  fullName?: string;
+  phone?: string;
+  email?: string;
+  baseLocation?: string;
+  vehicle?: string;
+  vehicleType?: "sedan" | "suv" | "minivan" | "";
+};
+
 export function DriverCreateForm({
   onCreated,
   darkButton = false,
+  initialValues,
 }: {
   onCreated: (driver: CreatedDriver) => void | Promise<void>;
   darkButton?: boolean;
+  initialValues?: DriverCreateInitialValues;
 }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [busy, setBusy] = useState(false);
@@ -62,31 +73,35 @@ export function DriverCreateForm({
         <input
           required
           name="fullName"
+          defaultValue={initialValues?.fullName ?? ""}
           placeholder="Full name"
           className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 outline-none focus:border-brand"
         />
         <input
           required
           name="phone"
+          defaultValue={initialValues?.phone ?? ""}
           placeholder="Phone number"
           className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 outline-none focus:border-brand"
         />
         <input
           required
           name="baseLocation"
+          defaultValue={initialValues?.baseLocation ?? ""}
           placeholder="Base location"
           className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 outline-none focus:border-brand"
         />
         <input
           required
           name="vehicle"
+          defaultValue={initialValues?.vehicle ?? ""}
           placeholder="Car / vehicle"
           className="h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 outline-none focus:border-brand"
         />
         <select
           required
           name="vehicleType"
-          defaultValue=""
+          defaultValue={initialValues?.vehicleType ?? ""}
           aria-label="Vehicle type"
           className="col-span-2 h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 outline-none focus:border-brand"
         >
@@ -98,6 +113,7 @@ export function DriverCreateForm({
         <input
           type="email"
           name="email"
+          defaultValue={initialValues?.email ?? ""}
           placeholder="Email for reminders (optional)"
           className="col-span-2 h-11 rounded-xl border border-slate-200 bg-slate-50 px-3 outline-none focus:border-brand"
         />

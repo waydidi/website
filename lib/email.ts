@@ -10,8 +10,16 @@ export type { EmailDelivery } from "@/lib/email-delivery-rules";
 
 import { publicSiteUrl } from "@/lib/site";
 import { fullName as personFullName } from "@/lib/person-name";
-import { WHATSAPP } from "@/lib/contact";
+import { SUPPORT_EMAIL, WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
 import { offlineConfirmationLabel, paymentLabel } from "@/lib/payment-methods";
+import {
+  buildDriverApplicationAdminUrl,
+  buildDriverDocsWhatsAppUrl,
+  formatApplicantTypeLabel,
+  formatVehicleLabel,
+  type DriverApplicantType,
+  type DriverApplicationSummary,
+} from "@/lib/driver-application-ref";
 
 type ConfirmationEmailInput = {
   routeStopsJson?: string | null;
@@ -431,4 +439,179 @@ export async function sendOwnerSetupLink(input: { url: string; expires: number }
     "Open this link to choose your admin ID and password. It works for 30 minutes and only until the first owner account exists. If you did not ask for it, you can ignore this email.",
     `<tr><td colspan="2" align="center" style="padding-top:20px"><a href="${escapeHtml(input.url)}" style="display:inline-block;background:#ff8a05;color:#21140a;text-decoration:none;border-radius:999px;padding:14px 24px;font-size:15px;font-weight:700">Set up admin account</a></td></tr>`);
   return resend({ to, subject: "Set up your Waydidi admin account", html, text: `Set up your Waydidi admin account (works for 30 minutes): ${input.url}` }, `owner-setup-${input.expires}`);
+}
+
+const DRIVER_DOC_CHECKLIST = [
+  "Valid Thai public driving licence",
+  "ID card or passport",
+  "Vehicle registration",
+  "Passenger-covering insurance",
+] as const;
+
+export async function sendDriverApplicationConfirmationEmail(input: DriverApplicationSummary): Promise<EmailDelivery> {
+  const typeLabel = formatApplicantTypeLabel(input.applicantType);
+  const vehicleLabel = formatVehicleLabel(input.vehicle, input.vehicleYear, input.fleetSize);
+  const whatsappLink = buildDriverDocsWhatsAppUrl(input.reference, input.fullName);
+  const checklistHtml = DRIVER_DOC_CHECKLIST
+    .map((item) => `<li style="margin:0 0 6px;color:#211726;font-size:14px;line-height:1.5">${escapeHtml(item)}</li>`)
+    .join("");
+  const rows = [
+    detailRow("Reference", input.reference),
+    detailRow("Applicant type", typeLabel),
+    detailRow("Name", input.fullName),
+    detailRow("City", input.city),
+    detailRow("Vehicle", vehicleLabel),
+    `<tr><td colspan="2" style="padding:20px 0 8px"><p style="margin:0 0 8px;color:#211726;font-size:15px;font-weight:700">Step 2: Send your verification documents</p><p style="margin:0 0 10px;color:#586579;font-size:14px;line-height:1.5">To speed up your review, send clear photos of the following 4 documents on WhatsApp:</p><ol style="margin:0;padding-left:20px">${checklistHtml}</ol></td></tr>`,
+    `<tr><td colspan="2" align="center" style="padding-top:22px"><a href="${escapeHtml(whatsappLink)}" style="display:inline-block;background:#ff8a05;color:#ffffff;text-decoration:none;border-radius:999px;padding:14px 24px;font-size:15px;font-weight:700">Send documents on WhatsApp</a></td></tr>`,
+    `<tr><td colspan="2" style="padding-top:22px;color:#8a94a6;font-size:12px;line-height:1.6">Questions? Message us on WhatsApp at <a href="${escapeHtml(WHATSAPP_URL)}" style="color:#C96100">${escapeHtml(WHATSAPP)}</a> or email <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}" style="color:#C96100">${escapeHtml(SUPPORT_EMAIL)}</a>.</td></tr>`,
+  ].join("");
+  const html = reminderShell(
+    "Driver application received",
+    `We received your application (${input.reference})`,
+    `Hi ${input.fullName}, thank you for applying to drive with Waydidi. Our operations team has your details and will review your application shortly.`,
+    rows,
+  );
+  const text = [
+    `Hi ${input.fullName},`,
+    "",
+    `Thank you for applying to drive with Waydidi. Your application reference is ${input.reference}.`,
+    "",
+    `Reference: ${input.reference}`,
+    `Applicant type: ${typeLabel}`,
+    `Name: ${input.fullName}`,
+    `City: ${input.city}`,
+    `Vehicle: ${vehicleLabel}`,
+    "",
+    "Step 2: Send these 4 documents on WhatsApp to complete verification:",
+    ...DRIVER_DOC_CHECKLIST.map((item, idx) => `${idx + 1}. ${item}`),
+    "",
+    `Send documents on WhatsApp: ${whatsappLink}`,
+    `WhatsApp: ${WHATSAPP} · Email: ${SUPPORT_EMAIL}`,
+  ].join("\n");
+  return resend({
+    to: [input.email],
+    subject: `We received your Waydidi driver application · ${input.reference}`,
+    html,
+    text,
+  }, `driver-apply-confirm-${input.id}`);
+}
+
+export async function sendDriverApplicationOpsAlertEmail(
+  input: DriverApplicationSummary & { origin?: string },
+): Promise<EmailDelivery> {
+  const to = (env.BOOKING_ALERT_EMAIL ?? "").split(",").map((x: string) => x.trim()).filter(Boolean);
+  if (!to.length) return { status: "pending_configuration", retryable: true, outcomeUnknown: false, failureCode: "configuration" };
+  const typeLabel = formatApplicantTypeLabel(input.applicantType);
+  const vehicleLabel = formatVehicleLabel(input.vehicle, input.vehicleYear, input.fleetSize);
+  const adminUrl = buildDriverApplicationAdminUrl(input.origin || siteUrl());
+  const rows = [
+    detailRow("Reference", input.reference),
+    detailRow("Applicant type", typeLabel),
+    detailRow("Name", input.fullName),
+    detailRow("Phone", input.phone),
+    detailRow("Email", input.email),
+    detailRow("City", input.city),
+    detailRow("Vehicle", vehicleLabel),
+    input.languages?.trim() ? detailRow("Languages", input.languages.trim()) : "",
+    input.message?.trim() ? detailRow("Notes", input.message.trim().slice(0, 1000)) : "",
+    `<tr><td colspan="2" align="center" style="padding-top:26px"><a href="${escapeHtml(adminUrl)}" style="display:inline-block;background:#211726;color:#ffffff;text-decoration:none;border-radius:999px;padding:14px 24px;font-size:15px;font-weight:700">Review in Admin</a></td></tr>`,
+  ].join("");
+  const html = reminderShell(
+    "Driver recruitment",
+    `New driver application · ${input.reference}`,
+    `${input.fullName} applied as a ${typeLabel.toLowerCase()} in ${input.city}.`,
+    rows,
+  );
+  const text = [
+    `New Waydidi driver application · ${input.reference}`,
+    `Applicant type: ${typeLabel}`,
+    `Name: ${input.fullName}`,
+    `Phone: ${input.phone}`,
+    `Email: ${input.email}`,
+    `City: ${input.city}`,
+    `Vehicle: ${vehicleLabel}`,
+    ...(input.languages?.trim() ? [`Languages: ${input.languages.trim()}`] : []),
+    ...(input.message?.trim() ? [`Notes: ${input.message.trim().slice(0, 1000)}`] : []),
+    `Review in Admin: ${adminUrl}`,
+  ].join("\n");
+  return resend({
+    to,
+    subject: `New driver application · ${input.fullName} (${input.city}) · ${input.reference}`,
+    html,
+    text,
+  }, `driver-apply-ops-${input.id}`);
+}
+
+export async function sendDriverApplicationStatusEmail(input: {
+  id: string;
+  reference: string;
+  to: string;
+  fullName: string;
+  city: string;
+  applicantType: DriverApplicantType | string;
+  status: "approved" | "declined";
+}): Promise<EmailDelivery> {
+  const approved = input.status === "approved";
+  const typeLabel = formatApplicantTypeLabel(input.applicantType);
+  if (approved) {
+    const whatsappLink = buildDriverDocsWhatsAppUrl(input.reference, input.fullName);
+    const rows = [
+      detailRow("Reference", input.reference),
+      detailRow("Applicant type", typeLabel),
+      detailRow("City", input.city),
+      `<tr><td colspan="2" style="padding:20px 0 8px;color:#586579;font-size:14px;line-height:1.6">Next step: message our operations team on WhatsApp with your reference ID so we can finish your document verification and activate your onboarding.</td></tr>`,
+      `<tr><td colspan="2" align="center" style="padding-top:20px"><a href="${escapeHtml(whatsappLink)}" style="display:inline-block;background:#ff8a05;color:#ffffff;text-decoration:none;border-radius:999px;padding:14px 24px;font-size:15px;font-weight:700">Continue onboarding on WhatsApp</a></td></tr>`,
+      `<tr><td colspan="2" style="padding-top:22px;color:#8a94a6;font-size:12px;line-height:1.6">WhatsApp: <a href="${escapeHtml(WHATSAPP_URL)}" style="color:#C96100">${escapeHtml(WHATSAPP)}</a> · Email: <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}" style="color:#C96100">${escapeHtml(SUPPORT_EMAIL)}</a></td></tr>`,
+    ].join("");
+    const html = reminderShell(
+      "Application approved",
+      "Welcome to Waydidi!",
+      `Hi ${input.fullName}, great news — your Waydidi driver application (${input.reference}) has been approved.`,
+      rows,
+    );
+    const text = [
+      `Hi ${input.fullName},`,
+      "",
+      `Great news — your Waydidi driver application (${input.reference}) has been approved.`,
+      `Reference: ${input.reference}`,
+      `City: ${input.city}`,
+      "",
+      "Next step: message our operations team on WhatsApp to finish your document verification and onboarding:",
+      whatsappLink,
+      `WhatsApp: ${WHATSAPP} · Email: ${SUPPORT_EMAIL}`,
+    ].join("\n");
+    return resend({
+      to: [input.to],
+      subject: `Your Waydidi driver application is approved · ${input.reference}`,
+      html,
+      text,
+    }, `driver-apply-status-${input.id}-${input.status}`);
+  }
+
+  const rows = [
+    detailRow("Reference", input.reference),
+    detailRow("City", input.city),
+    `<tr><td colspan="2" style="padding:20px 0 8px;color:#586579;font-size:14px;line-height:1.6">We appreciate your interest in driving with Waydidi. If your availability or vehicle details change in the future, you are welcome to apply again anytime.</td></tr>`,
+    `<tr><td colspan="2" style="padding-top:20px;color:#8a94a6;font-size:12px;line-height:1.6">Questions? Email <a href="mailto:${escapeHtml(SUPPORT_EMAIL)}" style="color:#C96100">${escapeHtml(SUPPORT_EMAIL)}</a>.</td></tr>`,
+  ].join("");
+  const html = reminderShell(
+    "Application update",
+    `Update on your Waydidi application (${input.reference})`,
+    `Hi ${input.fullName}, thank you for applying to drive with Waydidi. After reviewing your application, we are unable to move forward right now.`,
+    rows,
+  );
+  const text = [
+    `Hi ${input.fullName},`,
+    "",
+    `Thank you for applying to drive with Waydidi (${input.reference}). After reviewing your application, we are unable to move forward right now.`,
+    "You are welcome to apply again in the future.",
+    "",
+    `Email: ${SUPPORT_EMAIL}`,
+  ].join("\n");
+  return resend({
+    to: [input.to],
+    subject: `Update on your Waydidi driver application · ${input.reference}`,
+    html,
+    text,
+  }, `driver-apply-status-${input.id}-${input.status}`);
 }

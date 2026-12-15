@@ -68,7 +68,7 @@ test("NeedsAttentionBar filters zero counts, maps routes accurately, and renders
       ["changeRequests", 3, "/admin/bookings", "Change requests"],
       ["ticketsToArrange", 1, "/admin/gifts", "Tickets to arrange"],
       ["agencyApplications", 2, "/admin/agencies", "New agencies"],
-      ["driverApplications", 5, "/admin/drivers", "New drivers"],
+      ["driverApplications", 5, "/admin/drivers?tab=applications", "New drivers"],
     ],
   );
 
