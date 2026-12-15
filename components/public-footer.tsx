@@ -53,6 +53,9 @@ export function PublicFooter() {
             <Link href="/privacy" className="transition hover:text-white hover:underline">
               Privacy Policy
             </Link>
+            <Link href="/drivers/privacy-policy" className="transition hover:text-white hover:underline">
+              Driver Privacy Policy
+            </Link>
             <Link href="/refund-policy" className="transition hover:text-white hover:underline">
               Refund &amp; Cancellation Policy
             </Link>

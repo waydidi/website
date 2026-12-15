@@ -41,6 +41,7 @@ const PUBLIC_LANDING_ENTRIES: readonly {
   { path: "/sustainability", changeFrequency: "monthly", priority: 0.6 },
   { path: "/press", changeFrequency: "monthly", priority: 0.5 },
   { path: "/careers", changeFrequency: "monthly", priority: 0.5 },
+  { path: "/drivers/privacy-policy", changeFrequency: "yearly", priority: 0.4 },
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
