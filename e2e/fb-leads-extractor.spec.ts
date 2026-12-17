@@ -352,3 +352,208 @@ test("page-world reveal: WeakSet skips already-checked placeholder links so post
   });
   expect(secondHref).toBe("https://www.facebook.com/groups/111/posts/7400001/");
 });
+
+const BODELLS_STORY = [
+  "🌍❤️ THE ROUND THE WORLD ADVENTURE CONTINUES! 🇹🇭",
+  "Tomorrow we're off to our next destination... KOH LANTA! 🏝️",
+  "After exploring the beautiful island of Koh Lipe, it's time to pack up and head to our next stop as our family adventure around the world continues.",
+  "New places, new experiences, beautiful beaches and memories we'll never forget. 😍",
+  "We're loving exploring Thailand and can't wait to see what Koh Lanta has in store for us!",
+  "Koh Lanta, we're on our way! 🌴🇹🇭",
+  "Who's been? What should we add to our bucket list?",
+  "#RoundTheWorld #KohLanta #FamilyAdventure #TheBodells #TravellingTheWorld",
+].join("\n");
+
+test("isLifestyleStoryPost: catches travel-diary/vlog/life-update posts and protects real transport/trip leads", async ({ page }) => {
+  await page.setContent("<!doctype html><html><head><meta charset='utf-8'></head><body></body></html>");
+  await page.addScriptTag({ path: EXTRACTOR });
+
+  const results = await page.evaluate((bodells) => {
+    const fn = (window as unknown as { WaydidiLeads: { isLifestyleStoryPost: (t: string) => boolean } }).WaydidiLeads.isLifestyleStoryPost;
+    const stories = [
+      bodells,
+      "Quick photo dump from our week in Chiang Mai! Loving life in northern Thailand. Who's been? #Thailand #ChiangMai #Sunset",
+      "บันทึกการเดินทางวันที่ 4 ที่เกาะลันตา น้ำใสมาก บรรยากาศดีสุดๆ ใครเคยมาแล้วบ้างครับ #เกาะลันตา #เที่ยวไทย #ทะเลใต้",
+      "旅行日记第5天！今天离开丽贝岛前往兰塔岛，全家环游世界的旅程还在继续，有人去过兰塔岛吗？",
+      "Дневник путешествия: наше путешествие продолжается! Кто был на Ко Ланте?",
+      "태국 여행 일기 6일차! 잊지 못할 추억을 만들고 있어요! 다들 가보셨나요?",
+    ];
+    const realLeads = [
+      "Family of 4 heading from Koh Lipe to Koh Lanta tomorrow — how do we get from the pier to our hotel or recommend a reliable private driver?",
+      "Arriving in Krabi tomorrow with kids, need a private van to Ao Nang, how much?",
+      "Planning 5 days in Koh Lanta next week, where is the best family area to stay and how do we get from Krabi Airport?",
+      "Our family adventure in Thailand starts tomorrow! Looking for a reliable private driver from Phuket airport to Khao Lak.",
+      "Visiting Phuket for the first time in January for 7 days, what should we add to our bucket list?",
+    ];
+    return {
+      stories: stories.map((t) => fn(t)),
+      realLeads: realLeads.map((t) => fn(t)),
+    };
+  }, BODELLS_STORY);
+
+  expect(results.stories).toEqual([true, true, true, true, true, true]);
+  expect(results.realLeads).toEqual([false, false, false, false, false]);
+});
+
+test("collector: lifestyle story posts are never sent to backend, are remembered locally, and keep visible count accurate for runner", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __msgs: { type: string; posts?: { url: string; text: string }[] }[];
+      __store: { sent: string[]; names: string[]; run?: { state?: string; reason?: string; free?: boolean; posts?: number; leads?: number }; runs?: { day: string; count: number } };
+      chrome: unknown;
+    };
+    w.__msgs = [];
+    w.__store = { sent: [], names: ["Waydidi Travel"] };
+    w.chrome = {
+      runtime: {
+        id: "x",
+        onMessage: { addListener() {} },
+        sendMessage: (m: { type: string; posts?: { url: string; text: string }[] }) => {
+          w.__msgs.push(JSON.parse(JSON.stringify(m)));
+          if (m.type === "is-reply-tab") return Promise.resolve({ reply: false });
+          if (m.type === "is-followup-tab") return Promise.resolve({ followup: false });
+          if (m.type === "is-collect-tab") return Promise.resolve({ collect: false });
+          if (m.type === "posts") return Promise.resolve({ ok: true, accepted: (m.posts || []).length, skipped: 0 });
+          return Promise.resolve({ ok: true });
+        },
+      },
+      storage: {
+        local: {
+          get: (d: object, cb?: (r: object) => void) => {
+            const r = Object.assign({}, d, JSON.parse(JSON.stringify(w.__store)));
+            if (cb) cb(r);
+            return Promise.resolve(r);
+          },
+          set: (patch: Record<string, unknown>) => {
+            Object.assign(w.__store, JSON.parse(JSON.stringify(patch)));
+            return Promise.resolve();
+          },
+        },
+        onChanged: { addListener() {} },
+      },
+    };
+  });
+
+  const realLeadText = "Family of 4 heading from Koh Lipe to Koh Lanta tomorrow — how do we get from the pier to our hotel or recommend a reliable private driver?";
+  await openReal(
+    page,
+    unitWith("9700001", msg(BODELLS_STORY.replace(/\n/g, "<br>"))) +
+      unitWith("9700002", msg(realLeadText)),
+  );
+  for (const f of ["runner.js", "content.js"]) await page.addScriptTag({ path: path.join(process.cwd(), "extensions", "fb-leads", f) });
+  await page.waitForTimeout(2500);
+
+  const out = await page.evaluate(() => {
+    const w = window as unknown as {
+      __msgs: { type: string; posts?: { url: string; text: string }[] }[];
+      __store: { sent: string[] };
+    };
+    const postMsgs = w.__msgs.filter((m) => m.type === "posts");
+    return {
+      postBatchCount: postMsgs.length,
+      sentUrls: postMsgs.flatMap((m) => (m.posts || []).map((p) => p.url)),
+      remembered: w.__store.sent,
+    };
+  });
+
+  expect(out.postBatchCount).toBe(1);
+  expect(out.sentUrls).toEqual(["https://www.facebook.com/groups/111/posts/9700002/"]);
+  expect(out.remembered).toContain("https://www.facebook.com/groups/111/posts/9700001/");
+  expect(out.remembered).toContain("https://www.facebook.com/groups/111/posts/9700002/");
+});
+
+test("collector + runner: screen with only lifestyle stories sends 0 backend posts yet preserves visible > 0 so runner stays readable", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __msgs: { type: string }[];
+      __store: { sent: string[]; names: string[] };
+      __listener?: (msg: unknown, sender: { id: string }, sendResponse: (r: unknown) => void) => void;
+      __scanResults: Array<{ posts: number; leads: number; visible: number } | null>;
+      chrome: unknown;
+    };
+    w.__msgs = [];
+    w.__store = { sent: [], names: ["Waydidi Travel"] };
+    w.__scanResults = [];
+    w.chrome = {
+      runtime: {
+        id: "x",
+        onMessage: { addListener(fn: (msg: unknown, sender: { id: string }, sendResponse: (r: unknown) => void) => void) { w.__listener = fn; } },
+        sendMessage: (m: { type: string }) => {
+          w.__msgs.push(JSON.parse(JSON.stringify(m)));
+          if (m.type === "is-reply-tab") return Promise.resolve({ reply: false });
+          if (m.type === "is-followup-tab") return Promise.resolve({ followup: false });
+          if (m.type === "is-collect-tab") return Promise.resolve({ collect: false });
+          return Promise.resolve({ ok: true, accepted: 0, skipped: 0 });
+        },
+      },
+      storage: {
+        local: {
+          get: (d: object, cb?: (r: object) => void) => {
+            const r = Object.assign({}, d, JSON.parse(JSON.stringify(w.__store)));
+            if (cb) cb(r);
+            return Promise.resolve(r);
+          },
+          set: (patch: Record<string, unknown>) => {
+            Object.assign(w.__store, JSON.parse(JSON.stringify(patch)));
+            return Promise.resolve();
+          },
+        },
+        onChanged: { addListener() {} },
+      },
+    };
+  });
+
+  await openReal(page, unitWith("9800001", msg(BODELLS_STORY.replace(/\n/g, "<br>"))));
+  await page.addScriptTag({ path: path.join(process.cwd(), "extensions", "fb-leads", "runner.js") });
+  // Wrap collect() with fast sleeps & low stuckSteps so the real runner executes end-to-end quickly.
+  await page.evaluate(() => {
+    const wl = (window as unknown as { WaydidiLeads: { collect: (o: Record<string, unknown>) => Promise<unknown> } }).WaydidiLeads;
+    const origCollect = wl.collect;
+    wl.collect = (opts: Record<string, unknown>) => {
+      const origScan = opts.scan as () => Promise<{ posts: number; leads: number; visible: number } | null>;
+      return origCollect({
+        ...opts,
+        stuckSteps: 2,
+        blankSteps: 2,
+        readMs: [1, 1],
+        longReadMs: [1, 1],
+        catchUpMs: [1, 1],
+        sleep: () => Promise.resolve(),
+        scan: async () => {
+          const r = await origScan();
+          (window as unknown as { __scanResults: Array<{ posts: number; leads: number; visible: number } | null> }).__scanResults.push(r);
+          return r;
+        },
+      });
+    };
+  });
+  await page.addScriptTag({ path: path.join(process.cwd(), "extensions", "fb-leads", "content.js") });
+  await page.waitForTimeout(100);
+
+  const runRes = await page.evaluate(async () => {
+    const w = window as unknown as {
+      __listener: (msg: unknown, sender: { id: string }, sendResponse: (r: unknown) => void) => void;
+      __msgs: { type: string }[];
+      __store: { sent: string[]; run?: { state?: string; reason?: string; free?: boolean } };
+      __scanResults: Array<{ posts: number; leads: number; visible: number } | null>;
+    };
+    w.__listener({ type: "collect", target: 5 }, { id: "x" }, () => {});
+    for (let i = 0; i < 40; i++) {
+      if (w.__store.run && w.__store.run.state === "done") break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return {
+      postMsgs: w.__msgs.filter((m) => m.type === "posts").length,
+      remembered: w.__store.sent,
+      run: w.__store.run,
+      scanResults: w.__scanResults,
+    };
+  });
+
+  expect(runRes.postMsgs).toBe(0);
+  expect(runRes.remembered).toContain("https://www.facebook.com/groups/111/posts/9800001/");
+  expect(runRes.scanResults.length).toBeGreaterThanOrEqual(1);
+  expect(runRes.scanResults[0]).toEqual({ posts: 0, leads: 0, visible: 1 });
+  expect(runRes.run?.reason).toBe("end");
+  expect(runRes.run?.free).toBe(false);
+});

@@ -109,6 +109,25 @@
     var all = window.WaydidiLeads.findPosts(document, { names: names }), visible = all.length;
     var fresh = all.filter(function (p) { return !seen[key(p.url)]; });
     if (!fresh.length) return { posts: 0, leads: 0, visible: visible };
+    // Never send personal life-update, travel-diary, family-adventure, vlog, or trip-recap storytelling posts to the
+    // backend: mark them seen locally and keep visible = all.length so runner.js knows the feed is readable.
+    var isStory = window.WaydidiLeads && typeof window.WaydidiLeads.isLifestyleStoryPost === "function"
+      ? window.WaydidiLeads.isLifestyleStoryPost
+      : null;
+    if (isStory) {
+      var kept = [], dropped = 0;
+      for (var s = 0; s < fresh.length; s++) {
+        if (isStory(fresh[s].text)) {
+          seen[key(fresh[s].url)] = true;
+          dropped++;
+        } else {
+          kept.push(fresh[s]);
+        }
+      }
+      if (dropped) remember();
+      fresh = kept;
+      if (!fresh.length) return { posts: 0, leads: 0, visible: visible };
+    }
     if (Date.now() < retryAt) return null;
     var posts = 0, leads = 0;
     try {

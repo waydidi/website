@@ -86,6 +86,7 @@ Skipped, with the reason stored for each post (`skip_reason`):
 | `intro` | a new member saying hello, with no question | word rules |
 | `not_served` | jobs, flatmates, lost and found ("lost my sunglasses around…", "anyone found…"), selling personal items, pets, legal or medical emergencies (a driver to a hospital is still a lead) | word rules |
 | `missing_person` | a missing person, not a lost item (never a lead, checked first, above every other reason) | word rules |
+| `lifestyle_story` | personal life-update, travel-diary, family-adventure, vlog, trip-recap, photo-dump, or storytelling posts (English, Thai, Chinese, Russian, Korean), even with casual sign-offs like "Who's been?" or "What should we add to our bucket list?". In v2.5.0+, the extension filters these locally before sending so they use zero network calls, DB rows, or AI tokens (and the backend enforces the same rule for older builds or email forwards). Posts that ask for transport, a driver, transfer, ferry, tour, or concrete booking/cost/stay logistics are never skipped | extension (v2.5.0+, not sent) + word rules |
 | `no_request` | no question and no travel word (photos, videos and chat; a photo or video is judged by its caption) | word rules |
 | `cross_posted` | the same question already received from another group in the last 7 days | website |
 | `advert`, `news`, `giveaway`, `bait`, `meme`, `spam`, `chat` | the AI sorter's type for the post (about US$0.0003, run as soon as the post arrives; also catches what the word rules miss, including a broad "Turkey or Thailand, which is better?" style comparison with no specific Thailand question) | AI sorter |
@@ -118,8 +119,8 @@ actually asked, or misses a lead that should have been treated as one.
 
 ## What it sends
 
-For each post that has a link and some text: the post link, the post text, the group name and, when the page showed
-it, `commenting_disabled` or `already_engaged`. Nothing else. Each post is sent once; the extension remembers the last
+For each post that has a link and some text (excluding personal `lifestyle_story` diary/vlog/recap posts, which v2.5.0+ skips locally and never sends): the post link, the post text, the group name and, when the page showed
+it, `commenting_disabled`, `already_engaged`, or `group_admin`. Nothing else. Each post is sent once; the extension remembers the last
 5,000.
 
 ## When it stops finding posts

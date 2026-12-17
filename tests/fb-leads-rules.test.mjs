@@ -135,6 +135,8 @@ test('the collector may mark a post commenting_disabled, already_engaged or grou
   assert.equal(out.posts[0].skip, 'already_engaged');
   assert.equal(out.posts[1].skip, 'group_admin');
   assert.equal('skip' in out.posts[2], false);
+  const storySkip = r.readIngest({ posts: [{ url, text: 'Some story post', skip: 'lifestyle_story' }] });
+  assert.equal(storySkip.posts[0].skip, 'lifestyle_story');
 });
 
 test('owner\'s first real run: shop adverts, invitations, lost and found and new-member hellos are skipped for free', () => {
@@ -339,4 +341,60 @@ test('non-travel resident/lesson/service posts are skipped as not_travel; touris
     'Best nightlife in Phuket and ferry times to Phi Phi?',
     'Thailand tourist visa rules and 7-day itinerary tips?',
   ]) assert.equal(reason(t), 'queue', t);
+});
+
+test('personal life-update, travel-diary, family-adventure, vlog and recap posts skip as lifestyle_story; real leads still queue', () => {
+  const reason = (t) => { const x = r.screenPost(t); return x.queue ? 'queue' : x.reason; };
+  const bodellsPost = [
+    '🌍❤️ THE ROUND THE WORLD ADVENTURE CONTINUES! 🇹🇭',
+    "Tomorrow we're off to our next destination... KOH LANTA! 🏝️",
+    "After exploring the beautiful island of Koh Lipe, it's time to pack up and head to our next stop as our family adventure around the world continues.",
+    "New places, new experiences, beautiful beaches and memories we'll never forget. 😍",
+    "We're loving exploring Thailand and can't wait to see what Koh Lanta has in store for us!",
+    "Koh Lanta, we're on our way! 🌴🇹🇭",
+    "Who's been? What should we add to our bucket list?",
+    '#RoundTheWorld #KohLanta #FamilyAdventure #TheBodells #TravellingTheWorld',
+  ].join('\n');
+
+  const bodellsNoTags = bodellsPost.replace(/\n#RoundTheWorld.*/, '');
+
+  for (const t of [
+    bodellsPost,
+    bodellsNoTags,
+    'Quick photo dump from our week in Chiang Mai! Loving life in northern Thailand. Who\'s been? #Thailand #ChiangMai #Sunset',
+    'Life update: 3 months into slow travel across Thailand and living our best life! Where are you heading next? #DigitalNomad',
+    'Day 14 of our Thailand adventure! Just sharing our trip photos and memories for a lifetime. Any favorites?',
+    'New vlog is live from Koh Tao! Follow our journey through Southern Thailand #TravelVlog #Thailand',
+    'Next stop: Koh Samui! Here we come! #Thailand #KohSamui #IslandLife #Vacation',
+    'Just got back from 10 days in Krabi — what a trip! Making so many memories for a lifetime. Until next time Thailand!',
+    'บันทึกการเดินทางวันที่ 4 ที่เกาะลันตา น้ำใสมาก บรรยากาศดีสุดๆ ใครเคยมาแล้วบ้างครับ ชอบหาดไหนกัน #เกาะลันตา #เที่ยวไทย #ทะเลใต้',
+    'รีวิวทริปเกาะหลีเป๊ะ 3 วัน 2 คืน จบทริปแล้วประทับใจมาก ความทรงจำดีๆ เล่าสู่กันฟังครับ',
+    'อัปเดตชีวิตช่วงนี้ที่เชียงใหม่ แชร์ประสบการณ์เที่ยวเหนือชิลๆ ค่ะ',
+    '旅行日记第5天！今天离开丽贝岛前往兰塔岛，全家环游世界的旅程还在继续，有人去过兰塔岛吗？',
+    '分享一下我们的旅程和美照，太喜欢甲米的日落了！',
+    'Дневник путешествия: наше путешествие продолжается! Завтра перебираемся на Ко Ланту. Кто был на Ланте?',
+    '태국 여행 일기 6일차! 꼬리페를 떠나 내일은 꼬란타로 이동해요. 잊지 못할 추억을 만들고 있어요! 다들 가보셨나요?',
+  ]) {
+    assert.equal(r.isLifestyleStoryPost(t), true, `isLifestyleStoryPost should match: ${t}`);
+    assert.equal(reason(t), 'lifestyle_story', `screenPost should skip as lifestyle_story: ${t}`);
+  }
+
+  // Strict false-positive guard: real travelers with brief family/trip context asking for transport, bookings, stays,
+  // or practical trip-planning logistics MUST NOT be flagged as lifestyle_story and MUST still queue.
+  for (const t of [
+    'Family of 4 heading from Koh Lipe to Koh Lanta tomorrow — how do we get from the pier to our hotel or recommend a reliable private driver?',
+    'Arriving in Krabi tomorrow with kids, need a private van to Ao Nang, how much?',
+    'Planning 5 days in Koh Lanta next week, where is the best family area to stay and how do we get from Krabi Airport?',
+    'Our family adventure in Thailand starts tomorrow! Can anyone recommend a reliable private driver from Phuket airport to Khao Lak?',
+    'Day 3 of our Thailand trip — how do we get from Ao Nang to Phi Phi by ferry and how much are tickets?',
+    'Loving exploring Thailand so far! Planning 4 days in Chiang Mai next week, looking for a good hotel and private tour to Doi Inthanon.',
+    'Visiting Phuket for the first time in January for 7 days, what should we add to our bucket list?',
+    'Planning a family adventure in Phuket next month — what are the best beaches for toddlers?',
+    'ขอรีวิวทริปเกาะลันตาหน่อยค่ะ ไปกับครอบครัว 4 คน มีใครแนะนำคนขับรถจากสนามบินกระบี่ไหมคะ',
+    'บันทึกการเดินทางกำลังจะไปกระบี่พรุ่งนี้ ต้องการเหมารถตู้จากสนามบินไปอ่าวนาง ราคาเท่าไหร่ครับ',
+    '我们一家4口明天到甲米，求推荐包车司机从机场去奥南，多少钱？',
+  ]) {
+    assert.equal(r.isLifestyleStoryPost(t), false, `false-positive guard must protect: ${t}`);
+    assert.equal(reason(t), 'queue', `real lead must still queue: ${t}`);
+  }
 });
