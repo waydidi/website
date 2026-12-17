@@ -156,11 +156,12 @@ test("booking step removes FREE Cancellation 48H banner and supports toggling se
   assert.match(flowSrc, /if \(vehicle && !pricedVehicles\.some\(\(item\) => item\.id === vehicle\)\)/);
 });
 
-test("homepage removes TransferPartners section, places FleetSection under HowItWorks, and keeps DestinationCards before MobileShowcaseSection and HomeFaq", async () => {
+test("homepage removes TransferPartners and HomeTagline sections, places FleetSection under HowItWorks, and flows DestinationCards through MobileShowcaseSection, HomeFaq, and TransferLinks", async () => {
   const homeSrc = await readFile(`${root}/components/home/home-content.tsx`, "utf8");
   assert.doesNotMatch(homeSrc, /TransferPartners|transfer-partners/);
+  assert.doesNotMatch(homeSrc, /HomeTagline|\.\/tagline/);
   assert.match(homeSrc, /<HowItWorks \/>\s*<FleetSection \/>/);
-  assert.match(homeSrc, /<DestinationCards \/>\s*<MobileShowcaseSection \/>\s*<HomeFaq \/>/);
+  assert.match(homeSrc, /<DestinationCards \/>\s*<MobileShowcaseSection \/>\s*<HomeFaq \/>\s*<TransferLinks \/>/);
 });
 
 test("GoogleRoutePicker emits Place IDs immediately before async route compute, and BookingFlow deduplicates quotes, preserves Place IDs across tabs/Back, and resolves missing Place IDs on Search", async () => {

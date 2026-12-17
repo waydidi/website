@@ -13,7 +13,6 @@ import { ThailandDestinationMap } from "./destination-map";
 const SHOW_MAP: boolean = false;
 import { WaydidiFooter } from "./footer";
 import { FleetSection } from "./fleet-section";
-import { HomeTagline } from "./tagline";
 import { fromPrice, listPackages, type PackageView } from "@/lib/packages";
 import {
   buildPopularTransferItems,
@@ -76,7 +75,6 @@ export async function HomeContent({
       <DestinationCards />
       <MobileShowcaseSection />
       <HomeFaq />
-      <HomeTagline locale={locale} />
       <TransferLinks />
       <WaydidiFooter locale={locale} />
     </BookingFlow>
