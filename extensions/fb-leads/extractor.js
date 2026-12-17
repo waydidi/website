@@ -295,5 +295,75 @@
     return lines.join("\n").slice(0, 20000);
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findPosts: findPosts, diagnose: diagnose, sample: sample, revealLinks: revealLinks, expandPosts: expandPosts });
+  // Personal life-update, travel-diary, family-adventure, vlog, trip-recap, photo-dump, and storytelling posts that
+  // should never be sent as leads (even when they end with a casual engagement sign-off like "Who's been?" or
+  // "What should we add to our bucket list?"). Kept in lockstep with lib/fb-leads-rules.ts -> isLifestyleStoryPost.
+  var STORY_PRACTICAL_GUARD = new RegExp(
+    [
+      "\\b(?:driver|chauffeur|transfer|transfers|taxi|taxis|grab|bolt|minivan|minibus|shuttle|pick[- ]?up|drop[- ]?off|ferry|ferries|speedboat|speed\\s+boat|longtail|private\\s+(?:van|car|driver|tour|boat|transfer|trip)|day\\s*trips?|guided\\s+tours?|island\\s+tours?|boat\\s+tours?|tour\\s+(?:company|operator|guide|agency)|car\\s+rental|scooter\\s+rental|motorbike\\s+rental|rent\\s+(?:a\\s+)?(?:car|van|scooter|motorbike|bike|boat))\\b",
+      "\\b(?:need|needing|looking\\s+for|book(?:ing)?|hire|hiring|want(?:ing)?|recommend|suggest|find(?:ing)?)\\b[^.!?\\n]{0,45}\\b(?:van|car|driver|taxi|tour|tours|transfer|ferry|boat|transport|ride|hotel|resort|villa|bungalow|accommodation|accomodation|stay|guide|operator|agency|company|airport|pier|ticket|tickets)\\b",
+      "\\b(?:how\\s+(?:do|can|should|to)\\s+(?:(?:we|i|you)\\s+)?(?:get|go|travel|reach|book|arrange|transfer)|best\\s+way\\s+to\\s+(?:get|go|travel|reach)|(?:from|to)\\s+(?:[a-z]+\\s+){0,2}(?:airport|pier|port|station)|how\\s+far\\s+is|how\\s+long\\s+(?:does|is)\\s+(?:the\\s+)?(?:drive|ride|trip|ferry|boat|transfer)|how\\s+much\\b(?:\\s*(?:\\?|is|are|does|do|would|should|for|to|per|baht|thb|\\$|usd|eur|gbp)|(?=[\\s,.;!?]*$))|what(?:'|’)?s\\s+the\\s+(?:cost|price|rate|fare)|what\\s+is\\s+the\\s+(?:cost|price|rate|fare)|quote\\s+for|where\\s+(?:is\\s+the\\s+best|should\\s+(?:we|i)|can\\s+(?:we|i)|to)\\s+(?:stay|book|rent|exchange|get\\s+a\\s+(?:sim|taxi|ferry|ticket|visa))|best\\s+(?:family\\s+)?(?:area|beach|hotel|resort|place)\\s+to\\s+stay|itinerary\\s+(?:help|advice|check|feedback|review)|help\\s+(?:us\\s+)?(?:plan|with\\s+our\\s+itinerary|book)|visa\\s+(?:rules?|extension|run|on\\s+arrival|exempt))\\b",
+      "คนขับ|รถตู้|รถรับส่ง|รับส่งสนามบิน|เหมารถ|เหมาวัน|เช่ารถ|แท็กซี่|หา(?:รถ|คนขับ|ทัวร์|ที่พัก|โรงแรม|เรือ)|จอง(?:รถ|ทัวร์|เรือ|ที่พัก|โรงแรม)|ไปยังไง|เดินทางยังไง|เดินทางอย่างไร|จากสนามบิน|ไปสนามบิน|จากท่าเรือ|ไปท่าเรือ|ราคาเท่าไหร่|ราคาเท่าไร|กี่บาท|พักแถวไหนดี|แนะนำ(?:ที่พัก|โรงแรม|คนขับ|รถ|ทัวร์|เรือ)|(?:ขอ|ใครมี|หา)\\s*รีวิว",
+      "包车|接机|送机|拼车|租车|司机|一日游|船票|怎么去|怎么坐车|多少钱|求推荐(?:司机|包车|酒店|住宿|一日游|行程)|住哪里",
+      "трансфер|такси|водител|экскурси|аренда\\s+авто|паром|как\\s+добраться|сколько\\s+стоит|где\\s+лучше\\s+остановиться",
+      "기사님|택시|픽업|샌딩|투어|렌트카|페리|어떻게\\s*가|얼마|어디서\\s*묵",
+    ].join("|"),
+    "i"
+  );
+
+  var STORY_STRONG = new RegExp(
+    [
+      "\\b(?:round\\s+the\\s+world|around\\s+the\\s+world)\\s+(?:adventure|trip|journey|travels?|travell?ing)\\b",
+      "\\b(?:the|our|my)\\s+(?:(?:round|around)\\s+the\\s+world\\s+)?(?:family\\s+)?(?:adventure|journey)\\s+continues\\b",
+      "\\bfamily\\s+adventure\\s+(?:around|round)\\s+the\\s+world\\b",
+      "\\b(?:life\\s+update|travel\\s+(?:diary|vlog|blog|journal)|trip\\s+recap|(?:weekly|monthly|yearly)\\s+recap|photo\\s+dump|picture\\s+dump|camera\\s+roll\\s+dump|living\\s+(?:our|my)\\s+best\\s+life)\\b",
+      "\\b(?:new\\s+(?:vlog|youtube\\s+video|blog\\s+post)|vlog\\s+(?:is\\s+(?:up|live|out)|episode)|follow\\s+(?:our|my)\\s+(?:journey|adventure|travels?|story)|come\\s+along\\s+(?:with\\s+us|on\\s+(?:our|my)\\s+(?:journey|adventure)))\\b",
+      "\\bjust\\s+sharing\\s+(?:our|my)\\s+(?:trip|photos?|pictures?|pics?|story|journey|adventure|memories|experience|update)\\b",
+      "\\b(?:day|week|month|chapter)\\s+\\d{1,3}\\s+of\\s+(?:our|my)\\s+(?:trip|adventure|journey|travels?|(?:round|around)\\s+the\\s+world|thailand\\s+(?:trip|adventure|journey))\\b",
+      "\\bmemories\\s+(?:we(?:'|’)?ll|i(?:'|’)?ll)\\s+never\\s+forget\\b",
+      "บันทึกการเดินทาง|เล่าสู่กันฟัง|แชร์ประสบการณ์(?:เที่ยว|ท่องเที่ยว|ทริป)?|อัปเดตชีวิต|อัพเดตชีวิต|รีวิวทริป|รวมภาพทริป|เก็บภาพความทรงจำ|ความทรงจำดีๆ|ไดอารี่(?:การเดินทาง|ท่องเที่ยว)|บล็อกท่องเที่ยว|ติดตามการเดินทางของ(?:เรา|ผม|ฉัน)",
+      "旅行日记|旅游日记|游记分享|分享一下我们的(?:旅程|旅行|行程|故事|照片)|记录一下(?:我们|我)的(?:旅程|旅行|生活)|生活更新|旅居日记|环游世界|旅行vlog|照片合集",
+      "дневник\\s+путешестви|наше\\s+путешествие\\s+продолжается|кругосветн(?:ое|ого)\\s+путешестви|делюсь\\s+(?:нашим|своим)\\s+(?:путешествием|опытом|фото|впечатлениями)|итоги\\s+(?:поездки|путешествия)|фотоотч[её]т|тревел[- ]?влог",
+      "여행\\s*일기|여행\\s*브이로그|세계\\s*일주|가족\\s*여행\\s*(?:기록|이야기|일기)|여행\\s*기록\\s*공유|근황\\s*공유|사진\\s*방출|잊지\\s*못할\\s*추억",
+    ].join("|"),
+    "i"
+  );
+
+  var STORY_HASHTAGS_STRONG = /#(?:roundtheworld|travell?ingtheworld|aroundtheworld|familyadventure|travelvlog|travelblog(?:ger)?|traveldiary|traveljournal|photodump|lifeupdate|nomadlife|digitalnomad|worldschooling|fulltimetravel|livingourbestlife|followourjourney|triprecap)\b/i;
+
+  var STORY_NARRATIVE = [
+    /\b(?:(?:adventure|journey)\s+continues|(?:off\s+to|heading\s+to|on\s+to)\s+(?:our|my)\s+next\s+(?:destination|stop|adventure|chapter)|pack(?:ing)?\s+up\s+and\s+head(?:ing)?\s+to\s+(?:our|my)\s+next)\b/i,
+    /\b(?:memories\s+for\s+a\s+lifetime|making\s+(?:so\s+many\s+)?memories|new\s+places,?\s+new\s+experiences|unforgettable\s+memories)\b/i,
+    /\b(?:(?:we(?:'|’)?re|i(?:'|’)?m)\s+loving\s+(?:exploring|every\s+(?:minute|moment|second)|life\s+in)|can(?:'|’)?t\s+wait\s+to\s+see\s+what\s+[^.!?\n]{1,40}\s+has\s+in\s+store|so\s+grateful\s+for\s+this\s+(?:trip|journey|adventure|life))\b/i,
+    /\b(?:(?:we(?:'|’)?re|i(?:'|’)?m)\s+on\s+(?:our|my)\s+way\s*!|here\s+we\s+come\s*!|next\s+stop\s*[:.…\-–])/i,
+    /\b(?:our\s+family\s+adventure|travell?ing\s+the\s+world|around\s+the\s+world|round\s+the\s+world|after\s+exploring\s+(?:the\s+)?(?:beautiful|amazing|stunning|gorgeous|lovely)|what\s+a\s+(?:trip|journey|adventure)\s*!|until\s+next\s+time)\b/i,
+  ];
+
+  var STORY_CASUAL_ASK = /\b(?:who(?:'|’)?s\s+been\s*\?|has\s+anyone\s+been\s*\?|what\s+should\s+(?:we|i)\s+add\s+to\s+(?:our|my)\s+bucket\s+list|any\s+favou?rites\s*\?|where\s+are\s+you\s+heading\s+next|drop\s+your\s+(?:pics?|photos?|favou?rites))\b/i;
+  var STORY_HASHTAG_RE = /#[\p{L}\p{N}_]{2,}/gu;
+
+  function isLifestyleStoryPost(text) {
+    if (typeof text !== "string" || !text.trim()) return false;
+    if (STORY_PRACTICAL_GUARD.test(text)) return false;
+    if (STORY_STRONG.test(text) || STORY_HASHTAGS_STRONG.test(text)) return true;
+    var hits = 0;
+    for (var i = 0; i < STORY_NARRATIVE.length; i++) {
+      if (STORY_NARRATIVE[i].test(text)) hits++;
+    }
+    if (hits >= 2) return true;
+    if (hits >= 1) {
+      var tags = text.match(STORY_HASHTAG_RE);
+      if ((tags && tags.length >= 3) || STORY_CASUAL_ASK.test(text)) return true;
+    }
+    return false;
+  }
+
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, {
+    findPosts: findPosts,
+    diagnose: diagnose,
+    sample: sample,
+    revealLinks: revealLinks,
+    expandPosts: expandPosts,
+    isLifestyleStoryPost: isLifestyleStoryPost,
+  });
 })(typeof window !== "undefined" ? window : globalThis);

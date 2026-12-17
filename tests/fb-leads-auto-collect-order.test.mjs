@@ -1182,3 +1182,119 @@ test('background.js v2.3.0: collect-start explicit target/targetMode persistence
   assert.equal(hRemote.localStore.run.groupsCount, 6);
   assert.equal(hRemote.localStore.run.groupsSummary.length, 6);
 });
+
+test('extension v2.5.0: manifest version is 2.5.0, extractor.isLifestyleStoryPost filters diary posts, and content.js skips them without sending while preserving visible', async () => {
+  const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../extensions/fb-leads/manifest.json', import.meta.url)), 'utf8'));
+  assert.equal(manifest.version, '2.5.0');
+
+  const ext = loadExt('extractor.js', { WeakMap, WeakSet });
+  const isStory = ext.WaydidiLeads.isLifestyleStoryPost;
+  assert.equal(typeof isStory, 'function');
+
+  const bodells = [
+    '🌍❤️ THE ROUND THE WORLD ADVENTURE CONTINUES! 🇹🇭',
+    "Tomorrow we're off to our next destination... KOH LANTA! 🏝️",
+    "After exploring the beautiful island of Koh Lipe, it's time to pack up and head to our next stop as our family adventure around the world continues.",
+    "New places, new experiences, beautiful beaches and memories we'll never forget. 😍",
+    "We're loving exploring Thailand and can't wait to see what Koh Lanta has in store for us!",
+    "Koh Lanta, we're on our way! 🌴🇹🇭",
+    "Who's been? What should we add to our bucket list?",
+    '#RoundTheWorld #KohLanta #FamilyAdventure #TheBodells #TravellingTheWorld',
+  ].join('\n');
+  const realLead = 'Family of 4 heading from Koh Lipe to Koh Lanta tomorrow — how do we get from the pier to our hotel or recommend a reliable private driver?';
+
+  assert.equal(isStory(bodells), true);
+  assert.equal(isStory(realLead), false);
+
+  // Verify content.js drops lifestyle stories locally, remembers their URLs, and keeps visible = all.length.
+  const ctSrc = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/content.js', import.meta.url)), 'utf8');
+  const sentMessages = [];
+  const store = { sent: [], names: ['Waydidi Travel'] };
+  let onMessage = null;
+  let scanOut = null;
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    Promise,
+    Object,
+    Array,
+    Number,
+    String,
+    Boolean,
+    RegExp,
+    AbortController,
+    setTimeout: (fn) => { fn(); return 1; },
+    clearTimeout: () => {},
+    MutationObserver: class { observe() {} },
+    location: { href: 'https://www.facebook.com/groups/kohlanta/', pathname: '/groups/kohlanta/', hash: '' },
+    document: { title: 'Koh Lanta Travel | Facebook', body: {} },
+    window: {},
+    chrome: {
+      runtime: {
+        id: 'ext-test',
+        onMessage: { addListener: (fn) => { onMessage = fn; } },
+        sendMessage: async (msg) => {
+          sentMessages.push(JSON.parse(JSON.stringify(msg)));
+          if (msg.type === 'is-reply-tab') return { reply: false };
+          if (msg.type === 'is-followup-tab') return { followup: false };
+          if (msg.type === 'is-collect-tab') return { collect: false };
+          if (msg.type === 'posts') return { ok: true, accepted: msg.posts.length, skipped: 0 };
+          return { ok: true };
+        },
+      },
+      storage: {
+        local: {
+          get: (defaults, cb) => {
+            const out = {};
+            for (const k of Object.keys(defaults)) out[k] = k in store ? JSON.parse(JSON.stringify(store[k])) : defaults[k];
+            if (typeof cb === 'function') cb(out);
+            return Promise.resolve(out);
+          },
+          set: (patch) => {
+            Object.assign(store, JSON.parse(JSON.stringify(patch)));
+            return Promise.resolve();
+          },
+        },
+        onChanged: { addListener: () => {} },
+      },
+    },
+  };
+  sandbox.window = sandbox;
+  let mode = 'story-only';
+  sandbox.WaydidiLeads = {
+    revealLinks: () => 0,
+    expandPosts: () => 0,
+    isLifestyleStoryPost: isStory,
+    diagnose: () => ({ readable: 1 }),
+    findPosts: () => (mode === 'story-only'
+      ? [{ url: 'https://www.facebook.com/groups/kohlanta/posts/9900001/', text: bodells, groupName: 'Koh Lanta Travel' }]
+      : [
+          { url: 'https://www.facebook.com/groups/kohlanta/posts/9900001/', text: bodells, groupName: 'Koh Lanta Travel' },
+          { url: 'https://www.facebook.com/groups/kohlanta/posts/9900002/', text: realLead, groupName: 'Koh Lanta Travel' },
+        ]),
+    collect: async (opts) => {
+      scanOut = await opts.scan();
+      return { reason: 'end', posts: scanOut.posts, leads: scanOut.leads, steps: 1, read: scanOut.visible > 0 };
+    },
+  };
+
+  vm.createContext(sandbox);
+  vm.runInContext(ctSrc, sandbox);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // Initial passive scan saw only the story post -> 0 "posts" messages sent, URL remembered locally.
+  assert.equal(sentMessages.filter((m) => m.type === 'posts').length, 0);
+  assert.ok(store.sent.includes('https://www.facebook.com/groups/kohlanta/posts/9900001/'));
+
+  // Now run Collect when screen still shows the story post + a fresh real lead: only the real lead is sent, visible === 2.
+  mode = 'mixed';
+  onMessage({ type: 'collect', target: 5 }, { id: 'ext-test' }, () => {});
+  await new Promise((r) => setTimeout(r, 20));
+  const postBatches = sentMessages.filter((m) => m.type === 'posts');
+  assert.equal(postBatches.length, 1);
+  assert.deepEqual(postBatches[0].posts.map((p) => p.url), ['https://www.facebook.com/groups/kohlanta/posts/9900002/']);
+  assert.deepEqual(plain(scanOut), { posts: 1, leads: 1, visible: 2 });
+  assert.ok(store.sent.includes('https://www.facebook.com/groups/kohlanta/posts/9900002/'));
+});

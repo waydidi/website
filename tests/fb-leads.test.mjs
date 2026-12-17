@@ -1078,3 +1078,37 @@ test('non-travel posts skip cleanly as not_travel across Layer 1 and Layer 2 whi
   assert.deepEqual([(await lead(7)).status, (await lead(7)).skip_reason], ['not_lead', 'not_travel']);
   assert.equal(s.sent.length, 6, 'only the 3 real travel/transport leads sent (2 messages each)');
 });
+
+test('lifestyle story posts skip at backend pre-screen as lifestyle_story with 0 AI sorter calls while real leads still queue', async () => {
+  const bodellsPost = [
+    '🌍❤️ THE ROUND THE WORLD ADVENTURE CONTINUES! 🇹🇭',
+    "Tomorrow we're off to our next destination... KOH LANTA! 🏝️",
+    "After exploring the beautiful island of Koh Lipe, it's time to pack up and head to our next stop as our family adventure around the world continues.",
+    "New places, new experiences, beautiful beaches and memories we'll never forget. 😍",
+    "We're loving exploring Thailand and can't wait to see what Koh Lanta has in store for us!",
+    "Koh Lanta, we're on our way! 🌴🇹🇭",
+    "Who's been? What should we add to our bucket list?",
+    '#RoundTheWorld #KohLanta #FamilyAdventure #TheBodells #TravellingTheWorld',
+  ].join('\n');
+
+  const sortCalls = [];
+  const sort = async (text) => {
+    sortCalls.push(text);
+    return { routed: { language: 'en', kind: 'transport', replyType: 'sales', topic: 'koh-lanta-driver', question: 'Private driver on Koh Lanta', timeSensitive: false, route: null, advert: false, postType: 'request', inThailand: 'yes', area: 'Koh Lanta' }, skipReason: '' };
+  };
+
+  const res = await fl.queueLeads([
+    { groupKey: 'kohlanta', postKey: '1000001', url: post(1).url, text: bodellsPost, groupName: 'Koh Lanta Travel' },
+    { groupKey: 'kohlanta', postKey: '1000002', url: post(2).url, text: 'บันทึกการเดินทางวันที่ 4 ที่เกาะลันตา สวยมาก ใครเคยไปบ้าง #เกาะลันตา', groupName: 'Koh Lanta Travel' },
+    { groupKey: 'kohlanta', postKey: '1000003', url: post(3).url, text: 'Family of 4 heading from Koh Lipe to Koh Lanta tomorrow — how do we get from the pier to our hotel or recommend a reliable private driver?', groupName: 'Koh Lanta Travel' },
+    { groupKey: 'kohlanta', postKey: '1000004', url: post(4).url, text: 'Planning 5 days in Koh Lanta next week, where is the best family area to stay and how do we get from Krabi Airport?', groupName: 'Koh Lanta Travel' },
+  ], now, { sort });
+
+  assert.deepEqual(res, { accepted: 4, duplicates: 0, skipped: 2 });
+  assert.equal(sortCalls.length, 2, 'lifestyle stories spend 0 AI sorter calls');
+  assert.equal(sortCalls.some((t) => /ROUND THE WORLD|บันทึกการเดินทาง/i.test(t)), false);
+  assert.deepEqual([(await lead(1)).status, (await lead(1)).skip_reason], ['not_lead', 'lifestyle_story']);
+  assert.deepEqual([(await lead(2)).status, (await lead(2)).skip_reason], ['not_lead', 'lifestyle_story']);
+  assert.equal((await lead(3)).status, 'queued');
+  assert.equal((await lead(4)).status, 'queued');
+});

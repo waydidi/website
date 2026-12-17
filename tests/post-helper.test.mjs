@@ -358,6 +358,9 @@ test('ROUTER prompt defines kind rules for non-travel topics (including drumming
   assert.match(routerSystem, /Thai cooking classes, Muay Thai, diving/i);
   assert.match(routerSystem, /Non-travel posts MUST have kind "other"/);
   assert.match(routerSystem, /MUST NOT be classified as "sales" or "adjacent"/);
+  assert.match(routerSystem, /personal travel diaries, family adventure updates, round-the-world\/nomad journals, trip recaps, photo dumps/i);
+  assert.match(routerSystem, /bucket list/i);
+  assert.match(routerSystem, /MUST be classified as postType "chat" and replyType "social"/);
 });
 
 test('non-travel posts (kind "other") skip with skipReason "not_travel" and 0 search/compose in leadsOnly, sortForLead, and /c modes', async () => {
