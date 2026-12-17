@@ -3,6 +3,8 @@
 // so every rule is unit tested (tests/post-helper-rules.test.mjs). The web is untrusted: the model proposes facts
 // with sources, and only the checks here decide what reaches the team.
 
+import { FULL_REFUND_HOURS } from "./refund-policy";
+
 export type Tier = 1 | 2 | 3;
 export type Category = "visa" | "fees" | "safety" | "health" | "money" | "hours" | "schedule" | "tip" | "general";
 const CATEGORIES: Category[] = ["visa", "fees", "safety", "health", "money", "hours", "schedule", "tip", "general"];
@@ -457,9 +459,9 @@ const RISK_REVERSALS: Record<Mood | "none", string> = {
   stressed: "We track your flight number and wait up to 60 mins free after landing.",
   family: "Spacious private vehicles with room for full-size suitcases and child seats on request.",
   price: "Fixed per-car price (not per person) with highway tolls included and no surprise fees.",
-  unsure: "Free cancellation up to 24 hours before pickup, with no pressure to lock dates in today.",
+  unsure: `Free cancellation more than ${FULL_REFUND_HOURS} hours before pickup, with no pressure to lock dates in today.`,
   excited: "Private car running on your schedule with flexible food, coffee, or photo stops along the way.",
-  none: "Fixed per-car all-in price with free cancellation up to 24 hours before pickup.",
+  none: `Fixed per-car all-in price with free cancellation more than ${FULL_REFUND_HOURS} hours before pickup.`,
 };
 
 /** Returns ONE factual Waydidi risk-reversal guarantee matching the poster's mood. */

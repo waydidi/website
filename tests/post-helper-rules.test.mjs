@@ -7,6 +7,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const vite = await createServer({ root, configFile: false, appType: 'custom', resolve: { alias: { '@': root } }, server: { middlewareMode: true } });
 after(() => vite.close());
 const r = await vite.ssrLoadModule('/lib/post-helper-rules.ts');
+const refund = await vite.ssrLoadModule('/lib/refund-policy.ts');
 const now = new Date('2026-10-21T05:00:00Z');
 
 test('sources are classified: official, news, blog; social posts and forums are blocked', () => {
@@ -263,5 +264,7 @@ test('riskReversalForMood returns one factual Waydidi guarantee per mood with no
   assert.match(r.riskReversalForMood('stressed'), /60 mins free/);
   assert.match(r.riskReversalForMood('family'), /child seats|suitcases/i);
   assert.match(r.riskReversalForMood('price'), /tolls included/i);
-  assert.match(r.riskReversalForMood('unsure'), /24 hours/i);
+  const fullRefundRe = new RegExp(`more than ${refund.FULL_REFUND_HOURS} hours before pickup`, 'i');
+  assert.match(r.riskReversalForMood('unsure'), fullRefundRe);
+  assert.match(r.riskReversalForMood('none'), fullRefundRe);
 });
