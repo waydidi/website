@@ -10,6 +10,9 @@ const SCRIPT_ACCENT_STYLE = {
     '"Segoe Script", "Snell Roundhand", "Apple Chancery", "Brush Script MT", Georgia, serif',
 } as const;
 
+const COASTAL_RIBBON_PATH =
+  "M -24 96 C 56 16, 148 16, 224 114 S 376 184, 468 106 S 628 18, 728 112 S 886 184, 986 98 S 1148 22, 1252 120 S 1388 170, 1464 56";
+
 function PhoneStatusBar({ darkText = false }: { darkText?: boolean }) {
   const color = darkText ? "text-[#15161C]" : "text-white";
   return (
@@ -120,89 +123,28 @@ export function MobileShowcaseSection() {
   return (
     <section
       aria-labelledby="home-mobile-showcase-heading"
-      className="font-home relative isolate overflow-x-clip overflow-y-hidden bg-white pt-12 pb-8 text-[#15161C] sm:pt-16 sm:pb-12 lg:pt-20 lg:pb-0"
+      className="font-home relative isolate w-full overflow-x-clip overflow-y-hidden bg-white pt-12 pb-0 text-[#15161C] sm:pt-16 lg:pt-20"
     >
-      {/* Airy studio glow behind the dual phones — softly echoes the reference canvas */}
+      {/* Airy full-width studio glow behind the dual phones */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 -z-10"
         style={{
           background:
-            "radial-gradient(ellipse 56% 62% at 72% 58%, rgba(255, 138, 5, 0.085) 0%, rgba(196, 224, 255, 0.14) 38%, rgba(255, 255, 255, 0) 74%)",
+            "radial-gradient(ellipse 68% 64% at 70% 52%, rgba(255, 138, 5, 0.085) 0%, rgba(196, 224, 255, 0.15) 40%, rgba(255, 255, 255, 0) 76%)",
         }}
       />
 
-      {/* Bottom-left coastal Thailand limestone karst + wavy neon-lime ribbon (desktop & tablet backdrop) */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute bottom-0 left-0 -z-10 hidden w-[360px] select-none sm:block md:w-[440px] lg:w-[540px] xl:w-[600px]"
-      >
-        <div className="relative aspect-[16/10] w-full">
-          {/* Existing copyright-free Krabi limestone karst & longtail boats asset, softly masked into white */}
-          <div
-            className="absolute inset-0"
-            style={{
-              WebkitMaskImage:
-                "radial-gradient(ellipse 84% 88% at 34% 82%, rgba(0,0,0,1) 44%, rgba(0,0,0,0.82) 60%, rgba(0,0,0,0.28) 76%, rgba(0,0,0,0) 92%)",
-              maskImage:
-                "radial-gradient(ellipse 84% 88% at 34% 82%, rgba(0,0,0,1) 44%, rgba(0,0,0,0.82) 60%, rgba(0,0,0,0.28) 76%, rgba(0,0,0,0) 92%)",
-            }}
-          >
-            <Image
-              src="/destinations/krabi.webp"
-              alt=""
-              fill
-              unoptimized
-              sizes="(max-width: 1023px) 440px, 600px"
-              className="object-cover object-[28%_72%] brightness-[1.03] saturate-[1.06]"
-            />
-            {/* Top-edge sky dissolve so the cliff peak rises organically out of pure white */}
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  "linear-gradient(180deg, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.52) 22%, rgba(255,255,255,0) 48%), linear-gradient(90deg, rgba(255,255,255,0.55) 0%, rgba(255,255,255,0) 14%, rgba(255,255,255,0) 68%, rgba(255,255,255,0.98) 98%)",
-              }}
-            />
-          </div>
-
-          {/* Playful wavy neon-lime ribbon sweeping across the limestone coast */}
-          <svg
-            viewBox="0 0 600 220"
-            fill="none"
-            className="absolute inset-x-0 bottom-[-6px] h-auto w-full overflow-visible"
-          >
-            <path
-              d="M -24 148 C 12 104, 48 92, 72 132 C 98 176, 128 192, 188 164 C 248 136, 306 116, 314 146 C 321 172, 272 204, 318 208 C 368 212, 476 172, 558 138"
-              stroke="#C9FF34"
-              strokeWidth="15"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-
-          {/* Stacked cursive "Explore / Dream / Discover" layered at the left curve */}
-          <div
-            style={SCRIPT_ACCENT_STYLE}
-            className="absolute bottom-[60px] left-[22px] -rotate-[8deg] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.92)_0%,rgba(255,255,255,0.62)_54%,rgba(255,255,255,0)_78%)] px-4 py-2 text-[22px] font-semibold leading-[1.12] text-[#C96100] lg:bottom-[74px] lg:left-[32px] lg:text-[26px]"
-          >
-            <span className="block">Explore</span>
-            <span className="block pl-2">Dream</span>
-            <span className="block pl-1">Discover</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-6">
+      <div className="relative z-10 mx-auto w-full max-w-[1280px] px-5 sm:px-8 lg:px-10">
+        <div className="grid grid-cols-1 items-start gap-9 lg:grid-cols-12 lg:gap-8">
           {/* Left editorial copy column */}
-          <div className="relative z-10 lg:col-span-5 lg:pt-12 lg:pb-48 xl:pt-14 xl:pb-56">
+          <div className="relative z-10 lg:col-span-5 lg:pt-10 lg:pb-64 xl:pt-12 xl:pb-72">
             <p className="text-[12px] font-semibold uppercase tracking-[0.2em] text-brand-deep">
               WAYDIDI MOBILE
             </p>
             <h2
               id="home-mobile-showcase-heading"
-              className="mt-3.5 text-[32px] font-bold leading-[1.12] tracking-[-0.03em] text-[#15161C] sm:text-[40px] lg:text-[38px] xl:text-[42px]"
+              className="mt-3.5 text-[32px] font-bold leading-[1.12] tracking-[-0.03em] text-[#15161C] sm:text-[40px] lg:text-[40px] xl:text-[44px]"
             >
               <span className="lg:whitespace-nowrap">Your Travel Companion</span>
               <span className="block sm:mt-1">
@@ -215,18 +157,18 @@ export function MobileShowcaseSection() {
                 <span>You Go.</span>
               </span>
             </h2>
-            <p className="mt-4 max-w-[440px] text-[15px] leading-[1.65] text-[#5B616E] sm:mt-5 sm:text-[16px]">
+            <p className="mt-4 max-w-[460px] text-[15px] leading-[1.65] text-[#5B616E] sm:mt-5 sm:text-[16px]">
               Book private transfers, manage your trips, get real-time driver
               updates and upfront fares — all from your phone.
             </p>
           </div>
 
           {/* Right dual overlapping tilted iPhone mockups + handwritten callouts */}
-          <div className="relative z-10 mx-auto w-full max-w-[358px] pt-14 pb-6 sm:max-w-[540px] sm:pt-16 sm:pb-8 lg:col-span-7 lg:mx-0 lg:max-w-none lg:pt-20 lg:pb-0">
+          <div className="relative z-10 mx-auto w-full max-w-[392px] pt-14 pb-3 sm:max-w-[560px] sm:pt-16 sm:pb-4 lg:col-span-7 lg:mx-0 lg:max-w-none lg:pt-16 lg:pb-12 xl:pb-14">
             {/* Top callout: "Easy Search / Plan Faster" + curved neon-lime arrow */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute -top-2 left-[4%] z-30 flex flex-col items-start sm:left-[6%] lg:-top-1 lg:-left-2"
+              className="pointer-events-none absolute -top-2 left-[3%] z-30 flex flex-col items-start sm:left-[5%] lg:-top-1 lg:left-0"
             >
               <div
                 style={HANDWRITTEN_STYLE}
@@ -261,7 +203,7 @@ export function MobileShowcaseSection() {
               aria-hidden="true"
               viewBox="0 0 46 58"
               fill="none"
-              className="pointer-events-none absolute top-[84px] left-[2px] z-20 h-8 w-6 sm:top-[146px] sm:left-[18px] sm:h-12 sm:w-10 lg:top-[158px] lg:left-[-14px] lg:h-[52px] lg:w-[42px]"
+              className="pointer-events-none absolute top-[78px] -left-2.5 z-30 h-8 w-6 sm:top-[146px] sm:left-[14px] sm:h-12 sm:w-10 lg:top-[152px] lg:left-[-12px] lg:h-[52px] lg:w-[42px]"
             >
               <path
                 d="M 30 12 L 14 4"
@@ -286,7 +228,7 @@ export function MobileShowcaseSection() {
             {/* Right callout: "Explore / Book / Go Further" + curved dark arrow + brand plane icon */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute top-[12px] right-0 z-30 flex flex-col items-end sm:top-[48px] sm:right-[1%] lg:top-[58px] lg:right-[-10px] xl:right-[-6px]"
+              className="pointer-events-none absolute top-[12px] right-0 z-30 flex flex-col items-end sm:top-[48px] sm:right-[1%] lg:top-[52px] lg:right-0"
             >
               <div
                 style={HANDWRITTEN_STYLE}
@@ -331,9 +273,9 @@ export function MobileShowcaseSection() {
             </div>
 
             {/* Dual tilted iPhones stage */}
-            <div className="relative mx-auto flex items-start justify-center pl-4 pr-2 sm:pl-6 lg:justify-start lg:pl-8 xl:pl-10 lg:pb-0">
+            <div className="relative mx-auto flex items-start justify-center pl-5 pr-1 sm:pl-6 lg:justify-start lg:pl-10 xl:pl-14">
               {/* Left / Front iPhone — Live waydidi.com mobile homepage */}
-              <div className="relative z-20 w-[184px] shrink-0 -rotate-[6deg] transition-transform duration-300 motion-safe:hover:-translate-y-1 sm:w-[238px] lg:w-[268px] xl:w-[280px]">
+              <div className="relative z-20 w-[184px] shrink-0 -rotate-[6deg] transition-transform duration-300 motion-safe:hover:-translate-y-1 min-[415px]:w-[198px] sm:w-[244px] lg:w-[274px] xl:w-[290px]">
                 <IPhoneFrame
                   src="/mobile-showcase-home.webp"
                   alt="Waydidi mobile homepage showing private Thailand transfer search form, Transfer and By the hour tabs, and 5.0 Tripadvisor rating"
@@ -342,7 +284,7 @@ export function MobileShowcaseSection() {
               </div>
 
               {/* Right / Back iPhone — Live waydidi.com Phuket Airport to Krabi route page */}
-              <div className="relative z-10 -ml-7 mt-10 w-[166px] shrink-0 rotate-[6.5deg] transition-transform duration-300 motion-safe:hover:-translate-y-1 sm:-ml-8 sm:mt-14 sm:w-[214px] lg:-ml-6 lg:mt-16 lg:w-[242px] xl:w-[252px]">
+              <div className="relative z-10 -ml-7 mt-10 w-[166px] shrink-0 rotate-[6.5deg] transition-transform duration-300 motion-safe:hover:-translate-y-1 min-[415px]:w-[180px] sm:-ml-8 sm:mt-14 sm:w-[218px] lg:-ml-6 lg:mt-16 lg:w-[246px] xl:w-[260px]">
                 <IPhoneFrame
                   src="/mobile-showcase-route.webp"
                   alt="Waydidi mobile route page showing private car transfer from Phuket Airport to Krabi town with upfront fare in THB and View options button"
@@ -354,7 +296,7 @@ export function MobileShowcaseSection() {
             {/* Bottom-right jagged neon-lime sticker badge ("Your Next Adventure Awaits") + sun doodle */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute right-[2%] bottom-1 z-30 flex items-center gap-1.5 sm:right-[5%] sm:bottom-5 lg:right-[3%] lg:bottom-8"
+              className="pointer-events-none absolute right-[1%] bottom-0 z-30 flex items-center gap-1.5 sm:right-[4%] sm:bottom-3 lg:right-[2%] lg:bottom-10"
             >
               <div className="relative -rotate-[7deg] drop-shadow-[0_10px_20px_rgba(21,22,28,0.14)]">
                 {/* Jagged stamp/notched polygon sticker background */}
@@ -403,18 +345,20 @@ export function MobileShowcaseSection() {
         </div>
       </div>
 
-      {/* Compact coastal ribbon accent for mobile (keeps bottom edge playful with zero overflow) */}
+      {/* Full-width edge-to-edge Krabi coastal strip + sweeping animated neon-lime ribbon flush with the section bottom */}
       <div
         aria-hidden="true"
-        className="pointer-events-none relative mx-auto mt-2 h-[108px] w-full max-w-[390px] overflow-hidden sm:hidden"
+        data-mobile-showcase-coastal=""
+        className="pointer-events-none relative mt-2 h-[156px] w-full overflow-hidden select-none sm:mt-4 sm:h-[196px] lg:absolute lg:inset-x-0 lg:bottom-0 lg:z-0 lg:mt-0 lg:h-[260px] xl:h-[282px]"
       >
+        {/* Smooth vertical-only transparency mask so the coastline bleeds 100% edge-to-edge with zero top seam */}
         <div
           className="absolute inset-0"
           style={{
             WebkitMaskImage:
-              "radial-gradient(ellipse 88% 92% at 50% 88%, rgba(0,0,0,1) 42%, rgba(0,0,0,0.6) 66%, rgba(0,0,0,0) 92%)",
+              "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.12) 18%, rgba(0,0,0,0.58) 44%, rgba(0,0,0,0.94) 72%, rgba(0,0,0,1) 100%)",
             maskImage:
-              "radial-gradient(ellipse 88% 92% at 50% 88%, rgba(0,0,0,1) 42%, rgba(0,0,0,0.6) 66%, rgba(0,0,0,0) 92%)",
+              "linear-gradient(180deg, rgba(0,0,0,0) 0%, rgba(0,0,0,0.12) 18%, rgba(0,0,0,0.58) 44%, rgba(0,0,0,0.94) 72%, rgba(0,0,0,1) 100%)",
           }}
         >
           <Image
@@ -422,34 +366,63 @@ export function MobileShowcaseSection() {
             alt=""
             fill
             unoptimized
-            sizes="390px"
-            className="object-cover object-[35%_72%]"
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                "linear-gradient(180deg, rgba(255,255,255,0.98) 0%, rgba(255,255,255,0.45) 35%, rgba(255,255,255,0) 68%)",
-            }}
+            sizes="100vw"
+            className="object-cover object-[32%_70%] brightness-[1.03] saturate-[1.06] lg:object-[26%_72%]"
           />
         </div>
+
+        {/* Edge-to-edge curvier multi-crest neon-lime ribbon with continuous start-to-end flow animation */}
         <svg
-          viewBox="0 0 390 110"
+          viewBox="0 0 1440 190"
+          preserveAspectRatio="none"
           fill="none"
-          className="absolute inset-x-0 bottom-[-2px] h-auto w-full"
+          data-mobile-showcase-ribbon=""
+          className="absolute inset-x-0 bottom-0 h-[116px] w-full sm:h-[144px] lg:h-[188px]"
         >
+          {/* Soft continuous guide track so the full curvy wave remains grounded across every frame */}
           <path
-            d="M -16 74 C 24 44, 58 46, 86 72 C 118 102, 162 96, 214 76 C 266 56, 326 68, 404 54"
+            d={COASTAL_RIBBON_PATH}
+            pathLength={100}
             stroke="#C9FF34"
-            strokeWidth="10"
+            strokeOpacity="0.34"
             strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            className="[stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:13px]"
+          />
+          {/* Primary vibrant neon-lime ribbon drawing and sweeping continuously from start (left) to end (right) */}
+          <path
+            d={COASTAL_RIBBON_PATH}
+            pathLength={100}
+            data-mobile-showcase-ribbon-draw=""
+            stroke="#C9FF34"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            className="mobile-showcase-ribbon-draw [stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:13px]"
+          />
+          {/* Bright luminous highlight streak gliding start-to-end along the curvy path */}
+          <path
+            d={COASTAL_RIBBON_PATH}
+            pathLength={100}
+            data-mobile-showcase-ribbon-flow=""
+            stroke="#F5FFB8"
+            strokeOpacity="0.92"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            className="mobile-showcase-ribbon-flow [stroke-width:5px] sm:[stroke-width:6px] lg:[stroke-width:7px]"
           />
         </svg>
+
+        {/* Crisp high-contrast script accent anchored on the left, safely clear of mobile's bottom-right chat launcher */}
         <div
           style={SCRIPT_ACCENT_STYLE}
-          className="absolute bottom-[36px] left-3 -rotate-[5deg] rounded-full bg-[radial-gradient(ellipse_at_center,rgba(255,255,255,0.92)_0%,rgba(255,255,255,0.6)_58%,rgba(255,255,255,0)_82%)] px-3 py-1 text-[16.5px] font-semibold leading-[1.12] text-[#C96100]"
+          className="absolute bottom-[88px] left-4 z-10 max-w-[calc(100%-96px)] -rotate-[4deg] rounded-full bg-white/92 px-3.5 py-1 text-[16.5px] font-bold leading-[1.2] text-[#9A4300] shadow-[0_6px_20px_rgba(255,255,255,0.88)] backdrop-blur-[2px] sm:bottom-[110px] sm:left-8 sm:max-w-none sm:px-4 sm:py-1.5 sm:text-[20px] lg:bottom-[142px] lg:left-[max(2.5rem,calc((100%-1280px)/2+2.5rem))] lg:px-5 lg:text-[24px] xl:bottom-[156px]"
         >
-          <span className="block">Explore · Dream · Discover</span>
+          <span className="block whitespace-nowrap">
+            Explore · Dream · Discover
+          </span>
         </div>
       </div>
     </section>
