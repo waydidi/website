@@ -1,10 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { CommentTelemetrySection, type CommentTelemetry } from "@/components/admin-writing/comment-telemetry";
+import {
+  CommentTelemetrySection,
+  normalizeTelemetry,
+  type CommentTelemetry,
+  type PsychologyConfig,
+} from "@/components/admin-writing/comment-telemetry";
+import { PsychologyControls } from "@/components/admin-writing/psychology-controls";
 
 type Entry = { id: string; topic_key: string; question: string; status: string; time_sensitive: number; collected_at: string; refreshed_at: string; hits: number; approved_by: string | null; facts: number };
-type Data = { notes: string; whatsapp: string; userLimit: number; blocked: string[]; keySet: boolean; maxNotes: number; knowledge: Entry[]; telemetry?: CommentTelemetry };
+type Data = {
+  notes: string;
+  whatsapp: string;
+  userLimit: number;
+  blocked: string[];
+  keySet: boolean;
+  maxNotes: number;
+  knowledge: Entry[];
+  telemetry?: Partial<CommentTelemetry>;
+  psychologyConfig?: Partial<PsychologyConfig>;
+};
 
 const box = "rounded-2xl border border-slate-200 bg-white p-5";
 const field = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-[14px] outline-none focus:border-brand";
@@ -39,6 +55,19 @@ export function WritingAssistant() {
   return <div className="grid max-w-4xl gap-5">
     {!data.keySet && <p className="rounded-xl bg-amber-50 p-3 text-[14px] font-semibold text-amber-900">The assistant is off: add ANTHROPIC_API_KEY in Cloudflare.</p>}
     <CommentTelemetrySection telemetry={data.telemetry} boxClassName={box} />
+    <PsychologyControls
+      config={data.psychologyConfig}
+      boxClassName={box}
+      onSaved={({ psychologyConfig, weightingStatus }) => {
+        setData((prev) => {
+          if (!prev) return prev;
+          const nextTelemetry = weightingStatus
+            ? { ...normalizeTelemetry(prev.telemetry), weightingStatus }
+            : prev.telemetry;
+          return { ...prev, psychologyConfig, telemetry: nextTelemetry };
+        });
+      }}
+    />
     <section className={box}>
       <h2 className="text-[16px] font-bold">Playbook</h2>
       <p className="mt-1 text-[13px] text-slate-500">Paste your playbook (.md text). In Telegram, <b>/post</b> followed by a travel-group post gives a ready-to-post comment that follows it. Reference prices in the playbook are never used as quotes: prices come from the real price lookup only.</p>

@@ -268,3 +268,157 @@ test('riskReversalForMood returns one factual Waydidi guarantee per mood with no
   assert.match(r.riskReversalForMood('unsure'), fullRefundRe);
   assert.match(r.riskReversalForMood('none'), fullRefundRe);
 });
+
+test('all 6 psychology theories have complete specs with zero em dashes and sanitizePsychologyConfig normalizes safely', () => {
+  assert.deepEqual([...r.PSYCHOLOGY_THEORIES], [
+    'autonomy_contrast',
+    'loss_aversion',
+    'cognitive_ease',
+    'sensory_future_pacing',
+    'local_authority',
+    'value_anchoring',
+  ]);
+  for (const t of r.PSYCHOLOGY_THEORIES) {
+    const spec = r.psychologyTheorySpec(t);
+    assert.equal(spec.theory, t);
+    assert.ok(spec.label.length >= 10 && spec.shortLabel.length >= 6 && spec.lever.length >= 5 && spec.instruction.length >= 40, t);
+    assert.doesNotMatch(`${spec.label} ${spec.shortLabel} ${spec.lever} ${spec.instruction}`, /—/, t);
+  }
+
+  // Defaults & bad inputs
+  assert.deepEqual(r.sanitizePsychologyConfig(null), r.DEFAULT_PSYCHOLOGY_CONFIG);
+  assert.deepEqual(r.sanitizePsychologyConfig({ enabledTheories: ['bogus'] }).enabledTheories, [...r.PSYCHOLOGY_THEORIES]);
+
+  // Mood pin pointing to disabled theory is stripped; thresholds are clamped
+  const cleaned = r.sanitizePsychologyConfig({
+    enabledTheories: ['loss_aversion', 'local_authority', 'loss_aversion', 'fake'],
+    moodPins: { stressed: 'loss_aversion', price: 'value_anchoring', bogus: 'local_authority' },
+    winnerWeighting: { enabled: false, minPostedPerGroup: 2, minPostedGlobal: 99999, explorationRatePct: 90 },
+  });
+  assert.deepEqual(cleaned.enabledTheories, ['loss_aversion', 'local_authority']);
+  assert.deepEqual(cleaned.moodPins, { stressed: 'loss_aversion' });
+  assert.deepEqual(cleaned.winnerWeighting, { enabled: false, minPostedPerGroup: 5, minPostedGlobal: 2000, explorationRatePct: 50 });
+});
+
+test('pickPsychologyTheory enforces strict value_anchoring live-quote guard, info restriction, owner pins, 2D anti-repetition, and reroll wrap-around', () => {
+  const priceSales = { replyType: 'sales', mood: 'price', route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 4, bags: 4 } };
+
+  // Strict guard: value_anchoring is NEVER picked without a live quote, even when pinned or solely enabled.
+  const noQuote = r.pickPsychologyTheory(priceSales, 'How much for 4 people?', {
+    hasLiveQuote: false,
+    passengers: 4,
+    config: { ...r.DEFAULT_PSYCHOLOGY_CONFIG, moodPins: { price: 'value_anchoring' } },
+  });
+  assert.notEqual(noQuote.theory, 'value_anchoring');
+  const onlyValueNoQuote = r.pickPsychologyTheory(priceSales, 'How much?', {
+    hasLiveQuote: false,
+    passengers: 4,
+    config: { ...r.DEFAULT_PSYCHOLOGY_CONFIG, enabledTheories: ['value_anchoring'] },
+  });
+  assert.equal(onlyValueNoQuote.theory, 'local_authority');
+
+  // With live quote + selling + passengers >= 3: value_anchoring is eligible & preferred for price/family mood.
+  const withQuote = r.pickPsychologyTheory(priceSales, 'How much for 4 people?', {
+    hasLiveQuote: true,
+    passengers: 4,
+    archetype: 'quick_punch',
+  });
+  assert.equal(withQuote.theory, 'value_anchoring');
+  assert.equal(withQuote.mode, 'mood_rotation');
+
+  // Solo traveler (passengers < 2) never gets value_anchoring even with live quote.
+  const solo = r.pickPsychologyTheory(priceSales, 'How much for 1 person?', { hasLiveQuote: true, passengers: 1 });
+  assert.notEqual(solo.theory, 'value_anchoring');
+
+  // Info / social posts never get value_anchoring and stay within info-preferred theories.
+  const info = r.pickPsychologyTheory({ replyType: 'info', mood: 'price', route: null }, 'Best beach in Phuket?', { hasLiveQuote: true, passengers: 4 });
+  assert.ok(['local_authority', 'cognitive_ease', 'autonomy_contrast'].includes(info.theory));
+
+  // Owner mood pin returns mode: 'pinned' when eligible, but is overridden on explicit reroll.
+  const pinnedCfg = { ...r.DEFAULT_PSYCHOLOGY_CONFIG, moodPins: { stressed: 'cognitive_ease' } };
+  const stressedPost = { replyType: 'sales', mood: 'stressed', route: null };
+  const pinnedPick = r.pickPsychologyTheory(stressedPost, 'Late flight tonight!', { config: pinnedCfg });
+  assert.deepEqual(pinnedPick, { theory: 'cognitive_ease', mode: 'pinned', weightSource: 'none' });
+  const rerollPinned = r.pickPsychologyTheory(stressedPost, 'Late flight tonight!', { config: pinnedCfg, excludeTheories: ['cognitive_ease'] });
+  assert.notEqual(rerollPinned.theory, 'cognitive_ease');
+  assert.equal(rerollPinned.mode, 'reroll');
+
+  // 2D Anti-Repetition: avoids last 2-3 recentTheories AND avoids exact (theory, archetype) pair in last 3 comments.
+  const twoD = r.pickPsychologyTheory(stressedPost, 'Late flight tonight!', {
+    archetype: 'empathetic_relief',
+    recentTheories: ['loss_aversion', 'cognitive_ease'],
+    recentPairs: [
+      { theory: 'loss_aversion', archetype: 'quick_punch' },
+      { theory: 'cognitive_ease', archetype: 'insider_tip' },
+      { theory: 'local_authority', archetype: 'empathetic_relief' },
+    ],
+  });
+  assert.equal(twoD.theory, 'autonomy_contrast', 'skipped recent theories and recent (local_authority, empathetic_relief) pair');
+
+  // Reroll wrap-around: excluding all eligible theories falls back cleanly without repeating the most recently excluded.
+  const nonQuoteEligible = ['autonomy_contrast', 'loss_aversion', 'cognitive_ease', 'sensory_future_pacing', 'local_authority'];
+  const wrapped = r.pickPsychologyTheory(stressedPost, 'Late flight tonight!', {
+    hasLiveQuote: false,
+    excludeTheories: nonQuoteEligible,
+  });
+  assert.equal(wrapped.mode, 'reroll');
+  assert.notEqual(wrapped.theory, 'local_authority', 'avoids repeating last excluded on wrap-around');
+});
+
+test('Phase 3 computeTheoryWeights & pickPsychologyTheory: Bayesian Laplace smoothing, group->global->cold_start scope, and ~20% exploration reserve', () => {
+  const five = ['autonomy_contrast', 'loss_aversion', 'cognitive_ease', 'sensory_future_pacing', 'local_authority'];
+
+  // Tiny 1/1 sample must NOT hijack weights or become topWinner (requires posted >= 3 && followups > 0).
+  const tiny = r.computeTheoryWeights(five, {
+    loss_aversion: { posted: 1, followups: 1 },
+    local_authority: { posted: 10, followups: 4 },
+  });
+  assert.equal(tiny.topWinner, 'local_authority', '1/1 sample cannot beat verified 4/10 winner');
+  assert.ok(tiny.weights.local_authority > tiny.weights.loss_aversion);
+  assert.equal(tiny.weights.value_anchoring, 0, 'non-eligible theory gets 0 weight');
+
+  // Cold start (<20 group and <100 global) stays on mood_rotation with weightSource: 'none'.
+  const sales = { replyType: 'sales', mood: 'none', route: null };
+  const cold = r.pickPsychologyTheory(sales, 'Need a van', {
+    groupStats: { loss_aversion: { posted: 10, followups: 5 } },
+    globalStats: { loss_aversion: { posted: 50, followups: 20 } },
+    seed: 42,
+  });
+  assert.equal(cold.mode, 'mood_rotation');
+  assert.equal(cold.weightSource, 'none');
+
+  // Global threshold (>= 100 global, < 20 group) activates weightSource: 'global'.
+  const globalStats = {
+    autonomy_contrast: { posted: 20, followups: 1 },
+    loss_aversion: { posted: 20, followups: 12 },
+    cognitive_ease: { posted: 20, followups: 1 },
+    sensory_future_pacing: { posted: 20, followups: 1 },
+    local_authority: { posted: 20, followups: 1 },
+  };
+  let explorationCount = 0;
+  let winnerCount = 0;
+  const N = 400;
+  for (let s = 1; s <= N; s++) {
+    const res = r.pickPsychologyTheory(sales, 'Need a van', {
+      groupStats: { loss_aversion: { posted: 5, followups: 1 } },
+      globalStats,
+      seed: s,
+    });
+    assert.equal(res.weightSource, 'global');
+    if (res.mode === 'exploration') explorationCount++;
+    else assert.equal(res.mode, 'winner_weighted');
+    if (res.theory === 'loss_aversion') winnerCount++;
+  }
+  const expPct = (explorationCount / N) * 100;
+  assert.ok(expPct >= 14 && expPct <= 26, `expected ~20% exploration, got ${expPct.toFixed(1)}%`);
+  assert.ok(winnerCount > N * 0.4, `strong winner should get >40% traffic, got ${winnerCount}/${N}`);
+
+  // Group threshold (>= 20 group) takes precedence over global (weightSource: 'group').
+  const groupStats = {
+    autonomy_contrast: { posted: 5, followups: 0 },
+    loss_aversion: { posted: 5, followups: 0 },
+    cognitive_ease: { posted: 10, followups: 7 },
+  };
+  const grpPick = r.pickPsychologyTheory(sales, 'Need a van', { groupStats, globalStats, seed: 7 });
+  assert.equal(grpPick.weightSource, 'group');
+});

@@ -313,16 +313,17 @@ export function reliability(d: {
 }
 
 export type LeadAction = "posted" | "skipped";
-export type LeadCallbackAction = LeadAction | "approve" | "pre_approve" | "unapprove";
-/** A Posted / Skip button (`fl_posted:<id>`, `fl_skip:<id>`), Post to Facebook (`fl_go:<id>`, approve), or batch pre-approve / unapprove (`fl_pre:<id>`, `fl_unpre:<id>`). */
+export type LeadCallbackAction = LeadAction | "approve" | "pre_approve" | "unapprove" | "angle";
+/** A Posted / Skip button (`fl_posted:<id>`, `fl_skip:<id>`), Post to Facebook (`fl_go:<id>`, approve), batch pre-approve / unapprove (`fl_pre:<id>`, `fl_unpre:<id>`), or angle reroll (`fl_angle:<id>`). */
 export function parseLeadCallback(data: string): { action: LeadCallbackAction; id: string } | null {
-  const m = /^fl_(posted|skip|go|pre|unpre):([a-f0-9]{16})$/.exec(data);
+  const m = /^fl_(posted|skip|go|pre|unpre|angle):([a-f0-9]{16})$/.exec(data);
   if (!m) return null;
   const action: LeadCallbackAction =
     m[1] === "posted" ? "posted"
     : m[1] === "go" ? "approve"
     : m[1] === "pre" ? "pre_approve"
     : m[1] === "unpre" ? "unapprove"
+    : m[1] === "angle" ? "angle"
     : "skipped";
   return { action, id: m[2] };
 }

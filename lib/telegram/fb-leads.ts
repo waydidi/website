@@ -6,7 +6,7 @@ import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
-import { countWords, type Routed } from "@/lib/post-helper-rules";
+import { countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
 // playbook in Admin → Writing assistant, web facts checked), and sent to the Comment group as two messages: the
@@ -50,12 +50,17 @@ export function ensureLeadTables() {
     // Added later (drizzle/0157_fb_leads_comment_telemetry.sql): closed-loop comment telemetry (zero PII).
     for (const col of ["comment_archetype TEXT", "comment_has_price INTEGER NOT NULL DEFAULT 0", "comment_word_count INTEGER NOT NULL DEFAULT 0", "price_guard_hit INTEGER NOT NULL DEFAULT 0"])
       await db().prepare(`ALTER TABLE fb_leads ADD COLUMN ${col}`).bind().run().catch(() => undefined);
+    // Added later (drizzle/0158_fb_leads_psychology_theory.sql): multi-theory tracking & selection mode (zero PII).
+    for (const col of ["psychology_theory TEXT", "selection_mode TEXT"])
+      await db().prepare(`ALTER TABLE fb_leads ADD COLUMN ${col}`).bind().run().catch(() => undefined);
     for (const sql of [
       "CREATE INDEX IF NOT EXISTS fb_leads_queue ON fb_leads(status, priority, created_at)",
       "CREATE INDEX IF NOT EXISTS fb_leads_text ON fb_leads(text_hash, created_at)",
       "CREATE INDEX IF NOT EXISTS fb_leads_marked ON fb_leads(status, marked_at)",
       "CREATE INDEX IF NOT EXISTS fb_leads_group_created ON fb_leads(group_key, created_at)",
       "CREATE INDEX IF NOT EXISTS fb_leads_archetype_status ON fb_leads(comment_archetype, status)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_theory_status ON fb_leads(psychology_theory, status)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_group_theory ON fb_leads(group_key, psychology_theory, status)",
       // Added later (drizzle/0152_fb_leads_followups.sql): traveler replies detected under Waydidi comments (zero PII).
       "CREATE TABLE IF NOT EXISTS fb_lead_followups (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT NOT NULL, reply_hash TEXT NOT NULL, reply_snippet TEXT NOT NULL, telegram_message_id INTEGER, created_at TEXT NOT NULL, UNIQUE(lead_id, reply_hash))",
       "CREATE INDEX IF NOT EXISTS fb_lead_followups_lead ON fb_lead_followups(lead_id, created_at)",
@@ -161,8 +166,8 @@ const CROSS_POST_DAYS = 7;
 const sha256Hex = async (text: string, bytes = 12) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)))].slice(0, bytes).map((b) => b.toString(16).padStart(2, "0")).join("");
 const textHash = (text: string) => sha256Hex(normalisedText(text), 12);
 
-type Lead = { id: string; group_name: string; post_url: string; post_text: string; routed_json?: string | null; status: string; attempts: number; priority?: number | null; reply_type?: string | null; skip_reason?: string | null; reliable: number | null; comment: string | null; details_html: string | null; keyboard_json: string | null; comment_message_id: number | null; link_message_id: number | null; marked_by: string | null; marked_at: string | null; post_approved_by?: string | null; post_approved_at?: string | null; ready_message_id?: number | null; reply_claimed_at?: string | null };
-const COLS = "id,group_name,post_url,post_text,routed_json,status,attempts,priority,reply_type,skip_reason,reliable,comment,details_html,keyboard_json,comment_message_id,link_message_id,marked_by,marked_at,post_approved_by,post_approved_at,ready_message_id,reply_claimed_at";
+type Lead = { id: string; group_key: string; group_name: string; post_url: string; post_text: string; routed_json?: string | null; status: string; attempts: number; priority?: number | null; reply_type?: string | null; skip_reason?: string | null; reliable: number | null; comment: string | null; details_html: string | null; keyboard_json: string | null; draft_id?: string | null; comment_archetype?: string | null; psychology_theory?: string | null; selection_mode?: string | null; comment_message_id: number | null; link_message_id: number | null; marked_by: string | null; marked_at: string | null; post_approved_by?: string | null; post_approved_at?: string | null; ready_message_id?: number | null; reply_claimed_at?: string | null };
+const COLS = "id,group_key,group_name,post_url,post_text,routed_json,status,attempts,priority,reply_type,skip_reason,reliable,comment,details_html,keyboard_json,draft_id,comment_archetype,psychology_theory,selection_mode,comment_message_id,link_message_id,marked_by,marked_at,post_approved_by,post_approved_at,ready_message_id,reply_claimed_at";
 const getLead = (id: string) => db().prepare(`SELECT ${COLS} FROM fb_leads WHERE id=?`).bind(id).first<Lead>();
 const isLeadHot = (lead: Lead) => isHotLead({ priority: lead.priority, replyType: lead.reply_type, postText: lead.post_text, skipReason: lead.skip_reason });
 
@@ -205,6 +210,9 @@ function linkKeyboard(lead: Lead): InlineKeyboard {
     // comment in Facebook's comment box for a person to check and post. Only for drafts that are ready to post.
     if (replyQueueOn() && lead.reliable !== 0) rows.push([{ text: "Open in Chrome", url: replyTabUrl(lead.post_url, lead.id) }]);
   }
+  if (!lead.post_approved_at) {
+    rows.push([{ text: "🎲 Try another angle", callback_data: `fl_angle:${lead.id}` }]);
+  }
   const saveRow = (JSON.parse(lead.keyboard_json ?? "[]") as InlineKeyboard).find((row) => row.some((b) => (b.callback_data ?? "").startsWith("ph_save:")));
   if (saveRow) rows.push(saveRow.map((b) => ({ ...b, text: b.text.replace(/^💾\s*/, "") }))); // no emoji, to match Posted/Skip
   return rows;
@@ -232,14 +240,48 @@ async function deliver(id: string, deps: Deps) {
   return true;
 }
 
+type RawTheoryStatRow = { theory: string | null; posted: number; followups: number };
+
+function toTheoryStatsMap(rows: RawTheoryStatRow[]): TheoryStatsMap {
+  const map: TheoryStatsMap = {};
+  for (const r of rows) {
+    if (isPsychologyTheory(r.theory)) {
+      map[r.theory] = { posted: Number(r.posted) || 0, followups: Number(r.followups) || 0 };
+    }
+  }
+  return map;
+}
+
+/** Reads per-theory posted & distinct-lead followup stats for Phase 3 winner weighting (group + global). */
+async function readTheoryStats(groupKey: string): Promise<{ groupStats: TheoryStatsMap; globalStats: TheoryStatsMap }> {
+  const baseJoin = `
+    FROM fb_leads l
+    LEFT JOIN (SELECT lead_id, COUNT(*) AS hits FROM fb_lead_followups GROUP BY lead_id) f ON f.lead_id = l.id
+    WHERE l.status = 'posted' AND l.psychology_theory IS NOT NULL AND l.psychology_theory <> ''
+  `;
+  const select = `SELECT l.psychology_theory AS theory, COUNT(*) AS posted, SUM(CASE WHEN COALESCE(f.hits, 0) > 0 THEN 1 ELSE 0 END) AS followups`;
+  const [groupRes, globalRes] = await Promise.all([
+    db().prepare(`${select} ${baseJoin} AND l.group_key=? GROUP BY l.psychology_theory`).bind(groupKey).all<RawTheoryStatRow>(),
+    db().prepare(`${select} ${baseJoin} GROUP BY l.psychology_theory`).bind().all<RawTheoryStatRow>(),
+  ]);
+  return {
+    groupStats: toTheoryStatsMap(groupRes.results),
+    globalStats: toTheoryStatsMap(globalRes.results),
+  };
+}
+
 /** Drafts one claimed lead and stores the result. A social post is closed as "not a lead" without a message. */
 async function draftLead(lead: Lead, deps: Deps) {
   // The cheap way (see DraftOptions in post-helper): social posts stop after sorting, booking requests skip the web
   // search, everything else gets one search instead of two.
   // "No agents, please" posts get a helpful comment with no sales pitch.
   // The group the post came from: the comment answers for its place (a Koh Chang group gets Koh Chang answers).
-  // The group's latest comments & archetypes, so both the sales closing line and silhouette rotate per group.
-  const { results: recent } = await db().prepare("SELECT comment, comment_archetype FROM fb_leads WHERE group_key=(SELECT group_key FROM fb_leads WHERE id=?) AND id<>? AND comment IS NOT NULL AND comment<>'' ORDER BY created_at DESC LIMIT 30").bind(lead.id, lead.id).all<{ comment: string; comment_archetype: string | null }>();
+  // The group's latest comments, archetypes & theories, so closings and 2D (Theory x Archetype) rotate per group.
+  const [{ results: recent }, { groupStats, globalStats }] = await Promise.all([
+    db().prepare("SELECT comment, comment_archetype, psychology_theory FROM fb_leads WHERE group_key=? AND id<>? AND comment IS NOT NULL AND comment<>'' ORDER BY created_at DESC LIMIT 30")
+      .bind(lead.group_key, lead.id).all<{ comment: string; comment_archetype: string | null; psychology_theory: string | null }>(),
+    readTheoryStats(lead.group_key),
+  ]);
   const options: DraftOptions = {
     leadsOnly: true,
     maxSearches: 1,
@@ -249,6 +291,10 @@ async function draftLead(lead: Lead, deps: Deps) {
     routed: storedRouted(lead.routed_json),
     recentComments: recent.map((r) => r.comment),
     recentArchetypes: recent.map((r) => r.comment_archetype).filter((a): a is string => Boolean(a)),
+    recentTheories: recent.map((r) => r.psychology_theory).filter((t): t is string => Boolean(t)),
+    recentPairs: recent.map((r) => ({ theory: r.psychology_theory, archetype: r.comment_archetype })),
+    groupTheoryStats: groupStats,
+    globalTheoryStats: globalStats,
   };
   const draft = await (deps.draft ?? ((text: string, o: DraftOptions) => draftForPost(text, {}, o)))(lead.post_text, options);
   const at = (deps.now ?? (() => new Date()))().toISOString();
@@ -264,8 +310,8 @@ async function draftLead(lead: Lead, deps: Deps) {
   const hasPrice = draft.hasPrice ? 1 : 0;
   const priceGuardHit = draft.priceGuardTriggered || (draft.unverifiedPrices && draft.unverifiedPrices.length > 0) ? 1 : 0;
   const details = `${check.reliable ? "" : `⚠️ Not ready to post: ${esc(check.reason)}. Check the facts yourself or tap Search again.\n\n`}${draft.parts.slice(1).join("\n\n")}`;
-  await db().prepare("UPDATE fb_leads SET status='drafted',reply_type=?,reliable=?,comment=?,details_html=?,keyboard_json=?,draft_id=?,comment_archetype=?,comment_has_price=?,comment_word_count=?,price_guard_hit=?,updated_at=? WHERE id=? AND status='drafting'")
-    .bind(draft.replyType, check.reliable ? 1 : 0, commentText, details, JSON.stringify(draft.keyboard), draft.id, draft.archetype ?? null, hasPrice, wordCount, priceGuardHit, at, lead.id).run();
+  await db().prepare("UPDATE fb_leads SET status='drafted',reply_type=?,reliable=?,comment=?,details_html=?,keyboard_json=?,draft_id=?,comment_archetype=?,psychology_theory=?,selection_mode=?,comment_has_price=?,comment_word_count=?,price_guard_hit=?,updated_at=? WHERE id=? AND status='drafting'")
+    .bind(draft.replyType, check.reliable ? 1 : 0, commentText, details, JSON.stringify(draft.keyboard), draft.id, draft.archetype ?? null, draft.psychologyTheory ?? null, draft.selectionMode ?? null, hasPrice, wordCount, priceGuardHit, at, lead.id).run();
   return true;
 }
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&");
@@ -436,6 +482,134 @@ export async function handleLeadUnapprove(id: string, who: { name: string; teleg
   await answerCallback(queryId, "ยกเลิกการอนุมัติแล้ว");
   const target = lead.link_message_id ?? messageId;
   if (target) await editIn(chatId, target, linkMessage(lead), linkKeyboard(lead)).catch(() => undefined);
+}
+
+/**
+ * One-tap "🎲 Try another angle" (`fl_angle:<id>`): re-drafts an unapproved, unclaimed sent lead using a different
+ * psychology theory with zero web searches, updating fb_leads and editing both Telegram messages in place.
+ */
+export async function handleLeadRerollAngle(
+  id: string,
+  who: { name: string; telegramUserId: string; isTeam: boolean },
+  queryId: string,
+  chatId: string,
+  messageId: number | undefined,
+  at = new Date(),
+  deps: Deps = {},
+) {
+  if (!who.isTeam) return answerCallback(queryId, `เฉพาะทีม Waydidi เท่านั้นที่เปลี่ยนมุมมองได้ ขอให้เจ้าของเพิ่ม Telegram ID ของคุณ: ${who.telegramUserId}`, true);
+  await ensureLeadTables();
+  const lead = await getLead(id);
+  if (!lead) return answerCallback(queryId, "ไม่พบลีดนี้", true);
+  if (lead.status !== "sent") {
+    return answerCallback(queryId, lead.marked_by ? `ลีดนี้ถูกทำเครื่องหมาย ${lead.status} โดย ${lead.marked_by} แล้ว` : "ตอนนี้เปลี่ยนมุมมองลีดนี้ไม่ได้", true);
+  }
+  if (lead.post_approved_at) {
+    return answerCallback(queryId, "ลีดนี้ได้รับอนุมัติรอส่งแล้ว กรุณายกเลิกอนุมัติก่อนเปลี่ยนมุมมอง", true);
+  }
+  if (lead.reply_claimed_at) {
+    return answerCallback(queryId, "Chrome กำลังเปิดโพสต์นี้อยู่แล้ว กรุณาปิดแท็บก่อนเปลี่ยนมุมมอง", true);
+  }
+
+  type CachedDraftRow = { routed_json: string; facts_json: string; mode: string; tried_theories_json: string | null };
+  const cachedDraft = lead.draft_id
+    ? await db().prepare("SELECT routed_json, facts_json, mode, tried_theories_json FROM post_helper_drafts WHERE id=?")
+        .bind(lead.draft_id).first<CachedDraftRow>().catch(() => null)
+    : null;
+
+  const triedList: PsychologyTheory[] = [];
+  if (cachedDraft?.tried_theories_json) {
+    try {
+      const parsed = JSON.parse(cachedDraft.tried_theories_json) as unknown[];
+      if (Array.isArray(parsed)) {
+        for (const t of parsed) if (isPsychologyTheory(t) && !triedList.includes(t)) triedList.push(t);
+      }
+    } catch { /* ignore */ }
+  }
+  if (isPsychologyTheory(lead.psychology_theory)) {
+    const idx = triedList.indexOf(lead.psychology_theory);
+    if (idx >= 0) triedList.splice(idx, 1);
+    triedList.push(lead.psychology_theory);
+  }
+
+  let preloadedFacts: { facts: KeptFact[]; mode: "saved" | "fresh" | "nosearch" } = { facts: [], mode: "nosearch" };
+  if (cachedDraft) {
+    let parsedFacts: KeptFact[] = [];
+    try {
+      const f = JSON.parse(cachedDraft.facts_json) as KeptFact[];
+      if (Array.isArray(f)) parsedFacts = f;
+    } catch { /* ignore */ }
+    const mode: "saved" | "fresh" | "nosearch" = cachedDraft.mode === "saved" || cachedDraft.mode === "fresh" ? cachedDraft.mode : "nosearch";
+    preloadedFacts = { facts: parsedFacts, mode };
+  }
+
+  const routed = storedRouted(lead.routed_json) ?? storedRouted(cachedDraft?.routed_json);
+  const { results: recent } = await db().prepare(
+    "SELECT comment, comment_archetype, psychology_theory FROM fb_leads WHERE group_key=? AND id<>? AND comment IS NOT NULL AND comment<>'' ORDER BY created_at DESC LIMIT 30",
+  ).bind(lead.group_key, lead.id).all<{ comment: string; comment_archetype: string | null; psychology_theory: string | null }>();
+
+  await answerCallback(queryId, "กำลังสร้างมุมมองใหม่…");
+  const options: DraftOptions = {
+    leadsOnly: true,
+    maxSearches: 0,
+    noSearchForBookings: true,
+    noSalesPitch: noSalesPitch(lead.post_text),
+    groupName: lead.group_name,
+    routed,
+    preloadedFacts,
+    recentComments: recent.map((r) => r.comment),
+    recentArchetypes: recent.map((r) => r.comment_archetype).filter((a): a is string => Boolean(a)),
+    recentTheories: recent.map((r) => r.psychology_theory).filter((t): t is string => Boolean(t)),
+    recentPairs: recent.map((r) => ({ theory: r.psychology_theory, archetype: r.comment_archetype })),
+    excludeTheories: triedList,
+    forceReroll: true,
+  };
+
+  let draft: Draft;
+  try {
+    draft = await (deps.draft ?? ((text: string, o: DraftOptions) => draftForPost(text, {}, o)))(lead.post_text, options);
+  } catch (error) {
+    const failure = assistantFailure(error);
+    console.error("fb lead angle reroll failed", failure.code);
+    return;
+  }
+
+  const check = reliability(draft);
+  const commentText = draft.parts[0] ? unescapeHtml(draft.parts[0]) : "";
+  if (!commentText) return;
+  const wordCount = typeof draft.wordCount === "number" ? draft.wordCount : countWords(commentText);
+  const hasPrice = draft.hasPrice ? 1 : 0;
+  const priceGuardHit = draft.priceGuardTriggered || (draft.unverifiedPrices && draft.unverifiedPrices.length > 0) ? 1 : 0;
+  const details = `${check.reliable ? "" : `⚠️ Not ready to post: ${esc(check.reason)}. Check the facts yourself or tap Search again.\n\n`}${draft.parts.slice(1).join("\n\n")}`;
+  const nowIso = at.toISOString();
+
+  const res = await db().prepare(
+    "UPDATE fb_leads SET comment=?,details_html=?,keyboard_json=?,draft_id=?,comment_archetype=?,psychology_theory=?,selection_mode='reroll',comment_has_price=?,comment_word_count=?,price_guard_hit=?,reliable=?,updated_at=? WHERE id=? AND status='sent' AND post_approved_at IS NULL AND reply_claimed_at IS NULL",
+  ).bind(
+    commentText,
+    details,
+    JSON.stringify(draft.keyboard),
+    draft.id,
+    draft.archetype ?? null,
+    draft.psychologyTheory ?? null,
+    hasPrice,
+    wordCount,
+    priceGuardHit,
+    check.reliable ? 1 : 0,
+    nowIso,
+    id,
+  ).run();
+
+  if (!res.meta.changes) return;
+  const updated = await getLead(id);
+  if (!updated) return;
+  if (updated.comment_message_id) {
+    await editIn(chatId, updated.comment_message_id, esc(updated.comment ?? "")).catch(() => undefined);
+  }
+  const linkTarget = updated.link_message_id ?? messageId;
+  if (linkTarget) {
+    await editIn(chatId, linkTarget, linkMessage(updated), linkKeyboard(updated)).catch(() => undefined);
+  }
 }
 
 export type ReplyLead = { id: string; url: string; comment: string; groupName: string; preApproved: boolean };
