@@ -6,7 +6,7 @@ import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
-import type { Routed } from "@/lib/post-helper-rules";
+import { countWords, type Routed } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
 // playbook in Admin → Writing assistant, web facts checked), and sent to the Comment group as two messages: the
@@ -47,10 +47,15 @@ export function ensureLeadTables() {
     // And the ส่ง Comment message under the lead while its comment waits in Chrome (drizzle/0124_fb_leads_send_from_telegram.sql).
     for (const col of ["reply_claimed_at TEXT", "post_approved_by TEXT", "post_approved_at TEXT", "ready_message_id INTEGER", "hand_reason TEXT"])
       await db().prepare(`ALTER TABLE fb_leads ADD COLUMN ${col}`).bind().run().catch(() => undefined);
+    // Added later (drizzle/0157_fb_leads_comment_telemetry.sql): closed-loop comment telemetry (zero PII).
+    for (const col of ["comment_archetype TEXT", "comment_has_price INTEGER NOT NULL DEFAULT 0", "comment_word_count INTEGER NOT NULL DEFAULT 0", "price_guard_hit INTEGER NOT NULL DEFAULT 0"])
+      await db().prepare(`ALTER TABLE fb_leads ADD COLUMN ${col}`).bind().run().catch(() => undefined);
     for (const sql of [
       "CREATE INDEX IF NOT EXISTS fb_leads_queue ON fb_leads(status, priority, created_at)",
       "CREATE INDEX IF NOT EXISTS fb_leads_text ON fb_leads(text_hash, created_at)",
       "CREATE INDEX IF NOT EXISTS fb_leads_marked ON fb_leads(status, marked_at)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_group_created ON fb_leads(group_key, created_at)",
+      "CREATE INDEX IF NOT EXISTS fb_leads_archetype_status ON fb_leads(comment_archetype, status)",
       // Added later (drizzle/0152_fb_leads_followups.sql): traveler replies detected under Waydidi comments (zero PII).
       "CREATE TABLE IF NOT EXISTS fb_lead_followups (id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id TEXT NOT NULL, reply_hash TEXT NOT NULL, reply_snippet TEXT NOT NULL, telegram_message_id INTEGER, created_at TEXT NOT NULL, UNIQUE(lead_id, reply_hash))",
       "CREATE INDEX IF NOT EXISTS fb_lead_followups_lead ON fb_lead_followups(lead_id, created_at)",
@@ -233,9 +238,18 @@ async function draftLead(lead: Lead, deps: Deps) {
   // search, everything else gets one search instead of two.
   // "No agents, please" posts get a helpful comment with no sales pitch.
   // The group the post came from: the comment answers for its place (a Koh Chang group gets Koh Chang answers).
-  // The group's latest comments, so its sales closing line rotates and the same group does not see one line twice in a row.
-  const { results: recent } = await db().prepare("SELECT comment FROM fb_leads WHERE group_key=(SELECT group_key FROM fb_leads WHERE id=?) AND id<>? AND comment IS NOT NULL AND comment<>'' ORDER BY created_at DESC LIMIT 30").bind(lead.id, lead.id).all<{ comment: string }>();
-  const options: DraftOptions = { leadsOnly: true, maxSearches: 1, noSearchForBookings: true, noSalesPitch: noSalesPitch(lead.post_text), groupName: lead.group_name, routed: storedRouted(lead.routed_json), recentComments: recent.map((r) => r.comment) };
+  // The group's latest comments & archetypes, so both the sales closing line and silhouette rotate per group.
+  const { results: recent } = await db().prepare("SELECT comment, comment_archetype FROM fb_leads WHERE group_key=(SELECT group_key FROM fb_leads WHERE id=?) AND id<>? AND comment IS NOT NULL AND comment<>'' ORDER BY created_at DESC LIMIT 30").bind(lead.id, lead.id).all<{ comment: string; comment_archetype: string | null }>();
+  const options: DraftOptions = {
+    leadsOnly: true,
+    maxSearches: 1,
+    noSearchForBookings: true,
+    noSalesPitch: noSalesPitch(lead.post_text),
+    groupName: lead.group_name,
+    routed: storedRouted(lead.routed_json),
+    recentComments: recent.map((r) => r.comment),
+    recentArchetypes: recent.map((r) => r.comment_archetype).filter((a): a is string => Boolean(a)),
+  };
   const draft = await (deps.draft ?? ((text: string, o: DraftOptions) => draftForPost(text, {}, o)))(lead.post_text, options);
   const at = (deps.now ?? (() => new Date()))().toISOString();
   // The AI sorter's verdict (chat, an advert, news, a giveaway, bait, a meme, spam, not Thailand) gets no message.
@@ -245,9 +259,13 @@ async function draftLead(lead: Lead, deps: Deps) {
     return false;
   }
   const check = reliability(draft);
+  const commentText = draft.parts[0] ? unescapeHtml(draft.parts[0]) : "";
+  const wordCount = typeof draft.wordCount === "number" ? draft.wordCount : countWords(commentText);
+  const hasPrice = draft.hasPrice ? 1 : 0;
+  const priceGuardHit = draft.priceGuardTriggered || (draft.unverifiedPrices && draft.unverifiedPrices.length > 0) ? 1 : 0;
   const details = `${check.reliable ? "" : `⚠️ Not ready to post: ${esc(check.reason)}. Check the facts yourself or tap Search again.\n\n`}${draft.parts.slice(1).join("\n\n")}`;
-  await db().prepare("UPDATE fb_leads SET status='drafted',reply_type=?,reliable=?,comment=?,details_html=?,keyboard_json=?,draft_id=?,updated_at=? WHERE id=? AND status='drafting'")
-    .bind(draft.replyType, check.reliable ? 1 : 0, draft.parts[0] ? unescapeHtml(draft.parts[0]) : "", details, JSON.stringify(draft.keyboard), draft.id, at, lead.id).run();
+  await db().prepare("UPDATE fb_leads SET status='drafted',reply_type=?,reliable=?,comment=?,details_html=?,keyboard_json=?,draft_id=?,comment_archetype=?,comment_has_price=?,comment_word_count=?,price_guard_hit=?,updated_at=? WHERE id=? AND status='drafting'")
+    .bind(draft.replyType, check.reliable ? 1 : 0, commentText, details, JSON.stringify(draft.keyboard), draft.id, draft.archetype ?? null, hasPrice, wordCount, priceGuardHit, at, lead.id).run();
   return true;
 }
 const unescapeHtml = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&");

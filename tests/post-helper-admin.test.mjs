@@ -48,3 +48,32 @@ test('saved knowledge: approve a paused answer, retire, delete; a repeated click
  assert.equal((await route.POST(post({action:'delete',id:'e1'}))).status,409);
  assert.equal((await route.POST(post({action:'retire'}))).status,400);
 });
+
+test('GET returns zero-PII comment telemetry aggregated by archetype and hasPrice without double-counting multiple followups',async()=>{
+ await route.GET();
+ const at='2026-10-21T00:00:00.000Z';
+ const insLead=(id,status,archetype,hasPrice,words,guardHit)=>db.prepare(
+  "INSERT INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,comment_archetype,comment_has_price,comment_word_count,price_guard_hit,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)"
+ ).bind(id,'g1','Private Group Name',id,`https://www.facebook.com/groups/g1/posts/${id}/`,'Private traveler post text',status,archetype,hasPrice,words,guardHit,at,at).run();
+ await insLead('1000000000000001','posted','quick_punch',1,50,0);
+ await insLead('1000000000000002','posted','quick_punch',1,60,0);
+ await insLead('1000000000000003','sent','insider_tip',0,80,1);
+ await insLead('1000000000000004','posted',null,0,70,0);
+ await insLead('1000000000000005','not_lead','quick_punch',0,20,0);
+ // Two followups on the same posted lead count as 1 lead with followup (followupRatePct <= 100%, avgWords unaffected).
+ await db.prepare("INSERT INTO fb_lead_followups(lead_id,reply_hash,reply_snippet,created_at) VALUES('1000000000000001','h1','Thanks!',?)").bind(at).run();
+ await db.prepare("INSERT INTO fb_lead_followups(lead_id,reply_hash,reply_snippet,created_at) VALUES('1000000000000001','h2','Will message now',?)").bind(at).run();
+
+ const res=await route.GET();
+ assert.equal(res.status,200);
+ const data=await res.json();
+ const raw=JSON.stringify(data.telemetry);
+ assert.doesNotMatch(raw,/Private Group Name|Private traveler post text|Thanks!|Will message now/,'zero PII in telemetry');
+ assert.deepEqual(data.telemetry.totals,{drafted:4,posted:3,followups:1,followupRatePct:33.3,avgWords:65,priceGuardHits:1});
+ assert.deepEqual(data.telemetry.byArchetype.quick_punch,{drafted:2,posted:2,followups:1,followupRatePct:50,avgWords:55,priceGuardHits:0});
+ assert.deepEqual(data.telemetry.byArchetype.insider_tip,{drafted:1,posted:0,followups:0,followupRatePct:0,avgWords:80,priceGuardHits:1});
+ assert.deepEqual(data.telemetry.byArchetype.untagged,{drafted:1,posted:1,followups:0,followupRatePct:0,avgWords:70,priceGuardHits:0});
+ assert.deepEqual(data.telemetry.byArchetype.itinerary,{drafted:0,posted:0,followups:0,followupRatePct:0,avgWords:0,priceGuardHits:0});
+ assert.deepEqual(data.telemetry.byHasPrice.withPrice,{drafted:2,posted:2,followups:1,followupRatePct:50,avgWords:55,priceGuardHits:0});
+ assert.deepEqual(data.telemetry.byHasPrice.withoutPrice,{drafted:2,posted:1,followups:0,followupRatePct:0,avgWords:75,priceGuardHits:1});
+});

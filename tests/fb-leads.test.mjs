@@ -1112,3 +1112,58 @@ test('lifestyle story posts skip at backend pre-screen as lifestyle_story with 0
   assert.equal((await lead(3)).status, 'queued');
   assert.equal((await lead(4)).status, 'queued');
 });
+
+test('draftLead passes per-group recentArchetypes, persists telemetry columns, and marks price-guard hits unreliable', async () => {
+  await fl.queueLeads([
+    { groupKey: 'phuket', postKey: '1000001', url: post(1).url, text: post(1).text, groupName: 'Phuket' },
+    { groupKey: 'pattaya', postKey: '1000002', url: post(2).url, text: post(2).text, groupName: 'Pattaya' },
+    { groupKey: 'phuket', postKey: '1000003', url: post(3).url, text: post(3).text, groupName: 'Phuket' },
+    { groupKey: 'phuket', postKey: '1000004', url: post(4).url, text: post(4).text, groupName: 'Phuket' },
+  ], now);
+  await db.prepare("UPDATE fb_leads SET status='posted',comment='older phuket',comment_archetype='quick_punch',created_at='2026-11-01T00:00:00Z' WHERE post_key='1000001'").run();
+  await db.prepare("UPDATE fb_leads SET status='posted',comment='other group',comment_archetype='itinerary',created_at='2026-11-02T00:00:00Z' WHERE post_key='1000002'").run();
+
+  const seenArchetypes = [];
+  let idx = 0;
+  const s = sender();
+  await fl.processLeads({
+    draft: async (text, options) => {
+      seenArchetypes.push(options.recentArchetypes);
+      if (idx++ === 0) {
+        return draftOf({
+          archetype: 'insider_tip',
+          hasPrice: true,
+          wordCount: 68,
+          priceGuardTriggered: false,
+          unverifiedPrices: [],
+          factCount: 0,
+          searched: false,
+        })(text);
+      }
+      return draftOf({
+        archetype: 'empathetic_relief',
+        hasPrice: false,
+        wordCount: 54,
+        priceGuardTriggered: true,
+        unverifiedPrices: [1800],
+        factCount: 0,
+        searched: false,
+      })(text);
+    },
+    send: s.send,
+    now: () => now,
+    batch: 5,
+  });
+
+  // First queued Phuket lead sees ['quick_punch'] (not Pattaya's 'itinerary'); second sees ['insider_tip', 'quick_punch'] or ['quick_punch', 'insider_tip'].
+  assert.deepEqual(seenArchetypes[0], ['quick_punch']);
+  assert.equal(seenArchetypes[1].includes('insider_tip'), true);
+  assert.equal(seenArchetypes[1].includes('itinerary'), false);
+
+  const row3 = await lead(3);
+  assert.deepEqual([row3.comment_archetype, row3.comment_has_price, row3.comment_word_count, row3.price_guard_hit, row3.reliable], ['insider_tip', 1, 68, 0, 1]);
+
+  const row4 = await lead(4);
+  assert.deepEqual([row4.comment_archetype, row4.comment_has_price, row4.comment_word_count, row4.price_guard_hit, row4.reliable], ['empathetic_relief', 0, 54, 1, 0]);
+  assert.match(s.sent[3].text, /⚠️ Not ready to post: comment contained an unverified THB price/);
+});
