@@ -779,6 +779,43 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   animation: waydidi-mobile-menu-up 400ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
+/* Mobile showcase coastal ribbon: smooth start-to-end flowing curve animation. */
+@keyframes mobile-showcase-ribbon-draw {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  46% {
+    stroke-dashoffset: 0;
+  }
+  58% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes mobile-showcase-ribbon-flow {
+  0% {
+    stroke-dashoffset: 24;
+  }
+  100% {
+    stroke-dashoffset: -100;
+  }
+}
+
+.mobile-showcase-ribbon-draw {
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: 100;
+  animation: mobile-showcase-ribbon-draw 4.4s cubic-bezier(0.42, 0, 0.58, 1) infinite;
+}
+
+.mobile-showcase-ribbon-flow {
+  stroke-dasharray: 24 100;
+  stroke-dashoffset: 24;
+  animation: mobile-showcase-ribbon-flow 3.2s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .t-tabs-pill, .t-tab, .t-badge, .t-badge-dot, .t-error-msg { animation: none !important; transition: none !important; }
   .t-input { animation: none !important; transform: none !important; }
@@ -786,6 +823,8 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   .t-skel-skeleton.is-pulsing > * { animation: none !important; }
   .waydidi-bird-loader, .waydidi-bird-loader-wrap, .waydidi-progress-bar { animation: none !important; }
   .mobile-menu-top-sheet { animation: none !important; }
+  .mobile-showcase-ribbon-draw { animation: none !important; stroke-dasharray: none; stroke-dashoffset: 0; }
+  .mobile-showcase-ribbon-flow { animation: none !important; opacity: 0; }
   .partner-hub-theme, .partner-hub-theme * { transition: none !important; }
 }
 

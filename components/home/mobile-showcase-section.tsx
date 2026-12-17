@@ -10,6 +10,9 @@ const SCRIPT_ACCENT_STYLE = {
     '"Segoe Script", "Snell Roundhand", "Apple Chancery", "Brush Script MT", Georgia, serif',
 } as const;
 
+const COASTAL_RIBBON_PATH =
+  "M -24 96 C 56 16, 148 16, 224 114 S 376 184, 468 106 S 628 18, 728 112 S 886 184, 986 98 S 1148 22, 1252 120 S 1388 170, 1464 56";
+
 function PhoneStatusBar({ darkText = false }: { darkText?: boolean }) {
   const color = darkText ? "text-[#15161C]" : "text-white";
   return (
@@ -342,11 +345,11 @@ export function MobileShowcaseSection() {
         </div>
       </div>
 
-      {/* Full-width edge-to-edge Krabi coastal strip + sweeping neon-lime ribbon flush with the section bottom */}
+      {/* Full-width edge-to-edge Krabi coastal strip + sweeping animated neon-lime ribbon flush with the section bottom */}
       <div
         aria-hidden="true"
         data-mobile-showcase-coastal=""
-        className="pointer-events-none relative mt-2 h-[146px] w-full overflow-hidden select-none sm:mt-4 sm:h-[188px] lg:absolute lg:inset-x-0 lg:bottom-0 lg:z-0 lg:mt-0 lg:h-[248px] xl:h-[272px]"
+        className="pointer-events-none relative mt-2 h-[156px] w-full overflow-hidden select-none sm:mt-4 sm:h-[196px] lg:absolute lg:inset-x-0 lg:bottom-0 lg:z-0 lg:mt-0 lg:h-[260px] xl:h-[282px]"
       >
         {/* Smooth vertical-only transparency mask so the coastline bleeds 100% edge-to-edge with zero top seam */}
         <div
@@ -368,27 +371,54 @@ export function MobileShowcaseSection() {
           />
         </div>
 
-        {/* Edge-to-edge responsive neon-lime ribbon sweeping smoothly across full viewport width */}
+        {/* Edge-to-edge curvier multi-crest neon-lime ribbon with continuous start-to-end flow animation */}
         <svg
-          viewBox="0 0 1440 160"
+          viewBox="0 0 1440 190"
           preserveAspectRatio="none"
           fill="none"
-          className="absolute inset-x-0 bottom-0 h-[112px] w-full sm:h-[136px] lg:h-[172px]"
+          data-mobile-showcase-ribbon=""
+          className="absolute inset-x-0 bottom-0 h-[116px] w-full sm:h-[144px] lg:h-[188px]"
         >
+          {/* Soft continuous guide track so the full curvy wave remains grounded across every frame */}
           <path
-            d="M -24 108 C 120 132, 260 134, 420 104 C 580 74, 720 74, 880 112 C 1040 148, 1240 116, 1464 78"
+            d={COASTAL_RIBBON_PATH}
+            pathLength={100}
             stroke="#C9FF34"
+            strokeOpacity="0.34"
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
             className="[stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:13px]"
+          />
+          {/* Primary vibrant neon-lime ribbon drawing and sweeping continuously from start (left) to end (right) */}
+          <path
+            d={COASTAL_RIBBON_PATH}
+            pathLength={100}
+            data-mobile-showcase-ribbon-draw=""
+            stroke="#C9FF34"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            className="mobile-showcase-ribbon-draw [stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:13px]"
+          />
+          {/* Bright luminous highlight streak gliding start-to-end along the curvy path */}
+          <path
+            d={COASTAL_RIBBON_PATH}
+            pathLength={100}
+            data-mobile-showcase-ribbon-flow=""
+            stroke="#F5FFB8"
+            strokeOpacity="0.92"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+            className="mobile-showcase-ribbon-flow [stroke-width:5px] sm:[stroke-width:6px] lg:[stroke-width:7px]"
           />
         </svg>
 
         {/* Crisp high-contrast script accent anchored on the left, safely clear of mobile's bottom-right chat launcher */}
         <div
           style={SCRIPT_ACCENT_STYLE}
-          className="absolute bottom-[50px] left-4 max-w-[calc(100%-96px)] -rotate-[4deg] rounded-full bg-white/90 px-3.5 py-1 text-[16.5px] font-bold leading-[1.2] text-[#9A4300] shadow-[0_6px_20px_rgba(255,255,255,0.85)] backdrop-blur-[2px] sm:bottom-[68px] sm:left-8 sm:max-w-none sm:px-4 sm:py-1.5 sm:text-[20px] lg:bottom-[92px] lg:left-[max(2.5rem,calc((100%-1280px)/2+2.5rem))] lg:px-5 lg:text-[24px] xl:bottom-[104px]"
+          className="absolute bottom-[88px] left-4 z-10 max-w-[calc(100%-96px)] -rotate-[4deg] rounded-full bg-white/92 px-3.5 py-1 text-[16.5px] font-bold leading-[1.2] text-[#9A4300] shadow-[0_6px_20px_rgba(255,255,255,0.88)] backdrop-blur-[2px] sm:bottom-[110px] sm:left-8 sm:max-w-none sm:px-4 sm:py-1.5 sm:text-[20px] lg:bottom-[142px] lg:left-[max(2.5rem,calc((100%-1280px)/2+2.5rem))] lg:px-5 lg:text-[24px] xl:bottom-[156px]"
         >
           <span className="block whitespace-nowrap">
             Explore · Dream · Discover
