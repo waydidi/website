@@ -1,8 +1,9 @@
-// Pure rules for bank-transfer / PromptPay slips. No database or runtime imports,
+// Pure rules for bank-transfer / PromptPay / Wise / Revolut slips. No database or runtime imports,
 // so every decision here is unit tested directly (tests/payment-slips.test.mjs).
 //
-// A slip is only ever money in for a "cash" (pay later) booking: an approved slip is
+// A slip is only ever money in for an offline ("cash" or "transfer") booking: an approved slip is
 // recorded as a cash receipt, so it reuses the same balance guard as cash collection.
+import { WAYDIDI_DEFAULT_SLIP_CONFIG } from "@/lib/bank-transfer-details";
 
 export const SLIP_MAX_BYTES = 5 * 1024 * 1024;
 export const SLIP_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" } as const;
@@ -21,6 +22,18 @@ export function slipConfig(env: Record<string, unknown>): SlipConfig | null {
     payeeNames,
     payeeAccounts: list(env.WAYDIDI_SLIP_PAYEE_ACCOUNTS).map((a) => a.replace(/\D/g, "")).filter((a) => a.length >= 4),
     payeeDisplay: String(env.WAYDIDI_SLIP_PAYEE_DISPLAY ?? "").trim().slice(0, 200),
+    autoApprove: env.WAYDIDI_SLIP_AUTO_APPROVE === "1",
+  };
+}
+
+/** Uses env payee config when set, else Waydidi's default Krung Thai Bank details (auto-approve off unless explicitly enabled). */
+export function resolveSlipConfig(env: Record<string, unknown>): SlipConfig {
+  const configured = slipConfig(env);
+  if (configured) return configured;
+  return {
+    payeeNames: [...WAYDIDI_DEFAULT_SLIP_CONFIG.payeeNames],
+    payeeAccounts: [...WAYDIDI_DEFAULT_SLIP_CONFIG.payeeAccounts],
+    payeeDisplay: WAYDIDI_DEFAULT_SLIP_CONFIG.payeeDisplay,
     autoApprove: env.WAYDIDI_SLIP_AUTO_APPROVE === "1",
   };
 }
@@ -52,14 +65,14 @@ export const SLIP_EXTRACTION_SCHEMA = {
   additionalProperties: false,
   required: ["is_transfer_slip", "amount_baht", "transferred_at", "bank_reference", "sender_name", "receiver_name", "receiver_account", "bank", "confidence", "tamper_signs"],
   properties: {
-    is_transfer_slip: { type: "boolean", description: "True only for a Thai bank transfer or PromptPay payment confirmation." },
-    amount_baht: { type: ["number", "null"], description: "Amount transferred in THB, e.g. 1500.00. Null if unreadable." },
+    is_transfer_slip: { type: "boolean", description: "True only for a Thai bank transfer, PromptPay, Wise, or Revolut payment confirmation slip or screenshot." },
+    amount_baht: { type: ["number", "null"], description: "Amount transferred or received in THB, e.g. 1500.00. Null if unreadable or not in THB." },
     transferred_at: { type: ["string", "null"], description: "Transfer date and time in Bangkok time as YYYY-MM-DDTHH:mm, converted to the Gregorian year (2569 BE or 69 = 2026)." },
-    bank_reference: { type: ["string", "null"], description: "Transaction reference / ref no. exactly as printed." },
+    bank_reference: { type: ["string", "null"], description: "Transaction reference, transfer ID, or ref no. exactly as printed." },
     sender_name: { type: ["string", "null"] },
     receiver_name: { type: ["string", "null"], description: "Receiver / payee name exactly as printed." },
     receiver_account: { type: ["string", "null"], description: "Receiver account, PromptPay ID or biller ID as printed, including any x masks." },
-    bank: { type: ["string", "null"], description: "Bank or app that issued the slip." },
+    bank: { type: ["string", "null"], description: "Bank or transfer app that issued the slip (e.g. KBank, Krung Thai Bank, Wise, Revolut)." },
     confidence: { type: "string", enum: ["high", "medium", "low"], description: "How sure you are that every field above is read correctly." },
     tamper_signs: { type: "array", items: { type: "string" }, description: "Visible signs of editing (mismatched fonts, misaligned digits, pasted areas, screenshot of a screenshot). Empty if none." },
   },

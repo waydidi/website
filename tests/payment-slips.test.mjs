@@ -172,14 +172,22 @@ test('slips: two slips cannot together pay more than the booking total', async (
   assert.deepEqual(await booking(reference), { payment_status: 'paid', amount_paid: 1000 });
 });
 
-test('slips: card bookings and unconfigured sites take no slips', async () => {
+test('slips: card bookings take no slips, and unset env falls back to default review config', async () => {
   const reference = await cashBooking();
   await d1.prepare("UPDATE bookings SET payment_method='stripe' WHERE reference=?").bind(reference).run();
   assert.equal((await slips.submitSlip({ reference, customerId: 'c1', bytes: jpeg(50), mime: 'image/jpeg', now: submitAt })).status, 409);
-  const saved = globalThis.__slipTestEnv.WAYDIDI_SLIP_PAYEE_NAMES;
+  const savedNames = globalThis.__slipTestEnv.WAYDIDI_SLIP_PAYEE_NAMES;
+  const savedAuto = globalThis.__slipTestEnv.WAYDIDI_SLIP_AUTO_APPROVE;
   delete globalThis.__slipTestEnv.WAYDIDI_SLIP_PAYEE_NAMES;
-  try { assert.equal((await slips.submitSlip({ reference: await cashBooking(), customerId: 'c1', bytes: jpeg(51), mime: 'image/jpeg', now: submitAt })).status, 404); }
-  finally { globalThis.__slipTestEnv.WAYDIDI_SLIP_PAYEE_NAMES = saved; }
+  delete globalThis.__slipTestEnv.WAYDIDI_SLIP_AUTO_APPROVE;
+  try {
+    const fallback = await slips.submitSlip({ reference: await cashBooking(), customerId: 'c1', bytes: jpeg(51), mime: 'image/jpeg', now: submitAt });
+    assert.equal(fallback.ok, true);
+    assert.equal(fallback.slip.status, 'needs_review');
+  } finally {
+    globalThis.__slipTestEnv.WAYDIDI_SLIP_PAYEE_NAMES = savedNames;
+    globalThis.__slipTestEnv.WAYDIDI_SLIP_AUTO_APPROVE = savedAuto;
+  }
 });
 
 test('slip routes check the customer, the role and the request origin', async () => {
