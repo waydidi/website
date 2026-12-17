@@ -77,3 +77,84 @@ test('GET returns zero-PII comment telemetry aggregated by archetype and hasPric
  assert.deepEqual(data.telemetry.byHasPrice.withPrice,{drafted:2,posted:2,followups:1,followupRatePct:50,avgWords:55,priceGuardHits:0});
  assert.deepEqual(data.telemetry.byHasPrice.withoutPrice,{drafted:2,posted:1,followups:0,followupRatePct:0,avgWords:75,priceGuardHits:1});
 });
+
+test('Phase 2 & 3: GET exposes byTheory, weightingStatus, psychologyConfig; POST save_psychology validates strictly and persists',async()=>{
+ await route.GET();
+ const at='2026-10-21T00:00:00.000Z';
+ // Seed 20 posted leads in group g_active so group weighting activates (>= default 20)
+ const insTheory=(id,groupKey,theory,words=60)=>db.prepare(
+  "INSERT OR REPLACE INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,comment_archetype,psychology_theory,selection_mode,comment_has_price,comment_word_count,price_guard_hit,created_at,updated_at) VALUES(?,?,?,?,?,?,'posted','insider_tip',?,'mood_rotation',0,?,0,?,?)"
+ ).bind(id,groupKey,'Secret Group Name',id,`https://www.facebook.com/groups/${groupKey}/posts/${id}/`,'Secret post body',theory,words,at,at).run();
+
+ for(let i=1;i<=10;i++){
+  const id=`20000000000000${String(i).padStart(2,'0')}`;
+  await insTheory(id,'g_active','loss_aversion',65);
+  if(i<=6) await db.prepare("INSERT OR IGNORE INTO fb_lead_followups(lead_id,reply_hash,reply_snippet,created_at) VALUES(?,?,?,?)").bind(id,`h_${i}`,'Interested!',at).run();
+ }
+ for(let i=11;i<=20;i++){
+  const id=`20000000000000${String(i).padStart(2,'0')}`;
+  await insTheory(id,'g_active','cognitive_ease',55);
+  if(i===11) await db.prepare("INSERT OR IGNORE INTO fb_lead_followups(lead_id,reply_hash,reply_snippet,created_at) VALUES(?,?,?,?)").bind(id,`h_${i}`,'Maybe',at).run();
+ }
+
+ const g1=await (await route.GET()).json();
+ assert.doesNotMatch(JSON.stringify(g1.telemetry),/Secret Group Name|Secret post body|Interested!|Maybe/,'zero PII in byTheory/weightingStatus');
+ assert.equal(g1.telemetry.byTheory.loss_aversion.posted,10);
+ assert.equal(g1.telemetry.byTheory.loss_aversion.followups,6);
+ assert.equal(g1.telemetry.byTheory.loss_aversion.followupRatePct,60);
+ assert.equal(g1.telemetry.byTheory.cognitive_ease.posted,10);
+ assert.equal(g1.telemetry.byTheory.cognitive_ease.followups,1);
+ assert.equal(g1.telemetry.weightingStatus.activeScope,'group');
+ assert.equal(g1.telemetry.weightingStatus.activeGroupCount,1);
+ assert.equal(g1.telemetry.weightingStatus.topWinnerTheory,'loss_aversion');
+ assert.ok(g1.telemetry.weightingStatus.effectiveWeights.loss_aversion > g1.telemetry.weightingStatus.effectiveWeights.cognitive_ease);
+ assert.equal(g1.psychologyConfig.enabledTheories.length,6);
+
+ // Auth & CSRF checks for save_psychology
+ const validPayload={
+  action:'save_psychology',
+  psychologyConfig:{
+   enabledTheories:['loss_aversion','cognitive_ease','local_authority'],
+   moodPins:{stressed:'loss_aversion',unsure:null},
+   winnerWeighting:{enabled:true,minPostedPerGroup:15,minPostedGlobal:80,explorationRatePct:25},
+  },
+ };
+ globalThis.__pwTest.user={email:'s@example.invalid',displayName:'Support',role:'support'};
+ assert.equal((await route.POST(post(validPayload))).status,403);
+ globalThis.__pwTest.user={email:'owner@example.invalid',displayName:'Owner',role:'owner'};
+ assert.equal((await route.POST(post(validPayload,'https://evil.example'))).status,403);
+
+ // Strict boundary validation -> 400
+ const badPayloads=[
+  {action:'save_psychology',psychologyConfig:null},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,enabledTheories:[]}},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,enabledTheories:['not_a_theory']}},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,moodPins:{stressed:'value_anchoring'}}}, // disabled theory
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,moodPins:{angry:'loss_aversion'}}}, // invalid mood
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,winnerWeighting:{enabled:'yes',minPostedPerGroup:20,minPostedGlobal:100,explorationRatePct:20}}},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,winnerWeighting:{enabled:true,minPostedPerGroup:4,minPostedGlobal:100,explorationRatePct:20}}},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,winnerWeighting:{enabled:true,minPostedPerGroup:20,minPostedGlobal:9,explorationRatePct:20}}},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,winnerWeighting:{enabled:true,minPostedPerGroup:20,minPostedGlobal:100,explorationRatePct:51}}},
+  {action:'save_psychology',psychologyConfig:{...validPayload.psychologyConfig,winnerWeighting:{enabled:true,minPostedPerGroup:20.5,minPostedGlobal:100,explorationRatePct:20}}},
+ ];
+ for(const bad of badPayloads){
+  assert.equal((await route.POST(post(bad))).status,400,JSON.stringify(bad));
+ }
+
+ // Valid save persists and zeroes disabled theories in effectiveWeights
+ const savedRes=await route.POST(post(validPayload));
+ assert.equal(savedRes.status,200);
+ const savedBody=await savedRes.json();
+ assert.equal(savedBody.ok,true);
+ assert.deepEqual(savedBody.psychologyConfig.enabledTheories,['loss_aversion','cognitive_ease','local_authority']);
+ assert.deepEqual(savedBody.psychologyConfig.moodPins,{stressed:'loss_aversion'});
+ assert.equal(savedBody.weightingStatus.effectiveWeights.value_anchoring,0);
+ assert.equal(savedBody.weightingStatus.effectiveWeights.autonomy_contrast,0);
+ assert.equal(savedBody.weightingStatus.explorationRatePct,25);
+ assert.equal(savedBody.weightingStatus.activeScope,'group');
+
+ // Round-trips cleanly via GET
+ const g2=await (await route.GET()).json();
+ assert.deepEqual(g2.psychologyConfig,savedBody.psychologyConfig);
+ assert.equal(g2.telemetry.weightingStatus.effectiveWeights.value_anchoring,0);
+});

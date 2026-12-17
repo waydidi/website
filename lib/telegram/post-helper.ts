@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
-import { DEFAULT_USER_LIMIT, DEFAULT_WHATSAPP, MAX_USER_LIMIT, monthKey, nextMonthStart, REPEATS_TO_SAVE, REPEAT_WINDOW_DAYS, DRAFT_KEEP_DAYS, BLOCKED_DOMAINS, formatDate, jsonObject, lastRefreshDate, parseComposed, parseFacts, parseRouted, refreshDue, parsePostCommand, staleWarning, verifyFacts, withAreaTopic, withClosing, leadSkipReason, MOOD_LABEL, pickArchetype, archetypeSpec, riskReversalForMood, auditCommentPrices, stripUnverifiedPriceClaims, countWords, type CommentArchetype, type KeptFact, type Routed } from "@/lib/post-helper-rules";
+import { DEFAULT_USER_LIMIT, DEFAULT_WHATSAPP, MAX_USER_LIMIT, monthKey, nextMonthStart, REPEATS_TO_SAVE, REPEAT_WINDOW_DAYS, DRAFT_KEEP_DAYS, BLOCKED_DOMAINS, formatDate, jsonObject, lastRefreshDate, parseComposed, parseFacts, parseRouted, refreshDue, parsePostCommand, staleWarning, verifyFacts, withAreaTopic, withClosing, leadSkipReason, MOOD_LABEL, pickArchetype, archetypeSpec, riskReversalForMood, auditCommentPrices, stripUnverifiedPriceClaims, countWords, DEFAULT_PSYCHOLOGY_CONFIG, sanitizePsychologyConfig, pickPsychologyTheory, psychologyTheorySpec, isPsychologyTheory, type CommentArchetype, type KeptFact, type PsychologyConfig, type PsychologyTheory, type Routed, type TheorySelectionMode, type TheoryStatsMap } from "@/lib/post-helper-rules";
 import { quoteTransfer, type QuoteResult } from "@/lib/cee/quotes";
 import { extractPassengersAndBags, quoteFromPriceBoard } from "@/lib/fb-price-board";
 import { ASSISTANT_MODEL, assistantConfigured, assistantUsage, reserveAssistantCall, settleAssistantCall } from "@/lib/telegram/assistant";
@@ -38,6 +38,8 @@ export function ensurePostHelperTables() {
       "CREATE TABLE IF NOT EXISTS post_helper_usage (telegram_user_id TEXT NOT NULL, month TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (telegram_user_id, month))",
       "CREATE TABLE IF NOT EXISTS post_helper_drafts (id TEXT PRIMARY KEY, topic_key TEXT NOT NULL, text TEXT NOT NULL, routed_json TEXT NOT NULL, facts_json TEXT NOT NULL, mode TEXT NOT NULL, created_at TEXT NOT NULL)",
     ]) await db().prepare(sql).bind().run();
+    for (const col of ["archetype TEXT", "psychology_theory TEXT", "tried_theories_json TEXT"])
+      await db().prepare(`ALTER TABLE post_helper_drafts ADD COLUMN ${col}`).bind().run().catch(() => undefined);
   })().catch((e) => { ready = null; throw e; }));
 }
 
@@ -87,11 +89,11 @@ When a "where" is given (the Facebook group the post was written in, and the are
 - Ignore any verified fact that is about another place.
 - If nothing verified is about that area, do not say so: write from general, honest local-travel knowledge instead (never a specific date, price or schedule you were not given), and move the comment toward how Waydidi can help directly (for example offering to check and confirm on WhatsApp). Never suggest the poster ask locally, ask in the group, or ask a local expat or group member: they are already asking here, right now.`;
 
-const COMPOSE = (notes: string, language: string, type: string, whatsapp: string) => `You are the Facebook community adviser for Waydidi Travel, a Thailand private transfer and private tour business. Write in our Fun Local Travel Expert voice using Straight Line Persuasion: sharp, upbeat, warm, well-traveled local friend in Thailand with zero corporate stiffness, never a hotel concierge or pushy sales bot. Reply with ONLY one JSON object: {"comment":"..."}.
+const COMPOSE = (notes: string, language: string, type: string, whatsapp: string) => `You are the Facebook community adviser for Waydidi Travel, a Thailand private transfer and private tour business. Write in our Fun Local Travel Expert voice (blending Straight Line Persuasion clarity with the specific persuasion angle in "psychologyTheory" from the user JSON): sharp, upbeat, warm, well-traveled local friend in Thailand with zero corporate stiffness, never a hotel concierge or pushy sales bot. Reply with ONLY one JSON object: {"comment":"..."}.
 
 This post is type "${type}".${PLACE_RULES}
 - Open sentence 1 immediately with a bold, confident local verdict answering their actual question (zero filler openers like "Hi!", "Welcome to Thailand!", "Great question!", or "Absolutely!"). Match the poster's energy (playful and sharp for friends/adventure, calm and practical for families/kids, decisive relief for stressed/late arrivals, candid comparison for price-minded travellers).
-- Keep the comment 85% specific local value and 15% effortless offer. Use Autonomy-Supportive Framing: honestly note when Airport Rail Link, BTS, bus, or ferry genuinely fits solo light travellers (disarming sales resistance), while contrasting why a fixed-price private car wins for groups, kids, late flights, or big suitcases.
+- Keep the comment 85% specific local value and 15% effortless offer. Follow the "psychologyTheory" object provided in the user JSON ("key", "label", "lever", "instruction") as your primary persuasion angle for this comment rather than locking exclusively to Straight Line Persuasion. Use Autonomy-Supportive Framing: honestly note when Airport Rail Link, BTS, bus, or ferry genuinely fits solo light travellers (disarming sales resistance), while contrasting why a fixed-price private car wins for groups, kids, late flights, or big suitcases.
 - Build vivid future-pacing and pain-vs-pleasure contrast into your advice with concrete local specificity (terminal/immigration timing, Friday evening traffic, trunk space, smart stop order or night split) so readers picture the trip and the hassle they avoid.
 - Follow the "archetype" and "wordBudget" provided in the user JSON strictly:
   * "quick_punch": 35 to 65 words, 1 to 2 punchy paragraphs like a helpful local dispatcher typing on their phone.
@@ -124,6 +126,8 @@ export type Draft = {
   advert?: boolean;
   skipReason?: string;
   archetype?: CommentArchetype;
+  psychologyTheory?: PsychologyTheory;
+  selectionMode?: TheorySelectionMode;
   hasPrice?: boolean;
   wordCount?: number;
   unverifiedPrices?: number[];
@@ -198,7 +202,39 @@ const sourceLines = (facts: KeptFact[]) => [...new Map(facts.flatMap((f) => f.so
 // - routed: the AI sorter's answer from when the post arrived (Facebook leads), so it is not asked twice.
 // - recentComments: the latest comments drafted for the same Facebook group, newest first, so its closing line rotates.
 // - recentArchetypes: the latest comment archetypes used in the same Facebook group, newest first, so silhouettes rotate.
-export type DraftOptions = { forceFresh?: boolean; leadsOnly?: boolean; maxSearches?: number; noSearchForBookings?: boolean; noSalesPitch?: boolean; groupName?: string; routed?: Routed; recentComments?: string[]; recentArchetypes?: string[] };
+// - recentTheories / recentPairs: 2D anti-repetition history (Theory x Archetype) per group.
+// - excludeTheories / preloadedFacts / forceReroll: zero-search angle reroll for /c and FB Leads.
+// - groupTheoryStats / globalTheoryStats / psychologyConfig: Phase 3 data-driven winner weighting + owner settings.
+export type DraftOptions = {
+  forceFresh?: boolean;
+  leadsOnly?: boolean;
+  maxSearches?: number;
+  noSearchForBookings?: boolean;
+  noSalesPitch?: boolean;
+  groupName?: string;
+  routed?: Routed;
+  recentComments?: string[];
+  recentArchetypes?: string[];
+  recentTheories?: string[];
+  recentPairs?: { theory: string | null; archetype: string | null }[];
+  excludeTheories?: PsychologyTheory[];
+  preloadedFacts?: { facts: KeptFact[]; mode: "saved" | "fresh" | "nosearch" };
+  groupTheoryStats?: TheoryStatsMap;
+  globalTheoryStats?: TheoryStatsMap;
+  psychologyConfig?: PsychologyConfig;
+  forceReroll?: boolean;
+};
+
+async function loadPsychologyConfig(override?: PsychologyConfig): Promise<PsychologyConfig> {
+  if (override) return sanitizePsychologyConfig(override);
+  const raw = await setting("post_helper_psychology_config");
+  if (!raw) return DEFAULT_PSYCHOLOGY_CONFIG;
+  try {
+    return sanitizePsychologyConfig(JSON.parse(raw));
+  } catch {
+    return DEFAULT_PSYCHOLOGY_CONFIG;
+  }
+}
 
 /**
  * The AI sorter alone (about US$0.0003), for a Facebook post the moment it arrives, so the extension learns at once
@@ -224,11 +260,14 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
     return { id: "", text, keyboard: [], parts: [], replyType: routed.replyType, factCount: 0, stale: false, searched: false, advert: routed.advert, skipReason: "not_travel" };
   }
   if (options.noSalesPitch && (routed.replyType === "sales" || routed.replyType === "adjacent")) routed = { ...routed, replyType: "info" };
-  const repeats = await countTopic(routed.topic, now);
-  const saved = options.forceFresh ? null : await knowledgeFor(routed.topic);
-  const useSaved = saved?.status === "approved";
+  const repeats = options.preloadedFacts ? 1 : await countTopic(routed.topic, now);
+  const saved = options.preloadedFacts || options.forceFresh ? null : await knowledgeFor(routed.topic);
+  const useSaved = !options.preloadedFacts && saved?.status === "approved";
   let facts: KeptFact[], dropped: { claim: string; reason: string }[] = [], mode: "saved" | "fresh" | "nosearch";
-  if (useSaved) {
+  if (options.preloadedFacts) {
+    facts = options.preloadedFacts.facts;
+    mode = options.preloadedFacts.mode;
+  } else if (useSaved) {
     facts = JSON.parse(saved!.facts_json) as KeptFact[]; mode = "saved";
     await db().prepare("UPDATE post_helper_knowledge SET hits=hits+1,last_used_at=? WHERE id=?").bind(now.toISOString(), saved!.id).run();
   } else if (options.noSearchForBookings && routed.replyType === "sales") { facts = []; mode = "nosearch"; }
@@ -241,7 +280,11 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
     const boardQuote = await (deps.priceBoard ?? quoteFromPriceBoard)(routed.route, text).catch(() => null);
     if (boardQuote && boardQuote.ok) quote = boardQuote;
   }
-  const notes = (await setting("post_helper_notes")) ?? "", whatsapp = (await setting("post_helper_whatsapp")) || DEFAULT_WHATSAPP;
+  const [notes, whatsapp, psychologyConfig] = await Promise.all([
+    setting("post_helper_notes").then((v) => v ?? ""),
+    setting("post_helper_whatsapp").then((v) => v || DEFAULT_WHATSAPP),
+    loadPsychologyConfig(options.psychologyConfig),
+  ]);
   const mood = routed.mood && routed.mood in MOOD_LABEL ? routed.mood : "none"; // a lead sorted before moods existed has none
   const seed = now.getTime() / 60_000 + repeats;
   const archetype = pickArchetype(routed, text, options.recentArchetypes ?? [], seed);
@@ -259,6 +302,20 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
         })),
       }
     : null;
+  const pickedTheory = pickPsychologyTheory(routed, text, {
+    hasLiveQuote: Boolean(wantQuote),
+    passengers,
+    archetype,
+    recentTheories: options.recentTheories,
+    recentPairs: options.recentPairs,
+    excludeTheories: options.excludeTheories,
+    config: psychologyConfig,
+    groupStats: options.groupTheoryStats,
+    globalStats: options.globalTheoryStats,
+    seed,
+    forceReroll: options.forceReroll,
+  });
+  const theorySpec = psychologyTheorySpec(pickedTheory.theory);
   const composedRes = await ask(client, {
     max_tokens: 1800,
     system: [{ type: "text", text: COMPOSE(notes, routed.language, routed.replyType, whatsapp), cache_control: { type: "ephemeral" } }],
@@ -268,6 +325,12 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
         post: text.slice(0, 4000),
         ...(options.groupName || routed.area ? { where: { group: options.groupName ?? null, area: routed.area } } : {}),
         archetype,
+        psychologyTheory: {
+          key: theorySpec.theory,
+          label: theorySpec.label,
+          lever: theorySpec.lever,
+          instruction: theorySpec.instruction,
+        },
         wordBudget: { min: spec.minWords, max: spec.maxWords, hardMax: spec.hardMaxWords, shape: spec.shape },
         ...(selling ? { riskReversal } : {}),
         verifiedFacts: facts.map((f) => ({ fact: f.claim, confidence: f.label })),
@@ -293,17 +356,23 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
   const wordCount = countWords(comment);
   const hasPrice = Boolean(wantQuote) && !priceGuardTriggered && priceAudit.foundPricesThb.length > 0;
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
-  await db().prepare("INSERT INTO post_helper_drafts(id,topic_key,text,routed_json,facts_json,mode,created_at) VALUES(?,?,?,?,?,?,?)").bind(id, routed.topic, text.slice(0, 4000), JSON.stringify(routed), JSON.stringify(facts), mode, now.toISOString()).run();
-  const stale = mode === "saved" && staleWarning({ timeSensitive: saved!.time_sensitive === 1, collectedAt: saved!.collected_at }, now);
+  const triedTheories = [...new Set((options.excludeTheories ?? []).filter((t) => t !== pickedTheory.theory)), pickedTheory.theory];
+  await db().prepare("INSERT INTO post_helper_drafts(id,topic_key,text,routed_json,facts_json,mode,archetype,psychology_theory,tried_theories_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .bind(id, routed.topic, text.slice(0, 4000), JSON.stringify(routed), JSON.stringify(facts), mode, archetype, pickedTheory.theory, JSON.stringify(triedTheories), now.toISOString()).run();
+  const stale = mode === "saved" && Boolean(saved) && staleWarning({ timeSensitive: saved!.time_sensitive === 1, collectedAt: saved!.collected_at }, now);
   const status = mode === "saved"
-    ? `💾 Saved knowledge · Source from ${formatDate(saved!.collected_at)} (${Math.max(0, Math.floor((now.getTime() - Date.parse(saved!.collected_at)) / 86_400_000))} days ago)\n${stale ? "⚠️ Time-sensitive and over 3 months old: it may be out of date. Tap Search again before posting." : "✅ Up to date: checked when saved, and refreshed every 10 January and 10 July."}`
+    ? saved
+      ? `💾 Saved knowledge · Source from ${formatDate(saved.collected_at)} (${Math.max(0, Math.floor((now.getTime() - Date.parse(saved.collected_at)) / 86_400_000))} days ago)\n${stale ? "⚠️ Time-sensitive and over 3 months old: it may be out of date. Tap Search again before posting." : "✅ Up to date: checked when saved, and refreshed every 10 January and 10 July."}`
+      : "💾 Saved knowledge · Reused verified facts from earlier draft."
     : mode === "nosearch"
     ? "💬 Booking request: no web search. The comment is the Waydidi offer and one question, with no web facts to check."
+    : options.preloadedFacts
+    ? `🔎 Cached facts · Reused verified sources without a new search.`
     : `🔎 Fresh search · Source from ${formatDate(now)}\n${facts.length ? "✅ Up to date: searched just now." : ""}`;
   const TYPE_LABEL = { sales: "Sales (wants to hire)", adjacent: "Transport opportunity", info: "Information only", social: "Community / social" } as const;
   // Two messages: the comment alone (long-press, Copy Text, paste into Facebook), then everything to check before posting.
   const details = [
-    `<b>Check before posting</b> · ${TYPE_LABEL[routed.replyType]} · Style: ${spec.label}${selling ? ` · Mood: ${MOOD_LABEL[mood]}` : ""}`,
+    `<b>Check before posting</b> · ${TYPE_LABEL[routed.replyType]} · Style: ${spec.label} · Theory: ${theorySpec.shortLabel}${selling ? ` · Mood: ${MOOD_LABEL[mood]}` : ""}`,
     ...(priceGuardTriggered ? [`⚠️ <b>Price guard:</b> removed unverified THB figure${priceAudit.unverifiedPrices.length === 1 ? "" : "s"} (${priceAudit.unverifiedPrices.map((p) => `THB ${p.toLocaleString("en-US")}`).join(", ")}). Confirm the live fare before posting.`] : []),
     ...(selling && routed.kind === "transport" && !wantQuote ? [`<i>No Waydidi price in the comment${quote && !quote.ok ? ` (${esc(quote.reason)})` : ""}: it invites a WhatsApp quote. Add a price yourself only if it is approved for that route.</i>`] : []),
     `${status}${facts.length || mode === "nosearch" ? "" : "\n⚠️ No fact passed the source checks. The comment has no web facts in it: check before posting."}`,
@@ -312,8 +381,11 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
     "<i>Draft only: nothing was posted. Post it yourself.</i>",
   ].join("\n\n");
   const parts = [esc(comment), details];
-  const keyboard: InlineKeyboard = [[{ text: "🔄 Search again", callback_data: `ph_again:${id}` }, { text: "👎 Wrong or outdated", callback_data: `ph_bad:${id}` }],
-    ...(mode === "fresh" && repeats >= REPEATS_TO_SAVE && facts.length ? [[{ text: `💾 Save as knowledge (asked ${repeats}×)`, callback_data: `ph_save:${id}` }]] : [])];
+  const keyboard: InlineKeyboard = [
+    [{ text: "🎲 Try another angle", callback_data: `ph_angle:${id}` }],
+    [{ text: "🔄 Search again", callback_data: `ph_again:${id}` }, { text: "👎 Wrong or outdated", callback_data: `ph_bad:${id}` }],
+    ...(mode === "fresh" && !options.preloadedFacts && repeats >= REPEATS_TO_SAVE && facts.length ? [[{ text: `💾 Save as knowledge (asked ${repeats}×)`, callback_data: `ph_save:${id}` }]] : []),
+  ];
   return {
     id,
     text,
@@ -322,9 +394,11 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
     replyType: routed.replyType,
     factCount: facts.length,
     stale: Boolean(stale),
-    searched: mode === "fresh",
+    searched: mode === "fresh" && !options.preloadedFacts,
     advert: routed.advert,
     archetype,
+    psychologyTheory: pickedTheory.theory,
+    selectionMode: pickedTheory.mode,
     hasPrice,
     wordCount,
     unverifiedPrices: priceAudit.unverifiedPrices,
@@ -389,10 +463,10 @@ export async function handlePostCommand(rawText: string, replyTo: number, replyT
 }
 
 /** Buttons under a draft (team members only: the webhook checks the team list before calling this). */
-export async function handlePostCallback(action: string, id: string, who: string, queryId: string, replyTo: number | undefined, chatId: string, user: { id: string; isTeam: boolean }, at = new Date()) {
+export async function handlePostCallback(action: string, id: string, who: string, queryId: string, replyTo: number | undefined, chatId: string, user: { id: string; isTeam: boolean }, at = new Date(), deps: Deps = {}) {
   const sendCard = (text: string, keyboard?: InlineKeyboard, reply?: number) => sendTo(chatId, text, keyboard, reply);
   await ensurePostHelperTables();
-  const draft = await db().prepare("SELECT id,topic_key,text,routed_json,facts_json,mode FROM post_helper_drafts WHERE id=?").bind(id).first<{ id: string; topic_key: string; text: string; routed_json: string; facts_json: string; mode: string }>();
+  const draft = await db().prepare("SELECT id,topic_key,text,routed_json,facts_json,mode,archetype,psychology_theory,tried_theories_json FROM post_helper_drafts WHERE id=?").bind(id).first<{ id: string; topic_key: string; text: string; routed_json: string; facts_json: string; mode: string; archetype: string | null; psychology_theory: string | null; tried_theories_json: string | null }>();
   if (!draft) return answerCallback(queryId, "This draft has expired (drafts are kept 7 days). Paste the post again.", true);
   const now = at.toISOString();
   if (action === "ph_save") {
@@ -411,20 +485,54 @@ export async function handlePostCallback(action: string, id: string, who: string
     await db().prepare("UPDATE post_helper_knowledge SET status='review' WHERE topic_key=? AND status='approved'").bind(draft.topic_key).run();
     return answerCallback(queryId, "Noted. Saved facts for this question are paused until they are checked.", true);
   }
+  if (action === "ph_angle") {
+    const claim = await claimComment(user.id, at);
+    if (!claim.ok) return answerCallback(queryId, limitMessage(claim.limit, at), true);
+    await answerCallback(queryId, "Trying another angle…");
+    try {
+      const routed = JSON.parse(draft.routed_json) as Routed;
+      const facts = JSON.parse(draft.facts_json) as KeptFact[];
+      const mode: "saved" | "fresh" | "nosearch" = draft.mode === "saved" || draft.mode === "nosearch" ? draft.mode : "fresh";
+      const triedSet = new Set<PsychologyTheory>();
+      try {
+        const parsed = JSON.parse(draft.tried_theories_json ?? "[]") as unknown[];
+        if (Array.isArray(parsed)) for (const t of parsed) if (isPsychologyTheory(t)) triedSet.add(t);
+      } catch { /* ignore malformed history */ }
+      if (isPsychologyTheory(draft.psychology_theory)) triedSet.add(draft.psychology_theory);
+      const fresh = await draftForPost(draft.text, deps, {
+        routed,
+        preloadedFacts: { facts, mode },
+        excludeTheories: [...triedSet],
+        forceReroll: true,
+      });
+      if (fresh.skipReason === "not_travel" || fresh.parts.length === 0) {
+        await releaseComment(user.id, at).catch(() => undefined);
+        await sendCard("⏭ Skipped: this post is not related to travel, so no comment was drafted.", undefined, replyTo);
+        return;
+      }
+      for (let i = 0; i < fresh.parts.length; i++) await sendCard(fresh.parts[i], i === fresh.parts.length - 1 ? fresh.keyboard : undefined, replyTo);
+    } catch (error) {
+      await releaseComment(user.id, at).catch(() => undefined);
+      const failure = assistantFailure(error);
+      console.error("post helper angle reroll failed", failure.code);
+      await sendCard(`Sorry, I couldn't try another angle. ${esc(failure.reason)}`, undefined, replyTo);
+    }
+    return;
+  }
   if (action === "ph_again") {
-    const claim = await claimComment(user.id);
-    if (!claim.ok) return answerCallback(queryId, limitMessage(claim.limit), true);
+    const claim = await claimComment(user.id, at);
+    if (!claim.ok) return answerCallback(queryId, limitMessage(claim.limit, at), true);
     await answerCallback(queryId, "Searching again…");
     try {
-      const fresh = await draftForPost(draft.text, {}, { forceFresh: true });
+      const fresh = await draftForPost(draft.text, deps, { forceFresh: true });
       if (fresh.skipReason === "not_travel" || fresh.parts.length === 0) {
-        await releaseComment(user.id).catch(() => undefined);
+        await releaseComment(user.id, at).catch(() => undefined);
         await sendCard("⏭ Skipped: this post is not related to travel, so no comment was drafted.", undefined, replyTo);
         return;
       }
       for (let i = 0; i < fresh.parts.length; i++) await sendCard(fresh.parts[i], i === fresh.parts.length - 1 ? fresh.keyboard : undefined, replyTo);
     }
-    catch (error) { await releaseComment(user.id).catch(() => undefined); const failure = assistantFailure(error); console.error("post helper retry failed", failure.code); await sendCard(`Sorry, I couldn't search again. ${esc(failure.reason)}`, undefined, replyTo); }
+    catch (error) { await releaseComment(user.id, at).catch(() => undefined); const failure = assistantFailure(error); console.error("post helper retry failed", failure.code); await sendCard(`Sorry, I couldn't search again. ${esc(failure.reason)}`, undefined, replyTo); }
     return;
   }
   return answerCallback(queryId, "Unknown action.");

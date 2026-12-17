@@ -78,8 +78,11 @@ test('a lead is drafted and sent as two messages: the comment alone, then group,
   assert.match(s.sent[1].text, /📌 <b>Thai &lt;Travel&gt;<\/b>\nhttps:\/\/www\.facebook\.com\/groups\/thaitravel\/posts\/1000001\//);
   assert.doesNotMatch(s.sent[1].text, /Needs your check/);
   const row = await lead(1);
-  // Only two buttons, without emoji (owner's choice): no Open post, Search again or Wrong or outdated.
-  assert.deepEqual(s.sent[1].keyboard, [[{ text: 'Posted', callback_data: `fl_posted:${row.id}` }, { text: 'Skip', callback_data: `fl_skip:${row.id}` }]]);
+  // Posted/Skip plus one-tap Try another angle (no Open post, Search again or Wrong or outdated).
+  assert.deepEqual(s.sent[1].keyboard, [
+    [{ text: 'Posted', callback_data: `fl_posted:${row.id}` }, { text: 'Skip', callback_data: `fl_skip:${row.id}` }],
+    [{ text: '🎲 Try another angle', callback_data: `fl_angle:${row.id}` }],
+  ]);
   assert.equal(row.status, 'sent'); assert.equal(row.comment_message_id, 101); assert.equal(row.link_message_id, 102);
   assert.deepEqual(await fl.processLeads({ draft: draftOf(), send: s.send, now: () => now }), { drafted: 0, sent: 0 }, 'nothing sent twice');
 });
@@ -305,17 +308,23 @@ test('a lead eligible to save knowledge (asked 3x) shows Save as knowledge next 
   await fl.queueLeads([{ groupKey: 'g', postKey: '1000001', url: post(1).url, text: post(1).text, groupName: 'G' }], now);
   const s = sender();
   await fl.processLeads({ draft: draftOf({ keyboard: [[{ text: '💾 Save as knowledge (asked 3×)', callback_data: 'ph_save:d1' }]] }), send: s.send, now: () => now });
+  const lead1Id = (await lead(1)).id;
   assert.deepEqual(s.sent[1].keyboard, [
-    [{ text: 'Posted', callback_data: `fl_posted:${(await lead(1)).id}` }, { text: 'Skip', callback_data: `fl_skip:${(await lead(1)).id}` }],
+    [{ text: 'Posted', callback_data: `fl_posted:${lead1Id}` }, { text: 'Skip', callback_data: `fl_skip:${lead1Id}` }],
+    [{ text: '🎲 Try another angle', callback_data: `fl_angle:${lead1Id}` }],
     [{ text: 'Save as knowledge (asked 3×)', callback_data: 'ph_save:d1' }],
   ]);
 });
 
-test('a lead not yet eligible to save knowledge (no Search again/Wrong or outdated row either) shows only Posted and Skip', async () => {
+test('a lead not yet eligible to save knowledge (no Search again/Wrong or outdated row either) shows Posted, Skip, and Try another angle', async () => {
   await fl.queueLeads([{ groupKey: 'g', postKey: '1000001', url: post(1).url, text: post(1).text, groupName: 'G' }], now);
   const s = sender();
   await fl.processLeads({ draft: draftOf(), send: s.send, now: () => now }); // draftOf's default keyboard: only Search again, no Save row
-  assert.deepEqual(s.sent[1].keyboard, [[{ text: 'Posted', callback_data: `fl_posted:${(await lead(1)).id}` }, { text: 'Skip', callback_data: `fl_skip:${(await lead(1)).id}` }]]);
+  const lead1Id = (await lead(1)).id;
+  assert.deepEqual(s.sent[1].keyboard, [
+    [{ text: 'Posted', callback_data: `fl_posted:${lead1Id}` }, { text: 'Skip', callback_data: `fl_skip:${lead1Id}` }],
+    [{ text: '🎲 Try another angle', callback_data: `fl_angle:${lead1Id}` }],
+  ]);
 });
 
 // ---- Reply queue: the extension opens drafted leads one at a time; a person presses Post on Facebook. ----
@@ -487,7 +496,8 @@ test('reply queue: Telegram shows Open in Chrome only while the queue is on, and
   const s = sender();
   await fl.queueLeads([{ groupKey: 'thaitravel', postKey: '1000001', url: post(1).url, text: post(1).text, groupName: 'Thai Travel' }], now, { sort: null });
   await fl.processLeads({ draft: draftOf(), send: s.send, now: () => now });
-  assert.equal(s.sent[1].keyboard.length, 1, 'off: Posted and Skip only');
+  assert.equal(s.sent[1].keyboard.length, 2, 'off: Posted/Skip + Try another angle, no Open in Chrome');
+  assert.ok(!JSON.stringify(s.sent[1].keyboard).includes('Open in Chrome'));
   env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
   await fl.queueLeads([{ groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: post(2).text, groupName: 'Thai Travel' }], now, { sort: null });
   await fl.processLeads({ draft: draftOf(), send: s.send, now: () => now });
@@ -495,7 +505,8 @@ test('reply queue: Telegram shows Open in Chrome only while the queue is on, and
   assert.deepEqual(s.sent[3].keyboard[1], [{ text: 'Open in Chrome', url: `${post(2).url}#waydidi-reply=${id}` }]);
   await fl.queueLeads([{ groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: post(3).text, groupName: 'Thai Travel' }], now, { sort: null });
   await fl.processLeads({ draft: draftOf({ factCount: 0, replyType: 'info' }), send: s.send, now: () => now });
-  assert.equal(s.sent[5].keyboard.length, 1, 'not ready to post: no Open in Chrome');
+  assert.equal(s.sent[5].keyboard.length, 2, 'not ready to post: no Open in Chrome');
+  assert.ok(!JSON.stringify(s.sent[5].keyboard).includes('Open in Chrome'));
 });
 
 // ---- Send from Telegram: the comment waits in Chrome; a team member taps ส่ง Comment; Chrome sends it 15 s later. ----
@@ -867,11 +878,12 @@ test('batch pre-approval: team-only auth, first-tap-wins, card updates, unapprov
   const l1 = await lead(1), l2 = await lead(2);
   assert.ok(l2.priority > l1.priority);
 
-  // Delivered card keyboard when autoPostOn() is true has ✅ อนุมัติส่ง (fl_pre) + Skip, Posted + Open in Chrome.
+  // Delivered card keyboard when autoPostOn() is true has ✅ อนุมัติส่ง (fl_pre) + Skip, Posted + Open in Chrome, and 🎲 Try another angle.
   const l1LinkMsg = s.sent.find((m) => m.text.includes('1000001'));
   assert.deepEqual(l1LinkMsg.keyboard, [
     [{ text: '✅ อนุมัติส่ง', callback_data: `fl_pre:${l1.id}` }, { text: 'Skip', callback_data: `fl_skip:${l1.id}` }],
     [{ text: 'Posted', callback_data: `fl_posted:${l1.id}` }, { text: 'Open in Chrome', url: `${post(1).url.replace('thaitravel', 'phuket')}#waydidi-reply=${l1.id}` }],
+    [{ text: '🎲 Try another angle', callback_data: `fl_angle:${l1.id}` }],
   ]);
 
   // Non-team member is refused on pre-approve and unapprove.
@@ -1166,4 +1178,112 @@ test('draftLead passes per-group recentArchetypes, persists telemetry columns, a
   const row4 = await lead(4);
   assert.deepEqual([row4.comment_archetype, row4.comment_has_price, row4.comment_word_count, row4.price_guard_hit, row4.reliable], ['empathetic_relief', 0, 54, 1, 0]);
   assert.match(s.sent[3].text, /⚠️ Not ready to post: comment contained an unverified THB price/);
+});
+
+test('Phase 2 & 3: draftLead passes 2D history + theory stats, persists psychology_theory/selection_mode, and fl_angle rerolls both Telegram messages with auth/state guards', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  env.FB_LEADS_AUTO_POST_ENABLED = 'true';
+  await fl.queueLeads([
+    { groupKey: 'phuket', postKey: '1000001', url: post(1).url, text: post(1).text, groupName: 'Phuket' },
+    { groupKey: 'pattaya', postKey: '1000002', url: post(2).url, text: post(2).text, groupName: 'Pattaya' },
+    { groupKey: 'phuket', postKey: '1000003', url: post(3).url, text: post(3).text, groupName: 'Phuket' },
+  ], now, { sort: null });
+
+  const l1 = await lead(1), l2 = await lead(2);
+  await db.prepare("UPDATE fb_leads SET status='posted',comment='phuket older',comment_archetype='quick_punch',psychology_theory='loss_aversion',created_at='2026-11-01T00:00:00Z' WHERE id=?").bind(l1.id).run();
+  await db.prepare("UPDATE fb_leads SET status='posted',comment='pattaya older',comment_archetype='insider_tip',psychology_theory='local_authority',created_at='2026-11-02T00:00:00Z' WHERE id=?").bind(l2.id).run();
+  await db.prepare("INSERT INTO fb_lead_followups(lead_id,reply_hash,reply_snippet,created_at) VALUES(?,'fh1','How much?',?)").bind(l1.id, now.toISOString()).run();
+
+  const seenOpts = [];
+  const s = sender();
+  await fl.processLeads({
+    draft: async (text, options) => {
+      seenOpts.push(options);
+      return draftOf({
+        id: 'draft-orig-1',
+        archetype: 'insider_tip',
+        psychologyTheory: 'autonomy_contrast',
+        selectionMode: 'mood_rotation',
+        parts: ['Original angle comment', '<b>Check before posting</b> · Sales (wants to hire) · Style: Insider Tip · Theory: Autonomy Contrast · Mood: Price-minded'],
+      })(text);
+    },
+    send: s.send,
+    now: () => now,
+    batch: 5,
+  });
+
+  // 2D history + group/global theory stats passed accurately into draftForPost.
+  assert.deepEqual(seenOpts[0].recentTheories, ['loss_aversion']);
+  assert.deepEqual(seenOpts[0].recentPairs, [{ theory: 'loss_aversion', archetype: 'quick_punch' }]);
+  assert.deepEqual(seenOpts[0].groupTheoryStats, { loss_aversion: { posted: 1, followups: 1 } });
+  assert.deepEqual(seenOpts[0].globalTheoryStats, {
+    loss_aversion: { posted: 1, followups: 1 },
+    local_authority: { posted: 1, followups: 0 },
+  });
+
+  const l3 = await lead(3);
+  assert.equal(l3.psychology_theory, 'autonomy_contrast');
+  assert.equal(l3.selection_mode, 'mood_rotation');
+
+  // Non-team member refused on fl_angle.
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(l3.id, { name: 'Stranger', telegramUserId: '99', isTeam: false }, 'qa0', '-200', l3.link_message_id, now);
+  assert.match(answers().at(-1), /เฉพาะทีม Waydidi/);
+
+  // Valid team reroll updates fb_leads (selection_mode='reroll'), passes excludeTheories + preloadedFacts (0 searches), and edits BOTH Telegram messages.
+  tgCalls.length = 0;
+  let rerollOpts = null;
+  await fl.handleLeadRerollAngle(l3.id, team, 'qa1', '-200', l3.link_message_id, at(1), {
+    draft: async (text, options) => {
+      rerollOpts = options;
+      return draftOf({
+        id: 'draft-reroll-2',
+        archetype: 'quick_punch',
+        psychologyTheory: 'cognitive_ease',
+        selectionMode: 'reroll',
+        parts: ['Rerolled crisp cognitive ease comment', '<b>Check before posting</b> · Sales (wants to hire) · Style: Quick Punch · Theory: Cognitive Ease · Mood: Price-minded'],
+      })(text);
+    },
+  });
+  assert.equal(rerollOpts.maxSearches, 0);
+  assert.equal(rerollOpts.forceReroll, true);
+  assert.deepEqual(rerollOpts.excludeTheories, ['autonomy_contrast']);
+  assert.ok(rerollOpts.preloadedFacts);
+
+  const l3After = await lead(3);
+  assert.equal(l3After.comment, 'Rerolled crisp cognitive ease comment');
+  assert.equal(l3After.psychology_theory, 'cognitive_ease');
+  assert.equal(l3After.selection_mode, 'reroll');
+  assert.equal(l3After.comment_archetype, 'quick_punch');
+  assert.equal(l3After.draft_id, 'draft-reroll-2');
+  const edited = edits();
+  assert.equal(edited.length, 2, 'edits both comment_message_id and link_message_id');
+  assert.equal(edited[0].body.message_id, l3.comment_message_id);
+  assert.equal(edited[0].body.text, 'Rerolled crisp cognitive ease comment');
+  assert.equal(edited[1].body.message_id, l3.link_message_id);
+  assert.match(edited[1].body.text, /Theory: Cognitive Ease/);
+
+  // Pre-approved lead hides 🎲 Try another angle button AND refuses fl_angle.
+  tgCalls.length = 0;
+  await fl.handleLeadPreApprove(l3.id, team, 'qp-a', '-200', l3.link_message_id, at(2));
+  const preCard = edits().at(-1).body;
+  assert.ok(!JSON.stringify(preCard.reply_markup).includes('fl_angle:'), 'pre-approved lead hides angle reroll button');
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(l3.id, team, 'qa2', '-200', l3.link_message_id, at(2));
+  assert.match(answers().at(-1), /อนุมัติรอส่งแล้ว/);
+
+  // Unapprove restores button; claiming in Chrome refuses fl_angle.
+  tgCalls.length = 0;
+  await fl.handleLeadUnapprove(l3.id, team, 'qu-a', '-200', l3.link_message_id, at(3));
+  assert.ok(JSON.stringify(edits().at(-1).body.reply_markup).includes(`fl_angle:${l3.id}`));
+  await db.prepare('UPDATE fb_leads SET reply_claimed_at=? WHERE id=?').bind(at(3).toISOString(), l3.id).run();
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(l3.id, team, 'qa3', '-200', l3.link_message_id, at(3));
+  assert.match(answers().at(-1), /Chrome กำลังเปิดโพสต์นี้อยู่แล้ว/);
+
+  // Already marked lead refuses fl_angle.
+  await db.prepare("UPDATE fb_leads SET status='posted', marked_by='Ann', reply_claimed_at=NULL WHERE id=?").bind(l3.id).run();
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(l3.id, team, 'qa4', '-200', l3.link_message_id, at(4));
+  assert.match(answers().at(-1), /ถูกทำเครื่องหมาย posted/);
 });

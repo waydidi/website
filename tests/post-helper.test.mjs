@@ -488,3 +488,69 @@ test('priceBoard fallback supplies live D1 fare when defaultQuote fails or route
   assert.match(badDraft.parts[0], /Roads take about 2 hours\./);
   assert.match(badDraft.parts[1], /Price guard:/);
 });
+
+test('Phase 2: COMPOSE receives psychologyTheory JSON, header shows Theory badge, and ph_angle rerolls with 0 web searches', async () => {
+  let systemText = '';
+  const m = model({
+    router: routedJson({ replyType: 'sales', kind: 'transport', topic: 'bkk-huahin-angle', mood: 'stressed', route: { pickup: 'BKK', dropoff: 'Hua Hin', passengers: 3, bags: 3 } }),
+    compose: JSON.stringify({ comment: 'Skipping airport taxi queues after a late flight makes the 3-hour drive to Hua Hin painless.' }),
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) systemText = body.system[0].text;
+      return m.create(body);
+    },
+  };
+
+  // Initial draft (1 web search because noSearchForBookings is false in /c mode).
+  const first = await ph.draftForPost('Landing late at BKK with 3 people heading to Hua Hin', { client: spy, now: () => now });
+  assert.equal(m.calls.search, 1);
+  assert.ok(first.psychologyTheory);
+  assert.equal(first.psychologyTheory, 'loss_aversion');
+  assert.equal(m.calls.composeInputs[0].psychologyTheory.key, 'loss_aversion');
+  assert.equal(m.calls.composeInputs[0].psychologyTheory.label, 'Loss Aversion & Certainty');
+  assert.match(systemText, /psychologyTheory/);
+  assert.doesNotMatch(systemText, /—/);
+  assert.match(first.parts[1], /Style: Empathetic Relief · Theory: Loss Aversion · Mood: Stressed/);
+  assert.ok(first.keyboard.flat().some((b) => b.callback_data === `ph_angle:${first.id}` && b.text === '🎲 Try another angle'));
+
+  // Persisted draft row stores archetype, psychology_theory, tried_theories_json.
+  const stored = await db.prepare('SELECT archetype, psychology_theory, tried_theories_json FROM post_helper_drafts WHERE id=?').bind(first.id).first();
+  assert.equal(stored.archetype, 'empathetic_relief');
+  assert.equal(stored.psychology_theory, 'loss_aversion');
+  assert.deepEqual(JSON.parse(stored.tried_theories_json), ['loss_aversion']);
+
+  // One-tap ph_angle reroll: 0 web searches, 0 router calls, picks a different theory, updates tried_theories_json.
+  const origFetch = globalThis.fetch;
+  const origBotToken = globalThis.__phTest.env.TELEGRAM_BOT_TOKEN;
+  const tgOut = [];
+  globalThis.__phTest.env.TELEGRAM_BOT_TOKEN = 'test-bot-token';
+  globalThis.fetch = async (url, init) => {
+    const method = String(url).split('/').pop();
+    tgOut.push({ method, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 77 } }), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const searchesBefore = m.calls.search;
+    const routersBefore = m.calls.router;
+    await ph.handlePostCallback('ph_angle', first.id, 'Anna', 'q-angle-1', 55, '-200', { id: 'angle-u1', isTeam: true }, now, { client: spy, now: () => now });
+    assert.equal(m.calls.search, searchesBefore, 'ph_angle performs zero web searches');
+    assert.equal(m.calls.router, routersBefore, 'ph_angle reuses stored routed_json');
+    assert.equal(m.calls.compose, 2);
+    const secondTheory = m.calls.composeInputs[1].psychologyTheory.key;
+    assert.notEqual(secondTheory, 'loss_aversion', 'reroll picks a fresh psychology theory');
+    const sentMsgs = tgOut.filter((c) => c.method === 'sendMessage');
+    assert.equal(sentMsgs.length, 2);
+    assert.match(sentMsgs[1].body.text, /Theory: /);
+    const nextAngleBtn = sentMsgs[1].body.reply_markup.inline_keyboard.flat().find((b) => b.callback_data?.startsWith('ph_angle:'));
+    assert.ok(nextAngleBtn);
+    const newDraftId = nextAngleBtn.callback_data.split(':')[1];
+    const newStored = await db.prepare('SELECT psychology_theory, tried_theories_json FROM post_helper_drafts WHERE id=?').bind(newDraftId).first();
+    assert.equal(newStored.psychology_theory, secondTheory);
+    assert.deepEqual(JSON.parse(newStored.tried_theories_json), ['loss_aversion', secondTheory]);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origBotToken === undefined) delete globalThis.__phTest.env.TELEGRAM_BOT_TOKEN;
+    else globalThis.__phTest.env.TELEGRAM_BOT_TOKEN = origBotToken;
+  }
+});

@@ -624,3 +624,399 @@ export function stripUnverifiedPriceClaims(comment: string, unverifiedPrices: re
 
   return cleanComment(keptParagraphs.join("\n\n"));
 }
+
+// ---- Phase 2 & 3: Multi-Theory Comment Psychology Engine (6 Theories + 2D Rotation + Bayesian Weighting) ----
+
+export const PSYCHOLOGY_THEORIES = [
+  "autonomy_contrast",
+  "loss_aversion",
+  "cognitive_ease",
+  "sensory_future_pacing",
+  "local_authority",
+  "value_anchoring",
+] as const;
+export type PsychologyTheory = typeof PSYCHOLOGY_THEORIES[number];
+
+export type PsychologyTheorySpec = {
+  theory: PsychologyTheory;
+  label: string;
+  shortLabel: string;
+  lever: string;
+  instruction: string;
+};
+
+export const PSYCHOLOGY_THEORY_SPECS: Record<PsychologyTheory, PsychologyTheorySpec> = {
+  autonomy_contrast: {
+    theory: "autonomy_contrast",
+    label: "Autonomy & Honest Contrast",
+    shortLabel: "Autonomy Contrast",
+    lever: "Reactance reduction",
+    instruction: "Honestly note when public transit, ferry, or DIY genuinely works for solo or light travellers to disarm sales resistance, then contrast clearly why a fixed-price private car wins for groups, kids, late arrivals, or big luggage.",
+  },
+  loss_aversion: {
+    theory: "loss_aversion",
+    label: "Loss Aversion & Certainty",
+    shortLabel: "Loss Aversion",
+    lever: "Risk removal",
+    instruction: "Lead with the concrete friction or risk they want to avoid (long airport taxi queues, missed pier connections, tired kids, surprise fees) and eliminate it with one factual Waydidi certainty guarantee.",
+  },
+  cognitive_ease: {
+    theory: "cognitive_ease",
+    label: "Cognitive Ease",
+    shortLabel: "Cognitive Ease",
+    lever: "Paradox-of-choice reduction",
+    instruction: "Cut through choice overload by narrowing overwhelming options down to 1 or 2 crisp, clear local paths so deciding feels effortless.",
+  },
+  sensory_future_pacing: {
+    theory: "sensory_future_pacing",
+    label: "Sensory Future Pacing",
+    shortLabel: "Future Pacing",
+    lever: "Pain-to-pleasure contrast",
+    instruction: "Paint one brief, vivid contrast of comfort versus friction (stepping into a cold-AC private car while kids rest versus hauling suitcases between transfers).",
+  },
+  local_authority: {
+    theory: "local_authority",
+    label: "Local Authority & Specificity",
+    shortLabel: "Local Authority",
+    lever: "Cialdini authority",
+    instruction: "Lead with micro-specific local logistics (terminal exit timing, Friday rush-hour pinch points, pier schedules, trunk fit) with calm insider authority and zero pushiness.",
+  },
+  value_anchoring: {
+    theory: "value_anchoring",
+    label: "Per-Person Value Anchoring",
+    shortLabel: "Value Anchoring",
+    lever: "Price framing",
+    instruction: "Anchor the live verified per-car THB quote divided by group size so a private car or van looks clearly fair compared with multiple separate rides or tickets. Use only the verified quote given.",
+  },
+};
+
+export function psychologyTheorySpec(theory: PsychologyTheory): PsychologyTheorySpec {
+  return PSYCHOLOGY_THEORY_SPECS[theory];
+}
+
+export const isPsychologyTheory = (v: unknown): v is PsychologyTheory =>
+  typeof v === "string" && (PSYCHOLOGY_THEORIES as readonly string[]).includes(v);
+
+export type PsychologyConfig = {
+  enabledTheories: PsychologyTheory[];
+  moodPins: Partial<Record<Mood, PsychologyTheory | null>>;
+  winnerWeighting: {
+    enabled: boolean;
+    minPostedPerGroup: number;
+    minPostedGlobal: number;
+    explorationRatePct: number;
+  };
+};
+
+export const DEFAULT_PSYCHOLOGY_CONFIG: PsychologyConfig = {
+  enabledTheories: [...PSYCHOLOGY_THEORIES],
+  moodPins: {},
+  winnerWeighting: {
+    enabled: true,
+    minPostedPerGroup: 20,
+    minPostedGlobal: 100,
+    explorationRatePct: 20,
+  },
+};
+
+const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
+  const n = typeof v === "number" ? v : Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(n)));
+};
+
+export function sanitizePsychologyConfig(input: unknown): PsychologyConfig {
+  const fallback: PsychologyConfig = {
+    enabledTheories: [...DEFAULT_PSYCHOLOGY_CONFIG.enabledTheories],
+    moodPins: {},
+    winnerWeighting: { ...DEFAULT_PSYCHOLOGY_CONFIG.winnerWeighting },
+  };
+  if (!input || typeof input !== "object" || Array.isArray(input)) return fallback;
+  const o = input as Record<string, unknown>;
+
+  let enabledTheories: PsychologyTheory[] = [...DEFAULT_PSYCHOLOGY_CONFIG.enabledTheories];
+  if (Array.isArray(o.enabledTheories)) {
+    const filtered = [...new Set(o.enabledTheories.filter(isPsychologyTheory))];
+    if (filtered.length > 0) enabledTheories = filtered;
+  }
+  const enabledSet = new Set<PsychologyTheory>(enabledTheories);
+
+  const moodPins: Partial<Record<Mood, PsychologyTheory | null>> = {};
+  if (o.moodPins && typeof o.moodPins === "object" && !Array.isArray(o.moodPins)) {
+    const pins = o.moodPins as Record<string, unknown>;
+    for (const mood of MOODS) {
+      const val = pins[mood];
+      if (isPsychologyTheory(val) && enabledSet.has(val)) {
+        moodPins[mood] = val;
+      }
+    }
+  }
+
+  const ww = o.winnerWeighting && typeof o.winnerWeighting === "object" && !Array.isArray(o.winnerWeighting)
+    ? o.winnerWeighting as Record<string, unknown>
+    : {};
+  const winnerWeighting = {
+    enabled: typeof ww.enabled === "boolean" ? ww.enabled : DEFAULT_PSYCHOLOGY_CONFIG.winnerWeighting.enabled,
+    minPostedPerGroup: clampInt(ww.minPostedPerGroup, 5, 500, DEFAULT_PSYCHOLOGY_CONFIG.winnerWeighting.minPostedPerGroup),
+    minPostedGlobal: clampInt(ww.minPostedGlobal, 10, 2000, DEFAULT_PSYCHOLOGY_CONFIG.winnerWeighting.minPostedGlobal),
+    explorationRatePct: clampInt(ww.explorationRatePct, 10, 50, DEFAULT_PSYCHOLOGY_CONFIG.winnerWeighting.explorationRatePct),
+  };
+
+  return { enabledTheories, moodPins, winnerWeighting };
+}
+
+export type TheoryStatsMap = Partial<Record<PsychologyTheory, { posted: number; followups: number }>>;
+
+export type TheoryWeightsResult = {
+  weights: Record<PsychologyTheory, number>;
+  topWinner: PsychologyTheory | null;
+};
+
+const smoothedReplyRate = (stat: { posted: number; followups: number } | undefined): number => {
+  const posted = Math.max(0, Number(stat?.posted) || 0);
+  const followups = Math.max(0, Number(stat?.followups) || 0);
+  return (followups + 0.5) / (posted + 5);
+};
+
+/**
+ * Computes normalized 0..100 theory weights using Smoothed Bayesian / Laplace reply-rate scoring
+ * `(followups + 0.5) / (posted + 5)` blended with a uniform exploration reserve.
+ */
+export function computeTheoryWeights(
+  eligible: readonly PsychologyTheory[],
+  stats: TheoryStatsMap | null | undefined,
+  config?: PsychologyConfig | null,
+): TheoryWeightsResult {
+  const weights: Record<PsychologyTheory, number> = {
+    autonomy_contrast: 0,
+    loss_aversion: 0,
+    cognitive_ease: 0,
+    sensory_future_pacing: 0,
+    local_authority: 0,
+    value_anchoring: 0,
+  };
+  const validEligible = [...new Set(eligible.filter(isPsychologyTheory))];
+  if (validEligible.length === 0) return { weights, topWinner: null };
+
+  const cfg = sanitizePsychologyConfig(config);
+  const explorationRate = cfg.winnerWeighting.explorationRatePct / 100;
+  const scores = validEligible.map((theory) => ({
+    theory,
+    score: smoothedReplyRate(stats?.[theory]),
+    posted: Math.max(0, Number(stats?.[theory]?.posted) || 0),
+    followups: Math.max(0, Number(stats?.[theory]?.followups) || 0),
+  }));
+  const scoreSum = scores.reduce((sum, s) => sum + s.score, 0);
+
+  for (const s of scores) {
+    const exploitShare = scoreSum > 0 ? s.score / scoreSum : 1 / validEligible.length;
+    const blended = (1 - explorationRate) * exploitShare + explorationRate * (1 / validEligible.length);
+    weights[s.theory] = Math.round(blended * 1000) / 10;
+  }
+
+  let topWinner: PsychologyTheory | null = null;
+  let bestScore = -1;
+  let bestPosted = -1;
+  for (const s of scores) {
+    if (s.posted >= 3 && s.followups > 0) {
+      if (s.score > bestScore || (s.score === bestScore && s.posted > bestPosted)) {
+        bestScore = s.score;
+        bestPosted = s.posted;
+        topWinner = s.theory;
+      }
+    }
+  }
+
+  return { weights, topWinner };
+}
+
+export type TheorySelectionMode = "mood_rotation" | "pinned" | "winner_weighted" | "exploration" | "reroll";
+export type WeightSource = "group" | "global" | "none";
+
+export type PickTheoryOptions = {
+  hasLiveQuote?: boolean;
+  passengers?: number;
+  archetype?: CommentArchetype;
+  recentTheories?: readonly string[];
+  recentPairs?: readonly { theory: string | null; archetype: string | null }[];
+  excludeTheories?: readonly string[];
+  config?: PsychologyConfig | null;
+  groupStats?: TheoryStatsMap | null;
+  globalStats?: TheoryStatsMap | null;
+  seed?: number;
+  forceReroll?: boolean;
+};
+
+export type PickedPsychologyTheory = {
+  theory: PsychologyTheory;
+  mode: TheorySelectionMode;
+  weightSource: WeightSource;
+};
+
+const INFO_PREFERRED_THEORIES: PsychologyTheory[] = ["local_authority", "cognitive_ease", "autonomy_contrast"];
+
+const MOOD_THEORY_PREFS: Record<Mood | "none", PsychologyTheory[]> = {
+  stressed: ["loss_aversion", "cognitive_ease", "local_authority", "autonomy_contrast", "sensory_future_pacing", "value_anchoring"],
+  family: ["sensory_future_pacing", "loss_aversion", "value_anchoring", "cognitive_ease", "local_authority", "autonomy_contrast"],
+  price: ["value_anchoring", "autonomy_contrast", "local_authority", "cognitive_ease", "loss_aversion", "sensory_future_pacing"],
+  unsure: ["cognitive_ease", "autonomy_contrast", "local_authority", "loss_aversion", "sensory_future_pacing", "value_anchoring"],
+  excited: ["sensory_future_pacing", "local_authority", "autonomy_contrast", "value_anchoring", "cognitive_ease", "loss_aversion"],
+  none: ["autonomy_contrast", "local_authority", "cognitive_ease", "loss_aversion", "sensory_future_pacing", "value_anchoring"],
+};
+
+/** Deterministic uniform sample in [0, 1) from any numeric seed (SplitMix/Murmur3 integer mix). */
+function deterministicUnit(seed: number): number {
+  let x = (Math.floor(Math.abs(Number.isFinite(seed) ? seed : 0)) ^ 0x9e3779b9) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  x = (x ^ (x >>> 16)) >>> 0;
+  return x / 4294967296;
+}
+
+function totalPostedInStats(stats: TheoryStatsMap | null | undefined): number {
+  if (!stats) return 0;
+  let total = 0;
+  for (const t of PSYCHOLOGY_THEORIES) {
+    total += Math.max(0, Number(stats[t]?.posted) || 0);
+  }
+  return total;
+}
+
+/**
+ * Selects the comment psychology theory using:
+ * 1. Eligibility guards (`enabledTheories`, strict `value_anchoring` live-quote guard, `info`/`social` restriction).
+ * 2. Owner mood pins (skipped during explicit reroll).
+ * 3. 2D Anti-Repetition (avoids last 2-3 theories AND last 3 `(theory, archetype)` pairs in the same group).
+ * 4. Phase 3 Data-Driven Winner Weighting (group -> global -> cold start) with deterministic exploration reserve.
+ */
+export function pickPsychologyTheory(
+  routed: Pick<Routed, "replyType" | "mood" | "route">,
+  postText: string,
+  options: PickTheoryOptions = {},
+): PickedPsychologyTheory {
+  const cfg = sanitizePsychologyConfig(options.config);
+  const selling = routed.replyType === "sales" || routed.replyType === "adjacent";
+  const passengers = options.passengers ?? routed.route?.passengers ?? 2;
+  const valueAnchoringEligible = Boolean(options.hasLiveQuote) && selling && passengers >= 2;
+
+  // 1. Build eligible pool.
+  let eligible = cfg.enabledTheories.filter((t) => t !== "value_anchoring" || valueAnchoringEligible);
+  if (!selling) {
+    const infoPreferred = INFO_PREFERRED_THEORIES.filter((t) => eligible.includes(t));
+    if (infoPreferred.length > 0) eligible = infoPreferred;
+  }
+  if (eligible.length === 0) {
+    // Only happens if owner enabled solely value_anchoring on a post without a live quote: fail safe to local_authority.
+    eligible = ["local_authority"];
+  }
+
+  // 2. Apply reroll exclusions.
+  const excludedList = (options.excludeTheories ?? []).filter(isPsychologyTheory);
+  const excluded = new Set<PsychologyTheory>(excludedList);
+  const isReroll = Boolean(options.forceReroll || excluded.size > 0);
+  let pool = eligible.filter((t) => !excluded.has(t));
+  if (pool.length === 0) {
+    // All eligible theories were tried: fall back cleanly (avoiding the most recently excluded if possible).
+    const lastExcluded = excludedList[excludedList.length - 1];
+    const withoutLast = lastExcluded && eligible.length > 1 ? eligible.filter((t) => t !== lastExcluded) : eligible;
+    pool = withoutLast.length > 0 ? withoutLast : eligible;
+  }
+
+  // 3. Mood preference order (prefer value_anchoring for larger groups >= 3 when live quote is present).
+  const mood: Mood | "none" = routed.mood && routed.mood !== "none" ? routed.mood : "none";
+  const basePref: PsychologyTheory[] = selling
+    ? [...MOOD_THEORY_PREFS[mood]]
+    : [...INFO_PREFERRED_THEORIES, "sensory_future_pacing", "loss_aversion"];
+  if (selling && valueAnchoringEligible && passengers >= 3 && (mood === "price" || mood === "family" || mood === "none")) {
+    const idx = basePref.indexOf("value_anchoring");
+    if (idx > 0) {
+      basePref.splice(idx, 1);
+      basePref.unshift("value_anchoring");
+    }
+  }
+  const orderedPool = [
+    ...basePref.filter((t) => pool.includes(t)),
+    ...pool.filter((t) => !basePref.includes(t)),
+  ];
+
+  // 4. Owner mood pin (honored when not rerolling and pinned theory is eligible).
+  if (!isReroll && mood !== "none") {
+    const pinned = cfg.moodPins[mood];
+    if (pinned && orderedPool.includes(pinned)) {
+      return { theory: pinned, mode: "pinned", weightSource: "none" };
+    }
+  }
+
+  // 5. 2D Anti-Repetition: avoid last 2-3 recentTheories AND exact (theory, archetype) pairs in last 3 comments.
+  const recentFromPairs = (options.recentPairs ?? []).map((p) => p.theory).filter(isPsychologyTheory);
+  const validRecent = (options.recentTheories && options.recentTheories.length > 0 ? options.recentTheories : recentFromPairs).filter(isPsychologyTheory);
+  const last3Theories = new Set(validRecent.slice(0, 3));
+  const last2Theories = new Set(validRecent.slice(0, 2));
+  const last1Theory = validRecent[0] ?? null;
+
+  const recentPairSet = new Set<string>();
+  for (const pair of (options.recentPairs ?? []).slice(0, 3)) {
+    if (pair.theory && pair.archetype) recentPairSet.add(`${pair.theory}::${pair.archetype}`);
+  }
+  const pairUsed = (t: PsychologyTheory) => Boolean(options.archetype && recentPairSet.has(`${t}::${options.archetype}`));
+
+  let candidates = orderedPool.filter((t) => !last3Theories.has(t) && !pairUsed(t));
+  if (candidates.length === 0) candidates = orderedPool.filter((t) => !last2Theories.has(t) && !pairUsed(t));
+  if (candidates.length === 0) candidates = orderedPool.filter((t) => !pairUsed(t));
+  if (candidates.length === 0) candidates = orderedPool.filter((t) => !last2Theories.has(t));
+  if (candidates.length === 0 && last1Theory) candidates = orderedPool.filter((t) => t !== last1Theory);
+  if (candidates.length === 0) {
+    // All candidates appeared recently: pick least-recently-used pool.
+    const lastUse = (t: PsychologyTheory) => {
+      const i = validRecent.indexOf(t);
+      return i < 0 ? Infinity : i;
+    };
+    const oldest = Math.max(...orderedPool.map(lastUse));
+    candidates = orderedPool.filter((t) => lastUse(t) === oldest);
+  }
+
+  const seed = options.seed ?? postText.length;
+
+  // 6. Phase 3 Data-Driven Winner Weighting with exploration reserve (skipped during explicit reroll).
+  if (!isReroll && cfg.winnerWeighting.enabled) {
+    const groupPosted = totalPostedInStats(options.groupStats);
+    const globalPosted = totalPostedInStats(options.globalStats);
+    let weightSource: WeightSource = "none";
+    let activeStats: TheoryStatsMap | null | undefined = null;
+
+    if (groupPosted >= cfg.winnerWeighting.minPostedPerGroup) {
+      weightSource = "group";
+      activeStats = options.groupStats;
+    } else if (globalPosted >= cfg.winnerWeighting.minPostedGlobal) {
+      weightSource = "global";
+      activeStats = options.globalStats;
+    }
+
+    if (weightSource !== "none") {
+      const explorationRate = cfg.winnerWeighting.explorationRatePct / 100;
+      const u = deterministicUnit(seed);
+      if (u < explorationRate) {
+        const uExp = u / explorationRate;
+        const idx = Math.min(candidates.length - 1, Math.floor(uExp * candidates.length));
+        return { theory: candidates[idx], mode: "exploration", weightSource };
+      }
+      const scores = candidates.map((t) => smoothedReplyRate(activeStats?.[t]));
+      const scoreSum = scores.reduce((a, b) => a + b, 0);
+      const uWeighted = (u - explorationRate) / (1 - explorationRate);
+      let acc = 0;
+      for (let i = 0; i < candidates.length; i++) {
+        acc += scoreSum > 0 ? scores[i] / scoreSum : 1 / candidates.length;
+        if (uWeighted < acc || i === candidates.length - 1) {
+          return { theory: candidates[i], mode: "winner_weighted", weightSource };
+        }
+      }
+    }
+  }
+
+  // 7. Mood rotation or reroll fallback.
+  return {
+    theory: candidates[0],
+    mode: isReroll ? "reroll" : "mood_rotation",
+    weightSource: "none",
+  };
+}
