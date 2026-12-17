@@ -382,7 +382,7 @@ export function BankTransferPanel({
             <p className="text-[13.5px] font-bold text-ink">Payment screenshot (picture)</p>
             <p className="mt-0.5 text-[12.5px] leading-5 text-slate-600">
               {mode === "checkout"
-                ? "Optional: attach your transfer screenshot now, or confirm your booking first and upload it on the confirmation page."
+                ? "Attach your payment slip picture here before pressing checkout. Your booking will be pending while the Waydidi team confirms it (you can also upload or retry on the next page if needed)."
                 : "Upload a screenshot or photo of your transfer confirmation (JPEG, PNG, or WebP, up to 5 MB)."}
             </p>
           </div>
@@ -432,7 +432,7 @@ export function BankTransferPanel({
               <div className="min-w-0 flex-1">
                 <p className="truncate text-[13.5px] font-bold text-ink">{selectedFile.name}</p>
                 <p className="text-[12px] text-slate-500">
-                  {formatFileSize(selectedFile.size)} · Ready to upload on confirmation
+                  {formatFileSize(selectedFile.size)} · Ready to submit with checkout
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">

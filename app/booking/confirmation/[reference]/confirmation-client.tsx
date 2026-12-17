@@ -6,6 +6,7 @@ import {
   BankTransferPanel,
   detectPreferredBankRail,
   type BankTransferRail,
+  type CustomerSlipItem,
 } from "@/components/booking/bank-transfer-panel";
 import { saveBookingSignInPrefill, splitFullName } from "@/lib/sign-in-handoff";
 import { PurchasedCancellationPolicy } from "@/components/home/purchased-cancellation-policy";
@@ -81,10 +82,12 @@ export default function ConfirmationClient({
   const [selectedRail, setSelectedRail] = useState<BankTransferRail>("wise");
   const [railInitialized, setRailInitialized] = useState(false);
   const [slipRetry, setSlipRetry] = useState(false);
+  const [slipUploaded, setSlipUploaded] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("slip_retry") === "1") setSlipRetry(true);
+    if (params.get("slip_uploaded") === "1") setSlipUploaded(true);
   }, []);
 
   useEffect(() => {
@@ -141,6 +144,17 @@ export default function ConfirmationClient({
   useEffect(() => {
     load();
   }, [load]);
+
+  const handleSlipChange = useCallback(
+    (slips: CustomerSlipItem[]) => {
+      if (slips.some((s) => s.status !== "rejected")) {
+        setSlipUploaded(true);
+        setSlipRetry(false);
+      }
+      if (slips.some((s) => s.status === "approved")) void load();
+    },
+    [load],
+  );
 
   const retryEmail = async () => {
     setBusy("email");
@@ -274,6 +288,11 @@ export default function ConfirmationClient({
   const canCancel =
     booking.status === "confirmed" &&
     pickupTime - Date.now() >= PARTIAL_REFUND_HOURS * 3_600_000;
+  const isPendingTransfer =
+    booking.status === "confirmed" &&
+    booking.paymentMethod === "transfer" &&
+    booking.paymentStatus !== "paid" &&
+    booking.total > 0;
   const showBankTransferCard =
     booking.status === "confirmed" &&
     booking.paymentMethod === "transfer" &&
@@ -298,16 +317,51 @@ export default function ConfirmationClient({
           <span className="grid size-14 place-items-center rounded-full bg-white/20 text-white">
             {cancelled ? (
               <XCircle size={30} />
+            ) : isPendingTransfer ? (
+              <Clock3 size={30} />
             ) : (
               <Check size={30} strokeWidth={3} />
             )}
           </span>
           <p className="mt-6 text-sm font-bold uppercase tracking-[.16em] text-white/80">
-            {cancelled ? "Booking cancelled" : booking.paymentStatus === "refunded" ? "Payment refunded" : booking.paymentStatus === "partially_refunded" ? "Payment partly refunded" : booking.paymentStatus === "disputed" ? "Payment under review" : booking.paymentMethod === "cash" && booking.paymentStatus === "paid" ? "Cash collected" : booking.paymentMethod === "cash" && booking.total > 0 ? "Booking confirmed · cash due" : booking.paymentMethod === "transfer" && booking.paymentStatus !== "paid" && booking.total > 0 ? "Booking confirmed · waiting for payment" : booking.paymentStatus === "paid" ? "Payment received" : "Booking confirmed"}
+            {cancelled
+              ? "Booking cancelled"
+              : booking.paymentStatus === "refunded"
+                ? "Payment refunded"
+                : booking.paymentStatus === "partially_refunded"
+                  ? "Payment partly refunded"
+                  : booking.paymentStatus === "disputed"
+                    ? "Payment under review"
+                    : booking.paymentMethod === "cash" && booking.paymentStatus === "paid"
+                      ? "Cash collected"
+                      : booking.paymentMethod === "cash" && booking.total > 0
+                        ? "Booking confirmed · cash due"
+                        : isPendingTransfer
+                          ? slipUploaded
+                            ? "Booking pending · payment slip received"
+                            : "Booking pending · waiting for payment slip"
+                          : booking.paymentStatus === "paid"
+                            ? "Payment received"
+                            : "Booking confirmed"}
           </p>
           <h1 className="mt-2 text-4xl font-black tracking-[-.04em]">
-            {cancelled ? "Your ride was cancelled." : booking.status === "completed" ? "Your journey is complete." : booking.status === "no_show" ? "This journey was recorded as a no-show." : "Your ride is booked."}
+            {cancelled
+              ? "Your ride was cancelled."
+              : booking.status === "completed"
+                ? "Your journey is complete."
+                : booking.status === "no_show"
+                  ? "This journey was recorded as a no-show."
+                  : isPendingTransfer
+                    ? "Your booking is pending."
+                    : "Your ride is booked."}
           </h1>
+          {isPendingTransfer && (
+            <p className="mt-3 max-w-[60ch] text-[16px] font-semibold leading-6 text-white sm:text-[17px]">
+              {slipUploaded
+                ? "Please wait for the Waydidi team to confirm your booking."
+                : "Please upload your payment slip picture below so the Waydidi team can confirm your booking."}
+            </p>
+          )}
           <p className="mt-3 text-white/80">
             Booking reference{" "}
             <strong className="text-white">{booking.reference}</strong>
@@ -322,10 +376,21 @@ export default function ConfirmationClient({
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h2 id="bank-transfer-heading" className="text-[19px] font-black tracking-[-.02em] text-ink sm:text-[21px]">
-                    Complete your bank transfer
+                    {slipUploaded && !slipRetry
+                      ? "Payment slip submitted · awaiting confirmation"
+                      : "Complete your bank transfer"}
                   </h2>
                   <p className="mt-1 text-[13.5px] leading-5 text-slate-600">
-                    Include booking reference <strong className="text-ink">{booking.reference}</strong> and upload your transfer picture below.
+                    {slipUploaded && !slipRetry ? (
+                      <>
+                        Please wait for the Waydidi team to verify your payment for booking reference{" "}
+                        <strong className="text-ink">{booking.reference}</strong>. You can review bank details or upload another picture below if needed.
+                      </>
+                    ) : (
+                      <>
+                        Include booking reference <strong className="text-ink">{booking.reference}</strong> and upload your transfer picture below.
+                      </>
+                    )}
                   </p>
                 </div>
                 <div
@@ -365,7 +430,7 @@ export default function ConfirmationClient({
                 >
                   <AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
                   <span>
-                    Your booking is confirmed, but your payment picture could not be uploaded just now. Please upload it below so we can verify your transfer right away.
+                    Your booking is pending, and your payment picture could not be uploaded just now. Please upload it below so the Waydidi team can verify your transfer and confirm your booking.
                   </span>
                 </div>
               )}
@@ -377,9 +442,7 @@ export default function ConfirmationClient({
                 token={token}
                 amountThb={booking.total}
                 onEngage={() => setUpsellEngaged(true)}
-                onSlipChange={(slips) => {
-                  if (slips.some((s) => s.status === "approved")) void load();
-                }}
+                onSlipChange={handleSlipChange}
               />
             </section>
           )}

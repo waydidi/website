@@ -220,7 +220,7 @@ const CHECKOUT_PAYMENT_CHOICES: {
     subtitle: "International transfer in your currency with low fees",
     summaryLabel: "Wise (bank transfer)",
     helperNote:
-      "Your booking is confirmed immediately. Transfer to our Krung Thai Bank account below via Wise before pickup — we'll also email and WhatsApp these details.",
+      "Transfer to our Krung Thai Bank account below via Wise and attach your payment slip picture before checkout. Your booking will stay pending until the Waydidi team confirms your payment.",
     railNote: "Preferred bank transfer: Wise.",
   },
   {
@@ -229,7 +229,7 @@ const CHECKOUT_PAYMENT_CHOICES: {
     subtitle: "Fast transfer via Revolut app",
     summaryLabel: "Revolut (bank transfer)",
     helperNote:
-      "Your booking is confirmed immediately. Transfer to our Krung Thai Bank account below via Revolut before pickup — we'll also email and WhatsApp these details.",
+      "Transfer to our Krung Thai Bank account below via Revolut and attach your payment slip picture before checkout. Your booking will stay pending until the Waydidi team confirms your payment.",
     railNote: "Preferred bank transfer: Revolut.",
   },
   {
@@ -238,7 +238,7 @@ const CHECKOUT_PAYMENT_CHOICES: {
     subtitle: "Local Thai bank or PromptPay QR transfer",
     summaryLabel: "Thai bank / PromptPay",
     helperNote:
-      "Your booking is confirmed immediately. Transfer via Thai bank or PromptPay before pickup using the Krung Thai Bank details below.",
+      "Transfer via Thai bank or PromptPay using the Krung Thai Bank details below and attach your payment slip picture before checkout. Your booking will stay pending until the Waydidi team confirms your payment.",
     railNote: "Preferred bank transfer: Thai bank / PromptPay.",
   },
   {
@@ -1804,7 +1804,10 @@ export function BookingFlow({
               `/api/bookings/${encodeURIComponent(result.reference)}/slips`,
               { method: "POST", body: form, signal: slipController.signal },
             );
-            if (!slipRes.ok) {
+            if (slipRes.ok) {
+              resolved.searchParams.set("slip_uploaded", "1");
+              destinationUrl = resolved.pathname + resolved.search + resolved.hash;
+            } else {
               resolved.searchParams.set("slip_retry", "1");
               destinationUrl = resolved.pathname + resolved.search + resolved.hash;
             }
@@ -3003,6 +3006,7 @@ export function BookingFlow({
                                 <BankTransferPanel
                                   rail={opt.id}
                                   mode="checkout"
+                                  amountThb={payable}
                                   selectedFile={paymentSlipFile}
                                   onSelectFile={setPaymentSlipFile}
                                 />
@@ -3055,8 +3059,12 @@ export function BookingFlow({
                   : loading
                     ? checkoutStatus === "uploading"
                       ? "Uploading payment picture…"
-                      : "Confirming booking…"
-                    : `Confirm booking · ${money(payable)}`}
+                      : paymentChoice !== "cash"
+                        ? "Submitting booking…"
+                        : "Confirming booking…"
+                    : paymentChoice !== "cash"
+                      ? `Complete checkout · ${money(payable)}`
+                      : `Confirm booking · ${money(payable)}`}
               </button>
               <button type="button" onClick={() => goToStage("details")} className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-ink"><ArrowLeft size={17} /> Back to passenger details</button>
             </div>
