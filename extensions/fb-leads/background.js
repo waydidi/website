@@ -53,7 +53,7 @@ async function send(posts) {
 // website holds the daily cap and the gap, so they apply to every browser together.
 // Groups: the popup's ticked groups are worked in their order, a set number of posted comments in each before the next,
 // looping (queue-plan.js). With no groups listed, any group's lead is taken, strongest first, as before.
-var REPLY_ENDPOINT = ENDPOINT + "/reply", ALARM = "reply-next", SETTLE_MS = 1500;
+var REPLY_ENDPOINT = ENDPOINT + "/reply", ALARM = "reply-next", SETTLE_MS = 800;
 var opening = false;
 
 function getReplyMode(raw) {
@@ -107,7 +107,8 @@ async function openNext() {
     var plan = run.plan && run.plan.groups && run.plan.groups.length ? run.plan : null;
     var where = function () { return plan ? WaydidiPlan.describe(plan) + ". " : ""; };
     var lastQuota = {};
-    // Each ticked group is asked in turn; one with nothing ready is passed over. All of them empty: the run is done.
+    var earliestRetryAt = null;
+    // Each ticked group is asked in turn; one with nothing ready (or in its per-group cooldown while another group is ready) is passed over.
     for (var tries = 0; tries < (plan ? plan.groups.length : 1); tries++) {
       var group = plan ? WaydidiPlan.current(plan) : null;
       var r = await replyCall(group ? { action: "next", groups: group.keys && group.keys.length ? group.keys : [group.key] } : { action: "next" });
@@ -116,16 +117,23 @@ async function openNext() {
       lastQuota = quotaPatch(d);
       if (d.lead) {
         var tab = await chrome.tabs.create({ url: d.lead.url, active: true });
-        await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, groupName: d.lead.groupName || "", auto: auto });
+        var preApproved = Boolean(d.lead.preApproved);
+        await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, groupName: d.lead.groupName || "", auto: auto, preApproved: preApproved });
         return await setReplyRun(Object.assign({
           plan: plan,
           nextAt: null,
-          message: where() + (auto ? "The comment is in the open tab. Waiting for ส่ง Comment in Telegram." : "The comment is in the open tab. Review and press Post on Facebook."),
+          message: where() + (auto ? (preApproved ? "The comment is in the open tab. Pre-approved in Telegram — sending shortly." : "The comment is in the open tab. Waiting for ส่ง Comment in Telegram.") : "The comment is in the open tab. Review and press Post on Facebook."),
         }, lastQuota));
       }
       if (d.wait === "gap") {
-        // A little extra after the website's gap, different each time.
-        var when = Math.max(Date.now() + 30000, new Date(d.retryAt).getTime() + 20000 + Math.random() * 70000);
+        var retryMs = new Date(d.retryAt).getTime();
+        if (plan && plan.groups.length > 1 && d.scope === "group") {
+          if (Number.isFinite(retryMs) && (earliestRetryAt === null || retryMs < earliestRetryAt)) earliestRetryAt = retryMs;
+          plan = WaydidiPlan.nextGroup(plan);
+          continue;
+        }
+        // A little extra after the website's gap, different each time (8-25s natural jitter, 10s floor).
+        var when = Math.max(Date.now() + 10000, retryMs + 8000 + Math.random() * 17000);
         chrome.alarms.create(ALARM, { when: when });
         return await setReplyRun(Object.assign({
           plan: plan,
@@ -135,6 +143,15 @@ async function openNext() {
       }
       if (d.wait === "limit") return await setReplyRun(Object.assign({ active: false, plan: plan, nextAt: null, message: "Done: today's comment limit is reached." }, lastQuota));
       if (plan) plan = WaydidiPlan.nextGroup(plan); // this group has nothing ready: the next one
+    }
+    if (earliestRetryAt !== null) {
+      var nextWhen = Math.max(Date.now() + 10000, earliestRetryAt + 8000 + Math.random() * 17000);
+      chrome.alarms.create(ALARM, { when: nextWhen });
+      return await setReplyRun(Object.assign({
+        plan: plan,
+        nextAt: nextWhen,
+        message: where() + "Next comment at " + new Date(nextWhen).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " (pause between comments).",
+      }, lastQuota));
     }
     await setReplyRun(Object.assign({ active: false, plan: plan, nextAt: null, message: plan ? "Done: no drafted comments are waiting in the chosen groups." : "Done: no drafted comments are waiting." }, lastQuota));
   } finally {
@@ -233,6 +250,7 @@ async function replyDraft(tabId, id) {
       comment: r.data.lead.comment,
       groupName: r.data.lead.groupName || "",
       auto: getReplyMode(s.replyMode) === "telegram",
+      preApproved: Boolean(r.data.lead.preApproved),
     };
     await setReplyTab(tabId, tabEntry);
     return { lead: tabEntry };
@@ -242,13 +260,19 @@ async function replyDraft(tabId, id) {
 
 // ---- Send from Telegram (off on the website until FB_LEADS_AUTO_POST_ENABLED=true) ----
 // Always on in the extension: a reply tab does not wait for you to press Post: once the
-// comment is in the box, reply.js tells the website ("ready"), the team gets a message under the lead with ส่ง Comment,
-// and reply.js asks every few seconds ("status"). After the tap it waits 15 seconds and presses send itself.
+// comment is in the box, reply.js tells the website ("ready"), the team gets a message under the lead with ส่ง Comment
+// (or it was already pre-approved in Telegram), and reply.js presses send itself 4 seconds after approval.
 async function replyReady(tabId) {
   var entry = (await replyTabs())[tabId];
   if (!entry) return { ok: false };
   var r = await replyCall({ action: "ready", id: entry.id });
-  return { ok: r.status === 200, off: r.status === 409 && r.data && r.data.error === "off", message: r.status === 200 ? "" : replyProblem(r.status) };
+  return {
+    ok: r.status === 200,
+    status: r.data && r.data.status,
+    approved: Boolean(r.data && r.data.done === "ready" && r.data.approved),
+    off: r.status === 409 && r.data && r.data.error === "off",
+    message: r.status === 200 ? "" : replyProblem(r.status),
+  };
 }
 /** Chrome cannot send this comment itself (the QR picture could not be added): the team is told in Telegram. */
 async function replyHand(tabId, reason) {
@@ -278,39 +302,86 @@ function serializeCollect(fn) {
   collectChain = next.catch(function () {});
   return next;
 }
+function normalizeCollectOrderMode(raw) {
+  return raw === "stalest" ? "stalest" : "custom";
+}
+function normalizeCollectTargetMode() {
+  return "leads";
+}
 async function readCollectGroups() {
   var s = await chrome.storage.local.get({ collectGroups: [] });
   return WaydidiCollectPlan.sanitizeCollectGroups(s.collectGroups);
 }
+async function readCollectOrderMode() {
+  var s = await chrome.storage.local.get({ collectOrderMode: "custom" });
+  return normalizeCollectOrderMode(s.collectOrderMode);
+}
 function collectList() {
   return serializeCollect(async function () {
     var groups = await readCollectGroups();
-    return { ok: true, groups: WaydidiCollectPlan.sortCollectGroups(groups) };
+    var orderMode = await readCollectOrderMode();
+    return { ok: true, groups: WaydidiCollectPlan.orderedCollectGroups(groups, orderMode), orderMode: orderMode };
   });
 }
 function collectAdd(key, name) {
   return serializeCollect(async function () {
     var groups = await readCollectGroups();
+    var orderMode = await readCollectOrderMode();
     var res = WaydidiCollectPlan.addCollectGroup(groups, { key: key, name: name });
-    if (res.error) return { ok: false, error: res.error, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+    if (res.error) return { ok: false, error: res.error, groups: WaydidiCollectPlan.orderedCollectGroups(res.groups, orderMode) };
     if (res.added) await chrome.storage.local.set({ collectGroups: res.groups });
-    return { ok: true, added: res.added, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+    return { ok: true, added: res.added, groups: WaydidiCollectPlan.orderedCollectGroups(res.groups, orderMode) };
+  });
+}
+function collectAddBulk(input) {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    var orderMode = await readCollectOrderMode();
+    var res = WaydidiCollectPlan.addCollectGroupsFromInput(groups, typeof input === "string" ? input : "");
+    if (res.addedCount > 0) await chrome.storage.local.set({ collectGroups: res.groups });
+    return {
+      ok: !res.error,
+      groups: WaydidiCollectPlan.orderedCollectGroups(res.groups, orderMode),
+      addedCount: res.addedCount,
+      skippedDuplicates: res.skippedDuplicates,
+      invalidCount: res.invalidCount,
+      truncatedCount: res.truncatedCount,
+      error: res.error || null,
+    };
+  });
+}
+function collectMove(key, direction, delta) {
+  return serializeCollect(async function () {
+    var groups = await readCollectGroups();
+    var orderMode = await readCollectOrderMode();
+    var step = typeof delta === "number" && Number.isFinite(delta)
+      ? Math.trunc(delta)
+      : direction === "up" ? -1 : direction === "down" ? 1 : 0;
+    var res = WaydidiCollectPlan.moveCollectGroup(groups, key, step);
+    if (res.changed) await chrome.storage.local.set({ collectGroups: res.groups });
+    return {
+      ok: true,
+      groups: WaydidiCollectPlan.orderedCollectGroups(res.groups, orderMode),
+      changed: res.changed,
+    };
   });
 }
 function collectToggle(key, enabled) {
   return serializeCollect(async function () {
     var groups = await readCollectGroups();
+    var orderMode = await readCollectOrderMode();
     var res = WaydidiCollectPlan.toggleCollectGroup(groups, key, enabled);
     if (res.changed) await chrome.storage.local.set({ collectGroups: res.groups });
-    return { ok: true, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+    return { ok: true, groups: WaydidiCollectPlan.orderedCollectGroups(res.groups, orderMode) };
   });
 }
 function collectRemove(key) {
   return serializeCollect(async function () {
     var groups = await readCollectGroups();
+    var orderMode = await readCollectOrderMode();
     var res = WaydidiCollectPlan.removeCollectGroup(groups, key);
     if (res.changed) await chrome.storage.local.set({ collectGroups: res.groups });
-    return { ok: true, groups: WaydidiCollectPlan.sortCollectGroups(res.groups) };
+    return { ok: true, groups: WaydidiCollectPlan.orderedCollectGroups(res.groups, orderMode) };
   });
 }
 function collectTouch(mode, key, name, leads) {
@@ -331,7 +402,8 @@ async function collectOpenGroup(rawKey) {
 }
 async function collectOpenNext() {
   var groups = await serializeCollect(readCollectGroups);
-  var next = WaydidiCollectPlan.nextCollectGroup(groups);
+  var orderMode = await readCollectOrderMode();
+  var next = WaydidiCollectPlan.nextCollectGroup(groups, { orderMode: orderMode });
   if (!next) return { ok: false, error: "Add an enabled group to rotation first." };
   var url = WaydidiCollectPlan.buildCollectGroupUrl(next.key);
   if (!url) return { ok: false, error: "Invalid group." };
@@ -488,7 +560,9 @@ var REMOTE_ENDPOINT = ENDPOINT + "/commands";
 var REMOTE_POLL_ALARM = "remote-poll";
 var REMOTE_COLLECT_TIMEOUT_ALARM = "remote-collect-timeout";
 var COLLECT_SWITCH_ALARM = "collect-switch-next";
-var REMOTE_MAX_RUNS_PER_DAY = 4;
+var REMOTE_MAX_RUNS_PER_DAY = 20;
+var REMOTE_REPORT_MAX_GROUPS = 4;
+var REMOTE_REPORT_MAX_VISITED = 10;
 var COLLECT_TARGET_MIN = 5;
 var COLLECT_TARGET_MAX = 100;
 var COLLECT_TARGET_DEFAULT = 50;
@@ -585,26 +659,42 @@ async function finalizeCollectJob(job, outcome) {
   var done = Array.isArray(job.groupsDone) ? job.groupsDone : [];
   var totalPosts = Number(job.totalPosts) || 0;
   var totalLeads = Number(job.totalLeads) || 0;
+  var groupsSummary = done.map(function (g) {
+    return {
+      name: String(g.groupName || g.groupKey || "").slice(0, 60),
+      leads: Number(g.leads) || 0,
+      posts: Number(g.posts) || 0,
+      reason: String(g.reason || "end"),
+    };
+  });
 
   if (done.length >= 2) {
-    var st = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
+    var st = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT, collectTargetMode: "leads" });
     await setLocalRun({
       state: "done",
       reason: opts.reason || "rotation_done",
       posts: totalPosts,
       leads: totalLeads,
-      target: clampCollectTarget(st.target),
+      target: clampCollectTarget(job.target !== undefined ? job.target : st.target),
+      targetMode: normalizeCollectTargetMode(job.targetMode || st.collectTargetMode),
       groupsCount: done.length,
+      groupsSummary: groupsSummary,
     });
   } else if (job.source === "local" && opts.writeRun) {
-    var stLocal = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT });
-    await setLocalRun({
+    var stLocal = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT, collectTargetMode: "leads" });
+    var localRunPayload = {
       state: "done",
       reason: opts.reason || "stopped",
       posts: totalPosts,
       leads: totalLeads,
-      target: clampCollectTarget(stLocal.target),
-    });
+      target: clampCollectTarget(job.target !== undefined ? job.target : stLocal.target),
+      targetMode: normalizeCollectTargetMode(job.targetMode || stLocal.collectTargetMode),
+    };
+    if (groupsSummary.length) {
+      localRunPayload.groupsCount = groupsSummary.length;
+      localRunPayload.groupsSummary = groupsSummary;
+    }
+    await setLocalRun(localRunPayload);
   }
 
   if (job.source !== "remote" || !job.commandId) return;
@@ -614,7 +704,7 @@ async function finalizeCollectJob(job, outcome) {
     return;
   }
   if (done.length >= 2) {
-    var compactGroups = done.slice(0, REMOTE_MAX_RUNS_PER_DAY).map(function (g) {
+    var compactGroups = done.slice(0, REMOTE_REPORT_MAX_GROUPS).map(function (g) {
       return {
         groupKey: g.groupKey,
         groupName: String(g.groupName || g.groupKey).slice(0, 60),
@@ -623,14 +713,14 @@ async function finalizeCollectJob(job, outcome) {
         reason: g.reason || "end",
       };
     });
-    var lastGroup = compactGroups[compactGroups.length - 1];
+    var lastGroup = done[done.length - 1];
     await remoteReportComplete(job.clientId, job.commandId, {
       groupKey: lastGroup.groupKey,
-      groupName: lastGroup.groupName,
-      posts: totalPosts,
-      leads: totalLeads,
+      groupName: String(lastGroup.groupName || lastGroup.groupKey).slice(0, 60),
+      posts: Math.min(10000, totalPosts),
+      leads: Math.min(10000, totalLeads),
       reason: opts.reason || "rotation_done",
-      groupsVisited: done.length,
+      groupsVisited: Math.min(REMOTE_REPORT_MAX_VISITED, done.length),
       groups: compactGroups,
     });
     return;
@@ -738,6 +828,14 @@ async function triggerRemoteCollect(tab) {
   job.phase = "starting";
   await setRemoteCollectJob(job);
 
+  var storedCfg = await chrome.storage.local.get({ target: COLLECT_TARGET_DEFAULT, collectTargetMode: "leads" });
+  var collectMsg = {
+    type: "collect",
+    commandId: activeId,
+    target: clampCollectTarget(job.target !== undefined ? job.target : storedCfg.target),
+    targetMode: normalizeCollectTargetMode(job.targetMode || storedCfg.collectTargetMode),
+  };
+
   for (var attempt = 1; attempt <= REMOTE_TRIGGER_MAX_ATTEMPTS; attempt++) {
     var current = await getRemoteCollectJob();
     if (!current || jobMatchId(current) !== activeId || current.tabId !== tab.id) return;
@@ -746,7 +844,7 @@ async function triggerRemoteCollect(tab) {
 
     var resp = null;
     try {
-      resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
+      resp = await chrome.tabs.sendMessage(tab.id, collectMsg);
     } catch {
       // Content script not ready or missing: inject safely (idempotent via window.__waydidiLeadsContent).
       try {
@@ -762,7 +860,7 @@ async function triggerRemoteCollect(tab) {
         }
       }
       try {
-        resp = await chrome.tabs.sendMessage(tab.id, { type: "collect", commandId: activeId });
+        resp = await chrome.tabs.sendMessage(tab.id, collectMsg);
       } catch {
         resp = null;
       }
@@ -850,7 +948,14 @@ async function handleRemoteCollectResult(message) {
     return { ok: true };
   }
 
-  var s = await chrome.storage.local.get({ enabled: true, runs: {}, replyRun: {}, target: COLLECT_TARGET_DEFAULT });
+  var s = await chrome.storage.local.get({
+    enabled: true,
+    runs: {},
+    replyRun: {},
+    target: COLLECT_TARGET_DEFAULT,
+    collectOrderMode: "custom",
+    collectTargetMode: "leads",
+  });
   var runsToday = s.runs && s.runs.day === today() ? Number(s.runs.count) || 0 : 0;
   if (!s.enabled || (s.replyRun && s.replyRun.active) || followupActive) {
     await finalizeCollectJob(job, { reason: "stopped" });
@@ -861,8 +966,10 @@ async function handleRemoteCollectResult(message) {
     return { ok: true };
   }
 
+  var orderMode = normalizeCollectOrderMode(s.collectOrderMode);
+  var targetMode = normalizeCollectTargetMode(job.targetMode || s.collectTargetMode);
   var groups = await serializeCollect(readCollectGroups);
-  var next = WaydidiCollectPlan.nextCollectGroupExcluding(groups, visited);
+  var next = WaydidiCollectPlan.nextCollectGroupExcluding(groups, visited, { orderMode: orderMode });
   if (!next) {
     await finalizeCollectJob(job, { reason: groupsDone.length >= 2 ? "rotation_done" : reason });
     return { ok: true };
@@ -888,6 +995,8 @@ async function handleRemoteCollectResult(message) {
     nextAt: cooldownUntil,
     posts: job.totalPosts,
     leads: job.totalLeads,
+    target: clampCollectTarget(job.target !== undefined ? job.target : s.target),
+    targetMode: targetMode,
   });
 
   if (job.source === "remote" && job.commandId) {
@@ -897,7 +1006,7 @@ async function handleRemoteCollectResult(message) {
       posts: posts,
       leads: leads,
       reason: reason,
-      groupIndex: groupsDone.length,
+      groupIndex: Math.min(REMOTE_REPORT_MAX_GROUPS, groupsDone.length),
       nextGroupName: String(job.nextGroupName || next.key).slice(0, 60),
     });
   }
@@ -969,26 +1078,39 @@ async function handleCollectSwitchAlarm() {
   } catch { /* onRemoved or next poll handles it */ }
 }
 
-async function collectStart() {
+async function collectStart(msg) {
+  var opts = msg && typeof msg === "object" ? msg : {};
   var s = await chrome.storage.local.get({
     enabled: true,
     run: null,
     runs: {},
     replyRun: {},
     collectAutoSwitch: false,
+    collectOrderMode: "custom",
+    collectTargetMode: "leads",
     target: COLLECT_TARGET_DEFAULT,
   });
+  var orderMode = normalizeCollectOrderMode(s.collectOrderMode);
+  var hasExplicitTarget = opts.target !== undefined && opts.target !== null && Number.isFinite(parseInt(opts.target, 10));
+  var target = hasExplicitTarget ? clampCollectTarget(opts.target) : clampCollectTarget(s.target);
+  var targetMode = normalizeCollectTargetMode(opts.targetMode);
   if (!s.enabled) {
-    await setLocalRun({ state: "done", reason: "paused", posts: 0, leads: 0 });
+    await setLocalRun({ state: "done", reason: "paused", posts: 0, leads: 0, target: target, targetMode: targetMode });
     return { ok: true, started: false, reason: "paused" };
   }
   var existingJob = await getRemoteCollectJob();
   if (existingJob || isLocalRunActive(s.run) || (s.replyRun && s.replyRun.active) || followupActive) {
     return { ok: true, started: false, reason: "busy" };
   }
+  var storagePatch = {};
+  if (hasExplicitTarget) storagePatch.target = target;
+  if (s.collectTargetMode !== "leads") storagePatch.collectTargetMode = "leads";
+  if (Object.keys(storagePatch).length) {
+    await chrome.storage.local.set(storagePatch);
+  }
   var runsToday = s.runs && s.runs.day === today() ? Number(s.runs.count) || 0 : 0;
   if (runsToday >= REMOTE_MAX_RUNS_PER_DAY) {
-    await setLocalRun({ state: "done", reason: "limit", posts: 0, leads: 0 });
+    await setLocalRun({ state: "done", reason: "limit", posts: 0, leads: 0, target: target, targetMode: targetMode });
     return { ok: true, started: false, reason: "limit" };
   }
 
@@ -1014,6 +1136,8 @@ async function collectStart() {
       commandId: null,
       clientId: null,
       autoSwitch: autoSwitch,
+      target: target,
+      targetMode: targetMode,
       phase: "loading",
       tabId: activeTab.id,
       tabAutoOpened: false,
@@ -1038,21 +1162,21 @@ async function collectStart() {
   }
 
   if (autoSwitch) {
-    var next = WaydidiCollectPlan.nextCollectGroup(groups);
+    var next = WaydidiCollectPlan.nextCollectGroup(groups, { orderMode: orderMode });
     if (!next) {
-      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0 });
+      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0, target: target, targetMode: targetMode });
       return { ok: true, started: false, reason: "no_groups" };
     }
     var nextUrl = WaydidiCollectPlan.buildCollectGroupUrl(next.key);
     if (!nextUrl) {
-      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0 });
+      await setLocalRun({ state: "done", reason: "no_groups", posts: 0, leads: 0, target: target, targetMode: targetMode });
       return { ok: true, started: false, reason: "no_groups" };
     }
     var newTab;
     try {
       newTab = await chrome.tabs.create({ url: nextUrl, active: true });
     } catch {
-      await setLocalRun({ state: "done", reason: "problem", posts: 0, leads: 0 });
+      await setLocalRun({ state: "done", reason: "problem", posts: 0, leads: 0, target: target, targetMode: targetMode });
       return { ok: true, started: false, reason: "problem" };
     }
     var rotJob = {
@@ -1061,6 +1185,8 @@ async function collectStart() {
       commandId: null,
       clientId: null,
       autoSwitch: true,
+      target: target,
+      targetMode: targetMode,
       phase: "loading",
       tabId: newTab.id,
       tabAutoOpened: true,
@@ -1089,7 +1215,7 @@ async function collectStart() {
     return { ok: true, started: true };
   }
 
-  await setLocalRun({ state: "done", reason: "notgroup", posts: 0, leads: 0 });
+  await setLocalRun({ state: "done", reason: "notgroup", posts: 0, leads: 0, target: target, targetMode: targetMode });
   return { ok: true, started: false, reason: "notgroup" };
 }
 
@@ -1127,7 +1253,17 @@ async function collectStop() {
 
 async function executeRemoteCommand(clientId, cmd) {
   if (!cmd || typeof cmd.id !== "string" || !REMOTE_CMD_ID_RE.test(cmd.id)) return;
-  var s = await chrome.storage.local.get({ enabled: true, run: null, runs: {}, replyRun: {}, collectGroups: [], collectAutoSwitch: false });
+  var s = await chrome.storage.local.get({
+    enabled: true,
+    run: null,
+    runs: {},
+    replyRun: {},
+    collectGroups: [],
+    collectAutoSwitch: false,
+    collectOrderMode: "custom",
+    collectTargetMode: "leads",
+    target: COLLECT_TARGET_DEFAULT,
+  });
   if (!s.enabled) {
     await remoteReportFail(clientId, cmd.id, "paused");
     return;
@@ -1176,10 +1312,12 @@ async function executeRemoteCommand(clientId, cmd) {
       return;
     }
 
+    var orderMode = normalizeCollectOrderMode(s.collectOrderMode);
+    var targetMode = normalizeCollectTargetMode(s.collectTargetMode);
     var groups = await serializeCollect(readCollectGroups);
     var groupKey = "", groupName = "";
     if (cmd.kind === "collect_next") {
-      var next = WaydidiCollectPlan.nextCollectGroup(groups);
+      var next = WaydidiCollectPlan.nextCollectGroup(groups, { orderMode: orderMode });
       if (!next) {
         await remoteReportFail(clientId, cmd.id, "no_groups");
         return;
@@ -1217,6 +1355,8 @@ async function executeRemoteCommand(clientId, cmd) {
       commandId: cmd.id,
       clientId: clientId,
       autoSwitch: cmd.kind === "collect_next" && Boolean(s.collectAutoSwitch),
+      target: clampCollectTarget(s.target),
+      targetMode: targetMode,
       phase: "loading",
       tabId: tab.id,
       tabAutoOpened: true,
@@ -1377,13 +1517,18 @@ chrome.runtime.onMessage.addListener(function (message, sender, sendResponse) {
   else if (message.type === "reply-done" && tabId !== undefined && (message.action === "posted" || message.action === "skipped" || message.action === "auto_failed")) job = replyDone(tabId, message.action).then(function () { return { ok: true }; });
   else if (message.type === "collect-list") job = collectList();
   else if (message.type === "collect-add") job = collectAdd(message.key, message.name);
+  else if (message.type === "collect-add-bulk") job = collectAddBulk(message.input);
+  else if (message.type === "collect-move") job = collectMove(message.key, message.direction, message.delta);
   else if (message.type === "collect-toggle") job = collectToggle(message.key, message.enabled);
   else if (message.type === "collect-remove") job = collectRemove(message.key);
   else if (message.type === "collect-touch") job = collectTouch(message.mode, message.key, message.name, message.leads);
   else if (message.type === "collect-open-group") job = collectOpenGroup(message.key);
   else if (message.type === "collect-open-next") job = collectOpenNext();
-  else if (message.type === "collect-start") job = collectStart();
+  else if (message.type === "collect-start") job = collectStart(message);
   else if (message.type === "collect-stop") job = collectStop();
+  else if (message.type === "is-collect-tab" && tabId !== undefined) {
+    job = getRemoteCollectJob().then(function (j) { return { collect: Boolean(j && j.tabId === tabId && j.phase !== "cooldown") }; });
+  }
   else if (message.type === "followup-start") job = followupStart();
   else if (message.type === "followup-stop") job = followupStop(tabId);
   else if (message.type === "followup-hit") job = followupHit(message.id, message.snippet);

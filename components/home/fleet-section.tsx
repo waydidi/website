@@ -146,7 +146,7 @@ export function FleetSection() {
   return (
     <section
       aria-labelledby="fleet-heading"
-      className="font-home overflow-x-clip bg-white py-10 sm:py-14"
+      className="font-home overflow-x-clip bg-[#F7F8FA] py-10 sm:py-14"
     >
       <div className="mx-auto max-w-[1180px] px-5 lg:px-0">
         <h2
@@ -184,7 +184,7 @@ export function FleetSection() {
                   cardRefs.current[car.id] = el;
                 }}
                 data-vehicle-id={car.id}
-                className="flex aspect-[3/4] w-[200px] shrink-0 snap-start flex-col overflow-hidden rounded-[16px] border border-[#EFEFF2] bg-[#F7F8FA] transition-[border-color,box-shadow] duration-200 hover:border-[#E2E2E8] sm:w-[227px] lg:w-[249px]"
+                className="flex aspect-[3/4] w-[200px] shrink-0 snap-start flex-col overflow-hidden rounded-[16px] border border-[#E8E9EE] bg-white shadow-[0_1px_2px_rgba(21,22,28,0.04)] transition-[border-color,box-shadow] duration-200 hover:border-[#D9DBE4] hover:shadow-[0_6px_18px_rgba(21,22,28,0.07)] sm:w-[227px] lg:w-[249px]"
               >
                 <div className="relative min-h-0 flex-1 w-full">
                   <div className="absolute inset-x-3 bottom-1.5 top-3.5 flex items-center justify-center sm:inset-x-3.5 sm:top-4 lg:inset-x-4 lg:top-4.5">

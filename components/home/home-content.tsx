@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { TransferLinks } from "./transfer-links";
 import { DestinationCards } from "./destination-cards";
+import { MobileShowcaseSection } from "./mobile-showcase-section";
 import { HowItWorks } from "@/components/home/how-it-works";
 import { PopularTransferRoutes } from "@/components/home/popular-transfer-routes";
 import { TopDayTripsSection } from "@/components/city/top-day-trips-section";
@@ -73,6 +74,7 @@ export async function HomeContent({
       {/* Hidden for now: "Where Waydidi takes you" map. */}
       {SHOW_MAP && <ThailandDestinationMap />}
       <DestinationCards />
+      <MobileShowcaseSection />
       <HomeFaq />
       <HomeTagline locale={locale} />
       <TransferLinks />

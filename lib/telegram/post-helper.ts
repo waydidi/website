@@ -62,7 +62,11 @@ const ROUTER = `You read a post from a Thailand travel group (a traveller asking
 - "social": introductions, "anyone else here this week", casual chat.
 - "postType": "request" when a group member really asks for something or needs help or information (a service, advice, a recommendation, transport, a tour, a hotel, an itinerary, food, nightlife, beaches, local information). "advert" when the poster OFFERS something instead (a business, agent, guide or owner advertising, self-promoting, renting out, selling or promoting a tour, transport, room, villa, condo, product or service, often with prices, "contact us", a phone number or LINE ID). "news" for a shared news article or announcement. "giveaway" for a prize draw or free give-away. "bait" for engagement bait ("comment YES if you love Thailand", "tag a friend"). "meme" for a joke or meme. "spam" for scams, crypto, loans, jobs or unrelated links. "chat" for anything else (stories, photos, greetings, a broad opinion/debate comparing two different countries or holiday types with no specific question about travel within Thailand, e.g. "Turkey or Thailand resort holidays, which is better?" — not a real request even with a question mark; a post asking others to help find or report a missing person). The text may be cut off, so judge from what is there.
 - "inThailand": "yes" when the question is about Thailand, "no" when it is clearly about another country, "unclear" when you cannot tell.
-- kind "transport" when replyType is sales or adjacent; "route" only for a clear point-to-point trip with named places, otherwise null.
+- "kind":
+  * "transport": when replyType is "sales" or "adjacent" (hiring a driver, van, transfer, taxi, or private tour; route logistics; itinerary / what-to-do planning; booking tours, activities, or day trips).
+  * "travel": Thailand travel or visitor questions (hotels / where to stay, beaches, attractions, ferries / flights / airports, weather / seasons, restaurants / food / nightlife, visas / entry rules, SIM cards / money exchange, tourist experiences like Thai cooking classes, Muay Thai, diving / snorkeling / surfing, travel safety).
+  * "other": non-travel topics — local, resident, or expat everyday life, hobbies, recurring weekly lessons, or local non-travel services unrelated to traveling or visiting Thailand (e.g. drumming, music, instrument, or academic classes or teachers, weekly lessons, tutors, schools, plumbers, electricians, AC repair, mechanics, babysitters, nannies, maids, vets, pet care, household items). Non-travel posts MUST have kind "other" and MUST NOT be classified as "sales" or "adjacent" unless the poster specifically asks for transport, a driver, or a tour.
+- "route": only for a clear point-to-point trip with named places, otherwise null.
 - "area": the place in Thailand the post is about, in English: the place the post names; if it names none, the place in the Facebook group's name when one is given (a <group> line; e.g. "Koh Chang Community" → "Koh Chang", "Pattaya Expats" → "Pattaya"); null for a group about all of Thailand or with no place. A question with no place of its own ("is anywhere doing anything for Remembrance Day") is about the group's area, not all of Thailand.
 - "question": include the area when there is one (e.g. "Remembrance Day events on Koh Chang this year"), so the research is about that place.
 - "topic": a stable slug for the question itself, e.g. "bkk-airport-to-pattaya-taxi" (same question, same slug; no names, dates or numbers of people). When the answer depends on the place, put the area in it (e.g. "koh-chang-remembrance-day").
@@ -181,10 +185,13 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
   const now = (deps.now ?? (() => new Date()))(), client = deps.client ?? realClient();
   // A Facebook lead was usually sorted when it arrived (sortForLead): that answer is reused, not asked again.
   let routed = options.routed ?? await routePost(text, client, options.groupName);
-  // Not a lead (chat, an advert, news, a giveaway, bait, a meme, spam, or not about Thailand): stop after sorting.
+  // Not a lead (chat, an advert, news, a giveaway, bait, a meme, spam, not about Thailand, or not related to travel): stop after sorting.
   if (options.leadsOnly) {
     const skipReason = leadSkipReason(routed);
     if (skipReason) return { id: "", text, keyboard: [], parts: [], replyType: routed.replyType, factCount: 0, stale: false, searched: false, advert: routed.advert, skipReason };
+  } else if (routed.kind === "other" && routed.replyType !== "social") {
+    // Manual /c also skips non-travel topics immediately (zero web search, zero compose); social /c posts still draft.
+    return { id: "", text, keyboard: [], parts: [], replyType: routed.replyType, factCount: 0, stale: false, searched: false, advert: routed.advert, skipReason: "not_travel" };
   }
   if (options.noSalesPitch && (routed.replyType === "sales" || routed.replyType === "adjacent")) routed = { ...routed, replyType: "info" };
   const repeats = await countTopic(routed.topic, now);
@@ -255,7 +262,7 @@ const limitMessage = (limit: number, now = new Date()) => `You have used your ${
 export const postChatId = () => telegramCommentChatId() || telegramChatId();
 
 /** The command `/c <text>`, or `/c` as a reply to a message. */
-export async function handlePostCommand(rawText: string, replyTo: number, replyText: string | null | undefined, chatId: string, user: { id: string }) {
+export async function handlePostCommand(rawText: string, replyTo: number, replyText: string | null | undefined, chatId: string, user: { id: string }, deps: Deps = {}) {
   const sendCard = (text: string, keyboard?: InlineKeyboard, reply?: number) => sendTo(chatId, text, keyboard, reply);
   const pasted = (parsePostCommand(rawText) ?? "") || (replyText ?? "").trim();
   if (!pasted) { await sendCard("Paste a travel-group post after /c, or reply to a message with /c. I draft one ready-to-post comment, then show its sources and whether it is up to date.", undefined, replyTo); return; }
@@ -263,14 +270,20 @@ export async function handlePostCommand(rawText: string, replyTo: number, replyT
   const usage = await assistantUsage();
   if (usage.usd + 0.05 >= usage.capUsd) { await sendCard(`The assistant has reached this month's spending limit (US$${usage.capUsd}). The owner can raise TELEGRAM_ASSISTANT_MONTHLY_USD in Cloudflare.`, undefined, replyTo); return; }
   await tg("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => undefined);
-  const claim = await claimComment(user.id);
-  if (!claim.ok) { await sendCard(limitMessage(claim.limit), undefined, replyTo); return; }
+  const at = (deps.now ?? (() => new Date()))();
+  const claim = await claimComment(user.id, at);
+  if (!claim.ok) { await sendCard(limitMessage(claim.limit, at), undefined, replyTo); return; }
   try {
-    const draft = await draftForPost(pasted);
+    const draft = await draftForPost(pasted, deps);
+    if (draft.skipReason === "not_travel" || draft.parts.length === 0) {
+      await releaseComment(user.id, at).catch(() => undefined);
+      await sendCard("⏭ Skipped: this post is not related to travel, so no comment was drafted.", undefined, replyTo);
+      return;
+    }
     const parts = [...draft.parts]; parts[parts.length - 1] += `\n\n<i>Your comments this month: ${claim.used} of ${claim.limit}</i>`;
     for (let i = 0; i < parts.length; i++) await sendCard(parts[i], i === parts.length - 1 ? draft.keyboard : undefined, replyTo);
   } catch (error) {
-    await releaseComment(user.id).catch(() => undefined);
+    await releaseComment(user.id, at).catch(() => undefined);
     const m = error instanceof Error ? error.message : "";
     // The reason (key refused, out of credit, busy…) is shown so the team knows what to fix; never the key or the post.
     const failure = assistantFailure(error);
@@ -306,7 +319,15 @@ export async function handlePostCallback(action: string, id: string, who: string
     const claim = await claimComment(user.id);
     if (!claim.ok) return answerCallback(queryId, limitMessage(claim.limit), true);
     await answerCallback(queryId, "Searching again…");
-    try { const fresh = await draftForPost(draft.text, {}, { forceFresh: true }); for (let i = 0; i < fresh.parts.length; i++) await sendCard(fresh.parts[i], i === fresh.parts.length - 1 ? fresh.keyboard : undefined, replyTo); }
+    try {
+      const fresh = await draftForPost(draft.text, {}, { forceFresh: true });
+      if (fresh.skipReason === "not_travel" || fresh.parts.length === 0) {
+        await releaseComment(user.id).catch(() => undefined);
+        await sendCard("⏭ Skipped: this post is not related to travel, so no comment was drafted.", undefined, replyTo);
+        return;
+      }
+      for (let i = 0; i < fresh.parts.length; i++) await sendCard(fresh.parts[i], i === fresh.parts.length - 1 ? fresh.keyboard : undefined, replyTo);
+    }
     catch (error) { await releaseComment(user.id).catch(() => undefined); const failure = assistantFailure(error); console.error("post helper retry failed", failure.code); await sendCard(`Sorry, I couldn't search again. ${esc(failure.reason)}`, undefined, replyTo); }
     return;
   }

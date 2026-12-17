@@ -23,7 +23,74 @@
     paused: "Collection is paused.",
   };
 
+  var DAILY_COLLECT_CAP = 20;
+  var SHORT_REASONS = {
+    enough: "Reached target",
+    looked: "1,000-post cap",
+    end: "End of feed",
+    time: "Time limit",
+    steps: "Scroll limit",
+    unreadable: "Posts unreadable",
+    hidden: "Tab hidden",
+    left: "Left group",
+    touched: "Page used",
+    stopped: "Stopped",
+    problem: "Send error",
+    limit: "Daily limit",
+    rotation_done: "Completed",
+    busy: "Busy",
+    paused: "Paused",
+  };
+  var runGroupsBox = document.getElementById("runGroups");
+
+  function clampCollectTarget(raw) {
+    return Math.min(100, Math.max(5, parseInt(raw, 10) || 50));
+  }
+  function shortReasonLabel(reason) {
+    if (!reason) return "Done";
+    return SHORT_REASONS[reason] || String(reason);
+  }
+  function reasonToneClass(reason) {
+    if (reason === "enough" || reason === "rotation_done") return " ok";
+    if (reason === "limit" || reason === "looked" || reason === "time" || reason === "steps" || reason === "hidden" || reason === "problem" || reason === "unreadable") return " warn";
+    return "";
+  }
+  function renderRunGroups(run) {
+    if (!runGroupsBox) return;
+    runGroupsBox.textContent = "";
+    var list = run && run.state === "done" && Array.isArray(run.groupsSummary) ? run.groupsSummary : [];
+    if (!list.length) {
+      runGroupsBox.hidden = true;
+      return;
+    }
+    var hasTarget = typeof run.target === "number" && run.target > 0;
+    list.forEach(function (g) {
+      if (!g || typeof g !== "object") return;
+      var row = el("div", "rg-row");
+      var head = el("div", "rg-head");
+      var groupName = String(g.name || "Group");
+      var nameEl = el("span", "rg-name", groupName);
+      nameEl.title = groupName;
+      var reasonKey = typeof g.reason === "string" ? g.reason : "";
+      var reasonEl = el("span", "rg-reason" + reasonToneClass(reasonKey), shortReasonLabel(reasonKey));
+      if (REASONS[reasonKey]) reasonEl.title = REASONS[reasonKey];
+      head.appendChild(nameEl);
+      head.appendChild(reasonEl);
+
+      var leadsNum = Number(g.leads) || 0;
+      var postsNum = Number(g.posts) || 0;
+      var metaText = leadsNum + (hasTarget ? "/" + run.target : "") + " leads · " + postsNum + " posts";
+      var metaEl = el("div", "rg-meta", metaText);
+
+      row.appendChild(head);
+      row.appendChild(metaEl);
+      runGroupsBox.appendChild(row);
+    });
+    runGroupsBox.hidden = !runGroupsBox.childNodes.length;
+  }
+
   var collectDue = document.getElementById("collectDue"), collectAdd = document.getElementById("collectAdd"), collectNext = document.getElementById("collectNext");
+  var collectPaste = document.getElementById("collectPaste"), collectPasteAdd = document.getElementById("collectPasteAdd");
   var collectGroupsBox = document.getElementById("collectGroups"), collectNote = document.getElementById("collectNote");
   var replyStart = document.getElementById("replyStart"), replyStop = document.getElementById("replyStop");
   var groupsBox = document.getElementById("groups"), per = document.getElementById("per");
@@ -37,12 +104,12 @@
   var DEFAULT_DAILY_CAP = 60;
   var MODE_COPY = {
     telegram: {
-      desc: "Wait for ส่ง Comment in Telegram (15s delay)",
-      always: "Sends only after someone taps ส่ง Comment in Telegram (15 seconds later). Keep this browser open and signed in to the Facebook account that comments.",
+      desc: "Wait for ส่ง Comment in Telegram (4s delay; pre-approved sends auto)",
+      always: "Sends 4 seconds after someone taps ส่ง Comment or pre-approves in Telegram (pre-approved leads send automatically after 4 seconds). Keep this browser open and signed in to the Facebook account that comments.",
     },
     direct: {
-      desc: "Review & click Post in Chrome (faster, no 15s wait)",
-      always: "Fills the drafted comment in Chrome for direct review and posting (no 15s Telegram wait). Keep this browser open and signed in to the Facebook account that comments.",
+      desc: "Review & click Post in Chrome (faster, no 4s wait)",
+      always: "Fills the drafted comment in Chrome for direct review and posting (no 4s Telegram wait). Keep this browser open and signed in to the Facebook account that comments.",
     },
   };
   // The group list: saved order and ticks (chrome.storage "replyGroups"), merged with the groups the website says have
@@ -51,7 +118,10 @@
   var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
   var nextAt = null, countdownTimer = null;
   var collectGroups = [], activeTab = null, autoSwitchOn = false;
+  var collectOrderMode = "custom", isCollectingNow = false;
   var switchRun = null, switchTimer = null;
+
+  function normalizeOrderMode(raw) { return raw === "stalest" ? "stalest" : "custom"; }
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
@@ -64,47 +134,56 @@
   }
 
   function applyCollectGroups(list) {
-    collectGroups = CollectPlan ? CollectPlan.sortCollectGroups(list) : [];
+    collectGroups = CollectPlan ? CollectPlan.orderedCollectGroups(list, collectOrderMode) : [];
     drawCollectRotation();
   }
 
   function updateCollectButtonLabel() {
     var tabKey = CollectPlan && activeTab && activeTab.url ? CollectPlan.extractGroupKeyFromUrl(activeTab.url) : "";
-    var hasEnabledGroup = Boolean(CollectPlan && CollectPlan.nextCollectGroup(collectGroups));
+    var hasEnabledGroup = Boolean(CollectPlan && CollectPlan.nextCollectGroup(collectGroups, { orderMode: collectOrderMode }));
     collect.textContent = !tabKey && autoSwitchOn && hasEnabledGroup ? "Collect rotation" : "Collect from this group";
   }
 
   function drawCollectRotation() {
     if (!CollectPlan || !collectGroupsBox) return;
     var now = Date.now();
-    var sorted = CollectPlan.sortCollectGroups(collectGroups);
-    var due = CollectPlan.countDue(sorted, now);
+    var ordered = CollectPlan.orderedCollectGroups(collectGroups, collectOrderMode);
+    var due = CollectPlan.countDue(ordered, now);
     collectDue.textContent = due + " due";
     collectDue.className = "due-pill" + (due > 0 ? " due" : "");
 
     var tabKey = activeTab && activeTab.url ? CollectPlan.extractGroupKeyFromUrl(activeTab.url) : "";
-    var alreadyAdded = Boolean(tabKey && sorted.some(function (g) { return g.key.toLowerCase() === tabKey.toLowerCase(); }));
-    collectAdd.disabled = !tabKey || alreadyAdded;
+    var alreadyAdded = Boolean(tabKey && ordered.some(function (g) { return g.key.toLowerCase() === tabKey.toLowerCase(); }));
+    collectAdd.disabled = isCollectingNow || !tabKey || alreadyAdded;
     collectAdd.title = !tabKey ? "Open a Facebook group page first" : alreadyAdded ? "This group is already in rotation" : "Add this Facebook group to rotation";
 
-    var next = CollectPlan.nextCollectGroup(sorted);
+    if (collectPaste) collectPaste.disabled = isCollectingNow;
+    if (collectPasteAdd) collectPasteAdd.disabled = isCollectingNow;
+
+    var next = CollectPlan.nextCollectGroup(ordered, { orderMode: collectOrderMode });
     collectNext.disabled = !next;
-    collectNext.title = next ? "Open " + next.name + " (chronological)" : "Add an enabled group below first";
+    collectNext.title = next
+      ? "Open " + next.name + (collectOrderMode === "custom" ? " (next in order)" : " (chronological)")
+      : "Add an enabled group below first";
     updateCollectButtonLabel();
 
     collectGroupsBox.textContent = "";
-    if (!sorted.length) {
+    if (!ordered.length) {
       var empty = el("div", "hint", "Open a Facebook group and click + Add this group.");
       empty.style.padding = "6px 8px";
       collectGroupsBox.appendChild(empty);
       return;
     }
 
-    sorted.forEach(function (g) {
+    var isCustom = collectOrderMode === "custom";
+    var enabledOrder = 0;
+
+    ordered.forEach(function (g, idx) {
       var row = el("div", "cg" + (g.enabled ? "" : " off"));
       var box = el("input");
       box.type = "checkbox";
       box.checked = g.enabled;
+      box.disabled = isCollectingNow;
       box.setAttribute("aria-label", "Include " + g.name + " in rotation");
       box.addEventListener("change", function () {
         collectNote.textContent = "";
@@ -113,6 +192,10 @@
         });
       });
       row.appendChild(box);
+
+      if (isCustom) {
+        row.appendChild(el("span", "cg-n", g.enabled ? String(++enabledOrder) : "–"));
+      }
 
       var info = el("div", "cg-info");
       var nameEl = el("span", "cg-name", g.name);
@@ -126,6 +209,35 @@
       row.appendChild(info);
 
       var actions = el("div", "cg-actions");
+      if (isCustom) {
+        var upBtn = el("button", "cg-btn cg-move cg-up", "▲");
+        upBtn.type = "button";
+        upBtn.title = "Move " + g.name + " up";
+        upBtn.setAttribute("aria-label", "Move " + g.name + " up");
+        upBtn.disabled = isCollectingNow || idx === 0;
+        upBtn.addEventListener("click", function () {
+          collectNote.textContent = "";
+          chrome.runtime.sendMessage({ type: "collect-move", key: g.key, direction: "up" }, function (res) {
+            if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) applyCollectGroups(res.groups);
+          });
+        });
+
+        var downBtn = el("button", "cg-btn cg-move cg-down", "▼");
+        downBtn.type = "button";
+        downBtn.title = "Move " + g.name + " down";
+        downBtn.setAttribute("aria-label", "Move " + g.name + " down");
+        downBtn.disabled = isCollectingNow || idx === ordered.length - 1;
+        downBtn.addEventListener("click", function () {
+          collectNote.textContent = "";
+          chrome.runtime.sendMessage({ type: "collect-move", key: g.key, direction: "down" }, function (res) {
+            if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) applyCollectGroups(res.groups);
+          });
+        });
+
+        actions.appendChild(upBtn);
+        actions.appendChild(downBtn);
+      }
+
       var openBtn = el("button", "cg-btn cg-open", "↗");
       openBtn.type = "button";
       openBtn.title = "Open " + g.name;
@@ -141,6 +253,7 @@
       removeBtn.type = "button";
       removeBtn.title = "Remove " + g.name;
       removeBtn.setAttribute("aria-label", "Remove " + g.name);
+      removeBtn.disabled = isCollectingNow;
       removeBtn.addEventListener("click", function () {
         collectNote.textContent = "";
         chrome.runtime.sendMessage({ type: "collect-remove", key: g.key }, function (res) {
@@ -159,7 +272,49 @@
     if (!CollectPlan) return;
     chrome.runtime.sendMessage({ type: "collect-list" }, function (res) {
       if (!chrome.runtime.lastError && res && res.ok && Array.isArray(res.groups)) {
+        if (res.orderMode) collectOrderMode = normalizeOrderMode(res.orderMode);
         if (res.groups.length || !collectGroups.length) applyCollectGroups(res.groups);
+      }
+    });
+  }
+
+  function submitBulkPaste() {
+    if (!CollectPlan || !collectPaste || isCollectingNow) return;
+    var raw = collectPaste.value;
+    collectNote.textContent = "";
+    chrome.runtime.sendMessage({ type: "collect-add-bulk", input: raw }, function (res) {
+      if (chrome.runtime.lastError || !res) return;
+      if (Array.isArray(res.groups)) applyCollectGroups(res.groups);
+      if (!res.ok) {
+        collectNote.textContent = res.error || "Could not add group URLs.";
+        return;
+      }
+      var added = typeof res.addedCount === "number" ? res.addedCount : 0;
+      var dupes = typeof res.skippedDuplicates === "number" ? res.skippedDuplicates : 0;
+      var invalid = typeof res.invalidCount === "number" ? res.invalidCount : 0;
+      var truncated = typeof res.truncatedCount === "number" ? res.truncatedCount : 0;
+      if (added > 0) collectPaste.value = "";
+      if (res.error && added === 0) {
+        collectNote.textContent = res.error;
+        return;
+      }
+      var parts = [];
+      parts.push(added > 0 ? "Added " + added + " " + (added === 1 ? "group" : "groups") : "No new groups added");
+      if (dupes > 0) parts.push(dupes + " " + (dupes === 1 ? "duplicate" : "duplicates") + " skipped");
+      if (invalid > 0) parts.push(invalid + " invalid");
+      if (truncated > 0) parts.push(truncated + " over limit");
+      collectNote.textContent = parts.join(" · ");
+    });
+  }
+
+  if (collectPasteAdd) {
+    collectPasteAdd.addEventListener("click", submitBulkPaste);
+  }
+  if (collectPaste) {
+    collectPaste.addEventListener("keydown", function (e) {
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+        e.preventDefault();
+        submitBulkPaste();
       }
     });
   }
@@ -393,9 +548,10 @@
 
   function render() {
     renderReply();
-    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
+    chrome.storage.local.get({ enabled: true, problem: "", stats: {}, run: null, target: 50, collectOrderMode: "custom", collectAutoSwitch: false, collectGroups: null, followupRun: {} }, function (s) {
       enabled.checked = s.enabled;
       if (document.activeElement !== target) target.value = s.target;
+      collectOrderMode = normalizeOrderMode(s.collectOrderMode);
       autoSwitchOn = Boolean(s.collectAutoSwitch);
       if (collectAutoSwitch) collectAutoSwitch.checked = autoSwitchOn;
       document.getElementById("problem").textContent = s.problem || "";
@@ -409,17 +565,23 @@
       var isFreshRun = Boolean(run && typeof run.at === "number" && Date.now() - run.at < 5 * 60000);
       var isSwitching = Boolean(isFreshRun && run.state === "switching");
       var isCollecting = Boolean(isFreshRun && (run.state === "running" || run.state === "switching"));
+      isCollectingNow = isCollecting;
       collect.hidden = isCollecting; stopButton.hidden = !isCollecting;
       target.disabled = isCollecting;
       if (collectAutoSwitch) collectAutoSwitch.disabled = isCollecting;
       if (isSwitching) {
         syncSwitchCountdown(true, run);
+        renderRunGroups(null);
       } else {
         syncSwitchCountdown(false, null);
         // Leads are posts the website's free filter keeps; the rest of the posts looked at were ignored.
-        // While running: "7 of 50 leads"; at the end: "52 leads (target 50)" (the last batch can go a little past it).
-        var leadText = run ? (isCollecting ? run.leads + (run.target ? " of " + run.target : "") + " leads" : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "")) : "";
-        var progress = run ? leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored" : "";
+        var progress = "";
+        if (run) {
+          var leadText = isCollecting
+            ? run.leads + (run.target ? " of " + run.target : "") + " leads"
+            : run.leads + " leads" + (run.target ? " (target " + run.target + ")" : "");
+          progress = leadText + " · " + run.posts + " posts looked at · " + Math.max(0, run.posts - run.leads) + " ignored";
+        }
         var text = "";
         if (run) {
           if (isCollecting) {
@@ -432,12 +594,13 @@
             text = (REASONS[run.reason] || "Done.") + (run.posts ? " " + progress + "." : "");
           }
         }
-        if (run && !isCollecting && run.free) text += " This run did not count towards today's 4.";
+        if (run && !isCollecting && run.free) text += " This run did not count towards today's " + DAILY_COLLECT_CAP + ".";
         if (run && !isCollecting && run.diag && (run.reason === "unreadable" || run.reason === "end") && run.posts === 0) {
           text += " On the page: " + run.diag.articles + " posts, " + run.diag.withLink + " with a post link, " + run.diag.withText + " with text" +
             (run.diag.hidden !== undefined ? ", " + run.diag.hidden + " hidden links, " + run.diag.tried + " tries, " + run.diag.pageData + " found in page data" : "") + ".";
         }
         document.getElementById("run").textContent = text;
+        renderRunGroups(!isCollecting ? run : null);
       }
       if (Array.isArray(s.collectGroups)) applyCollectGroups(s.collectGroups);
       else drawCollectRotation();
@@ -446,8 +609,8 @@
   }
 
   target.addEventListener("change", function () {
-    var value = Math.min(100, Math.max(5, parseInt(target.value, 10) || 50));
-    target.value = value;
+    var value = clampCollectTarget(target.value);
+    target.value = String(value);
     chrome.storage.local.set({ target: value });
   });
   if (collectAutoSwitch) {
@@ -504,7 +667,12 @@
       });
     });
   });
-  collect.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "collect-start" }); });
+  collect.addEventListener("click", function () {
+    var targetValue = clampCollectTarget(target.value);
+    target.value = String(targetValue);
+    chrome.storage.local.set({ target: targetValue, collectTargetMode: "leads" });
+    chrome.runtime.sendMessage({ type: "collect-start", target: targetValue, targetMode: "leads" });
+  });
   stopButton.addEventListener("click", function () { chrome.runtime.sendMessage({ type: "collect-stop" }); });
   chrome.storage.onChanged.addListener(render);
   loadCollectGroups();

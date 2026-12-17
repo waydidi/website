@@ -346,3 +346,66 @@ test('COMPOSE enforces Playbook v2.0 Fun Local Travel Expert x Straight Line Per
   assert.match(system, /delve into/);
   assert.doesNotMatch(system, /—/);
 });
+
+test('ROUTER prompt defines kind rules for non-travel topics (including drumming/music lessons) and forbids classifying them as sales/adjacent', async () => {
+  let routerSystem = '';
+  const m = model({ router: routedJson({ topic: 'router-kind-check', kind: 'travel' }) });
+  const spy = { create: async (body) => { if (String(body.system).startsWith('You read a post')) routerSystem = String(body.system); return m.create(body); } };
+  await ph.draftForPost('Best Thai cooking class in Chiang Mai?', { client: spy, now: () => now }, { leadsOnly: true, maxSearches: 1 });
+  assert.match(routerSystem, /"kind":/);
+  assert.match(routerSystem, /drumming, music, instrument, or academic classes or teachers/i);
+  assert.match(routerSystem, /weekly lessons/i);
+  assert.match(routerSystem, /Thai cooking classes, Muay Thai, diving/i);
+  assert.match(routerSystem, /Non-travel posts MUST have kind "other"/);
+  assert.match(routerSystem, /MUST NOT be classified as "sales" or "adjacent"/);
+});
+
+test('non-travel posts (kind "other") skip with skipReason "not_travel" and 0 search/compose in leadsOnly, sortForLead, and /c modes', async () => {
+  const drummingPost = 'Hello everyone! Looking for any drumming classes or drumming teacher here on the island, for 1-2 weekly lessons. Thank you';
+  const nonTravelRouted = routedJson({ topic: 'island-drumming-lessons', question: 'Drumming classes or teacher on the island', replyType: 'info', kind: 'other', postType: 'request', inThailand: 'yes' });
+
+  // 1. sortForLead (arrival sorter)
+  let m = model({ router: nonTravelRouted });
+  const sorted = await ph.sortForLead(drummingPost, 'Koh Phangan Community', { client: m });
+  assert.deepEqual([sorted.skipReason, m.calls.router, m.calls.search, m.calls.compose], ['not_travel', 1, 0, 0]);
+
+  // 2. draftForPost in leadsOnly mode
+  m = model({ router: nonTravelRouted });
+  const leadDraft = await ph.draftForPost(drummingPost, { client: m, now: () => now }, { leadsOnly: true, maxSearches: 1, noSearchForBookings: true });
+  assert.deepEqual([leadDraft.skipReason, leadDraft.parts.length, leadDraft.searched, m.calls.search, m.calls.compose], ['not_travel', 0, false, 0, 0]);
+
+  // 3. draftForPost in manual /c mode (!leadsOnly)
+  m = model({ router: nonTravelRouted });
+  const cDraft = await ph.draftForPost(drummingPost, { client: m, now: () => now });
+  assert.deepEqual([cDraft.skipReason, cDraft.parts.length, cDraft.searched, m.calls.search, m.calls.compose], ['not_travel', 0, false, 0, 0]);
+
+  // 4. Tourist activity classes & transport asks still draft normally.
+  m = model({ router: routedJson({ topic: 'thai-cooking-class', replyType: 'adjacent', kind: 'transport' }) });
+  const cooking = await ph.draftForPost('Best Thai cooking class in Chiang Mai?', { client: m, now: () => now }, { leadsOnly: true, maxSearches: 1 });
+  assert.equal(cooking.skipReason, undefined);
+  assert.equal(m.calls.compose, 1);
+
+  // 5. handlePostCommand (/c) skips non-travel posts cleanly, releases monthly quota, and sends skip notice.
+  const origFetch = globalThis.fetch;
+  const origBotToken = globalThis.__phTest.env.TELEGRAM_BOT_TOKEN;
+  const sentMessages = [];
+  globalThis.__phTest.env.TELEGRAM_BOT_TOKEN = 'test-bot-token';
+  globalThis.fetch = async (url, init) => {
+    const method = String(url).split('/').pop();
+    if (method === 'sendMessage') sentMessages.push(JSON.parse(init.body));
+    return new Response(JSON.stringify({ ok: true, result: { message_id: 42 } }), { headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    m = model({ router: nonTravelRouted });
+    await ph.handlePostCommand(`/c ${drummingPost}`, 99, null, '-200', { id: 'skip-quota-user' }, { client: m, now: () => now });
+    assert.deepEqual([m.calls.router, m.calls.search, m.calls.compose], [1, 0, 0]);
+    assert.equal(sentMessages.length, 1);
+    assert.equal(sentMessages[0].text, '⏭ Skipped: this post is not related to travel, so no comment was drafted.');
+    const usageRow = await db.prepare("SELECT count FROM post_helper_usage WHERE telegram_user_id='skip-quota-user'").first();
+    assert.equal(usageRow.count, 0, 'monthly quota released after non-travel skip');
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origBotToken === undefined) delete globalThis.__phTest.env.TELEGRAM_BOT_TOKEN;
+    else globalThis.__phTest.env.TELEGRAM_BOT_TOKEN = origBotToken;
+  }
+});

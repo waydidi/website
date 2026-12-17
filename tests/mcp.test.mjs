@@ -88,22 +88,23 @@ test('booking flow consumes validated MCP prefill, including zero bags and hourl
   assert.match(source, /luggage: mcp.bags/);
   assert.match(source, /dropoff: mcp.dropoff/);
 });
-test('discovery is public only when enabled, and advertises the implemented tools',async()=>{
+test('MCP discovery card is public only when enabled, and advertises the implemented tools', async () => {
   const { discoveryResponse } = await vite.ssrLoadModule('/lib/mcp/discovery.ts');
-  for(const path of ['/llms.txt','/.well-known/mcp.json']) {
-    assert.equal(discoveryResponse(path,false).status,404);
-    const response=discoveryResponse(path,true); assert.equal(response.status,200);
-    assert.match(await response.text(),/https:\/\/waydidi.com\/mcp/);
-  }
-  const card=await discoveryResponse('/.well-known/mcp.json',true).json();
-  assert.deepEqual(card.tools,['search_places','get_quote','get_booking_link']);
+  assert.equal(discoveryResponse('/.well-known/mcp.json', false).status, 404);
+  const response = discoveryResponse('/.well-known/mcp.json', true);
+  assert.equal(response.status, 200);
+  const card = await response.json();
+  assert.equal(card.endpoint, 'https://waydidi.com/mcp');
+  assert.deepEqual(card.tools, ['search_places', 'get_quote', 'get_booking_link']);
 });
-test('worker gates MCP and discovery on MCP_PUBLIC and reports maintenance before the app handler', async () => {
+test('worker gates MCP and /.well-known/mcp.json on MCP_PUBLIC, keeps /llms.txt public, and reports maintenance before the app handler', async () => {
   const source = await readFile(root + '/worker/index.ts', 'utf8');
-  const start = source.indexOf('["/mcp", "/llms.txt", "/.well-known/mcp.json"]');
+  const start = source.indexOf('const isMcpEndpoint');
   assert.ok(start > 0);
   const hunk = source.slice(start, source.indexOf('// Maintenance mode', start));
-  assert.ok(hunk.indexOf('MCP_PUBLIC !== "1"') < hunk.indexOf('maintenanceOn(env)'));
+  assert.match(hunk, /isMcpEndpoint = accessPath === "\/mcp" \|\| accessPath === "\/.well-known\/mcp\.json"/);
+  assert.match(hunk, /isLlmsEndpoint = accessPath === "\/llms\.txt" \|\| accessPath === "\/llms-full\.txt"/);
+  assert.ok(hunk.indexOf('isMcpEndpoint && (env as Env & { MCP_PUBLIC?: string }).MCP_PUBLIC !== "1"') < hunk.indexOf('maintenanceOn(env)'));
   assert.ok(hunk.indexOf('maintenanceOn(env)') < hunk.indexOf('handler.fetch'));
   assert.match(hunk, /status: 503/);
   assert.doesNotMatch(hunk, /readCookie|staffForToken/);

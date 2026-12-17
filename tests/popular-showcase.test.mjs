@@ -231,7 +231,7 @@ test("RouteDestinationPhoto renders full destination default with zero city pill
   assert.match(popularSrc, /href=\{route\.href\}/);
 });
 
-test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricing, white orange CTAs, real road map card, and zero Daytrip copy", () => {
+test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricing, white orange CTAs, real road map card, and zero Daytrip copy", async () => {
   const pageSrc = readFileSync(path.join(root, "app/transfers/[slug]/page.tsx"), "utf8");
   const bookingCardSrc = readFileSync(path.join(root, "components/transfers/transfer-booking-card.tsx"), "utf8");
   const mapCardSrc = readFileSync(path.join(root, "components/transfers/transfer-route-map-card.tsx"), "utf8");
@@ -244,7 +244,26 @@ test("transfer detail page uses resolveTransferRoutePage, fail-closed SEO/pricin
   assert.doesNotMatch(pageSrc, /publishedTransferRoute\(/);
   assert.doesNotMatch(pageSrc, /<BookingFlow/);
   assert.match(pageSrc, /robots:\s*\{\s*index:\s*indexable,\s*follow:\s*true\s*\}/);
-  assert.match(pageSrc, /pricesMinor\s*\?\s*\{\s*offers:/);
+  assert.match(pageSrc, /transferRouteSchema\(\{[\s\S]*\bpricesMinor\b[\s\S]*\}\)/);
+  const seoMod = await vite.ssrLoadModule("/components/seo.tsx");
+  const noPriceSchema = seoMod.transferRouteSchema({
+    slug: "bangkok-to-pattaya",
+    fromName: "Bangkok",
+    toName: "Pattaya",
+    distanceKm: 150,
+    durationText: "2h",
+    pricesMinor: null,
+  });
+  assert.equal("offers" in noPriceSchema, false);
+  const emptyPriceSchema = seoMod.transferRouteSchema({
+    slug: "bangkok-to-pattaya",
+    fromName: "Bangkok",
+    toName: "Pattaya",
+    distanceKm: 150,
+    durationText: "2h",
+    pricesMinor: {},
+  });
+  assert.equal("offers" in emptyPriceSchema, false);
   assert.match(pageSrc, /relatedTransferRoutes\(route\)/);
   assert.match(pageSrc, /transferRouteGallery\(route\)/);
   assert.match(pageSrc, /transferPagesEnabled\(\)/);

@@ -30,6 +30,25 @@ async function open(
     w.sent = []; w.data = data;
 
     const getCollect = (): CollectGroupRow[] => (Array.isArray(data.collectGroups) ? (data.collectGroups as CollectGroupRow[]) : []);
+    const getOrderMode = (): string => (data.collectOrderMode === "stalest" ? "stalest" : "custom");
+    const getPlan = () => (window as unknown as {
+      WaydidiCollectPlan?: {
+        orderedCollectGroups: (list: CollectGroupRow[], mode: string) => CollectGroupRow[];
+        addCollectGroupsFromInput: (list: CollectGroupRow[], input: string) => {
+          groups: CollectGroupRow[];
+          addedCount: number;
+          skippedDuplicates: number;
+          invalidCount: number;
+          truncatedCount: number;
+          error: string | null;
+        };
+        moveCollectGroup: (list: CollectGroupRow[], key: string, delta: number) => { groups: CollectGroupRow[]; changed: boolean };
+      };
+    }).WaydidiCollectPlan;
+    const orderedCollect = (list: CollectGroupRow[]): CollectGroupRow[] => {
+      const p = getPlan();
+      return p ? p.orderedCollectGroups(list, getOrderMode()) : list.slice();
+    };
     const notify = (patch: Record<string, unknown>) => {
       Object.assign(data, JSON.parse(JSON.stringify(patch)));
       setTimeout(() => listeners.forEach((l) => l(patch)));
@@ -38,7 +57,10 @@ async function open(
     w.chrome = {
       runtime: {
         lastError: undefined,
-        sendMessage: (m: { type: string; key?: string; name?: string; enabled?: boolean }, cb?: (r: unknown) => void) => {
+        sendMessage: (
+          m: { type: string; key?: string; name?: string; enabled?: boolean; input?: string; direction?: "up" | "down" },
+          cb?: (r: unknown) => void,
+        ) => {
           w.sent.push(m);
           let reply: unknown = { ok: true };
           if (m.type === "reply-groups") {
@@ -46,21 +68,42 @@ async function open(
             void _unused;
             reply = { ok: true, groups, ...quotaExtra };
           } else if (m.type === "collect-list") {
-            reply = { ok: true, groups: JSON.parse(JSON.stringify(getCollect())) };
+            reply = { ok: true, groups: JSON.parse(JSON.stringify(orderedCollect(getCollect()))), orderMode: getOrderMode() };
           } else if (m.type === "collect-add" && m.key) {
             const cur = getCollect().slice();
             const exists = cur.some((g) => g.key.toLowerCase() === m.key!.toLowerCase());
             if (!exists) cur.push({ key: m.key, name: m.name || m.key, lastCollectedAt: null, lastLeads: 0, enabled: true });
             notify({ collectGroups: cur });
-            reply = { ok: true, added: !exists, groups: JSON.parse(JSON.stringify(cur)) };
+            reply = { ok: true, added: !exists, groups: JSON.parse(JSON.stringify(orderedCollect(cur))) };
+          } else if (m.type === "collect-add-bulk") {
+            const p = getPlan();
+            const res = p
+              ? p.addCollectGroupsFromInput(getCollect(), String(m.input ?? ""))
+              : { groups: getCollect(), addedCount: 0, skippedDuplicates: 0, invalidCount: 0, truncatedCount: 0, error: "Unavailable" };
+            if (res.addedCount > 0) notify({ collectGroups: res.groups });
+            reply = {
+              ok: !res.error || res.addedCount > 0,
+              groups: JSON.parse(JSON.stringify(orderedCollect(res.groups))),
+              addedCount: res.addedCount,
+              skippedDuplicates: res.skippedDuplicates,
+              invalidCount: res.invalidCount,
+              truncatedCount: res.truncatedCount,
+              error: res.error,
+            };
+          } else if (m.type === "collect-move" && m.key) {
+            const p = getPlan();
+            const delta = m.direction === "up" ? -1 : 1;
+            const res = p ? p.moveCollectGroup(getCollect(), m.key, delta) : { groups: getCollect(), changed: false };
+            if (res.changed) notify({ collectGroups: res.groups });
+            reply = { ok: true, changed: res.changed, groups: JSON.parse(JSON.stringify(orderedCollect(res.groups))) };
           } else if (m.type === "collect-toggle" && m.key) {
             const cur = getCollect().map((g) => (g.key.toLowerCase() === m.key!.toLowerCase() ? { ...g, enabled: Boolean(m.enabled) } : g));
             notify({ collectGroups: cur });
-            reply = { ok: true, groups: JSON.parse(JSON.stringify(cur)) };
+            reply = { ok: true, groups: JSON.parse(JSON.stringify(orderedCollect(cur))) };
           } else if (m.type === "collect-remove" && m.key) {
             const cur = getCollect().filter((g) => g.key.toLowerCase() !== m.key!.toLowerCase());
             notify({ collectGroups: cur });
-            reply = { ok: true, groups: JSON.parse(JSON.stringify(cur)) };
+            reply = { ok: true, groups: JSON.parse(JSON.stringify(orderedCollect(cur))) };
           }
           if (cb) setTimeout(() => cb(reply));
         },
@@ -171,7 +214,7 @@ test("reply mode segmented toggle switches between telegram and direct, persists
   await open(page, {}, [{ key: "khaolak", name: "Khao Lak Community", waiting: 9 }]);
   await expect(page.locator("#modeTelegram")).toHaveAttribute("aria-checked", "true");
   await expect(page.locator("#modeDirect")).toHaveAttribute("aria-checked", "false");
-  await expect(page.locator("#modeDesc")).toContainText("Wait for ส่ง Comment in Telegram (15s delay)");
+  await expect(page.locator("#modeDesc")).toContainText("Wait for ส่ง Comment in Telegram (4s delay");
   await expect(page.locator(".always")).toContainText("Likes the post first");
   await expect(page.locator(".always")).toContainText("ส่ง Comment");
   await expect(page.locator(".shortcuts")).toContainText("Tab shortcuts: Alt+P Posted · Alt+S Skip · Alt+C Copy");
@@ -243,7 +286,7 @@ test("guided group rotation: due count, staleness order, + Add this group valida
 
   await open(
     page,
-    { collectGroups: seeded },
+    { collectGroups: seeded, collectOrderMode: "stalest" },
     [{ key: "khaolak", name: "Khao Lak Community", waiting: 10 }],
     { activeTab: { url: "https://www.facebook.com/groups/chiangmai_travel/?sorting_setting=CHRONOLOGICAL", title: "(4) Chiang Mai Travelers | Facebook" } },
   );
@@ -517,4 +560,267 @@ test("multi-group done summary and new collect stop reasons render clearly in #r
     w.chrome.storage.local.set({ run: { state: "done", reason: "no_groups", posts: 0, leads: 0, at: Date.now() } });
   });
   await expect(runEl).toHaveText("Add an enabled group to Group rotation first, or open a Facebook group page.");
+});
+
+test("popup locks Collect target to Lead posts only and ignores legacy posts-mode storage", async ({ page }) => {
+  await open(page, { collectTargetMode: "posts" }, []);
+
+  // Old Collect target segmented toggle is removed; Reply mode toggle stays intact
+  await expect(page.locator("#collectTargetMode")).toHaveCount(0);
+  await expect(page.locator("#targetModeLeads")).toHaveCount(0);
+  await expect(page.locator("#targetModePosts")).toHaveCount(0);
+  await expect(page.locator("#targetLabel")).toHaveText("Lead posts to collect");
+  await expect(page.locator("#replyMode")).toBeVisible();
+
+  // Legacy posts-mode running state still renders leads-only progress
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({
+      collectTargetMode: "posts",
+      run: { state: "running", targetMode: "posts", posts: 18, leads: 4, target: 50, at: Date.now() },
+    });
+  });
+  await expect(page.locator("#target")).toBeDisabled();
+  await expect(page.locator("#run")).toHaveText("Collecting… 4 of 50 leads · 18 posts looked at · 14 ignored");
+
+  // Legacy posts-mode done state still renders leads-only done copy and per-group summary
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({
+      collectTargetMode: "posts",
+      run: {
+        state: "done",
+        reason: "enough",
+        targetMode: "posts",
+        posts: 50,
+        leads: 11,
+        target: 50,
+        at: Date.now(),
+        groupsSummary: [{ name: "Phuket Travel Tips", leads: 11, posts: 50, reason: "enough" }],
+      },
+    });
+  });
+  await expect(page.locator("#target")).toBeEnabled();
+  await expect(page.locator("#run")).toHaveText("Done: reached your lead target. 11 leads (target 50) · 50 posts looked at · 39 ignored.");
+  await expect(page.locator("#runGroups .rg-meta")).toHaveText("11/50 leads · 50 posts");
+});
+
+test("bulk paste Facebook group URLs adds multiple groups, reports duplicates/invalid entries, clears textarea, and locks while collecting", async ({ page }) => {
+  await open(
+    page,
+    { collectGroups: [{ key: "khaolak", name: "Khao Lak Community", lastCollectedAt: null, lastLeads: 0, enabled: true }] },
+    [],
+  );
+
+  const paste = page.locator("#collectPaste");
+  const pasteAdd = page.locator("#collectPasteAdd");
+  const note = page.locator("#collectNote");
+  const cRows = page.locator("#collectGroups .cg");
+
+  await paste.fill([
+    "https://www.facebook.com/groups/phuket_travel/",
+    "https://m.facebook.com/groups/krabi_tips/?sorting_setting=CHRONOLOGICAL",
+    "https://www.facebook.com/groups/khaolak/",
+    "https://evil.example.com/groups/nope",
+  ].join("\n"));
+  await pasteAdd.click();
+
+  await expect(cRows).toHaveCount(3);
+  await expect(paste).toHaveValue("");
+  await expect(note).toHaveText("Added 2 groups · 1 duplicate skipped · 1 invalid");
+
+  const bulkMsg = await page.evaluate(() => (window as unknown as { sent: Record<string, unknown>[] }).sent.find((m) => m.type === "collect-add-bulk"));
+  expect(bulkMsg).toBeTruthy();
+
+  // Ctrl+Enter submits and reports error when only invalid input is provided (does not clear invalid text)
+  await paste.fill("https://notfacebook.test/groups/foo");
+  await paste.press("Control+Enter");
+  await expect(note).toContainText("No valid Facebook group URLs found.");
+  await expect(paste).toHaveValue("https://notfacebook.test/groups/foo");
+
+  // Disabled while collecting
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "running", posts: 5, leads: 1, target: 50, at: Date.now() } });
+  });
+  await expect(paste).toBeDisabled();
+  await expect(pasteAdd).toBeDisabled();
+});
+
+test("custom group order renders 1 -> 2 -> 3 badges, next-in-order tooltip, and reorders via ▲ / ▼ collect-move", async ({ page }) => {
+  const now = Date.now();
+  const seeded: CollectGroupRow[] = [
+    { key: "freshgrp", name: "Krabi Travelers", lastCollectedAt: now - 1 * 3600_000, lastLeads: 3, enabled: true },
+    { key: "offgrp", name: "Paused Expats", lastCollectedAt: null, lastLeads: 0, enabled: false },
+    { key: "stalegrp", name: "Phuket Travel Tips", lastCollectedAt: now - 20 * 3600_000, lastLeads: 9, enabled: true },
+    { key: "nevergrp", name: "Khao Lak Community", lastCollectedAt: null, lastLeads: 0, enabled: true },
+  ];
+
+  await open(page, { collectGroups: seeded }, []);
+  const cRows = page.locator("#collectGroups .cg");
+  await expect(cRows).toHaveCount(4);
+
+  // Preserves exact custom array order (NOT stalest-first) with numbered badges 1, –, 2, 3
+  await expect(cRows.nth(0)).toContainText("Krabi Travelers");
+  await expect(cRows.nth(0).locator(".cg-n")).toHaveText("1");
+  await expect(cRows.nth(0).locator(".cg-up")).toBeDisabled();
+  await expect(cRows.nth(0).locator(".cg-down")).toBeEnabled();
+
+  await expect(cRows.nth(1)).toContainText("Paused Expats");
+  await expect(cRows.nth(1).locator(".cg-n")).toHaveText("–");
+
+  await expect(cRows.nth(2)).toContainText("Phuket Travel Tips");
+  await expect(cRows.nth(2).locator(".cg-n")).toHaveText("2");
+
+  await expect(cRows.nth(3)).toContainText("Khao Lak Community");
+  await expect(cRows.nth(3).locator(".cg-n")).toHaveText("3");
+  await expect(cRows.nth(3).locator(".cg-down")).toBeDisabled();
+
+  // Open next group tooltip reflects custom order
+  await expect(page.locator("#collectNext")).toHaveAttribute("title", "Open Krabi Travelers (next in order)");
+
+  // Move row 2 (Phuket Travel Tips) up via ▲ -> sends collect-move and updates order
+  await cRows.nth(2).locator(".cg-up").click();
+  await expect(cRows.nth(1)).toContainText("Phuket Travel Tips");
+  await expect(cRows.nth(1).locator(".cg-n")).toHaveText("2");
+  await expect(cRows.nth(2)).toContainText("Paused Expats");
+  await expect(cRows.nth(2).locator(".cg-n")).toHaveText("–");
+
+  const moveMsg = await page.evaluate(() => (window as unknown as { sent: Record<string, unknown>[] }).sent.find((m) => m.type === "collect-move"));
+  expect(moveMsg).toEqual({ type: "collect-move", key: "stalegrp", direction: "up" });
+
+  // Move row 1 (Phuket Travel Tips) up again to position 1 -> Open next group updates to Phuket Travel Tips
+  await cRows.nth(1).locator(".cg-up").click();
+  await expect(cRows.nth(0)).toContainText("Phuket Travel Tips");
+  await expect(cRows.nth(0).locator(".cg-n")).toHaveText("1");
+  await expect(page.locator("#collectNext")).toHaveAttribute("title", "Open Phuket Travel Tips (next in order)");
+
+  // Reorder buttons lock while collecting
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ run: { state: "running", posts: 8, leads: 2, target: 50, at: Date.now() } });
+  });
+  await expect(cRows.nth(0).locator(".cg-down")).toBeDisabled();
+  await expect(cRows.nth(1).locator(".cg-up")).toBeDisabled();
+});
+
+test("Collect click reads live unblurred target, clamps 5..100, persists leads mode, and forwards targetMode: 'leads'", async ({ page }) => {
+  await open(page, { target: 50, collectTargetMode: "posts" }, []);
+
+  // Type 30 directly into #target WITHOUT blurring, then click Collect immediately
+  const targetInput = page.locator("#target");
+  await targetInput.focus();
+  await targetInput.fill("30");
+  await page.locator("#collect").click();
+
+  const startMsgs = await page.evaluate(() =>
+    (window as unknown as { sent: Record<string, unknown>[] }).sent.filter((m) => m.type === "collect-start"),
+  );
+  expect(startMsgs).toHaveLength(1);
+  expect(startMsgs[0]).toEqual({ type: "collect-start", target: 30, targetMode: "leads" });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data)).toMatchObject({
+    target: 30,
+    collectTargetMode: "leads",
+  });
+
+  // Out-of-range low value 2 without blur -> clamps to 5
+  await targetInput.focus();
+  await targetInput.fill("2");
+  await page.locator("#collect").click();
+  await expect(targetInput).toHaveValue("5");
+
+  // Out-of-range high value 250 without blur -> clamps to 100 and keeps targetMode: "leads"
+  await targetInput.focus();
+  await targetInput.fill("250");
+  await page.locator("#collect").click();
+
+  const allStarts = await page.evaluate(() =>
+    (window as unknown as { sent: Record<string, unknown>[] }).sent.filter((m) => m.type === "collect-start"),
+  );
+  expect(allStarts).toHaveLength(3);
+  expect(allStarts[1]).toEqual({ type: "collect-start", target: 5, targetMode: "leads" });
+  expect(allStarts[2]).toEqual({ type: "collect-start", target: 100, targetMode: "leads" });
+  await expect(targetInput).toHaveValue("100");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { target?: number; collectTargetMode?: string } }).data)).toMatchObject({
+    target: 100,
+    collectTargetMode: "leads",
+  });
+});
+
+test("daily free-run copy reflects 20-group cap and completed runs render per-group groupsSummary safely", async ({ page }) => {
+  await open(
+    page,
+    {
+      collectAutoSwitch: true,
+      run: {
+        state: "done",
+        reason: "rotation_done",
+        target: 30,
+        targetMode: "leads",
+        groupsCount: 3,
+        leads: 47,
+        posts: 182,
+        free: true,
+        at: Date.now(),
+        groupsSummary: [
+          { name: "Khao Lak Community", leads: 30, posts: 74, reason: "enough" },
+          { name: "Phuket Travel Tips", leads: 12, posts: 88, reason: "end" },
+          { name: "<img src=x onerror=alert(1)> Krabi", leads: 5, posts: 20, reason: "limit" },
+        ],
+      },
+    },
+    [],
+  );
+
+  // Free run copy reports the updated 20-run daily cap (not 4)
+  await expect(page.locator("#run")).toContainText("This run did not count towards today's 20.");
+  await expect(page.locator("#run")).not.toContainText("today's 4");
+
+  // Per-group breakdown renders cleanly in #runGroups with safe textContent
+  const groupRows = page.locator("#runGroups .rg-row");
+  await expect(page.locator("#runGroups")).toBeVisible();
+  await expect(groupRows).toHaveCount(3);
+
+  await expect(groupRows.nth(0).locator(".rg-name")).toHaveText("Khao Lak Community");
+  await expect(groupRows.nth(0).locator(".rg-reason")).toHaveText("Reached target");
+  await expect(groupRows.nth(0).locator(".rg-meta")).toHaveText("30/30 leads · 74 posts");
+
+  await expect(groupRows.nth(1).locator(".rg-name")).toHaveText("Phuket Travel Tips");
+  await expect(groupRows.nth(1).locator(".rg-reason")).toHaveText("End of feed");
+  await expect(groupRows.nth(1).locator(".rg-meta")).toHaveText("12/30 leads · 88 posts");
+
+  await expect(groupRows.nth(2).locator(".rg-name")).toHaveText("<img src=x onerror=alert(1)> Krabi");
+  await expect(groupRows.nth(2).locator(".rg-reason")).toHaveText("Daily limit");
+  await expect(groupRows.nth(2).locator(".rg-meta")).toHaveText("5/30 leads · 20 posts");
+  await expect(page.locator("#runGroups img")).toHaveCount(0);
+
+  // Legacy posts-mode run still renders leads/target · posts
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({
+      run: {
+        state: "done",
+        reason: "stopped",
+        target: 40,
+        targetMode: "posts",
+        groupsCount: 1,
+        leads: 6,
+        posts: 28,
+        at: Date.now(),
+        groupsSummary: [{ name: "Chiang Mai Travelers", leads: 6, posts: 28, reason: "stopped" }],
+      },
+    });
+  });
+  await expect(groupRows).toHaveCount(1);
+  await expect(groupRows.nth(0).locator(".rg-meta")).toHaveText("6/40 leads · 28 posts");
+  await expect(groupRows.nth(0).locator(".rg-reason")).toHaveText("Stopped");
+
+  // Hides while collecting again
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({
+      run: { state: "running", target: 40, targetMode: "posts", leads: 1, posts: 5, at: Date.now() },
+    });
+  });
+  await expect(page.locator("#runGroups")).toBeHidden();
 });

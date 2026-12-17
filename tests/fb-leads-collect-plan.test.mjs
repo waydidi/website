@@ -230,7 +230,8 @@ test('background.js v2.0: serialized collect rotation, strict URL construction, 
   assert.equal(localStore.collectGroups.length, 2);
   await sendMsg({ type: 'collect-touch', mode: 'run', key: 'khaolak', name: 'Khao Lak Community', leads: 5 });
 
-  // Open next opens phuket (Never collected beats just-collected khaolak) with chronological URL
+  // Open next opens phuket in stalest mode (Never collected beats just-collected khaolak) with chronological URL
+  localStore.collectOrderMode = 'stalest';
   const opened = await sendMsg({ type: 'collect-open-next' });
   assert.equal(opened.ok, true);
   assert.equal(opened.key, 'phuket');

@@ -44,6 +44,7 @@ export default function RootLayout({
   // Enhanced Measurement can independently collect raw URLs on history changes.
   // Loading the remote tag requires an explicit operational verification first.
   const gaId = env.GA_ENHANCED_MEASUREMENT_VERIFIED === "1" && /^G-[A-Z0-9]{4,20}$/.test(gaRaw) ? gaRaw : "";
+  const extraSocialRaw = String((env as Record<string, unknown>).PUBLIC_SOCIAL_PROFILES ?? "").trim() || undefined;
   return (
     <html lang="en" suppressHydrationWarning>
       {/* A relative link: metadata icons are made absolute with metadataBase,
@@ -73,7 +74,7 @@ export default function RootLayout({
         <SiteTranslator />
         {gaId && <GoogleAnalytics id={gaId} />}
         {webMonitoringEnabled(env) && <WebMonitoring />}
-        <JsonLd data={[organizationSchema(), websiteSchema()]} />
+        <JsonLd data={[organizationSchema(extraSocialRaw), websiteSchema()]} />
       </body>
     </html>
   );

@@ -7,18 +7,19 @@
   "use strict";
 
   var DEFAULTS = {
+    targetMode: "leads",      // always "leads": stop with "enough" only when leads >= maxLeads
     maxLeads: 50,             // lead posts to collect in one run (the popup's "Lead posts to collect"); ignored posts do not count
-    maxPosts: 1000,           // safety stop: new posts looked at in one run, leads or not
+    maxPosts: 1000,           // optional safety stop when finite (content.js passes Infinity for live runs)
     maxMs: Infinity,          // no time limit by default: a run goes until it has its leads
-    maxSteps: 1500,           // safety stop: screens scrolled in one run
-    stuckSteps: 3,            // this many scrolls in a row where the page neither moves nor grows = end of the feed
+    maxSteps: 1500,           // optional safety stop when finite (content.js passes Infinity for live runs)
+    stuckSteps: 6,            // this many scrolls in a row with no new posts and no movement/growth = end of the feed
     blankSteps: 4,            // this many screens in a row with no readable post at all = we cannot read this page
     readMs: [2000, 6000],     // normal pause on a screen, like reading quickly (owner chose about a third faster)
     longReadMs: [8000, 15000], // now and then a post is read for longer
     longReadChance: 0.12,
     backChance: 0.1,          // now and then scroll back up a little, as people do
     hiddenGraceMs: 2 * 60 * 1000, // the tab may be hidden this long at a stretch (a quick check elsewhere) before it stops
-    catchUpMs: [3000, 6000],  // one extra wait, only when a screen looks stuck, before it counts against the end-of-feed tally
+    catchUpMs: [3500, 6500],  // one extra wait, only when a screen looks stuck, before it counts against the end-of-feed tally
   };
 
   function between(rng, range) { return range[0] + rng() * (range[1] - range[0]); }
@@ -77,20 +78,49 @@
         var height = win.innerHeight || 800;
         var back = steps > 0 && rng() < o.backChance;
         var distance = back ? -Math.round(height * (0.1 + rng() * 0.2)) : Math.round(height * (0.4 + rng() * 0.45));
+        var prevY = win.scrollY || 0;
+        var prevH = doc.documentElement.scrollHeight;
         win.scrollBy({ top: distance, behavior: "smooth" });
         steps++;
         await sleep(rng() < o.longReadChance ? between(rng, o.longReadMs) : between(rng, o.readMs));
+        if (stop) break;
 
-        // The end of the feed is when the page stops moving and stops growing, not when there is nothing new to send.
+        // If smooth scrolling did not move the viewport while more page remains below (throttled / reduced-motion browser),
+        // fall back to a non-smooth step of the same distance so we do not stall or skip past posts.
         var y = win.scrollY || 0, h = doc.documentElement.scrollHeight;
-        var grew = y > lastY + 5 || h > lastH + 5;
+        if (!back && y <= prevY + 5 && prevY + height < h - 5) {
+          win.scrollBy({ top: distance, behavior: "instant" });
+          await sleep(350);
+          if (stop) break;
+          y = win.scrollY || 0; h = doc.documentElement.scrollHeight;
+        }
+
+        // Virtualized Facebook feeds can keep scrollHeight flat or shrink it when unmounting older posts above the
+        // viewport: compare against both lastY/lastH and pre-step prevY/prevH, plus new posts discovered on this step.
+        var baseY = Math.min(lastY, prevY);
+        var baseH = Math.min(lastH, prevH);
+        var grew = seen.posts > 0 || y > baseY + 5 || h > baseH + 5;
         if (!back && !grew) {
-          // Facebook can take longer than one reading pause to fetch the next batch: scroll decisively to the real
-          // bottom and give it one extra, longer wait before this screen counts towards giving up on the feed.
+          // Re-trigger Facebook's infinite-scroll IntersectionObserver sentinel by nudging up slightly, then scrolling
+          // cleanly to the real bottom (with a non-smooth fallback if smooth scroll does not move scrollY).
+          var nudgeDelta = Math.max(300, Math.round(height * 0.4));
+          var maxScroll = Math.max(0, h - height);
+          var nudgeY = y > 0 ? Math.max(0, Math.min(y, maxScroll) - nudgeDelta) : Math.max(0, h - nudgeDelta);
+          win.scrollTo({ top: nudgeY, behavior: "instant" });
+          await sleep(350);
+          if (stop) break;
+          var beforeBottomY = win.scrollY || 0;
           win.scrollTo({ top: doc.documentElement.scrollHeight, behavior: "smooth" });
           await sleep(between(rng, o.catchUpMs));
+          if (stop) break;
           y = win.scrollY || 0; h = doc.documentElement.scrollHeight;
-          grew = y > lastY + 5 || h > lastH + 5;
+          if (y <= beforeBottomY + 5 && y <= baseY + 5) {
+            win.scrollTo({ top: doc.documentElement.scrollHeight, behavior: "instant" });
+            await sleep(between(rng, o.catchUpMs));
+            if (stop) break;
+            y = win.scrollY || 0; h = doc.documentElement.scrollHeight;
+          }
+          grew = y > baseY + 5 || h > baseH + 5;
         }
         if (!back) stuck = grew ? 0 : stuck + 1;
         lastY = y; lastH = h;

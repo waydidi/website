@@ -1,8 +1,8 @@
 // Reply queue, inside a Facebook post tab the extension opened (or opened from the Telegram "Open in Chrome" button).
 // It asks background.js for the drafted comment, puts it in the comment box and shows a small Waydidi bar. A person
 // reads and edits the draft and presses Facebook's own Post button. The one exception is "Send from Telegram"
-// (lead.auto): the team gets a message under the lead with ส่ง Comment, and 15 seconds after a team member taps it this
-// script presses send itself. When the comment appears (by a Waydidi name, or with the same words), it tells
+// (lead.auto): the team gets a message under the lead with ส่ง Comment (or pre-approves it on the lead card), and 4 seconds
+// after approval this script presses send itself. When the comment appears (by a Waydidi name, or with the same words), it tells
 // background.js, which marks the lead Posted and closes the tab.
 (function () {
   "use strict";
@@ -12,8 +12,8 @@
   // Read now (run_at document_start): Facebook may rewrite the address once its page starts.
   var hash = /#waydidi-reply=([a-f0-9]{16})/.exec(location.hash || "");
   var hashId = hash ? hash[1] : "";
-  var FIND_MS = 20000, WATCH_MS = 1500, POSTED_MS = 30000, POLL_MS = 4000, SEND_DELAY_MS = 15000; // 15 s after ส่ง Comment (owner choice)
-  var LIKE_GAP_S = [5, 12]; // seconds between the Like and the comment, at random (owner choice)
+  var FIND_MS = 20000, WATCH_MS = 1500, POSTED_MS = 30000, POLL_MS = 1500, SEND_DELAY_MS = 4000; // 4 s after approval
+  var LIKE_GAP_S = [2, 5]; // seconds between the Like and the comment, at random
   var LIKE_SETTLE_MS = 800; // short settle when post was already liked or Like button was unavailable
 
   function ask(message) {
@@ -131,6 +131,17 @@
     // SEND_DELAY_MS, presses send, and reports Posted only once the comment shows on the page. Anything that goes wrong
     // after the tap is reported as failed (the team is told to post it by hand); it is never retried by itself.
     // Until the tap, pressing Post on Facebook yourself works as usual.
+    function startSendCountdown(prefix) {
+      sending = true;
+      ask({ type: "reply-sending" });
+      waitCountdown(SEND_DELAY_MS, function (left) {
+        bar(prefix + " Sending in " + left + "s…", [{ text: "Stop", run: stop }]);
+      }).then(function () {
+        if (finished) return;
+        if (window.WaydidiLeads.submitComment(document, window.WaydidiLeads.findCommentBox(document) || box) === "none") return done("auto_failed");
+        sendBy = Date.now() + POSTED_MS;
+      });
+    }
     function sendFromTelegram(filled, note) {
       // A Waydidi comment, or one with these words, is already here (an earlier try did post): never twice.
       if (baseline > 0 || window.WaydidiLeads.commentsLike(document, lead.comment) > 0) return done("posted");
@@ -138,6 +149,8 @@
       ask({ type: "reply-ready" }).then(function (r) {
         if (finished) return;
         if (!r || !r.ok) return bar(r && r.off ? "Sending from Telegram is switched off on the website. Press Post on Facebook yourself." : "Telegram could not be told. Press Post on Facebook yourself.", common);
+        if (r.status && r.status !== "sent") return done(r.status === "posted" ? "posted" : "skipped");
+        if (r.approved === true) return startSendCountdown("Pre-approved in Telegram.");
         bar((note ? note + " " : "") + "Waiting for ส่ง Comment in Telegram. You can also press Post on Facebook yourself.", common);
         var poll = setInterval(function () {
           if (finished) return clearInterval(poll);
@@ -147,15 +160,7 @@
             if (s.status !== "sent") { clearInterval(poll); return done(s.status === "posted" ? "posted" : "skipped"); }
             if (!s.approved) return;
             clearInterval(poll);
-            sending = true;
-            ask({ type: "reply-sending" });
-            waitCountdown(SEND_DELAY_MS, function (left) {
-              bar("ส่ง Comment was tapped. Sending in " + left + "s…", [{ text: "Stop", run: stop }]);
-            }).then(function () {
-              if (finished) return;
-              if (window.WaydidiLeads.submitComment(document, window.WaydidiLeads.findCommentBox(document) || box) === "none") return done("auto_failed");
-              sendBy = Date.now() + POSTED_MS;
-            });
+            startSendCountdown("ส่ง Comment was tapped.");
           });
         }, POLL_MS);
         onCleanup(function () { clearInterval(poll); });
@@ -189,7 +194,7 @@
       });
       return true;
     }
-    // Always (owner choice): the post's own Like button is pressed; when newly liked, a random 5 to 12 seconds pass
+    // Always (owner choice): the post's own Like button is pressed; when newly liked, a random 2 to 5 seconds pass
     // before the comment is put in, like a person reading. When already liked (or unavailable), a short settle is enough.
     async function likeFirst() {
       var result = await window.WaydidiLeads.likePost(document, box);
