@@ -1,7 +1,7 @@
 import { env } from "cloudflare:workers";
 import { COLLECT_TARGET_DEFAULT, DRAFTING_TIMEOUT_MIN, FOLLOWUP_ACCEPT_DAYS, FOLLOWUP_WINDOW_DAYS, HOT_LEAD_PRIORITY, LEAD_KEEP_DAYS, MAX_ATTEMPTS, MAX_COLLECT_RUNS_PER_DAY, MAX_FOLLOWUPS_PER_LEAD, REMOTE_CMD_COLLECT_MAX_MIN, REMOTE_CMD_COLLECT_STALE_MIN, REMOTE_CMD_PENDING_TTL_MIN, REMOTE_CMD_REPLY_STALE_MIN, REMOTE_CMD_RETENTION_DAYS, REMOTE_CMD_SPAM_MAX, REMOTE_CMD_SPAM_WINDOW_MIN, REMOTE_ONLINE_WINDOW_SEC, REPLY_CLAIM_MIN, autoPostEnabled, claimableRemoteKinds, dailyLimit, followupMonitorEnabled, hotLeadTag, isHotLead, isLead, leadPriority, leadsEnabled, mergeReplyGroups, noSalesPitch, normalisedText, parseCollectCommand, parseCollectSwitchCommand, parseRemoteCallback, parseReplyQueueCommand, reliability, remoteFailText, replyCrossGapSec, replyDailyCap, replyGapMin, replyQueueEnabled, replyTabUrl, screenPost, silentNormalLeads, thaiDayStart, thaiStamp, type FollowupLead, type IncomingPost, type LeadAction, type RemoteClientState, type RemoteCommandKind, type RemoteCommandRequest, type RemoteCompleteReason, type ReplyGroup, type ReplyRequest } from "@/lib/fb-leads-rules";
 import { constantTimeEqual } from "@/lib/security";
-import { assistantFailure } from "@/lib/assistant-error-rules";
+import { assistantFailure, safeFailureLogDetail } from "@/lib/assistant-error-rules";
 import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
@@ -349,7 +349,7 @@ export async function processLeads(deps: Deps & { batch?: number } = {}) {
       // A failed draft goes back to the queue (failed after 3 tries); a failed send stays "drafted" and is sent next run.
       const budget = error instanceof Error && error.message === "ASSISTANT_BUDGET_REACHED";
       const failure = assistantFailure(error);
-      console.error("fb lead draft failed", budget ? "budget" : failure.code);
+      console.error("fb lead draft failed", budget ? "budget" : failure.code, safeFailureLogDetail(error));
       const left = await db().prepare("UPDATE fb_leads SET status=CASE WHEN attempts>=? THEN 'failed' ELSE 'queued' END,updated_at=? WHERE id=? AND status='drafting' RETURNING status").bind(MAX_ATTEMPTS, at, lead.id).first<{ status: string }>();
       // After the last try the team is told why (never the post text), so a broken key or an empty account is noticed.
       if (left?.status === "failed") await (deps.send ?? sendTo)(telegramCommentChatId(), `⚠️ Couldn't draft a comment for a post in <b>${esc(lead.group_name)}</b>: ${esc(budget ? "the assistant has reached this month's spending limit." : failure.reason)}
@@ -570,7 +570,7 @@ export async function handleLeadRerollAngle(
     draft = await (deps.draft ?? ((text: string, o: DraftOptions) => draftForPost(text, {}, o)))(lead.post_text, options);
   } catch (error) {
     const failure = assistantFailure(error);
-    console.error("fb lead angle reroll failed", failure.code);
+    console.error("fb lead angle reroll failed", failure.code, safeFailureLogDetail(error));
     return;
   }
 
