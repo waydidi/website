@@ -126,9 +126,85 @@ export const refreshDue = (refreshedAt: string, now: Date) => new Date(refreshed
 export const ageDays = (iso: string, now: Date) => Math.floor((now.getTime() - Date.parse(iso)) / 86_400_000);
 export const staleWarning = (e: { timeSensitive: boolean; collectedAt: string }, now: Date) => e.timeSensitive && ageDays(e.collectedAt, now) > STALE_WARNING_DAYS;
 
-/** Reads a JSON object out of the model's reply (it may wrap it in text). */
+/** Escapes raw unescaped control chars (0x00–0x1F) inside JSON string literals only. */
+function escapeControlCharsInJsonStrings(src: string): string {
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i];
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === "\\") {
+        out += ch;
+        escaped = true;
+      } else if (ch === "\"") {
+        out += ch;
+        inString = false;
+      } else {
+        const code = ch.charCodeAt(0);
+        if (code <= 0x1f) {
+          if (ch === "\n") out += "\\n";
+          else if (ch === "\r") out += "\\r";
+          else if (ch === "\t") out += "\\t";
+          else out += `\\u${code.toString(16).padStart(4, "0")}`;
+        } else {
+          out += ch;
+        }
+      }
+    } else {
+      if (ch === "\"") inString = true;
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function tryParseJsonObject(candidate: string): Record<string, unknown> | null {
+  try {
+    const v = JSON.parse(candidate);
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch { /* retry with escaped string control chars */ }
+  try {
+    const v = JSON.parse(escapeControlCharsInJsonStrings(candidate));
+    if (v && typeof v === "object" && !Array.isArray(v)) return v as Record<string, unknown>;
+  } catch { /* unreadable */ }
+  return null;
+}
+
+/** Reads a JSON object out of the model's reply (handles markdown fences, trailing braces, and raw control chars inside strings). */
 export function jsonObject(raw: string): Record<string, unknown> | null {
-  try { const v = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1)); return v && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : null; } catch { return null; }
+  if (typeof raw !== "string" || !raw) return null;
+  let attempts = 0;
+  for (let i = 0; i < raw.length && attempts < 32; i++) {
+    if (raw[i] !== "{") continue;
+    attempts++;
+    let depth = 1;
+    let inString = false;
+    let escaped = false;
+    for (let j = i + 1; j < raw.length; j++) {
+      const ch = raw[j];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === "\"") inString = false;
+      } else if (ch === "\"") {
+        inString = true;
+      } else if (ch === "{") {
+        depth++;
+      } else if (ch === "}") {
+        depth--;
+        if (depth === 0) {
+          const parsed = tryParseJsonObject(raw.slice(i, j + 1));
+          if (parsed) return parsed;
+          break;
+        }
+      }
+    }
+  }
+  return null;
 }
 const text = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 /** Keeps line breaks (a post template has lines), trims each line and collapses blank runs. */
@@ -211,10 +287,63 @@ export function parseFacts(raw: string): ProposedFact[] {
   }
   return out;
 }
+function unescapeJsonString(raw: string): string {
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (ch !== "\\" || i + 1 >= raw.length) {
+      out += ch;
+      continue;
+    }
+    const next = raw[++i];
+    if (next === "\"" || next === "\\" || next === "/") out += next;
+    else if (next === "n") out += "\n";
+    else if (next === "r") out += "\r";
+    else if (next === "t") out += "\t";
+    else if (next === "b") out += "\b";
+    else if (next === "f") out += "\f";
+    else if (next === "u" && i + 4 < raw.length && /^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5))) {
+      out += String.fromCharCode(parseInt(raw.slice(i + 1, i + 5), 16));
+      i += 4;
+    } else {
+      out += `\\${next}`;
+    }
+  }
+  return out;
+}
+
+/** Targeted fallback when JSON.parse failed (e.g., an unescaped `"` inside `"comment": "..."`). Matches only an explicit `{"comment":"..."}` wrapper. */
+function fallbackComposedComment(raw: string): string {
+  const open = /\{\s*"comment"\s*:\s*"/.exec(raw);
+  if (!open) return "";
+  const start = open.index + open[0].length;
+  const fenceClose = raw.indexOf("```", start);
+  const tail = fenceClose >= 0 ? raw.slice(start, fenceClose) : raw.slice(start);
+  let closeIdx = -1;
+  for (let i = 0; i < tail.length; i++) {
+    if (tail[i] !== "\"") continue;
+    let slashes = 0;
+    for (let k = i - 1; k >= 0 && tail[k] === "\\"; k--) slashes++;
+    if (slashes % 2 === 1) continue;
+    let p = i + 1;
+    while (p < tail.length && (tail[p] === " " || tail[p] === "\t" || tail[p] === "\n" || tail[p] === "\r")) p++;
+    if (tail[p] === "}") {
+      closeIdx = i;
+      break;
+    }
+  }
+  if (closeIdx < 0) return "";
+  return multiline(unescapeJsonString(tail.slice(0, closeIdx)), 1500);
+}
+
 export function parseComposed(raw: string): { comment: string } | null {
   const o = jsonObject(raw);
-  const comment = multiline(o?.comment, 1500);
-  return comment ? { comment } : null;
+  if (o) {
+    const comment = multiline(o.comment, 1500);
+    return comment ? { comment } : null;
+  }
+  const recovered = fallbackComposedComment(raw);
+  return recovered ? { comment: recovered } : null;
 }
 
 // Closings follow the owner's playbook: a booking enquiry gets one crisp 1-sentence low-friction micro-commitment CTA

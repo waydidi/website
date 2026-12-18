@@ -422,3 +422,29 @@ test('Phase 3 computeTheoryWeights & pickPsychologyTheory: Bayesian Laplace smoo
   const grpPick = r.pickPsychologyTheory(sales, 'Need a van', { groupStats, globalStats, seed: 7 });
   assert.equal(grpPick.weightSource, 'group');
 });
+
+test('jsonObject and parseComposed handle raw newlines, markdown fences with trailing braces, and unescaped inner quotes while still rejecting non-JSON and empty comments', () => {
+  // 1. Unescaped raw newlines / tabs inside JSON string literal.
+  const rawNewlines = '{"comment":"First paragraph.\n\nSecond\tparagraph."}';
+  assert.deepEqual(r.jsonObject(rawNewlines), { comment: 'First paragraph.\n\nSecond\tparagraph.' });
+  assert.deepEqual(r.parseComposed(rawNewlines), { comment: 'First paragraph.\n\nSecond paragraph.' });
+
+  // 2. Markdown code fences plus trailing commentary containing {braces}.
+  const fencedTrailing = '```json\n{"comment":"Take Gate 4 for {private} pickups.\nSecond line."}\n```\nNote: {ignore this extra block}';
+  assert.deepEqual(r.parseComposed(fencedTrailing), { comment: 'Take Gate 4 for {private} pickups.\nSecond line.' });
+
+  // 3. Unescaped inner double quotes inside "comment" wrapper.
+  const innerQuotes = '{"comment":"Ask for "Meter Taxi" at Level 1.\\nPrivate cars wait at Gate 3."}';
+  assert.deepEqual(r.parseComposed(innerQuotes), { comment: 'Ask for "Meter Taxi" at Level 1.\nPrivate cars wait at Gate 3.' });
+
+  const fencedInnerQuotes = '```json\n{"comment": "Locals call it "the easy pier" for families."}\n```\nExtra {note}';
+  assert.deepEqual(r.parseComposed(fencedInnerQuotes), { comment: 'Locals call it "the easy pier" for families.' });
+
+  // 4. Plain non-JSON text, empty comments, truncated JSON, and objects without "comment" still return null.
+  assert.equal(r.parseComposed('nope'), null);
+  assert.equal(r.parseComposed('sorry, I cannot help with that'), null);
+  assert.equal(r.parseComposed('{"comment":""}'), null);
+  assert.equal(r.parseComposed('{"comment":"   "}'), null);
+  assert.equal(r.parseComposed('{"other":"hello"}'), null);
+  assert.equal(r.parseComposed('{"comment":"truncated without closing'), null);
+});
