@@ -74,6 +74,9 @@ export default defineConfig(async ({ command }) => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    define: {
+      "process.env.WAYDIDI_STAGING_ONLY": JSON.stringify(IS_STAGING ? "1" : "0"),
+    },
     server: {
       host: "0.0.0.0",
       allowedHosts: ["terminal.local"],
