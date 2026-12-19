@@ -21,3 +21,44 @@ export const BAN_PHE_KOH_SAMET_POLYGONS: Point[][] = toPoints([[[12.658,101.352]
 export const CHIANG_MAI_CITY_POLYGONS: Point[][] = toPoints(
   HOURLY_AREAS.find((area) => area.slug === "chiang-mai")?.polygons ?? [],
 );
+
+/**
+ * Mainland Trat ferry piers: Ring 1 = Laem Ngop (Ao Thammachat, Center Point, Krom Luang Chumphon piers,
+ * southern edge >= 12.160 so Koh Chang island north tip ~12.1568 never matches); Ring 2 = Laem Sok Pier peninsula.
+ */
+export const LAEM_SOK_LAEM_NGOP_POLYGONS: Point[][] = toPoints([
+  [
+    [12.25, 102.275],
+    [12.255, 102.425],
+    [12.18, 102.435],
+    [12.16, 102.385],
+    [12.162, 102.272],
+    [12.25, 102.275],
+  ],
+  [
+    [12.105, 102.535],
+    [12.105, 102.625],
+    [12.005, 102.63],
+    [11.995, 102.535],
+    [12.055, 102.525],
+    [12.105, 102.535],
+  ],
+]);
+
+/**
+ * Chao Lao Beach coastal resort stretch in Chanthaburi (Chao Lao Beach, Laem Sadet Beach,
+ * Kung Krabaen Bay, Khung Wiman Beach; strictly excludes Chanthaburi town and Ban Phe).
+ */
+export const CHAO_LAO_BEACH_POLYGONS: Point[][] = toPoints([
+  [
+    [12.622, 101.86],
+    [12.625, 101.92],
+    [12.585, 101.97],
+    [12.545, 101.99],
+    [12.502, 101.975],
+    [12.51, 101.925],
+    [12.555, 101.875],
+    [12.598, 101.852],
+    [12.622, 101.86],
+  ],
+]);
