@@ -115,7 +115,7 @@ export function StagingTourShowcase() {
           </p>
 
           <Link
-            href="/destinations"
+            href="/trips"
             className="group inline-flex items-center gap-2 border-b border-ink/25 pb-1 text-[14px] font-semibold text-ink transition-colors hover:border-[var(--tour-accent)] hover:text-[var(--tour-accent)]"
           >
             <span>View All Tours</span>

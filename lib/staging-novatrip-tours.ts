@@ -53,7 +53,7 @@ export const STAGING_TOUR_GROUPS: readonly StagingTourGroup[] = [
     title: "Day Trips & Adventures",
     subtitle: "Explore more in a day",
     bannerImage: "/destinations/ayutthaya.webp",
-    href: "/destinations",
+    href: "/trips?category=day-trips-adventures",
     tours: [
       {
         id: "bangkok-elephant-experience",
@@ -433,7 +433,7 @@ export const STAGING_TOUR_GROUPS: readonly StagingTourGroup[] = [
     title: "Boat & Island Experiences",
     subtitle: "Discover Thailand by Sea",
     bannerImage: "/destinations/krabi.webp",
-    href: "/destinations/krabi",
+    href: "/trips?category=boat-island-experiences",
     tours: [
       {
         id: "neptune-private-luxury-longtail-krabi",
@@ -817,7 +817,7 @@ export const STAGING_TOUR_GROUPS: readonly StagingTourGroup[] = [
     title: "Culture, Food & Local Experience",
     subtitle: "Experience the local side",
     bannerImage: "/destinations/chiang-mai.webp",
-    href: "/destinations",
+    href: "/trips?category=culture-food-local-experience",
     tours: [
       {
         id: "phuket-naidee-thai-cooking-class",

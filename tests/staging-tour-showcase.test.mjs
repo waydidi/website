@@ -22,6 +22,10 @@ const {
   getAllStagingTours,
   getStagingTourBySlug,
 } = await vite.ssrLoadModule("/lib/staging-novatrip-tours.ts");
+const {
+  buildAllTripsCatalog,
+  CURATED_PACKAGES_CATEGORY_ID,
+} = await vite.ssrLoadModule("/lib/all-trips.ts");
 
 function assertValidThailandCoords(lat, lng, label) {
   assert.equal(typeof lat, "number", `${label}: lat must be a number`);
@@ -61,7 +65,7 @@ test("STAGING_TOUR_GROUPS has 3 groups x 4 tours with /tours/[slug] routes, veri
     seenGroupIds.add(group.id);
 
     assertLocalDestinationImage(group.bannerImage, `Banner ${group.id}`);
-    assert.match(group.href, /^\/destinations(\/[a-z0-9-]+)?$/);
+    assert.equal(group.href, `/trips?category=${group.id}`);
     assert.equal(group.tours.length, 4, `Group ${group.id} must have 4 tours`);
 
     for (const tour of group.tours) {
@@ -208,4 +212,103 @@ test("trip/tour detail pages use SiteHeader overlay and align sticky section tab
   assert.match(gallerySrc, /max-w-\[1200px\]/);
   assert.match(tourActionsSrc, /data-testid="booking-bar"[\s\S]*lg:hidden/);
   assert.match(itineraryActionsSrc, /data-testid="booking-bar"[\s\S]*lg:hidden/);
+});
+
+test("/trips All-Trips page uses 700px hero, exact overlay header, staging-gated catalog, and seamless tour links", async () => {
+  const [publicHeaderSrc, tripsPageSrc, catalogSrc, allTripsLibSrc, showcaseSrc, tourPageSrc] =
+    await Promise.all([
+      readFile(path.join(root, "components", "public-header.tsx"), "utf8"),
+      readFile(path.join(root, "app", "trips", "page.tsx"), "utf8"),
+      readFile(path.join(root, "components", "trips", "all-trips-catalog.tsx"), "utf8"),
+      readFile(path.join(root, "lib", "all-trips.ts"), "utf8"),
+      readFile(path.join(root, "components", "home", "staging-tour-showcase.tsx"), "utf8"),
+      readFile(path.join(root, "app", "tours", "[slug]", "page.tsx"), "utf8"),
+    ]);
+
+  // Exact /trips gets SiteHeader overlay; /trips/[slug] stays on non-overlay header
+  assert.match(publicHeaderSrc, /const OVERLAY_PATHS = \["\/trips"\];/);
+  assert.match(publicHeaderSrc, /OVERLAY_PATHS\.includes\(pathname\)/);
+  assert.doesNotMatch(publicHeaderSrc, /OVERLAY_SECTIONS\s*=\s*\[[^\]]*"\/trips"/);
+
+  // 700px hero & local imagery only
+  assert.match(tripsPageSrc, /data-testid="all-trips-hero"/);
+  assert.match(tripsPageSrc, /h-\[700px\]/);
+  assert.match(tripsPageSrc, /src="\/destinations\/krabi\.webp"/);
+  assertLocalDestinationImage("/destinations/krabi.webp", "/trips hero");
+  assert.match(tripsPageSrc, /if\s*\(\s*!stagingEnabled\s*&&\s*!packages\.length\s*\)\s*notFound\(\)/);
+  assert.match(tripsPageSrc, /<PublicFooter \/>/);
+
+  for (const [label, src] of [
+    ["app/trips/page.tsx", tripsPageSrc],
+    ["components/trips/all-trips-catalog.tsx", catalogSrc],
+    ["lib/all-trips.ts", allTripsLibSrc],
+  ]) {
+    assert.doesNotMatch(src, /https?:\/\//i, `${label} must not hardcode external URLs`);
+    assert.doesNotMatch(src, /novatrip\.co/i, `${label} must not reference novatrip.co`);
+  }
+
+  // Homepage showcase and tour detail back link wire cleanly to /trips
+  assert.match(showcaseSrc, /href="\/trips"[\s\S]*View All Tours/);
+  assert.match(tourPageSrc, /href="\/trips"[\s\S]*← All tours/);
+  assert.match(catalogSrc, /waydidi_staging_saved_tours/);
+
+  // Catalog assembly: staging includes all 12 staging tours + deduplicated D1 packages
+  const samplePkg = {
+    id: "pkg-1",
+    slug: "ayutthaya-heritage-day",
+    city: "ayutthaya",
+    name: "Ayutthaya Heritage Private Day Trip",
+    kind: "full_day",
+    summary: "Explore ancient temple ruins with your own driver.",
+    highlights: ["Private air-conditioned car and driver"],
+    coverImage: "/destinations/ayutthaya.webp",
+    prices: { sedan: 3200, suv: 3900 },
+  };
+  const duplicatePkg = {
+    ...samplePkg,
+    id: "pkg-dup",
+    slug: "bangkok-elephant-experience",
+    name: "Bangkok Elephant Experience Duplicate",
+  };
+
+  const stagingCatalog = buildAllTripsCatalog({
+    packages: [samplePkg, duplicatePkg],
+    includeStagingTours: true,
+  });
+  assert.equal(stagingCatalog.trips.length, 13);
+  assert.equal(
+    stagingCatalog.trips.filter((t) => t.source === "staging").length,
+    12,
+  );
+  assert.equal(
+    stagingCatalog.trips.filter((t) => t.source === "package").length,
+    1,
+  );
+  assert.ok(
+    stagingCatalog.categories.some((c) => c.id === CURATED_PACKAGES_CATEGORY_ID),
+  );
+  assert.equal(
+    stagingCatalog.trips.find((t) => t.slug === "ayutthaya-heritage-day")?.href,
+    "/trips/ayutthaya-heritage-day",
+  );
+
+  // Production (WAYDIDI_ENV unset / includeStagingTours false): fail closed, zero staging tours leaked
+  const prodEmpty = buildAllTripsCatalog({
+    packages: [],
+    includeStagingTours: false,
+  });
+  assert.equal(prodEmpty.trips.length, 0);
+  assert.equal(prodEmpty.categories.length, 0);
+
+  const prodWithPkg = buildAllTripsCatalog({
+    packages: [samplePkg],
+    includeStagingTours: false,
+  });
+  assert.equal(prodWithPkg.trips.length, 1);
+  assert.equal(prodWithPkg.trips[0].source, "package");
+  assert.equal(prodWithPkg.trips[0].priceThb, "3,200");
+  assert.equal(
+    prodWithPkg.trips.some((t) => t.href.startsWith("/tours/")),
+    false,
+  );
 });

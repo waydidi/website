@@ -147,7 +147,7 @@ export default async function StagingTourPage({
           }`}
         >
           <Link
-            href="/#staging-tour-showcase-heading"
+            href="/trips"
             className="inline-flex items-center gap-1 text-[14px] font-semibold text-slate-600 transition-colors hover:text-brand-deep"
           >
             ← All tours
