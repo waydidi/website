@@ -17,7 +17,27 @@ const vite = await createServer({
 after(() => vite.close());
 
 const { isStagingOnlyBuild } = await vite.ssrLoadModule("/lib/staging-only.ts");
-const { STAGING_TOUR_GROUPS } = await vite.ssrLoadModule("/lib/staging-novatrip-tours.ts");
+const {
+  STAGING_TOUR_GROUPS,
+  getAllStagingTours,
+  getStagingTourBySlug,
+} = await vite.ssrLoadModule("/lib/staging-novatrip-tours.ts");
+
+function assertValidThailandCoords(lat, lng, label) {
+  assert.equal(typeof lat, "number", `${label}: lat must be a number`);
+  assert.equal(typeof lng, "number", `${label}: lng must be a number`);
+  assert.ok(lat >= 5.5 && lat <= 20.6, `${label}: lat ${lat} outside Thailand bounds`);
+  assert.ok(lng >= 97.0 && lng <= 106.0, `${label}: lng ${lng} outside Thailand bounds`);
+}
+
+function assertLocalDestinationImage(src, label) {
+  assert.match(src, /^\/destinations\/[a-z0-9-]+\.webp$/, `${label}: invalid local image ${src}`);
+  assert.equal(
+    existsSync(path.join(root, "public", src)),
+    true,
+    `${label}: missing image on disk: ${src}`,
+  );
+}
 
 test("isStagingOnlyBuild fails closed for unset or non-'1' values and enables only for '1'", () => {
   assert.equal(isStagingOnlyBuild(undefined), false);
@@ -27,8 +47,10 @@ test("isStagingOnlyBuild fails closed for unset or non-'1' values and enables on
   assert.equal(isStagingOnlyBuild("1"), true);
 });
 
-test("STAGING_TOUR_GROUPS has 3 groups x 4 tours with verified local images and internal destination routes", () => {
+test("STAGING_TOUR_GROUPS has 3 groups x 4 tours with /tours/[slug] routes, verified local images, and full Thailand itinerary data", () => {
   assert.equal(STAGING_TOUR_GROUPS.length, 3);
+  assert.equal(getAllStagingTours().length, 12);
+  assert.equal(getStagingTourBySlug("non-existent-tour"), undefined);
 
   const seenGroupIds = new Set();
   const seenTourIds = new Set();
@@ -38,12 +60,7 @@ test("STAGING_TOUR_GROUPS has 3 groups x 4 tours with verified local images and 
     assert.ok(!seenGroupIds.has(group.id), `Duplicate group id: ${group.id}`);
     seenGroupIds.add(group.id);
 
-    assert.match(group.bannerImage, /^\/destinations\/[a-z0-9-]+\.webp$/);
-    assert.equal(
-      existsSync(path.join(root, "public", group.bannerImage)),
-      true,
-      `Missing banner image on disk: ${group.bannerImage}`,
-    );
+    assertLocalDestinationImage(group.bannerImage, `Banner ${group.id}`);
     assert.match(group.href, /^\/destinations(\/[a-z0-9-]+)?$/);
     assert.equal(group.tours.length, 4, `Group ${group.id} must have 4 tours`);
 
@@ -52,38 +69,94 @@ test("STAGING_TOUR_GROUPS has 3 groups x 4 tours with verified local images and 
       assert.ok(!seenTourIds.has(tour.id), `Duplicate tour id: ${tour.id}`);
       seenTourIds.add(tour.id);
 
-      assert.match(tour.image, /^\/destinations\/[a-z0-9-]+\.webp$/);
-      assert.equal(
-        existsSync(path.join(root, "public", tour.image)),
-        true,
-        `Missing tour image on disk: ${tour.image}`,
-      );
-      assert.match(tour.href, /^\/destinations(\/[a-z0-9-]+)?$/);
+      assertLocalDestinationImage(tour.image, `Tour ${tour.id}`);
+      assert.equal(tour.href, `/tours/${tour.id}`, `Tour ${tour.id} href must point to /tours/${tour.id}`);
+      assert.equal(getStagingTourBySlug(tour.id)?.id, tour.id);
+
       assert.ok(tour.title.trim().length > 0);
       assert.ok(tour.location.trim().length > 0);
+      assert.ok(tour.departingFrom.trim().length > 0);
       assert.equal(tour.duration, "1 day");
+      assert.match(tour.startTime, /^\d{2}:\d{2}$/);
+      assert.match(tour.returnTime, /^\d{2}:\d{2}$/);
+      assert.ok(Number.isInteger(tour.durationHours) && tour.durationHours > 0);
       assert.match(tour.priceThb, /^\d{1,3}(,\d{3})*$/);
+      assert.equal(tour.priceAmount.toLocaleString("en-US"), tour.priceThb);
+      assert.ok(tour.priceUnit === "per person" || tour.priceUnit === "per boat");
+      if (tour.id === "neptune-private-luxury-longtail-krabi") {
+        assert.equal(tour.priceUnit, "per boat");
+      }
+
+      assertValidThailandCoords(tour.pickupCoords.lat, tour.pickupCoords.lng, `${tour.id} pickupCoords`);
+
+      assert.ok(tour.gallery.length >= 2 && tour.gallery.length <= 4, `${tour.id} gallery length`);
+      const galleryUrls = new Set();
+      for (const photo of tour.gallery) {
+        assertLocalDestinationImage(photo.url, `${tour.id} gallery`);
+        assert.ok(photo.caption.trim().length > 0);
+        assert.ok(!galleryUrls.has(photo.url), `${tour.id} duplicate gallery URL ${photo.url}`);
+        galleryUrls.add(photo.url);
+      }
+
+      assert.ok(tour.highlights.length >= 3 && tour.highlights.length <= 5, `${tour.id} highlights`);
+      assert.ok(tour.stops.length >= 3 && tour.stops.length <= 5, `${tour.id} stops`);
+      assert.ok(tour.included.length >= 3 && tour.included.length <= 5, `${tour.id} included`);
+      assert.ok(tour.excluded.length >= 2 && tour.excluded.length <= 3, `${tour.id} excluded`);
+      assert.ok(tour.packing.length >= 2 && tour.packing.length <= 4, `${tour.id} packing`);
+
+      const stopIds = new Set();
+      for (const stop of tour.stops) {
+        assert.ok(!stopIds.has(stop.id), `${tour.id} duplicate stop id ${stop.id}`);
+        stopIds.add(stop.id);
+        assert.ok(stop.name.trim().length > 0);
+        assert.ok(stop.description.trim().length > 0);
+        assert.ok(stop.area.trim().length > 0);
+        assertValidThailandCoords(stop.lat, stop.lng, `${tour.id}/${stop.id}`);
+        assert.ok(stop.photos.length >= 1, `${tour.id}/${stop.id} must have at least 1 photo`);
+        const stopPhotos = new Set();
+        for (const photoUrl of stop.photos) {
+          assertLocalDestinationImage(photoUrl, `${tour.id}/${stop.id}`);
+          assert.ok(!stopPhotos.has(photoUrl), `${tour.id}/${stop.id} duplicate photo ${photoUrl}`);
+          stopPhotos.add(photoUrl);
+        }
+      }
     }
   }
 
   assert.equal(totalTours, 12);
 });
 
-test("staging tour data and component contain zero novatrip.co or external http URLs and keep staging gate intact", async () => {
-  const [dataSrc, componentSrc, homeContentSrc, viteConfigSrc] = await Promise.all([
-    readFile(path.join(root, "lib", "staging-novatrip-tours.ts"), "utf8"),
-    readFile(path.join(root, "components", "home", "staging-tour-showcase.tsx"), "utf8"),
-    readFile(path.join(root, "components", "home", "home-content.tsx"), "utf8"),
-    readFile(path.join(root, "vite.config.ts"), "utf8"),
-  ]);
+test("staging tour data, component, and /tours/[slug] page enforce staging gate and avoid external hotlinks", async () => {
+  const [dataSrc, componentSrc, tourPageSrc, actionsSrc, homeContentSrc, viteConfigSrc] =
+    await Promise.all([
+      readFile(path.join(root, "lib", "staging-novatrip-tours.ts"), "utf8"),
+      readFile(path.join(root, "components", "home", "staging-tour-showcase.tsx"), "utf8"),
+      readFile(path.join(root, "app", "tours", "[slug]", "page.tsx"), "utf8"),
+      readFile(path.join(root, "components", "tours", "staging-tour-actions.tsx"), "utf8"),
+      readFile(path.join(root, "components", "home", "home-content.tsx"), "utf8"),
+      readFile(path.join(root, "vite.config.ts"), "utf8"),
+    ]);
 
   for (const [label, src] of [
     ["lib/staging-novatrip-tours.ts", dataSrc],
     ["components/home/staging-tour-showcase.tsx", componentSrc],
+    ["app/tours/[slug]/page.tsx", tourPageSrc],
+    ["components/tours/staging-tour-actions.tsx", actionsSrc],
   ]) {
     assert.doesNotMatch(src, /novatrip\.co/i, `${label} must not reference novatrip.co`);
-    assert.doesNotMatch(src, /https?:\/\//i, `${label} must not reference external http(s) URLs`);
+    assert.doesNotMatch(src, /https?:\/\//i, `${label} must not hardcode external http(s) URLs`);
   }
+
+  const stagingGateMatches = tourPageSrc.match(/if\s*\(\s*!isStagingOnlyBuild\(\)\s*\)\s*notFound\(\)/g) ?? [];
+  assert.equal(
+    stagingGateMatches.length,
+    2,
+    "app/tours/[slug]/page.tsx must gate both generateMetadata and StagingTourPage with isStagingOnlyBuild()",
+  );
+  assert.match(tourPageSrc, /robots:\s*\{\s*index:\s*false,\s*follow:\s*false\s*\}/);
+  assert.match(tourPageSrc, /referrer:\s*"no-referrer"/);
+  assert.match(actionsSrc, /WHATSAPP_URL/);
+  assert.match(actionsSrc, /data-testid="booking-bar"/);
 
   assert.match(
     viteConfigSrc,
