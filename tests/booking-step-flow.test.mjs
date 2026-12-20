@@ -66,7 +66,9 @@ test("3-step booking flow offers selectable Wise, Revolut, Thai bank/PromptPay, 
   assert.match(flowSrc, /title: "Wise"/);
   assert.match(flowSrc, /title: "Revolut"/);
   assert.match(flowSrc, /title: "Thai bank transfer \/ PromptPay"/);
-  assert.match(flowSrc, /title: "Cash to driver"/);
+  assert.match(flowSrc, /title: "Pay in cash"/);
+  assert.match(flowSrc, /summaryLabel: "Pay in cash"/);
+  assert.doesNotMatch(flowSrc, /Cash to driver/);
   assert.match(flowSrc, /\/payments\/wise\.webp/);
   assert.match(flowSrc, /\/payments\/revolut\.webp/);
   assert.match(flowSrc, /const apiPaymentMethod: "transfer" \| "cash" = paymentChoice === "cash" \? "cash" : "transfer";/);

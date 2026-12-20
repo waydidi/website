@@ -6,7 +6,7 @@ import { customerBookings, requireCustomer } from "@/lib/customer-auth";
 
 export const metadata: Metadata = { title: "Receipts · Waydidi", robots: { index: false, follow: false } };
 
-const paymentLabel: Record<string, string> = { paid: "Paid", cash_due: "Cash to driver", pending: "Awaiting payment", refunded: "Refunded", partially_refunded: "Partly refunded", failed: "Payment failed" };
+const paymentLabel: Record<string, string> = { paid: "Paid", cash_due: "Pay in cash", pending: "Awaiting payment", refunded: "Refunded", partially_refunded: "Partly refunded", failed: "Payment failed" };
 const label = (value: string | null | undefined) => (value ? paymentLabel[value] ?? value.replace(/_/g, " ") : "");
 
 export default async function ReceiptsPage() {
