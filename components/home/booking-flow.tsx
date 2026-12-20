@@ -72,6 +72,8 @@ import { hourlyCityAt, HOURLY_VEHICLES } from "@/lib/hourly-policy";
 import { cityOfText } from "@/lib/hourly-area-match";
 import { decodePolyline } from "@/lib/polyline";
 import { BookingStepHeader } from "./booking-step-header";
+import { AccountGateStep } from "./account-gate-step";
+import { isStagingOnlyBuild } from "@/lib/staging-only";
 import { DelegatedBookingFields } from "./delegated-booking-fields";
 import { BankTransferPanel } from "@/components/booking/bank-transfer-panel";
 import { buildWhatsAppCheckoutUrl } from "@/lib/whatsapp-checkout";
@@ -122,10 +124,11 @@ import enMessages from "@/messages/en.json";
 import { I18nProvider, useI18n } from "@/components/i18n-provider";
 import { fullName } from "@/lib/person-name";
 
-type Stage = "search" | "vehicle" | "details" | "payment" | "review" | "confirmation";
+type Stage = "search" | "account" | "vehicle" | "details" | "payment" | "review" | "confirmation";
 
 function normalizeRestoredStage(raw: unknown): Exclude<Stage, "confirmation"> {
   if (raw === "flight") return "details";
+  if (raw === "account") return isStagingOnlyBuild() ? "account" : "vehicle";
   if (raw === "vehicle" || raw === "details" || raw === "payment" || raw === "review") return raw;
   return "search";
 }
@@ -518,6 +521,9 @@ export function BookingFlow({
   const [routePrefill, setRoutePrefill] = useState<{ pickupPlaceId?: string; dropoffPlaceId?: string; nonce: number } | null>(null);
   const [savedPlaces, setSavedPlaces] = useState<{ id: string; label: string; placeId: string; address: string }[]>([]);
   const [signedIn, setSignedIn] = useState(false);
+  const signedInRef = useRef(false);
+  const sessionCheckRef = useRef<Promise<boolean> | null>(null);
+  const stageRef = useRef<Stage>("search");
   const [memberTier, setMemberTier] = useState<Tier | null>(null);
   const [vouchers, setVouchers] = useState({ childSeat: false, exchangeStop: false });
   const [savedBilling, setSavedBilling] = useState<{ id: string; name: string; taxId: string; branch: string; address: string }[]>([]);
@@ -588,30 +594,83 @@ export function BookingFlow({
   }, []);
 
   useEffect(() => {
+    stageRef.current = stage;
+  }, [stage]);
+
+  function applySignedInAccount(
+    account: {
+      signedIn?: boolean;
+      name?: string | null;
+      surname?: string | null;
+      email?: string;
+      phone?: string | null;
+      tier?: string;
+    } | null,
+    isActive: () => boolean = () => true,
+  ): boolean {
+    if (!isActive() || !account?.signedIn) return false;
+    signedInRef.current = true;
+    setSignedIn(true);
+    setMemberTier(TIERS.find((t) => t.id === account.tier) ?? TIERS[0]);
+    fetch("/api/account/gifts", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d: { gifts?: { giftId: string; status: string }[] }) => {
+        const has = (id: string) =>
+          Boolean(d.gifts?.some((g) => g.giftId === id && g.status === "available"));
+        if (isActive()) {
+          setVouchers({
+            childSeat: has("child_seat"),
+            exchangeStop: has("exchange_stop"),
+          });
+        }
+      })
+      .catch(() => undefined);
+    setBooking((current) => ({
+      ...current,
+      name: current.name || account.name || "",
+      surname: current.surname || account.surname || "",
+      email: current.email || account.email || "",
+      phone: current.phone || account.phone || "",
+    }));
+    return true;
+  }
+
+  async function refreshAccountSession(): Promise<boolean> {
+    try {
+      const response = await fetch("/api/account/session", { cache: "no-store" });
+      const account = (response.ok ? await response.json() : null) as {
+        signedIn?: boolean;
+        name?: string | null;
+        surname?: string | null;
+        email?: string;
+        phone?: string | null;
+        tier?: string;
+      } | null;
+      return applySignedInAccount(account);
+    } catch {
+      return false;
+    }
+  }
+
+  useEffect(() => {
     // Pre-fill contact details for signed-in customers without overwriting
     // anything the customer (or a restored draft) has already entered.
     let active = true;
-    fetch("/api/account/session", { cache: "no-store" })
+    sessionCheckRef.current = fetch("/api/account/session", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((account: { signedIn?: boolean; name?: string | null; surname?: string | null; email?: string; phone?: string | null; tier?: string } | null) => {
-        if (!active || !account?.signedIn) return;
-        setSignedIn(true);
-        setMemberTier(TIERS.find((t) => t.id === account.tier) ?? TIERS[0]);
-        fetch("/api/account/gifts", { cache: "no-store" }).then((r) => r.json()).then((d: { gifts?: { giftId: string; status: string }[] }) => {
-          const has = (id: string) => Boolean(d.gifts?.some((g) => g.giftId === id && g.status === "available"));
-          if (active) setVouchers({ childSeat: has("child_seat"), exchangeStop: has("exchange_stop") });
-        }).catch(() => undefined);
-        setBooking((current) => ({
-          ...current,
-          name: current.name || account.name || "",
-          surname: current.surname || account.surname || "",
-          email: current.email || account.email || "",
-          phone: current.phone || account.phone || "",
-        }));
-      })
-      .catch(() => undefined);
-    return () => { active = false; };
+      .then((account) => applySignedInAccount(account, () => active))
+      .catch(() => false);
+    return () => {
+      active = false;
+    };
   }, []);
+
+  useEffect(() => {
+    if (stage === "account" && signedIn) {
+      goToStage("vehicle", { replace: true, scroll: false });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, signedIn]);
 
   useEffect(() => {
     try {
@@ -883,6 +942,41 @@ export function BookingFlow({
     setMinPickupDate(earliest.date);
     setMinPickupTime(earliest.time);
   }, [dateOpen, returnDateOpen]);
+
+  function persistRecoveryDraft(targetStage: Exclude<Stage, "confirmation">) {
+    const draft: BookingRecoveryDraft = {
+      version: 1,
+      savedAt: Date.now(),
+      stage: targetStage,
+      serviceType,
+      booking,
+      vehicle,
+      payment: paymentChoice,
+      routeInfo,
+      fareQuote,
+      returnFareQuote,
+      quoteSummary,
+      hourlyQuote,
+      pickupPlaceId,
+      departureSelected,
+      returnTrip,
+      returnDate,
+      returnTime,
+      adultPassengers,
+      childPassengers,
+      extraBagSets,
+      checkoutAttemptId: checkoutAttemptRef.current,
+      ride: rideRef.current,
+      quoteRequest,
+      demoRoute,
+      delegatedBooking,
+    };
+    try {
+      sessionStorage.setItem(RECOVERY_DRAFT_KEY, JSON.stringify(draft));
+    } catch {
+      // Booking still works if private browsing blocks temporary storage.
+    }
+  }
 
   useEffect(() => {
     if (!draftReady || stage === "confirmation") return;
@@ -1275,7 +1369,7 @@ export function BookingFlow({
         setPricingMessage(t("search.hourlyUseTransfer"));
       } else if (result.manualReview) {
         setHourlyQuote(null); setQuoteRequest(true); setHourlyRequestNote(result.error ?? "Operations quote required.");
-        setPricingMessage(""); goToStage("vehicle");
+        setPricingMessage(""); if (stageRef.current !== "account") goToStage("vehicle");
       } else setPricingMessage(result.error ?? t("search.hourlyUnavailable"));
       return false;
     }
@@ -1315,6 +1409,17 @@ export function BookingFlow({
     finally { setLoading(false); }
   }
 
+  async function resolvePostSearchStage(): Promise<"account" | "vehicle"> {
+    if (!isStagingOnlyBuild()) return "vehicle";
+    if (stage !== "search") return "vehicle";
+    if (signedInRef.current) return "vehicle";
+    if (sessionCheckRef.current) {
+      const authed = await sessionCheckRef.current.catch(() => false);
+      if (authed || signedInRef.current) return "vehicle";
+    }
+    return "account";
+  }
+
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading) return;
@@ -1334,6 +1439,7 @@ export function BookingFlow({
         setPricingMessage(t(needsDropoff ? "search.enterAddresses" : "search.enterPickup"));
         return;
       }
+      const nextStage = await resolvePostSearchStage();
       // By the hour prices from the resolved pickup area even without Maps.
       if (serviceType === "hourly") {
         const activeArea = resolvedHourlyArea;
@@ -1342,7 +1448,7 @@ export function BookingFlow({
         setPricingMessage("");
         setLoading(true);
         setSearchCycle((c) => c + 1);
-        goToStage("vehicle");
+        goToStage(nextStage);
         try {
           const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupText:booking.pickup.trim(),areaSlug:activeArea,...(booking.dropoff.trim()?{dropoffText:booking.dropoff.trim()}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
           const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
@@ -1358,7 +1464,7 @@ export function BookingFlow({
       setReturnFareQuote(null);
       setQuoteSummary(null);
       setSearchCycle((c) => c + 1);
-      goToStage("vehicle");
+      goToStage(nextStage);
       return;
     }
     setQuoteRequest(false);
@@ -1413,12 +1519,13 @@ export function BookingFlow({
       const activeArea = resolvedHourlyArea;
       if (activeArea !== hourlyArea) setHourlyArea(activeArea);
       if (booking.dropoff.trim() && !hourlyDropoffId) { setPricingMessage("Choose your drop-off from the suggestions, or leave it empty."); return; }
+      const nextStage = await resolvePostSearchStage();
       if (!hourlyQuote || Date.parse(hourlyQuote.expiresAt) <= Date.now()) {
         setHourlyQuote(null);
         setPricingMessage("");
         setLoading(true);
         setSearchCycle((c) => c + 1);
-        goToStage("vehicle");
+        goToStage(nextStage);
         try {
           const response = await fetch("/api/hourly-quote",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pickupPlaceId,areaSlug:activeArea,...(hourlyDropoffId&&booking.dropoff.trim()?{dropoffPlaceId:hourlyDropoffId}:{}),bookedHours:booking.bookedHours,pickupDate:booking.date,pickupTime:booking.time,timezone:"Asia/Bangkok"})});
           const result = await response.json() as HourlyQuote & {error?:string;manualReview?:boolean};
@@ -1427,21 +1534,22 @@ export function BookingFlow({
         finally { setLoading(false); }
         return;
       }
-      goToStage("vehicle");
+      goToStage(nextStage);
       return;
     }
+    const nextStage = await resolvePostSearchStage();
     if (serviceType === "transfer" && effectiveRouteInfo?.pickupPlaceId && effectiveRouteInfo.dropoffPlaceId) {
       setFareQuote(null);
       setReturnFareQuote(null);
       setQuoteSummary(null);
       setPricingMessage("");
       setSearchCycle((c) => c + 1);
-      goToStage("vehicle");
+      goToStage(nextStage);
       const ready = await calculateTransferQuotes(effectiveRouteInfo);
       if (ready) void rememberRide(effectiveRouteInfo);
       return;
     }
-    goToStage("vehicle");
+    goToStage(nextStage);
   }
 
   // Gives the results their own address, /reservation?ride=…, so a refresh,
@@ -2771,6 +2879,22 @@ export function BookingFlow({
       {stage === "review" && <div className="bg-slate-50 px-4 py-5"><CheckoutSummary cancellationOption={cancellationSettings.enabled?effectiveCancellationOption:undefined} fullRefundHours={cancellationSettings.fullRefundHours} booking={booking} vehicle={chosenVehicle.name} returnTrip={returnTrip} returnDate={returnDate} returnTime={returnTime}/></div>}
       {/* Keyed by stage so each step fades in rather than swapping abruptly. */}
       <div key={stage} className="animate-in fade-in slide-in-from-bottom-2 duration-300 motion-reduce:animate-none">
+      {stage === "account" && isStagingOnlyBuild() && (
+        <AccountGateStep
+          serviceType={serviceType}
+          pickup={booking.pickup}
+          dropoff={booking.dropoff}
+          bookedHours={booking.bookedHours}
+          onBeforeGoogleOAuth={() => persistRecoveryDraft("vehicle")}
+          onSignedIn={async () => {
+            signedInRef.current = true;
+            setSignedIn(true);
+            await refreshAccountSession();
+            goToStage("vehicle");
+          }}
+          onChangeDestination={() => goToStage("search")}
+        />
+      )}
       {stage === "vehicle" && (
         serviceType === "transfer" || hourlyMap ? <BookingResultsMap
           area={hourlyMap}
