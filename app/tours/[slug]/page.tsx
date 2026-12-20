@@ -106,7 +106,7 @@ export default async function StagingTourPage({
   ];
 
   const card =
-    "-mx-4 scroll-mt-[124px] bg-white px-4 py-6 sm:scroll-mt-[130px] sm:px-7";
+    "-mx-4 scroll-mt-[124px] bg-white px-4 py-6 sm:scroll-mt-[130px] sm:px-7 lg:mx-0 lg:rounded-2xl lg:border lg:border-slate-200/80 lg:p-8 lg:shadow-[0_1px_3px_rgba(15,23,42,.04)]";
   const heading =
     "border-l-4 border-brand pl-3 text-[22px] font-semibold leading-7 tracking-[-.02em]";
   const dot =
@@ -120,7 +120,7 @@ export default async function StagingTourPage({
   ];
 
   return (
-    <main className="font-home bg-canvas text-plum pb-40">
+    <main className="font-home bg-canvas text-plum pb-40 lg:pb-16">
       <div className="relative overflow-hidden bg-slate-950">
         {galleryPhotos[0] && (
           /* eslint-disable-next-line @next/next/no-img-element */
@@ -128,61 +128,66 @@ export default async function StagingTourPage({
             src={galleryPhotos[0].src}
             alt=""
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 hidden h-full w-full scale-110 object-cover opacity-45 blur-xl sm:block"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full scale-110 object-cover opacity-45 blur-xl sm:block lg:hidden"
           />
         )}
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-black/55 via-black/25 to-transparent sm:h-28"
         />
-        <div className="relative mx-auto max-w-[880px]">
+        <div className="relative mx-auto max-w-[880px] lg:max-w-none">
           <TripGallery photos={galleryPhotos} words={w} />
         </div>
       </div>
 
-      <div
-        className={`relative z-10 mx-auto max-w-[880px] bg-white px-4 pb-6 pt-6 sm:px-7 ${
-          galleryPhotos.length ? "-mt-5 rounded-t-card" : ""
-        }`}
-      >
-        <Link
-          href="/#staging-tour-showcase-heading"
-          className="inline-flex items-center gap-1 text-[14px] font-semibold text-slate-600 transition-colors hover:text-brand-deep"
+      <div className="lg:border-b lg:border-slate-100 lg:bg-white">
+        <div
+          className={`relative z-10 mx-auto max-w-[880px] bg-white px-4 pb-6 pt-6 sm:px-7 lg:mt-0 lg:max-w-[1200px] lg:rounded-none lg:px-6 lg:py-5 ${
+            galleryPhotos.length ? "-mt-5 rounded-t-card" : ""
+          }`}
         >
-          ← All tours
-        </Link>
+          <Link
+            href="/#staging-tour-showcase-heading"
+            className="inline-flex items-center gap-1 text-[14px] font-semibold text-slate-600 transition-colors hover:text-brand-deep"
+          >
+            ← All tours
+          </Link>
 
-        <h1 className="mt-2 text-[32px] font-semibold leading-[1.1] tracking-[-.03em] sm:text-[44px] md:tracking-[-.02em]">
-          {tour.title}
-        </h1>
+          <h1 className="mt-2 text-[32px] font-semibold leading-[1.1] tracking-[-.03em] sm:text-[40px] lg:text-[38px] md:tracking-[-.02em]">
+            {tour.title}
+          </h1>
 
-        <p className="mt-2 text-[17px] text-slate-600">
-          Departing from{" "}
-          <span className="font-semibold text-plum">{tour.departingFrom}</span>
-        </p>
+          <div className="mt-2 flex flex-col gap-1 lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-5 lg:gap-y-1">
+            <p className="text-[17px] text-slate-600 lg:text-[15px]">
+              Departing from{" "}
+              <span className="font-semibold text-plum">{tour.departingFrom}</span>
+            </p>
 
-        <p className="mt-2 text-[15px] font-semibold text-brand-deep">
-          {group ? `${group.title} · ` : ""}
-          {tour.priceUnit === "per boat" ? "Private boat tour" : w.privateTrip}
-        </p>
+            <p className="text-[15px] font-semibold text-brand-deep">
+              {group ? `${group.title} · ` : ""}
+              {tour.priceUnit === "per boat" ? "Private boat tour" : w.privateTrip}
+            </p>
 
-        <p className="mt-1 flex items-center gap-1.5 text-[15px] text-slate-700">
-          <CalendarDays size={15} className="shrink-0 text-slate-500" />
-          {tour.duration} · {tour.startTime} – {tour.returnTime}
-        </p>
+            <p className="flex items-center gap-1.5 text-[15px] text-slate-700">
+              <CalendarDays size={15} className="shrink-0 text-slate-500" />
+              {tour.duration} · {tour.startTime} – {tour.returnTime}
+            </p>
+          </div>
 
-        <ul className="mt-4 flex flex-wrap gap-2 text-[15px] text-slate-700">
-          {chips.map((chip) => (
-            <li key={chip} className="rounded-md bg-slate-100 px-3 py-1.5">
-              {chip}
-            </li>
-          ))}
-        </ul>
+          <ul className="mt-4 flex flex-wrap gap-2 text-[15px] text-slate-700 lg:mt-3 lg:text-[14px]">
+            {chips.map((chip) => (
+              <li key={chip} className="rounded-md bg-slate-100 px-3 py-1.5">
+                {chip}
+              </li>
+            ))}
+          </ul>
+        </div>
       </div>
 
       <SectionTabs tabs={tabs} label={w.sectionsNav} />
 
-      <div className="mx-auto mt-5 grid max-w-[880px] gap-4 px-4">
+      <div className="mx-auto mt-5 grid max-w-[880px] gap-4 px-4 lg:mt-6 lg:max-w-[1200px] lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-x-8 lg:gap-y-6 lg:px-6">
+        <div className="grid min-w-0 gap-4 lg:col-start-1 lg:gap-6">
         <section id="highlights" aria-label={w.highlights} className={card}>
           <div className="rounded-card bg-[#fcfaf8] px-5 py-5 ring-1 ring-slate-100 sm:px-6">
             <ul className="grid gap-3 text-[17px] leading-6 text-plum">
@@ -419,7 +424,12 @@ export default async function StagingTourPage({
           </div>
         </section>
 
-        <section className={card}>
+        </div>
+
+        <aside
+          data-testid="desktop-booking-card"
+          className="-mx-4 bg-white px-4 py-6 sm:px-7 lg:sticky lg:top-[140px] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:rounded-2xl lg:border lg:border-slate-200/80 lg:p-6 lg:shadow-[0_10px_30px_rgba(15,23,42,.08)]"
+        >
           <StagingTourActions
             tourTitle={tour.title}
             priceThb={tour.priceThb}
@@ -437,7 +447,7 @@ export default async function StagingTourPage({
             </Link>
             .
           </p>
-        </section>
+        </aside>
 
         <PageTools words={w} />
       </div>

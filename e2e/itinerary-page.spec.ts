@@ -60,9 +60,11 @@ test("tour funnel separates private itinerary links, records valid payment inten
       : route.fulfill({ status: 503, json: { error: "Test checkout outage" } });
   });
   await page.goto(`/itinerary/${TOKEN}`);
+  const isDesktop = (page.viewportSize()?.width ?? 0) >= 1024;
+  const bookingSurface = isDesktop ? page.getByTestId("desktop-booking-card") : page.getByTestId("booking-bar");
   await expect.poll(() => events.filter(event => event.stage === "quote").length).toBe(1);
   const first = events[0].journeyId;
-  await page.getByTestId("booking-bar").getByRole("button", { name: "Book & Pay Now", exact: true }).click();
+  await bookingSurface.getByRole("button", { name: "Book & Pay Now", exact: true }).click();
   await expect.poll(() => events.filter(event => event.stage === "details").length).toBe(1);
   await page.getByLabel("Full name", { exact: true }).fill("Private Traveller");
   await page.getByLabel("Email", { exact: true }).fill("private@example.invalid");
@@ -73,13 +75,13 @@ test("tour funnel separates private itinerary links, records valid payment inten
   await expect.poll(() => events.filter(event => event.stage === "payment").length).toBe(1);
   expect(acceptBody?.funnelId).toBe(first);
   await page.reload();
-  await expect(page.getByTestId("booking-bar")).toBeVisible();
+  await expect(bookingSurface).toBeVisible();
   await expect.poll(() => page.evaluate(async token => { const path = "/lib/booking-funnel-client.ts"; return (await import(path)).tourFunnelId(token); }, TOKEN)).toBe(first);
   expect(events.filter(event => event.stage === "quote")).toHaveLength(1);
   const stored = await page.evaluate(() => sessionStorage.getItem("waydidi-funnel-v1"));
   expect(stored).not.toContain(TOKEN);
   checkoutReady = true;
-  await page.getByTestId("booking-bar").getByRole("button", { name: "Book & Pay Now", exact: true }).click();
+  await bookingSurface.getByRole("button", { name: "Book & Pay Now", exact: true }).click();
   await page.getByLabel("Full name", { exact: true }).fill("Private Traveller");
   await page.getByLabel("Email", { exact: true }).fill("private@example.invalid");
   await page.getByLabel("Phone (WhatsApp or LINE)", { exact: true }).fill("+66123456789");
@@ -117,7 +119,7 @@ test("breadcrumbs, the trip's photos and section tabs that jump to each part", a
   await expect(page.getByRole("navigation", { name: "Breadcrumb" })).toHaveCount(0); // no breadcrumb: the photos come first
   // On phones and tablets the header has only the menu button: Sign in / My account is inside the menu.
   if ((page.viewportSize()?.width ?? 0) < 1280) {
-    const header = page.locator(".public-path-header header");
+    const header = page.locator("header").first();
     await expect(header.getByRole("button", { name: /menu/i })).toBeVisible();
     await expect(header.locator('a[href^="/account"]:visible')).toHaveCount(0);
   }
@@ -271,30 +273,55 @@ test("breadcrumbs, the trip's photos and section tabs that jump to each part", a
   await expect(beforeSheet).toHaveCount(0);
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/itinerary-includes-${info.project.name}.png` });
 
-  // The booking bar stays at the bottom of the screen: price, "Ask for a change" and "Book & Pay Now" (no heart).
-  const bar = page.getByTestId("booking-bar");
-  await expect(bar).toBeInViewport();
-  expect(await bar.getByRole("button").allTextContents()).toEqual(["Total", "Ask for a change", "Book & Pay Now"]);
-  await expect(bar.getByText(/^THB [\d,]+$/)).toBeVisible();
-  // "Total (i)" on the left opens a sheet from the bottom that explains the price.
-  await bar.getByRole("button", { name: /^Total/ }).click();
-  await expect(page.getByRole("dialog").getByText("Total for your group")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toBeHidden();
-  const barView = page.viewportSize()!;
-  expect(Math.round((await bar.boundingBox())!.y + (await bar.boundingBox())!.height)).toBe(barView.height);
-  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/itinerary-booking-bar-${info.project.name}.png` });
-  await bar.getByRole("button", { name: "Book & Pay Now" }).click();
-  await expect(page.getByPlaceholder("Full name")).toBeInViewport(); // jumps to the details form
-  await expect(bar).toHaveCount(0); // and steps aside so it never covers the pay button
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(bar).toBeVisible();
-  await bar.getByRole("button", { name: "Ask for a change" }).click();
-  await expect(page.getByRole("textbox", { name: "Your request" })).toBeInViewport();
-  await page.getByRole("button", { name: "Back" }).click();
-  await expect(tabs.getByRole("link", { name: "Booking" })).toHaveCount(0);
-  // Every section runs full width: no rounded cards.
-  for (const id of ["highlights", "expect", "includes"]) expect(await page.locator(`#${id}`).evaluate((el) => getComputedStyle(el).borderTopLeftRadius), id).toBe("0px");
+  const isDesktop = (page.viewportSize()?.width ?? 0) >= 1024;
+  if (isDesktop) {
+    // Desktop (`lg:`): sticky right booking sidebar is visible; mobile bottom bar is hidden.
+    const desktopCard = page.getByTestId("desktop-booking-card");
+    await expect(page.getByTestId("booking-bar")).toBeHidden();
+    await expect(desktopCard).toBeVisible();
+    await expect(desktopCard).toBeInViewport();
+    await expect(desktopCard.getByText(/^THB [\d,]+$/).first()).toBeVisible();
+    await desktopCard.getByRole("button", { name: /^Total/ }).click();
+    await expect(page.getByRole("dialog").getByText("Total for your group")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/itinerary-booking-bar-${info.project.name}.png` });
+    await desktopCard.getByRole("button", { name: "Book & Pay Now" }).click();
+    await expect(page.getByPlaceholder("Full name")).toBeInViewport();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(desktopCard.getByRole("button", { name: "Book & Pay Now" })).toBeVisible();
+    await desktopCard.getByRole("button", { name: "Ask for a change" }).click();
+    await expect(page.getByRole("textbox", { name: "Your request" })).toBeInViewport();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(tabs.getByRole("link", { name: "Booking" })).toHaveCount(0);
+    // Desktop sections sit as crisp rounded cards in the left column.
+    for (const id of ["highlights", "expect", "includes"]) expect(await page.locator(`#${id}`).evaluate((el) => getComputedStyle(el).borderTopLeftRadius), id).not.toBe("0px");
+  } else {
+    // Mobile (`< lg:`): the booking bar stays fixed at the bottom of the screen.
+    const bar = page.getByTestId("booking-bar");
+    await expect(bar).toBeInViewport();
+    expect(await bar.getByRole("button").allTextContents()).toEqual(["Total", "Ask for a change", "Book & Pay Now"]);
+    await expect(bar.getByText(/^THB [\d,]+$/)).toBeVisible();
+    // "Total (i)" on the left opens a sheet from the bottom that explains the price.
+    await bar.getByRole("button", { name: /^Total/ }).click();
+    await expect(page.getByRole("dialog").getByText("Total for your group")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    const barView = page.viewportSize()!;
+    expect(Math.round((await bar.boundingBox())!.y + (await bar.boundingBox())!.height)).toBe(barView.height);
+    if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/itinerary-booking-bar-${info.project.name}.png` });
+    await bar.getByRole("button", { name: "Book & Pay Now" }).click();
+    await expect(page.getByPlaceholder("Full name")).toBeInViewport(); // jumps to the details form
+    await expect(bar).toHaveCount(0); // and steps aside so it never covers the pay button
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(bar).toBeVisible();
+    await bar.getByRole("button", { name: "Ask for a change" }).click();
+    await expect(page.getByRole("textbox", { name: "Your request" })).toBeInViewport();
+    await page.getByRole("button", { name: "Back" }).click();
+    await expect(tabs.getByRole("link", { name: "Booking" })).toHaveCount(0);
+    // Mobile sections run full width: no rounded cards.
+    for (const id of ["highlights", "expect", "includes"]) expect(await page.locator(`#${id}`).evaluate((el) => getComputedStyle(el).borderTopLeftRadius), id).toBe("0px");
+  }
   if (process.env.SHOT_DIR) { await page.waitForTimeout(1000); await page.screenshot({ path: `${process.env.SHOT_DIR}/itinerary-end-${info.project.name}.png` }); }
 });
 

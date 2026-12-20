@@ -30,7 +30,7 @@ export function TripGallery({ photos, words }: { photos: TripPhoto[]; words: Gal
     return () => clearTimeout(timer);
   }, [index, still, viewing, count]);
   if (!count) return null;
-  return <section aria-roledescription="carousel" aria-label={words.galleryLabel} className="relative aspect-[4/3] overflow-hidden bg-slate-900 sm:aspect-[2/1]"
+  return <section aria-roledescription="carousel" aria-label={words.galleryLabel} className="relative aspect-[4/3] w-full overflow-hidden bg-slate-900 sm:aspect-[2/1] lg:aspect-auto lg:h-[400px] xl:h-[420px]"
     onTouchStart={(e) => { touch.current = e.touches[0].clientX; }}
     onTouchEnd={(e) => { const start = touch.current; touch.current = null; if (start == null) return; const dx = e.changedTouches[0].clientX - start; if (Math.abs(dx) > 40) go(index + (dx < 0 ? 1 : -1)); }}>
     {photos.map((p, i) => <figure key={p.src} aria-roledescription="slide" aria-label={fill(words.photoOf, { n: i + 1, total: count })} aria-hidden={i !== index}
@@ -40,22 +40,31 @@ export function TripGallery({ photos, words }: { photos: TripPhoto[]; words: Gal
         className={`h-full w-full object-cover ${(i === index || i === prev) && !still && count > 1 ? "animate-[trip-photo-zoom_5s_linear_forwards]" : ""}`}
         key={i === index ? `${p.src}-${cycle}` : i === prev ? `${p.src}-${cycle - 1}` : p.src} />
     </figure>)}
+    <span aria-hidden className="pointer-events-none hidden lg:block lg:absolute lg:inset-x-0 lg:bottom-0 lg:h-32 lg:bg-gradient-to-t lg:from-black/55 lg:via-black/15 lg:to-transparent" />
     {/* Tap the left half for the previous photo, the right half for the next (the arrows below serve keyboards). */}
     {count > 1 && <>
       <button type="button" tabIndex={-1} aria-hidden onClick={() => go(index - 1)} className="absolute inset-y-0 left-0 w-1/2 cursor-w-resize" />
       <button type="button" tabIndex={-1} aria-hidden onClick={() => go(index + 1)} className="absolute inset-y-0 right-0 w-1/2 cursor-e-resize" />
     </>}
-    <button type="button" onClick={() => setViewing(true)} className="absolute bottom-14 right-3 inline-flex min-h-tap items-center gap-2 rounded-xl bg-black/60 px-4 text-[16px] font-semibold text-white backdrop-blur-sm"><Images size={19} aria-hidden />{words.galleryButton}</button>
+    <div className="pointer-events-none absolute inset-0 mx-auto max-w-[1200px]">
+      <button type="button" onClick={() => setViewing(true)} className="pointer-events-auto absolute bottom-14 right-3 inline-flex min-h-tap items-center gap-2 rounded-xl bg-black/60 px-4 text-[16px] font-semibold text-white backdrop-blur-sm transition-colors hover:bg-black/75 lg:bottom-11 lg:right-6">
+        <Images size={19} aria-hidden />
+        {words.galleryButton}
+        {count > 1 && <span aria-hidden className="hidden text-[13px] font-medium tabular-nums text-white/80 lg:inline">· {index + 1}/{count}</span>}
+      </button>
+      {count > 1 && <>
+        <button type="button" onClick={() => go(index - 1)} aria-label={words.prevPhoto} className="pointer-events-auto absolute left-3 top-1/2 hidden size-tap -translate-y-1/2 place-items-center rounded-full bg-white/90 text-plum shadow transition-colors hover:bg-white sm:grid lg:left-6"><ChevronLeft size={22} /></button>
+        <button type="button" onClick={() => go(index + 1)} aria-label={words.nextPhoto} className="pointer-events-auto absolute right-3 top-1/2 hidden size-tap -translate-y-1/2 place-items-center rounded-full bg-white/90 text-plum shadow transition-colors hover:bg-white sm:grid lg:right-6"><ChevronRight size={22} /></button>
+      </>}
+    </div>
     <PhotoViewer photos={photos} start={index} open={viewing} onOpenChange={setViewing} words={words} />
     {count > 1 && <>
-      <div aria-hidden className="absolute inset-x-3 bottom-8 flex gap-1.5">
+      <div aria-hidden className="pointer-events-none absolute inset-x-3 bottom-8 flex gap-1.5 lg:inset-x-0 lg:bottom-5 lg:mx-auto lg:max-w-[1200px] lg:px-6">
         {photos.map((p, i) => <span key={p.src} className="h-[3px] flex-1 overflow-hidden rounded-full bg-white/40">
           <span key={i === index ? cycle : "bar"} className={`block h-full rounded-full bg-white ${i < index || (still && i === index) ? "w-full" : i === index ? "w-0 animate-[trip-photo-progress_5s_linear_forwards]" : "w-0"}`} />
         </span>)}
       </div>
       <p className="sr-only" aria-live="polite">{fill(words.photoOf, { n: index + 1, total: count })}</p>
-      <button type="button" onClick={() => go(index - 1)} aria-label={words.prevPhoto} className="absolute left-3 top-1/2 hidden size-tap -translate-y-1/2 place-items-center rounded-full bg-white/90 text-plum shadow sm:grid"><ChevronLeft size={22} /></button>
-      <button type="button" onClick={() => go(index + 1)} aria-label={words.nextPhoto} className="absolute right-3 top-1/2 hidden size-tap -translate-y-1/2 place-items-center rounded-full bg-white/90 text-plum shadow sm:grid"><ChevronRight size={22} /></button>
     </>}
   </section>;
 }

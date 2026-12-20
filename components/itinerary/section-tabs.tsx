@@ -39,7 +39,7 @@ export function SectionTabs({ tabs, label }: { tabs: { id: string; label: string
   }, [active]);
   const choose = (id: string) => { setActive(id); if (held.current) clearTimeout(held.current); held.current = setTimeout(() => { held.current = null; }, 1000); };
   return <nav ref={bar} aria-label={label} className="sticky top-[63px] z-30 border-b border-slate-200 bg-white shadow-[0_2px_10px_rgba(0,0,0,.06)] sm:top-[69px]">
-    <ul ref={list} className="relative mx-auto flex max-w-[880px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <ul ref={list} className="relative mx-auto flex max-w-[880px] overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden lg:max-w-[1200px] lg:px-6">
       {tabs.map((t) => <li key={t.id} className="shrink-0 border-r border-slate-100 last:border-r-0">
         <a id={`tab-${t.id}`} href={`#${t.id}`} aria-current={active === t.id ? "location" : undefined} onClick={() => choose(t.id)}
           className={`flex min-h-[52px] items-center border-b-[3px] px-5 text-[16px] font-semibold ${active === t.id ? "border-brand text-plum" : "border-transparent text-slate-600 hover:text-plum"}`}>{t.label}</a>

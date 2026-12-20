@@ -191,5 +191,21 @@ test("trip/tour detail pages use SiteHeader overlay and align sticky section tab
   ]) {
     assert.match(src, /bg-slate-950/, `${label} must wrap TripGallery in a dark hero backdrop`);
     assert.match(src, /from-black\/55 via-black\/25 to-transparent/, `${label} must include a top dark scrim for white overlay header text`);
+    assert.match(src, /sm:block lg:hidden/, `${label} must hide blurred pillarbox backdrop on desktop`);
+    assert.match(src, /lg:max-w-none/, `${label} must let TripGallery span full-bleed on desktop`);
+    assert.match(src, /lg:grid-cols-\[minmax\(0,1fr\)_380px\]/, `${label} must use a 2-column desktop grid with a 380px booking sidebar`);
+    assert.match(src, /data-testid="desktop-booking-card"/, `${label} must render the desktop sticky booking sidebar card`);
+    assert.match(src, /lg:sticky lg:top-\[140px\]/, `${label} must stick the desktop booking sidebar cleanly below header and tabs`);
   }
+
+  const [gallerySrc, tourActionsSrc, itineraryActionsSrc] = await Promise.all([
+    readFile(path.join(root, "components", "itinerary", "trip-gallery.tsx"), "utf8"),
+    readFile(path.join(root, "components", "tours", "staging-tour-actions.tsx"), "utf8"),
+    readFile(path.join(root, "components", "itinerary", "itinerary-actions.tsx"), "utf8"),
+  ]);
+  assert.match(sectionTabsSrc, /lg:max-w-\[1200px\]/);
+  assert.match(gallerySrc, /lg:aspect-auto/);
+  assert.match(gallerySrc, /max-w-\[1200px\]/);
+  assert.match(tourActionsSrc, /data-testid="booking-bar"[\s\S]*lg:hidden/);
+  assert.match(itineraryActionsSrc, /data-testid="booking-bar"[\s\S]*lg:hidden/);
 });

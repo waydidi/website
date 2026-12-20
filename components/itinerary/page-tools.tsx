@@ -18,7 +18,7 @@ export function PageTools({ words: w }: { words: TripWords }) {
     await navigator.clipboard?.writeText(url).then(() => { setCopied(true); window.setTimeout(() => setCopied(false), 2000); }).catch(() => undefined);
   };
   const socials = SOCIAL_LINKS.filter((s) => s.href);
-  return <section aria-label={w.helpLabel} className="-mx-4 bg-white px-4 pb-8 pt-8 sm:px-7">
+  return <section aria-label={w.helpLabel} className="-mx-4 bg-white px-4 pb-8 pt-8 sm:px-7 lg:col-start-1 lg:mx-0 lg:rounded-2xl lg:border lg:border-slate-200/80 lg:p-8 lg:shadow-[0_1px_3px_rgba(15,23,42,.04)]">
     <Link href="/help" className="flex h-[54px] items-center justify-center rounded-2xl border-2 border-slate-200 bg-white text-[17px] font-bold text-plum hover:bg-canvas">{w.helpLabel}</Link>
     <div className="mt-6 flex items-center justify-between gap-4">
       <div className="min-w-0">
