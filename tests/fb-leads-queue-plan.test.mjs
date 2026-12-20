@@ -497,3 +497,167 @@ test('reply.js: pre-approved fast-path skips polling and submits after 4s countd
   assert.equal(skippedMidClaim.sentMsgs.some((m) => m.type === 'reply-status'), false, 'skipped lead never starts polling');
   assert.equal(skippedMidClaim.submitCalls, 0);
 });
+
+test('reply.js: auto-skips on FIND_MS timeout, fast-skips after 2 consecutive commentsDisabled ticks, and never auto-skips on loginRequiredPage', async () => {
+  const replySource = readFileSync(fileURLToPath(new URL('../extensions/fb-leads/reply.js', import.meta.url)), 'utf8');
+
+  async function mountNoBoxScenario({ commentsDisabledFn, loginRequiredPageFn, unavailablePageFn }) {
+    const sentMsgs = [];
+    const barTexts = [];
+    let nowMs = 1_000_000;
+    const intervals = new Map();
+    let nextIntervalId = 1;
+
+    const fakeEl = () => ({
+      id: '',
+      textContent: '',
+      className: '',
+      children: [],
+      shadowRoot: null,
+      attachShadow() {
+        const msgEl = { _t: '' };
+        const grpEl = { textContent: '', remove() {} };
+        const navEl = { appendChild(c) { this.children.push(c); }, children: [] };
+        this.shadowRoot = {
+          set innerHTML(_) {},
+          querySelector(sel) {
+            if (sel === '.msg') return msgEl;
+            if (sel === '.grp') return grpEl;
+            if (sel === 'nav') return navEl;
+            return null;
+          },
+        };
+        Object.defineProperty(msgEl, 'textContent', {
+          get() { return this._t; },
+          set(v) { this._t = v; barTexts.push(v); },
+        });
+        return this.shadowRoot;
+      },
+      appendChild(c) { this.children.push(c); return c; },
+      addEventListener() {},
+      remove() {},
+    });
+
+    const elements = new Map();
+    const doc = {
+      readyState: 'complete',
+      body: fakeEl(),
+      documentElement: fakeEl(),
+      getElementById(id) { return elements.get(id) || null; },
+      createElement() { return fakeEl(); },
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    doc.documentElement.appendChild = (c) => { if (c.id) elements.set(c.id, c); return c; };
+
+    const FakeDate = { now: () => nowMs };
+    const win = {
+      location: { hash: '' },
+      addEventListener() {},
+      WaydidiLeads: {
+        findCommentBox: () => null,
+        ourComments: () => 0,
+        commentsLike: () => 0,
+        unavailablePage: unavailablePageFn || (() => false),
+        commentsDisabled: commentsDisabledFn,
+        loginRequiredPage: loginRequiredPageFn,
+        details: () => '{}',
+      },
+    };
+    const sandbox = {
+      window: win,
+      document: doc,
+      location: win.location,
+      navigator: { clipboard: { writeText: async () => {} } },
+      Date: FakeDate,
+      Math,
+      Promise,
+      Object,
+      Array,
+      String,
+      Number,
+      Boolean,
+      setTimeout: (fn) => { fn(); return 1; },
+      clearTimeout: () => {},
+      setInterval: (fn) => { const id = nextIntervalId++; intervals.set(id, fn); return id; },
+      clearInterval: (id) => { intervals.delete(id); },
+      chrome: {
+        runtime: {
+          sendMessage: async (msg) => {
+            sentMsgs.push(msg);
+            if (msg.type === 'reply-draft') {
+              return { lead: { id: 'ffffffffffffffff', comment: 'Helpful draft', groupName: 'Phuket Travel', auto: false } };
+            }
+            return { ok: true };
+          },
+        },
+        storage: {
+          local: {
+            get: async (defs) => Object.assign({}, defs, { names: ['Waydidi Travel'] }),
+            set: async () => {},
+          },
+        },
+      },
+    };
+    vm.runInNewContext(replySource, sandbox);
+    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
+
+    const tick = async (advanceMs = 1500) => {
+      nowMs += advanceMs;
+      for (const fn of Array.from(intervals.values())) fn();
+      for (let i = 0; i < 5; i++) await new Promise((r) => setImmediate(r));
+    };
+    return { sentMsgs, barTexts, tick, activeIntervals: () => intervals.size };
+  }
+
+  // 1. Timeout auto-skip: no comment box after FIND_MS (20000ms) sends reply-done skipped once with exact bar copy.
+  const timeoutCase = await mountNoBoxScenario({
+    commentsDisabledFn: () => false,
+    loginRequiredPageFn: () => false,
+  });
+  await timeoutCase.tick(19000);
+  assert.equal(timeoutCase.sentMsgs.filter((m) => m.type === 'reply-done').length, 0, 'does not skip before FIND_MS');
+  await timeoutCase.tick(1500);
+  assert.deepEqual(
+    plain(timeoutCase.sentMsgs.filter((m) => m.type === 'reply-done')),
+    [{ type: 'reply-done', action: 'skipped' }],
+  );
+  assert.ok(
+    timeoutCase.barTexts.some((t) => t.includes('No comment box found on this page (comments may be off). Skipped.')),
+    `expected timeout skip bar text, got: ${JSON.stringify(timeoutCase.barTexts)}`,
+  );
+  assert.equal(timeoutCase.activeIntervals(), 0, 'cleans up watcher interval on auto-skip');
+  // Further ticks never send a duplicate reply-done.
+  await timeoutCase.tick(5000);
+  assert.equal(timeoutCase.sentMsgs.filter((m) => m.type === 'reply-done').length, 1);
+
+  // 2. Fast-path commentsDisabled: does NOT skip on tick 1, skips on tick 2 with clear message.
+  const commentsOffCase = await mountNoBoxScenario({
+    commentsDisabledFn: () => true,
+    loginRequiredPageFn: () => false,
+  });
+  await commentsOffCase.tick(1500);
+  assert.equal(commentsOffCase.sentMsgs.filter((m) => m.type === 'reply-done').length, 0, 'must not skip on tick 1');
+  await commentsOffCase.tick(1500);
+  assert.deepEqual(
+    plain(commentsOffCase.sentMsgs.filter((m) => m.type === 'reply-done')),
+    [{ type: 'reply-done', action: 'skipped' }],
+  );
+  assert.ok(
+    commentsOffCase.barTexts.some((t) => t.includes('Comments are turned off on this post. Skipped.')),
+    `expected comments-off bar text, got: ${JSON.stringify(commentsOffCase.barTexts)}`,
+  );
+  assert.equal(commentsOffCase.activeIntervals(), 0);
+
+  // 3. Login/checkpoint guard: NEVER auto-skips even after FIND_MS elapses.
+  const loginCase = await mountNoBoxScenario({
+    commentsDisabledFn: () => true,
+    loginRequiredPageFn: () => true,
+  });
+  await loginCase.tick(1500);
+  await loginCase.tick(25000);
+  await loginCase.tick(10000);
+  assert.equal(loginCase.sentMsgs.filter((m) => m.type === 'reply-done').length, 0, 'login page must never auto-skip');
+  const loginBars = loginCase.barTexts.filter((t) => /sign-in or checkpoint required/i.test(t));
+  assert.equal(loginBars.length, 1, 'shows login-required bar once without spamming');
+});

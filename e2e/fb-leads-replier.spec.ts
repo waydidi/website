@@ -830,3 +830,130 @@ test("followup.js: renders Shadow DOM status bar with Stop button and stays stri
   expect(JSON.stringify(hit)).not.toContain("Somchai");
   expect(completed.sent.find((m) => m.type === "followup-done")).toMatchObject({ type: "followup-done", status: "ok" });
 });
+
+test("commentsDisabled: recognises EN/TH/ZH banners (including modal footer), ignores post body, comment articles, reply bar, and visible comment box", async ({ page }) => {
+  const check = async (html: string) => {
+    await load(page, html);
+    return page.evaluate(`window.WaydidiLeads.commentsDisabled(document)`);
+  };
+
+  // Positive: Facebook modal footer banner ("John Hodge turned off commenting for this post.") outside comment articles & post body.
+  expect(await check(`
+    <div role="dialog" aria-label="John Hodge's Post">
+      <div role="article" aria-label="Post">
+        <div data-ad-preview="message"><div dir="auto">Just sharing a sunset photo from Phuket!</div></div>
+      </div>
+      <div class="modal-footer">
+        <span>John Hodge turned off commenting for this post.</span>
+      </div>
+    </div>
+  `)).toBe(true);
+
+  // Positive: EN / TH / ZH variants.
+  for (const notice of [
+    "Commenting has been turned off for this post.",
+    "Commenting is turned off",
+    "Comments are turned off",
+    "Comments have been turned off.",
+    "John Hodge limited who can comment on this post.",
+    "เจ้าของโพสต์ปิดการแสดงความคิดเห็นสำหรับโพสต์นี้",
+    "ปิดคอมเมนต์แล้ว",
+    "John 已关闭此帖子的评论",
+    "John 已關閉此貼文的留言",
+    "John 限制了可对此帖子发表评论的用户",
+    "John 限制了可對此貼文留言的用戶",
+  ]) {
+    expect(await check(`<div class="banner"><span>${notice}</span></div>`), `should detect: ${notice}`).toBe(true);
+  }
+
+  // Negative: visible comment box present alongside a banner -> false.
+  expect(await check(`
+    ${postPage()}
+    <div class="banner"><span>John Hodge turned off commenting for this post.</span></div>
+  `)).toBe(false);
+
+  // Negative: phrase appears ONLY inside [data-ad-preview="message"] (post body) -> false.
+  expect(await check(`
+    <div role="dialog">
+      <div role="article" aria-label="Post">
+        <div data-ad-preview="message"><div dir="auto"><span>Why did admin say commenting is turned off on my last post?</span></div></div>
+      </div>
+    </div>
+  `)).toBe(false);
+
+  // Negative: phrase appears ONLY inside a labelled comment [role="article"] -> false.
+  expect(await check(`
+    <div role="article" aria-label="Post">
+      <div data-ad-preview="message"><div dir="auto">Need a taxi from BKK to Pattaya</div></div>
+      <div class="comments">
+        <div role="article" aria-label="Comment by Jane 5 minutes ago">
+          <div dir="auto"><span>Looks like they turned off commenting for this post earlier</span></div>
+        </div>
+      </div>
+    </div>
+  `)).toBe(false);
+
+  // Negative: phrase appears ONLY inside an unlabelled innermost comment [role="article"] -> false.
+  expect(await check(`
+    <div role="article" aria-label="Post">
+      <div class="comments">
+        <div role="article"><span>comments are turned off</span></div>
+      </div>
+    </div>
+  `)).toBe(false);
+
+  // Negative: phrase appears ONLY inside our own #waydidi-reply-bar -> false.
+  expect(await check(`
+    <div id="waydidi-reply-bar"><span>Comments are turned off on this post.</span></div>
+  `)).toBe(false);
+});
+
+test("loginRequiredPage: detects login/checkpoint URLs and form markers, returns false on normal post page", async ({ page }) => {
+  await load(page, postPage());
+  expect(await page.evaluate(`window.WaydidiLeads.loginRequiredPage(document)`)).toBe(false);
+
+  await load(page, `<form action="/login/device-based/regular/login/"><input name="email"><input name="pass" type="password"></form>`);
+  expect(await page.evaluate(`window.WaydidiLeads.loginRequiredPage(document)`)).toBe(true);
+
+  await load(page, `<div><a href="/checkpoint/1234567890/">Verify your account</a></div>`);
+  expect(await page.evaluate(`window.WaydidiLeads.loginRequiredPage(document)`)).toBe(true);
+
+  // URL pathname check (/login and /checkpoint) via routed page.
+  await page.route("https://www.facebook.com/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "<!doctype html><html><body><div>Loading…</div></body></html>" }),
+  );
+  await page.goto("https://www.facebook.com/login/?next=%2Fgroups%2Fphuket%2F");
+  await page.addScriptTag({ path: REPLIER });
+  expect(await page.evaluate(`window.WaydidiLeads.loginRequiredPage(document)`)).toBe(true);
+
+  await page.goto("https://www.facebook.com/checkpoint/?next=%2F");
+  await page.addScriptTag({ path: REPLIER });
+  expect(await page.evaluate(`window.WaydidiLeads.loginRequiredPage(document)`)).toBe(true);
+
+  await page.goto("https://www.facebook.com/groups/phuket/posts/12345/");
+  await page.addScriptTag({ path: REPLIER });
+  expect(await page.evaluate(`window.WaydidiLeads.loginRequiredPage(document)`)).toBe(false);
+});
+
+test("reply.js: auto-skips on a comments-off modal DOM without clicking Skip", async ({ page }) => {
+  await loadReplyTab(page, `
+    <div role="dialog" aria-label="John Hodge's Post">
+      <div role="article" aria-label="Post">
+        <div data-ad-preview="message"><div dir="auto">Looking for a private van from BKK to Hua Hin</div></div>
+      </div>
+      <div class="modal-footer">
+        <span>John Hodge turned off commenting for this post.</span>
+      </div>
+    </div>
+  `, {
+    lead: { id: "5555555555555555", comment: "Hi! Private van takes around 3 hours.", groupName: "Hua Hin Expats", auto: false },
+  });
+
+  // Two 1500ms interval ticks (~3s) trigger the comments-off fast-skip without clicking Skip.
+  await expect.poll(() =>
+    page.evaluate(() => (window as unknown as { __sent: Array<{ type: string; action?: string }> }).__sent.filter((m) => m.type === "reply-done")),
+  { timeout: 6000 }).toEqual([{ type: "reply-done", action: "skipped" }]);
+
+  const msg = await page.evaluate(() => document.getElementById("waydidi-reply-bar")?.shadowRoot?.querySelector(".msg")?.textContent ?? "");
+  expect(msg).toContain("Comments are turned off on this post. Skipped.");
+});
