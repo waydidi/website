@@ -41,7 +41,10 @@ function tripStarted(tripDate: string | null) {
 }
 
 function Unavailable({ title, text, home }: { title: string; text: string; home: string }) {
-  return <main className="font-home grid min-h-[70vh] place-items-center bg-canvas px-5"><div className="max-w-md rounded-[24px] bg-white p-8 text-center"><h1 className="text-[24px] font-semibold tracking-[-.02em]">{title}</h1><p className="mt-3 text-slate-600">{text}</p><Link href="/" className="mt-5 inline-flex h-11 items-center rounded-full bg-[#FE8B05] px-5 font-semibold text-ink">{home}</Link></div></main>;
+  return <main className="font-home bg-canvas">
+    <div aria-hidden="true" className="h-[63px] bg-plum sm:h-[69px]" />
+    <div className="grid min-h-[70vh] place-items-center px-5"><div className="max-w-md rounded-[24px] bg-white p-8 text-center"><h1 className="text-[24px] font-semibold tracking-[-.02em]">{title}</h1><p className="mt-3 text-slate-600">{text}</p><Link href="/" className="mt-5 inline-flex h-11 items-center rounded-full bg-[#FE8B05] px-5 font-semibold text-ink">{home}</Link></div></div>
+  </main>;
 }
 
 const TRIP_LANGS: TripLang[] = ["en", "th", "zh"];
@@ -99,12 +102,21 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   const lastReturn = hhmm(days.at(-1)!.snap.returnAt);
   const dressCodes = [...new Map(allStops.filter((x) => x.dressCode).map((x) => [x.dressCode!, x.name])).entries()];
   // Every section runs the full width of the page (no card); headings carry a short coloured bar, like Klook's.
-  const card = "-mx-4 scroll-mt-[131px] bg-white px-4 py-6 sm:px-7 lg:scroll-mt-[159px]";
+  const card = "-mx-4 scroll-mt-[124px] bg-white px-4 py-6 sm:scroll-mt-[130px] sm:px-7";
   const heading = "border-l-4 border-brand pl-3 text-[22px] font-semibold leading-7 tracking-[-.02em]";
 
   // Room under the page for the booking bar while the trip can still be booked.
   return <main className={`font-home bg-canvas text-plum ${paid || expired ? "pb-16" : "pb-40"}`}>
-    <div className="mx-auto max-w-[880px]"><TripGallery photos={photos} words={w} /></div>
+    {photos.length > 0 ? (
+      <div className="relative overflow-hidden bg-slate-950">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={photos[0].src} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 hidden h-full w-full scale-110 object-cover opacity-45 blur-xl sm:block" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-black/55 via-black/25 to-transparent sm:h-28" />
+        <div className="relative mx-auto max-w-[880px]"><TripGallery photos={photos} words={w} /></div>
+      </div>
+    ) : (
+      <div aria-hidden="true" className="h-[63px] bg-plum sm:h-[69px]" />
+    )}
     <div className={`relative z-10 mx-auto max-w-[880px] bg-white px-4 pb-6 pt-6 sm:px-7 ${photos.length ? "-mt-5 rounded-t-card" : ""}`}>
       <h1 className="text-[32px] font-semibold leading-[1.1] tracking-[-.03em] sm:text-[44px] md:tracking-[-.02em]">{s.title}</h1>
       {s.pickupText && <p className="mt-2 text-[17px] text-slate-600">{fill(w.departingFrom, { place: "" })}<span className="font-semibold text-plum">{s.pickupText}</span></p>}
@@ -204,7 +216,7 @@ function DayTimeline({ s, w, title, id }: { s: TripSnapshot; w: TripWords; title
   const skipped = s.liveSkipped ?? [];
   const stops = s.stops.filter((x) => !skipped.includes(x.id));
   const dot = "absolute left-0 top-0 grid size-10 place-items-center rounded-full";
-  return <div id={id} className="min-w-0 scroll-mt-[131px] lg:scroll-mt-[159px]">
+  return <div id={id} className="min-w-0 scroll-mt-[124px] sm:scroll-mt-[130px]">
     {title && <h3 className="mb-3 text-[19px] font-semibold tracking-[-.02em]">{title}</h3>}
     <ol className="relative grid min-w-0 gap-6 before:absolute before:bottom-5 before:left-5 before:top-5 before:w-0.5 before:-translate-x-1/2 before:bg-slate-200">
       <li className="relative min-h-10 min-w-0 pl-14">

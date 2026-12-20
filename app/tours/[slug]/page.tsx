@@ -106,7 +106,7 @@ export default async function StagingTourPage({
   ];
 
   const card =
-    "-mx-4 scroll-mt-[131px] bg-white px-4 py-6 sm:px-7 lg:scroll-mt-[159px]";
+    "-mx-4 scroll-mt-[124px] bg-white px-4 py-6 sm:scroll-mt-[130px] sm:px-7";
   const heading =
     "border-l-4 border-brand pl-3 text-[22px] font-semibold leading-7 tracking-[-.02em]";
   const dot =
@@ -121,8 +121,23 @@ export default async function StagingTourPage({
 
   return (
     <main className="font-home bg-canvas text-plum pb-40">
-      <div className="mx-auto max-w-[880px]">
-        <TripGallery photos={galleryPhotos} words={w} />
+      <div className="relative overflow-hidden bg-slate-950">
+        {galleryPhotos[0] && (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            src={galleryPhotos[0].src}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 hidden h-full w-full scale-110 object-cover opacity-45 blur-xl sm:block"
+          />
+        )}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-24 bg-gradient-to-b from-black/55 via-black/25 to-transparent sm:h-28"
+        />
+        <div className="relative mx-auto max-w-[880px]">
+          <TripGallery photos={galleryPhotos} words={w} />
+        </div>
       </div>
 
       <div
@@ -242,7 +257,7 @@ export default async function StagingTourPage({
             {w.itineraryHeading}
           </h3>
           <div className="mt-5 grid gap-8">
-            <div className="min-w-0 scroll-mt-[131px] lg:scroll-mt-[159px]">
+            <div className="min-w-0 scroll-mt-[124px] sm:scroll-mt-[130px]">
               <ol className="relative grid min-w-0 gap-6 before:absolute before:bottom-5 before:left-5 before:top-5 before:w-0.5 before:-translate-x-1/2 before:bg-slate-200">
                 <li className="relative min-h-10 min-w-0 pl-14">
                   <span

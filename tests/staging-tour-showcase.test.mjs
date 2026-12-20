@@ -167,3 +167,29 @@ test("staging tour data, component, and /tours/[slug] page enforce staging gate 
     /<TopDayTripsSection items=\{dayTripItems\} \/>\s*\{isStagingOnlyBuild\(\) && <StagingTourShowcase \/>\}[\s\S]*<DestinationCards \/>/,
   );
 });
+
+test("trip/tour detail pages use SiteHeader overlay and align sticky section tabs underneath", async () => {
+  const [publicHeaderSrc, sectionTabsSrc, tourPageSrc, itineraryPageSrc] = await Promise.all([
+    readFile(path.join(root, "components", "public-header.tsx"), "utf8"),
+    readFile(path.join(root, "components", "itinerary", "section-tabs.tsx"), "utf8"),
+    readFile(path.join(root, "app", "tours", "[slug]", "page.tsx"), "utf8"),
+    readFile(path.join(root, "app", "itinerary", "[token]", "page.tsx"), "utf8"),
+  ]);
+
+  assert.match(publicHeaderSrc, /const OVERLAY_SECTIONS = \["\/tours", "\/itinerary"\];/);
+  assert.match(publicHeaderSrc, /OVERLAY_SECTIONS\.some\(\(s\) => inSection\(pathname, s\)\)/);
+  assert.match(publicHeaderSrc, /return <SiteHeader overlay \/>;/);
+  assert.doesNotMatch(publicHeaderSrc, /className="public-path-header"><SiteHeader overlay \/>/);
+  assert.match(publicHeaderSrc, /<SiteHeader \/>/);
+
+  assert.match(sectionTabsSrc, /top-\[63px\]/);
+  assert.match(sectionTabsSrc, /sm:top-\[69px\]/);
+
+  for (const [label, src] of [
+    ["app/tours/[slug]/page.tsx", tourPageSrc],
+    ["app/itinerary/[token]/page.tsx", itineraryPageSrc],
+  ]) {
+    assert.match(src, /bg-slate-950/, `${label} must wrap TripGallery in a dark hero backdrop`);
+    assert.match(src, /from-black\/55 via-black\/25 to-transparent/, `${label} must include a top dark scrim for white overlay header text`);
+  }
+});
