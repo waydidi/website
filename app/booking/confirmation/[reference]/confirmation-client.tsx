@@ -14,7 +14,24 @@ import type { CancellationOption } from "@/lib/cancellation-options";
 import { confirmationPaymentLabel } from "@/lib/confirmation-payment";
 import { finishBookingFunnel } from "@/lib/booking-funnel-client";
 import { isCommittedStatus } from "@/lib/booking-status";
-import { AlertCircle, Check, Clock3, Download, Mail, RotateCw, XCircle, Navigation } from "lucide-react";
+import {
+  buildWhatsAppCheckoutUrl,
+  extractRouteStopNames,
+} from "@/lib/whatsapp-checkout";
+import {
+  AlertCircle,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Clock3,
+  Download,
+  ExternalLink,
+  Mail,
+  MessageCircle,
+  Navigation,
+  RotateCw,
+  XCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
@@ -83,11 +100,17 @@ export default function ConfirmationClient({
   const [railInitialized, setRailInitialized] = useState(false);
   const [slipRetry, setSlipRetry] = useState(false);
   const [slipUploaded, setSlipUploaded] = useState(false);
+  const [whatsappHandoffParam, setWhatsappHandoffParam] = useState(false);
+  const [showFallbackBankPanel, setShowFallbackBankPanel] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get("slip_retry") === "1") setSlipRetry(true);
+    if (params.get("slip_retry") === "1") {
+      setSlipRetry(true);
+      setShowFallbackBankPanel(true);
+    }
     if (params.get("slip_uploaded") === "1") setSlipUploaded(true);
+    if (params.get("whatsapp") === "1") setWhatsappHandoffParam(true);
   }, []);
 
   useEffect(() => {
@@ -293,6 +316,39 @@ export default function ConfirmationClient({
     booking.paymentMethod === "transfer" &&
     booking.paymentStatus !== "paid" &&
     booking.total > 0;
+  const isWhatsAppRail = selectedRail === "wise" || selectedRail === "revolut";
+  const isPendingWhatsAppRail = isPendingTransfer && isWhatsAppRail;
+  const whatsappRailLabel = selectedRail === "revolut" ? "Revolut" : "Wise";
+  const whatsappHref = isPendingWhatsAppRail
+    ? buildWhatsAppCheckoutUrl({
+        reference: booking.reference,
+        paymentRail: selectedRail === "revolut" ? "revolut" : "wise",
+        serviceType: booking.serviceType,
+        bookedHours: booking.bookedHours,
+        pickup: booking.pickup,
+        dropoff: booking.dropoff,
+        pickupDate: booking.pickupDate,
+        pickupTime: booking.pickupTime,
+        returnPickup: booking.returnPickup,
+        returnDropoff: booking.returnDropoff,
+        returnDate: booking.returnDate,
+        returnTime: booking.returnTime,
+        vehicle: booking.vehicle,
+        passengers: booking.passengers,
+        luggage: booking.luggage,
+        flightNumber: booking.flightNumber,
+        customerName: booking.customerName,
+        customerPhone: booking.customerPhone,
+        customerEmail: booking.customerEmail,
+        childSeats: booking.childSeats,
+        oversizedLuggage: booking.oversizedLuggage,
+        pickupSign: booking.pickupSign,
+        pickupInstructions: booking.pickupInstructions,
+        routeStopNames: extractRouteStopNames(booking.routeStopsJson),
+        specialRequests: booking.specialRequests,
+        totalThb: booking.total,
+      })
+    : "";
   const showBankTransferCard =
     booking.status === "confirmed" &&
     booking.paymentMethod === "transfer" &&
@@ -339,7 +395,9 @@ export default function ConfirmationClient({
                         : isPendingTransfer
                           ? slipUploaded
                             ? "Booking pending · payment slip received"
-                            : "Booking pending · waiting for payment slip"
+                            : isPendingWhatsAppRail
+                              ? `Booking pending · ${whatsappRailLabel} via WhatsApp`
+                              : "Booking pending · waiting for payment slip"
                           : booking.paymentStatus === "paid"
                             ? "Payment received"
                             : "Booking confirmed"}
@@ -359,7 +417,9 @@ export default function ConfirmationClient({
             <p className="mt-3 max-w-[60ch] text-[16px] font-semibold leading-6 text-white sm:text-[17px]">
               {slipUploaded
                 ? "Please wait for the Waydidi team to confirm your booking."
-                : "Please upload your payment slip picture below so the Waydidi team can confirm your booking."}
+                : isPendingWhatsAppRail
+                  ? `Send your pre-filled booking details on WhatsApp below so our team can share your ${whatsappRailLabel} payment instructions and confirm your ride.`
+                  : "Please upload your payment slip picture below so the Waydidi team can confirm your booking."}
             </p>
           )}
           <p className="mt-3 text-white/80">
@@ -368,7 +428,105 @@ export default function ConfirmationClient({
           </p>
         </div>
         <div className="p-6 sm:p-11">
-          {showBankTransferCard && (
+          {isPendingWhatsAppRail && (
+            <section
+              aria-labelledby="whatsapp-payment-heading"
+              data-whatsapp-handoff-card="true"
+              className="no-print mb-8 rounded-3xl border border-emerald-200/90 bg-emerald-50/75 p-5 sm:p-6"
+            >
+              <div className="flex items-start gap-3.5">
+                <span
+                  aria-hidden="true"
+                  className="grid size-11 shrink-0 place-items-center rounded-2xl bg-[#15803D] text-white shadow-xs"
+                >
+                  <MessageCircle size={22} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2
+                    id="whatsapp-payment-heading"
+                    className="text-[19px] font-black tracking-[-.02em] text-ink sm:text-[21px]"
+                  >
+                    {slipUploaded && !slipRetry
+                      ? "Payment slip submitted · awaiting confirmation"
+                      : `Complete your ${whatsappRailLabel} payment on WhatsApp`}
+                  </h2>
+                  <p className="mt-1.5 text-[14px] leading-6 text-slate-700">
+                    Your booking is pending — send your pre-filled booking details on WhatsApp so our team can share your{" "}
+                    <strong className="text-ink">{whatsappRailLabel}</strong> payment instructions and confirm your ride.
+                  </p>
+                  {whatsappHandoffParam && (
+                    <p className="mt-1.5 text-[13px] font-medium text-emerald-900">
+                      Didn&apos;t see WhatsApp open automatically? Tap the button below anytime to open your pre-filled message.
+                    </p>
+                  )}
+                  <div className="mt-4 flex flex-wrap items-center gap-3">
+                    <a
+                      href={whatsappHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setUpsellEngaged(true)}
+                      data-whatsapp-handoff-cta="true"
+                      className="inline-flex min-h-[50px] w-full items-center justify-center gap-2.5 rounded-full bg-[#15803D] px-6 text-[15px] font-black text-white shadow-md shadow-emerald-950/15 transition hover:bg-[#166534] sm:w-auto"
+                    >
+                      <MessageCircle size={19} aria-hidden="true" />
+                      Open WhatsApp with booking details
+                      <ExternalLink size={16} aria-hidden="true" />
+                    </a>
+                  </div>
+                  <p className="mt-3 text-[12.5px] leading-5 text-slate-600">
+                    Pre-filled with booking reference <strong className="text-ink">{booking.reference}</strong>, route, date &amp; time, vehicle, and total fare (<strong className="text-ink">฿{booking.total.toLocaleString()} THB</strong>).
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-5 border-t border-emerald-200/80 pt-3.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFallbackBankPanel((open) => !open);
+                    setUpsellEngaged(true);
+                  }}
+                  aria-expanded={showFallbackBankPanel}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 text-[13.5px] font-bold text-slate-700 transition hover:text-ink"
+                >
+                  {showFallbackBankPanel
+                    ? "Hide bank details & payment slip upload"
+                    : "View bank details or upload a payment slip instead"}
+                  {showFallbackBankPanel ? (
+                    <ChevronUp size={16} aria-hidden="true" />
+                  ) : (
+                    <ChevronDown size={16} aria-hidden="true" />
+                  )}
+                </button>
+
+                {showFallbackBankPanel && (
+                  <div className="mt-3">
+                    {slipRetry && (
+                      <div
+                        role="status"
+                        className="mb-4 flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-[13.5px] font-semibold text-amber-950"
+                      >
+                        <AlertCircle size={18} className="mt-0.5 shrink-0 text-amber-700" aria-hidden="true" />
+                        <span>
+                          Your booking is pending, and your payment picture could not be uploaded just now. Please upload it below so the Waydidi team can verify your transfer and confirm your booking.
+                        </span>
+                      </div>
+                    )}
+                    <BankTransferPanel
+                      rail={selectedRail}
+                      mode="confirmation"
+                      reference={booking.reference}
+                      token={token}
+                      amountThb={booking.total}
+                      onEngage={() => setUpsellEngaged(true)}
+                      onSlipChange={handleSlipChange}
+                    />
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+          {showBankTransferCard && !isPendingWhatsAppRail && (
             <section
               aria-labelledby="bank-transfer-heading"
               className="no-print mb-8 rounded-3xl border border-orange-200/90 bg-brand-wash/45 p-4 sm:p-6"

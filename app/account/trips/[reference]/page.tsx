@@ -50,7 +50,7 @@ export default async function TripDetailPage({ params }: { params: Promise<{ ref
   const bucket = tripBucket(trip.status, trip.pickupDate, trip.pickupTime);
   const driverStatus = (await driverStatuses([trip.reference])).get(trip.reference);
   const progress = trip.status === "completed" ? 4 : stepIndex[driverStatus ?? ""] ?? 0;
-  const payment = trip.paymentMethod === "cash" ? "Cash to driver" : trip.paymentMethod === "transfer" ? "Bank transfer" : "Card";
+  const payment = trip.paymentMethod === "cash" ? "Pay in cash" : trip.paymentMethod === "transfer" ? "Bank transfer" : "Card";
   // Cash and bank-transfer bookings may upload a transfer slip using configured or default Waydidi bank details.
   const slips = resolveSlipConfig(env as unknown as Record<string, unknown>);
   const balance = slips && isOfflinePayment(trip.paymentMethod) ? await bookingBalance(trip.reference) : null;
