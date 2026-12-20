@@ -21,3 +21,36 @@ export const BAN_PHE_KOH_SAMET_POLYGONS: Point[][] = toPoints([[[12.658,101.352]
 export const CHIANG_MAI_CITY_POLYGONS: Point[][] = toPoints(
   HOURLY_AREAS.find((area) => area.slug === "chiang-mai")?.polygons ?? [],
 );
+
+/**
+ * Patong Beach, Patong town, Kalim & Tri Trang headland polygon (Phuket west coast).
+ * Strictly disjoint from HKT Airport (8.1132, 98.3169), Kamala (north >= 7.932),
+ * Karon/Kata (south <= 7.866), Kathu/Phuket Town (east >= 98.325), and Rawai.
+ */
+export const PATONG_POLYGONS: Point[][] = toPoints([
+  [
+    [7.924, 98.275],
+    [7.924, 98.312],
+    [7.905, 98.314],
+    [7.875, 98.314],
+    [7.872, 98.288],
+    [7.872, 98.265],
+    [7.893, 98.262],
+    [7.912, 98.272],
+    [7.924, 98.275],
+  ],
+]);
+
+/**
+ * Ao Nang, Nopparat Thara, Klong Muang & Tub Kaek coastal polygon (mirrors published kbv-airport-ao-nang).
+ * Strictly excludes Krabi Town (east >= 98.885) and Krabi Airport KBV (8.0993, 98.9862).
+ */
+export const AO_NANG_POLYGONS: Point[][] = toPoints([
+  [
+    [8.135, 98.73],
+    [8.135, 98.875],
+    [8, 98.875],
+    [8, 98.73],
+    [8.135, 98.73],
+  ],
+]);

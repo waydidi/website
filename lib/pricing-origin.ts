@@ -6,6 +6,7 @@ import {
 import {
   BAN_PHE_KOH_SAMET_POLYGONS,
   CHIANG_MAI_CITY_POLYGONS,
+  PATONG_POLYGONS,
   PATTAYA_POLYGONS,
   RAYONG_CITY_POLYGONS,
 } from "./regional-zones-data";
@@ -33,6 +34,7 @@ export const ORIGIN_SCOPES = [
   "RAYONG_BIDIR",
   "BAN_PHE_BIDIR",
   "CHIANG_MAI_BIDIR",
+  "PATONG_BIDIR",
 ] as const;
 
 export type OriginScope = (typeof ORIGIN_SCOPES)[number];
@@ -60,6 +62,7 @@ export const ORIGIN_SCOPE_LABELS: Record<OriginScope, string> = {
   RAYONG_BIDIR: "Rayong City & Map Ta Phut ↔ Area (both ways)",
   BAN_PHE_BIDIR: "Ban Phe Pier & Koh Samet ↔ Area (both ways)",
   CHIANG_MAI_BIDIR: "Chiang Mai City & Airport (CNX) ↔ Area (both ways)",
+  PATONG_BIDIR: "Patong (Phuket) ↔ Area (both ways)",
 };
 
 export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
@@ -85,6 +88,7 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
   RAYONG_BIDIR: "Rayong ↔ Area",
   BAN_PHE_BIDIR: "Ban Phe ↔ Area",
   CHIANG_MAI_BIDIR: "Chiang Mai ↔ Area",
+  PATONG_BIDIR: "Patong ↔ Area",
 };
 
 // Radii stay strictly within lib/vehicle-routes.ts (4 km) so Comfort BMW eligibility
@@ -182,6 +186,10 @@ export function isChiangMaiArea(point: Point): boolean {
   );
 }
 
+export function isPatongArea(point: Point): boolean {
+  return pointInAnyPolygon(point, PATONG_POLYGONS);
+}
+
 const REGION_BIDIR_MATCHERS: Partial<
   Record<OriginScope, (point: Point) => boolean>
 > = {
@@ -192,6 +200,7 @@ const REGION_BIDIR_MATCHERS: Partial<
   RAYONG_BIDIR: isRayongCityArea,
   BAN_PHE_BIDIR: isBanPheKohSametArea,
   CHIANG_MAI_BIDIR: isChiangMaiArea,
+  PATONG_BIDIR: isPatongArea,
 };
 
 /**
