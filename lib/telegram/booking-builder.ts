@@ -64,7 +64,8 @@ async function readText(text: string, today: string, call: ModelCall | null): Pr
     else {
       let outOfCredit = false;
       const raw = await call(AI_SYSTEM_PROMPT, aiUserPrompt(rest, today)).catch((error) => {
-        outOfCredit = assistantFailure(error).code === "credit";
+        const code = assistantFailure(error).code;
+        outOfCredit = code === "credit" || code === "usage_limit";
         return null;
       });
       const parsed = raw === null ? null : parseAiFields(raw);

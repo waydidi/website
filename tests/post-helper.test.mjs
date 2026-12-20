@@ -30,7 +30,7 @@ function model(opts={}){const calls={router:0,search:0,compose:0,composeInputs:[
  return {calls,create:async(body)=>{const sys=String(body.system);
   if(sys.startsWith('You read a post')){calls.router++;(calls.routerInputs??=[]).push(body.messages[0].content);const r=Array.isArray(opts.router)?opts.router[calls.router-1]:opts.router;return {stop_reason:r?.stop_reason??'end_turn',content:[{type:'text',text:(r?.text??r)??routedJson()}]};}
   if(sys.startsWith('You research facts')){calls.search++;(calls.maxUses??=[]).push(body.tools[0].max_uses);return {stop_reason:'end_turn',content:searchBlocks()};}
-  calls.compose++;calls.composeInputs.push(JSON.parse(body.messages[0].content));return {stop_reason:'end_turn',content:[{type:'text',text:opts.compose??JSON.stringify({comment:'Trains and taxis both work.',template:opts.template===undefined?null:opts.template})}]};}};}
+  calls.compose++;calls.composeInputs.push(JSON.parse(body.messages[0].content));const c=Array.isArray(opts.compose)?opts.compose[calls.compose-1]:opts.compose;return {stop_reason:c?.stop_reason??'end_turn',content:[{type:'text',text:(c?.text??c)??JSON.stringify({comment:'Trains and taxis both work.',template:opts.template===undefined?null:opts.template})}]};}};}
 const text=(d)=>d.parts.join('\n');
 
 test('a fresh search: only facts with allowed, recent, supporting sources reach the writer and the team',async()=>{
@@ -553,4 +553,44 @@ test('Phase 2: COMPOSE receives psychologyTheory JSON, header shows Theory badge
     if (origBotToken === undefined) delete globalThis.__phTest.env.TELEGRAM_BOT_TOKEN;
     else globalThis.__phTest.env.TELEGRAM_BOT_TOKEN = origBotToken;
   }
+});
+
+test('COMPOSE retries once on unreadable reply (preserving cached system block) and fails with UNREADABLE after 2 bad replies', async () => {
+  // 1. Attempt 1 unreadable, Attempt 2 valid JSON -> succeeds with calls.compose === 2 and no extra router/search calls.
+  const systems = [];
+  const mOk = model({
+    router: routedJson({ replyType: 'info', kind: 'travel', topic: 'compose-retry-ok' }),
+    compose: [
+      { stop_reason: 'max_tokens', text: '{"comment":"Cut off before closing' },
+      JSON.stringify({ comment: 'Take the Airport Rail Link for solo light travel.' }),
+    ],
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) systems.push(body.system);
+      return mOk.create(body);
+    },
+  };
+  const d = await ph.draftForPost('Best way from BKK to city?', { client: spy, now: () => now });
+  assert.equal(mOk.calls.router, 1);
+  assert.equal(mOk.calls.search, 1);
+  assert.equal(mOk.calls.compose, 2);
+  assert.match(d.parts[0], /Take the Airport Rail Link/);
+  assert.equal(systems.length, 2);
+  assert.equal(systems[0].length, 1);
+  assert.deepEqual(systems[0][0].cache_control, { type: 'ephemeral' });
+  assert.equal(systems[1].length, 2);
+  assert.equal(systems[1][0].text, systems[0][0].text, 'cached base system block stays identical on retry');
+  assert.deepEqual(systems[1][0].cache_control, { type: 'ephemeral' });
+  assert.match(systems[1][1].text, /could not be read as valid JSON/);
+
+  // 2. Both attempts unreadable -> rejects with UNREADABLE after exactly 2 compose calls.
+  const mFail = model({
+    router: routedJson({ replyType: 'info', kind: 'travel', topic: 'compose-retry-fail' }),
+    compose: ['nope', 'still nope'],
+  });
+  await assert.rejects(() => ph.draftForPost('Best way from BKK to city?', { client: mFail, now: () => now }), /UNREADABLE/);
+  assert.equal(mFail.calls.router, 1);
+  assert.equal(mFail.calls.search, 1);
+  assert.equal(mFail.calls.compose, 2);
 });

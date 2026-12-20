@@ -9,6 +9,10 @@ export const PARTNER_SESSION_SECONDS = 12 * 60 * 60;
 export const PARTNER_REMEMBER_SECONDS = 30 * 24 * 60 * 60;
 export const PARTNER_PASSWORD_MIN_LENGTH = 8;
 export const PARTNER_PASSWORD_MAX_LENGTH = 200;
+export const PARTNER_PASSWORD_RESET_TTL_MINUTES = 30;
+export const PARTNER_PASSWORD_RESET_TOKEN_REGEX = /^[A-Za-z0-9_-]{32,128}$/;
+export const PARTNER_PASSWORD_RESET_INVALID_ERROR =
+  "This reset link is invalid or has expired. Please request a new one.";
 export const PARTNER_USERNAME_REGEX = /^[a-z0-9][a-z0-9._-]{2,49}$/;
 export const PARTNER_DEFAULT_HUB_PATH = "/partner/hub/bookings";
 
@@ -27,6 +31,14 @@ function unhex(value: string) {
 
 export function normalizePartnerAccount(value: string): string {
   return value.trim().toLowerCase();
+}
+
+/** Generate a 32-byte cryptographically random URL-safe base64url password reset token. */
+export function generatePasswordResetToken(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 /**
@@ -138,6 +150,32 @@ export const partnerPasswordChangeSchema = z
   .strict();
 
 export type PartnerPasswordChangeInput = z.infer<typeof partnerPasswordChangeSchema>;
+
+export const partnerForgotPasswordSchema = z
+  .object({
+    account: z
+      .string()
+      .trim()
+      .min(3, "Enter your partner account or work email.")
+      .max(254, "Account is too long."),
+    turnstileToken: z.string().trim().max(4096).optional(),
+  })
+  .strict();
+
+export type PartnerForgotPasswordInput = z.infer<typeof partnerForgotPasswordSchema>;
+
+export const partnerResetPasswordSchema = z
+  .object({
+    token: z
+      .string()
+      .trim()
+      .min(1, "Reset token is required.")
+      .max(256, "Invalid reset token."),
+    newPassword: partnerPasswordSchema,
+  })
+  .strict();
+
+export type PartnerResetPasswordInput = z.infer<typeof partnerResetPasswordSchema>;
 
 export const adminSetPartnerCredentialsSchema = z
   .object({

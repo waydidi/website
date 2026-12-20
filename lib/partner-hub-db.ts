@@ -34,6 +34,7 @@ const BOOTSTRAP_STATEMENTS = [
     original_commission_minor INTEGER,
     sub_id TEXT,
     settled_at TEXT,
+    payout_id TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_partner_bookings_partner
@@ -71,6 +72,17 @@ const BOOTSTRAP_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_partner_sessions_partner
     ON partner_sessions(partner_id, expires_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS partner_password_resets (
+    id TEXT PRIMARY KEY,
+    partner_id TEXT NOT NULL REFERENCES partner_profiles(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    expires_at TEXT NOT NULL,
+    used_at TEXT,
+    requested_ip_hash TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_partner_password_resets_partner
+    ON partner_password_resets(partner_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS partner_hub_clicks (
     partner_id TEXT NOT NULL,
     day TEXT NOT NULL,
@@ -99,6 +111,8 @@ export function ensurePartnerHubTables(): Promise<void> {
     await env.DB.batch(BOOTSTRAP_STATEMENTS.map((sql) => env.DB.prepare(sql)));
     await env.DB.prepare("ALTER TABLE partner_bookings ADD COLUMN original_commission_minor INTEGER").run().catch(() => undefined);
     await env.DB.prepare("ALTER TABLE partner_bookings ADD COLUMN sub_id TEXT").run().catch(() => undefined);
+    await env.DB.prepare("ALTER TABLE partner_bookings ADD COLUMN payout_id TEXT").run().catch(() => undefined);
+    await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_partner_bookings_payout ON partner_bookings(payout_id)").run().catch(() => undefined);
     await env.DB.prepare("ALTER TABLE partner_profiles ADD COLUMN auto_apply_discount INTEGER NOT NULL DEFAULT 0").run().catch(() => undefined);
   })().catch((err) => {
     bootstrapPromise = null;

@@ -32,6 +32,7 @@ import {
   Wallet,
   Gift,
   CalendarCheck,
+  MessageCircle,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -73,6 +74,7 @@ import { decodePolyline } from "@/lib/polyline";
 import { BookingStepHeader } from "./booking-step-header";
 import { DelegatedBookingFields } from "./delegated-booking-fields";
 import { BankTransferPanel } from "@/components/booking/bank-transfer-panel";
+import { buildWhatsAppCheckoutUrl } from "@/lib/whatsapp-checkout";
 import {
   DEFAULT_CHAUFFEUR_PREFERENCES,
   DEFAULT_DELEGATED_BOOKING,
@@ -218,18 +220,18 @@ const CHECKOUT_PAYMENT_CHOICES: {
     id: "wise",
     title: "Wise",
     subtitle: "International transfer in your currency with low fees",
-    summaryLabel: "Wise (bank transfer)",
+    summaryLabel: "Wise (via WhatsApp)",
     helperNote:
-      "Transfer to our Krung Thai Bank account below via Wise and attach your payment slip picture before checkout. Your booking will stay pending until the Waydidi team confirms your payment.",
+      "Clicking checkout saves your pending booking and opens WhatsApp with all your booking details pre-filled so the Waydidi team can share Wise payment instructions and confirm your ride.",
     railNote: "Preferred bank transfer: Wise.",
   },
   {
     id: "revolut",
     title: "Revolut",
     subtitle: "Fast transfer via Revolut app",
-    summaryLabel: "Revolut (bank transfer)",
+    summaryLabel: "Revolut (via WhatsApp)",
     helperNote:
-      "Transfer to our Krung Thai Bank account below via Revolut and attach your payment slip picture before checkout. Your booking will stay pending until the Waydidi team confirms your payment.",
+      "Clicking checkout saves your pending booking and opens WhatsApp with all your booking details pre-filled so the Waydidi team can share Revolut payment instructions and confirm your ride.",
     railNote: "Preferred bank transfer: Revolut.",
   },
   {
@@ -243,9 +245,9 @@ const CHECKOUT_PAYMENT_CHOICES: {
   },
   {
     id: "cash",
-    title: "Cash to driver",
+    title: "Pay in cash",
     subtitle: "Pay in Thai baht at pickup — no prepayment",
-    summaryLabel: "Cash to driver",
+    summaryLabel: "Pay in cash",
     helperNote:
       "Your booking is confirmed immediately. Pay your driver in Thai baht (THB) at pickup.",
   },
@@ -424,8 +426,9 @@ export function BookingFlow({
   const [checkoutStatus, setCheckoutStatus] = useState<"idle" | "confirming" | "uploading">("idle");
   const selectPaymentChoice = (next: CheckoutPaymentChoice) => {
     setPaymentChoice(next);
-    if (next === "cash") setPaymentSlipFile(null);
+    if (next !== "thai_bank") setPaymentSlipFile(null);
   };
+  const isWhatsAppPaymentChoice = paymentChoice === "wise" || paymentChoice === "revolut";
   const apiPaymentMethod: "transfer" | "cash" = paymentChoice === "cash" ? "cash" : "transfer";
   const selectedPaymentOption =
     CHECKOUT_PAYMENT_CHOICES.find((opt) => opt.id === paymentChoice) ?? CHECKOUT_PAYMENT_CHOICES[0];
@@ -1673,6 +1676,16 @@ export function BookingFlow({
     setLoading(true);
     setCheckoutStatus("confirming");
     setError("");
+    const useWhatsAppHandoff = isWhatsAppPaymentChoice && payable > 0;
+    let whatsappPopup: Window | null = null;
+    let whatsappHandoffDone = false;
+    if (useWhatsAppHandoff) {
+      try {
+        whatsappPopup = window.open("", "_blank");
+      } catch {
+        whatsappPopup = null;
+      }
+    }
     if (!checkoutAttemptRef.current) checkoutAttemptRef.current = crypto.randomUUID();
     try {
       const stored = sessionStorage.getItem(RECOVERY_DRAFT_KEY);
@@ -1789,7 +1802,68 @@ export function BookingFlow({
         throw new Error(result.error ?? "Checkout could not start");
       await bindFunnelCheckout(funnelId, result.reference).catch(() => undefined);
       let destinationUrl = result.checkoutUrl;
-      if (apiPaymentMethod === "transfer" && payable > 0 && paymentSlipFile && result.reference) {
+      if (useWhatsAppHandoff && result.reference) {
+        const selectedStopNames = routeStopIds
+          .map((id) => routeStopOffers.find((offer) => offer.id === id)?.name ?? "")
+          .filter(Boolean);
+        const whatsappUrl = buildWhatsAppCheckoutUrl({
+          reference: result.reference,
+          paymentRail: paymentChoice === "revolut" ? "revolut" : "wise",
+          serviceType,
+          bookedHours: serviceType === "hourly" ? booking.bookedHours : null,
+          pickup: booking.pickup,
+          dropoff:
+            serviceType === "hourly"
+              ? booking.dropoff.trim() && hourlyDropoffId
+                ? booking.dropoff
+                : null
+              : booking.dropoff,
+          pickupDate: booking.date,
+          pickupTime: booking.time,
+          returnPickup: returnTrip ? booking.dropoff : null,
+          returnDropoff: returnTrip ? booking.pickup : null,
+          returnDate: returnTrip ? returnDate : null,
+          returnTime: returnTrip ? returnTime : null,
+          vehicle,
+          passengers: booking.passengers,
+          luggage: booking.luggage,
+          flightNumber: booking.flightNumber,
+          customerName: fullName(booking.name, booking.surname),
+          customerPhone: booking.phone,
+          customerEmail: booking.email,
+          childSeats: booking.childSeats,
+          exchangeStop,
+          ferryHotelPeople: ferryHotel,
+          oversizedLuggage: booking.oversizedLuggage,
+          pickupSign: booking.pickupSign,
+          pickupInstructions: booking.pickupInstructions,
+          routeStopNames: selectedStopNames,
+          specialRequests: composeSpecialRequestsWithMeta({
+            baseNotes: [booking.specialRequests],
+            delegated: delegatedBooking,
+            preferences: DEFAULT_CHAUFFEUR_PREFERENCES,
+            maxLength: 500,
+          }),
+          totalThb: payable,
+        });
+        if (whatsappPopup && !whatsappPopup.closed) {
+          try {
+            whatsappPopup.opener = null;
+            whatsappPopup.location.replace(whatsappUrl);
+            whatsappHandoffDone = true;
+          } catch {
+            // The confirmation page also renders a direct WhatsApp handoff button.
+          }
+        }
+        const resolved = new URL(result.checkoutUrl, window.location.origin);
+        resolved.searchParams.set("whatsapp", "1");
+        destinationUrl = resolved.pathname + resolved.search + resolved.hash;
+      } else if (
+        paymentChoice === "thai_bank" &&
+        payable > 0 &&
+        paymentSlipFile &&
+        result.reference
+      ) {
         const resolved = new URL(result.checkoutUrl, window.location.origin);
         const bookingToken = resolved.searchParams.get("token");
         if (bookingToken) {
@@ -1831,6 +1905,7 @@ export function BookingFlow({
           : "We could not confirm your booking.",
       );
     } finally {
+      if (!whatsappHandoffDone) whatsappPopup?.close();
       window.clearTimeout(timeout);
       setCheckoutStatus("idle");
       setLoading(false);
@@ -3002,7 +3077,13 @@ export function BookingFlow({
                               <p className="text-[13px] leading-5 text-slate-600">
                                 {opt.helperNote}
                               </p>
-                              {opt.id !== "cash" && (
+                              {(opt.id === "wise" || opt.id === "revolut") && (
+                                <div className="mt-3 flex items-center gap-2 rounded-xl border border-emerald-200/90 bg-emerald-50/80 px-3.5 py-2.5 text-[12.5px] font-semibold text-emerald-900">
+                                  <MessageCircle size={15} className="shrink-0 text-emerald-700" aria-hidden="true" />
+                                  <span>Opens WhatsApp with your reference, route, vehicle, and total fare ready to send.</span>
+                                </div>
+                              )}
+                              {opt.id === "thai_bank" && (
                                 <BankTransferPanel
                                   rail={opt.id}
                                   mode="checkout"
@@ -3052,19 +3133,26 @@ export function BookingFlow({
                 type="button"
                 onClick={quoteRequest ? (serviceType === "hourly" ? () => void submitHourlyRequest() : continueToReview) : confirmBooking}
                 disabled={loading || !isOnline || (quoteRequest && serviceType === "hourly" && hourlyRequestSubmitted)}
-                className="mt-5 flex min-h-[52px] w-full items-center justify-center rounded-full bg-brand text-[16px] font-black text-white shadow-md shadow-orange-950/10 transition hover:bg-brand-hover disabled:opacity-55"
+                className="mt-5 flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-brand text-[16px] font-black text-white shadow-md shadow-orange-950/10 transition hover:bg-brand-hover disabled:opacity-55"
               >
+                {!quoteRequest && !loading && isWhatsAppPaymentChoice && payable > 0 && (
+                  <MessageCircle size={19} aria-hidden="true" />
+                )}
                 {quoteRequest
                   ? (hourlyRequestSubmitted ? "Quote request sent" : loading ? "Sending…" : "Submit quote request")
                   : loading
                     ? checkoutStatus === "uploading"
                       ? "Uploading payment picture…"
-                      : paymentChoice !== "cash"
-                        ? "Submitting booking…"
-                        : "Confirming booking…"
-                    : paymentChoice !== "cash"
-                      ? `Complete checkout · ${money(payable)}`
-                      : `Confirm booking · ${money(payable)}`}
+                      : isWhatsAppPaymentChoice && payable > 0
+                        ? "Opening WhatsApp…"
+                        : paymentChoice === "thai_bank"
+                          ? "Submitting booking…"
+                          : "Confirming booking…"
+                    : isWhatsAppPaymentChoice && payable > 0
+                      ? `Continue via WhatsApp · ${money(payable)}`
+                      : paymentChoice === "thai_bank" && payable > 0
+                        ? `Complete checkout · ${money(payable)}`
+                        : `Confirm booking · ${money(payable)}`}
               </button>
               <button type="button" onClick={() => goToStage("details")} className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-ink"><ArrowLeft size={17} /> Back to passenger details</button>
             </div>
