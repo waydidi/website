@@ -1,6 +1,6 @@
 "use client";
 
-import { Building2, Check, ChevronDown, ChevronUp, Copy, KeyRound, Plus, Send, Webhook, X } from "lucide-react";
+import { Building2, Check, ChevronDown, ChevronUp, Copy, KeyRound, Plus, Send, Wallet, Webhook, X } from "lucide-react";
 import { Modal, ModalClose, ModalTitle } from "@/components/ui/modal";
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { PartnerQr } from "@/components/partner/tools";
@@ -114,14 +114,42 @@ type HubPartner = {
   autoApplyDiscount?: boolean;
 };
 
+type HubPayoutRow = {
+  id: string;
+  businessName: string;
+  contactName: string;
+  email: string;
+  phone: string | null;
+  category: string;
+  status: string;
+  referralCode: string;
+  commissionPercent: number;
+  unpaidMinor: number;
+  unpaidRides: number;
+  eligibleMinor: number;
+  eligibleRides: number;
+  heldMinor: number;
+  heldRides: number;
+  paidMinor: number;
+  paidRides: number;
+  lastSettledAt: string | null;
+  minPayoutMinor: number;
+  meetsThreshold: boolean;
+  defaultWhtBps: number;
+  payoutProfile: PayoutSummary | null;
+};
+
 type PayoutTarget = {
+  source: "affiliate" | "partner_hub";
   id: string;
   name: string;
   gross: number;
   month?: string;
   readyToPay?: number;
   inHold?: number;
+  defaultWhtBps?: number;
   payoutSummary?: PayoutSummary | null;
+  idempotencyKey?: string;
 };
 
 function normalizeWhtBps(bps: number | undefined): 0 | 300 | 500 {
@@ -149,7 +177,22 @@ const HUB_STATUS_STYLE: Record<string, [string, string]> = {
   declined: ["Declined", "bg-red-50 text-red-700 border-red-200"],
 };
 
-const thb = (n: number) => `฿${n.toLocaleString("en-US")}`;
+const thb = (n: number) =>
+  `฿${n.toLocaleString("en-US", {
+    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    maximumFractionDigits: 2,
+  })}`;
+const minorToThb = (minor: number) => Math.round(minor) / 100;
+const formatShortDate = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
+};
+
+function createIdempotencyKey(): string {
+  return crypto.randomUUID();
+}
 const KINDS: [string, string][] = [
   ["creator", "Blogger / creator"],
   ["hotel", "Hotel / stay"],
@@ -177,7 +220,7 @@ const EMPTY = {
   clearPostbackSecret: false,
   savedPostbackUrl: "",
 };
-const box = "rounded-2xl border border-slate-200 bg-white";
+const box = "min-w-0 rounded-2xl border border-slate-200 bg-white";
 
 /** Neutralize spreadsheet formula triggers (=, +, -, @, tab, CR) even after leading whitespace. */
 export function csvCell(v: unknown): string {
@@ -245,6 +288,12 @@ export function AdminAffiliates() {
   const [hubAutoApplyDiscount, setHubAutoApplyDiscount] = useState(false);
   const [hubModalBusy, setHubModalBusy] = useState(false);
   const [hubModalError, setHubModalError] = useState("");
+
+  // Partner Hub (Hotels & Stores) payouts state
+  const [hubPayoutMonth, setHubPayoutMonth] = useState("");
+  const [hubPayouts, setHubPayouts] = useState<HubPayoutRow[] | null>(null);
+  const [hubHoldCutoff, setHubHoldCutoff] = useState("");
+  const [hubPayoutError, setHubPayoutError] = useState("");
 
   // S2S Postback test ping & delivery logs state
   const [pingBusy, setPingBusy] = useState(false);
@@ -321,9 +370,37 @@ export function AdminAffiliates() {
     return () => window.clearTimeout(t);
   }, [loadHubPartners]);
 
-  function openPayoutModal(target: PayoutTarget) {
-    setPayoutTarget(target);
-    setWhtBps(normalizeWhtBps(target.payoutSummary?.defaultWhtBps));
+  const loadHubPayouts = useCallback(async (selectedMonth: string) => {
+    setHubPayouts(null);
+    setHubPayoutError("");
+    try {
+      const qs = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : "";
+      const r = await fetch(`/api/admin/partner-hub/payouts${qs}`, { cache: "no-store" });
+      if (!r.ok) {
+        const d = (await r.json().catch(() => ({}))) as { error?: string };
+        setHubPayoutError(d.error ?? "Could not load Partner Hub payouts.");
+        setHubPayouts([]);
+        return;
+      }
+      const d = (await r.json()) as {
+        holdCutoff?: string;
+        partners?: HubPayoutRow[];
+      };
+      setHubHoldCutoff(d.holdCutoff ?? "");
+      setHubPayouts(Array.isArray(d.partners) ? d.partners : []);
+    } catch {
+      setHubPayoutError("Could not load Partner Hub payouts.");
+      setHubPayouts([]);
+    }
+  }, []);
+  useEffect(() => {
+    const t = window.setTimeout(() => void loadHubPayouts(hubPayoutMonth), 0);
+    return () => window.clearTimeout(t);
+  }, [hubPayoutMonth, loadHubPayouts]);
+
+  function openPayoutModal(target: Omit<PayoutTarget, "idempotencyKey">) {
+    setPayoutTarget({ ...target, idempotencyKey: createIdempotencyKey() });
+    setWhtBps(normalizeWhtBps(target.defaultWhtBps ?? target.payoutSummary?.defaultWhtBps));
     setIncludeHeld(false);
     setTransferReference("");
     setPayoutError("");
@@ -355,6 +432,54 @@ export function AdminAffiliates() {
     setPayoutError("");
     try {
       const ref = transferReference.trim();
+      if (payoutTarget.source === "partner_hub") {
+        const payload: Record<string, unknown> = {
+          partnerId: payoutTarget.id,
+          whtBps,
+          ...(payoutTarget.month ? { month: payoutTarget.month } : {}),
+          ...(includeHeld ? { includeHeld: true } : {}),
+          ...(ref ? { transferReference: ref } : {}),
+          ...(payoutTarget.idempotencyKey ? { idempotencyKey: payoutTarget.idempotencyKey } : {}),
+        };
+        const r = await fetch("/api/admin/partner-hub/payouts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const d = (await r.json().catch(() => ({}))) as {
+          error?: string;
+          code?: string;
+          netMinor?: number;
+          emailSent?: boolean;
+          duplicate?: boolean;
+        };
+        if (!r.ok) {
+          if (r.status === 409 && d.code === "RIDES_IN_HOLD") {
+            setPayoutError(
+              d.error ??
+                "Completed rides are still in the 14-day refund hold. Tick 'Include completed rides still in 14-day refund hold' to settle early.",
+            );
+            return;
+          }
+          setPayoutError(d.error ?? "Could not record Partner Hub payout. Please try again.");
+          return;
+        }
+        const paidName = payoutTarget.name;
+        const netAmt =
+          typeof d.netMinor === "number"
+            ? minorToThb(d.netMinor)
+            : Math.max(0, Math.round((effectiveGross - (effectiveGross * whtBps) / 10000) * 100) / 100);
+        setPayoutTarget(null);
+        const emailSuffix = d.emailSent
+          ? " · Remittance email sent."
+          : " · Remittance email not sent.";
+        setPayoutNotice(
+          `Marked ${thb(netAmt)} net paid to ${paidName}${whtBps ? ` (after ${whtBps / 100}% WHT)` : ""}${d.duplicate ? " (already recorded)" : ""}${emailSuffix}`,
+        );
+        await loadHubPayouts(hubPayoutMonth);
+        return;
+      }
+
       const payload: Record<string, unknown> = {
         action: "pay",
         id: payoutTarget.id,
@@ -675,8 +800,14 @@ export function AdminAffiliates() {
   const pendingHubCount = (hubPartners ?? []).filter((p) => p.status === "pending").length;
   const field = "h-10 w-full rounded-lg border border-slate-300 px-3 text-[14px] outline-none focus:border-brand";
 
-  const modalWhtAmount = payoutTarget ? Math.round((effectiveGross * whtBps) / 10000) : 0;
-  const modalNetPayout = payoutTarget ? Math.max(0, effectiveGross - modalWhtAmount) : 0;
+  const modalWhtAmount = payoutTarget
+    ? payoutTarget.source === "partner_hub"
+      ? Math.round((effectiveGross * 100 * whtBps) / 10000) / 100
+      : Math.round((effectiveGross * whtBps) / 10000)
+    : 0;
+  const modalNetPayout = payoutTarget
+    ? Math.max(0, Math.round((effectiveGross - modalWhtAmount) * 100) / 100)
+    : 0;
 
   return (
     <div className="grid gap-4">
@@ -957,6 +1088,7 @@ export function AdminAffiliates() {
                             type="button"
                             onClick={() =>
                               openPayoutModal({
+                                source: "affiliate",
                                 id: a.id,
                                 name: a.name,
                                 gross: a.earned,
@@ -1191,6 +1323,168 @@ export function AdminAffiliates() {
         )}
       </section>
 
+      {/* Partner Hub Payouts (Hotels & Stores) */}
+      <section className={box} data-partner-hub-payouts="true">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <Wallet size={16} className="text-brand-deep" aria-hidden="true" />
+            <h2 className="text-[15px] font-bold">Partner Hub payouts (Hotels &amp; Stores)</h2>
+            {hubHoldCutoff && (
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-600">
+                14d hold cutoff: {hubHoldCutoff}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <select
+              value={hubPayoutMonth}
+              onChange={(e) => setHubPayoutMonth(e.target.value)}
+              aria-label="Partner Hub payout month"
+              className="h-9 rounded-lg border border-slate-300 px-2.5 text-[13.5px]"
+            >
+              <option value="">All unpaid</option>
+              {months.map((m) => (
+                <option key={m} value={m}>
+                  {formatMonthLabel(m)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {hubPayoutError && (
+          <p role="alert" className="mx-4 mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[13px] text-red-700">
+            {hubPayoutError}
+          </p>
+        )}
+
+        {hubPayouts === null ? (
+          <p className="p-4 text-slate-500">Loading Partner Hub payouts…</p>
+        ) : hubPayouts.length === 0 ? (
+          <p className="p-4 text-[14px] text-slate-500">
+            {hubPayoutMonth
+              ? "No Partner Hub completed rides found in this month."
+              : "No Partner Hub partners with completed rides yet."}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[900px] text-left text-[13.5px]">
+              <thead className="text-[12px] text-slate-500">
+                <tr>
+                  <th className="px-4 py-2">Partner</th>
+                  <th className="px-2 py-2">Payout profile</th>
+                  <th className="px-2 py-2">Rides</th>
+                  <th className="px-2 py-2">Unpaid</th>
+                  <th className="px-2 py-2">Paid</th>
+                  <th className="pl-2 pr-4" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {hubPayouts.map((p) => {
+                  const unpaidThb = minorToThb(p.unpaidMinor);
+                  const eligibleThb = minorToThb(p.eligibleMinor);
+                  const heldThb = minorToThb(p.heldMinor);
+                  const paidThb = minorToThb(p.paidMinor);
+                  const minThb = minorToThb(p.minPayoutMinor);
+                  const profile = p.payoutProfile;
+                  return (
+                    <tr key={p.id} className="align-middle">
+                      <td className="px-4 py-3">
+                        <p className="flex flex-wrap items-center gap-1.5 font-semibold text-ink">
+                          <span>{p.businessName}</span>
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold capitalize text-slate-600">
+                            {p.category}
+                          </span>
+                        </p>
+                        <p className="text-[12px] text-slate-500">
+                          {p.email}
+                          {p.phone ? ` · ${p.phone}` : ""}
+                        </p>
+                      </td>
+                      <td className="max-w-[290px] px-2 py-3 text-[12.5px] text-slate-600">
+                        {profile?.configured ? (
+                          <div
+                            data-hub-payout-profile-badge="true"
+                            className="inline-flex flex-col gap-0.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[12px] text-slate-800"
+                          >
+                            <span className="font-semibold text-ink">
+                              {formatPayoutMethodLabel(profile)} · {profile.accountName}
+                            </span>
+                            <span className="font-mono text-[11.5px] text-slate-600">
+                              {profile.accountNumberMasked} · {profile.defaultWhtBps / 100}% WHT
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-0.5 text-[11.5px] font-semibold text-slate-500">
+                            No payout profile set
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-3 text-[12.5px] text-slate-700">
+                        <span className="font-semibold text-ink">{p.unpaidRides}</span> unpaid
+                        <span className="block text-[11.5px] text-slate-500">{p.paidRides} paid</span>
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-3">
+                        <span className={p.unpaidMinor > 0 ? "font-semibold text-emerald-700" : "text-slate-400"}>
+                          {p.unpaidMinor > 0 ? thb(unpaidThb) : "Settled"}
+                        </span>
+                        {p.unpaidMinor > 0 && (
+                          <span className="mt-0.5 block text-[11.5px] text-slate-600">
+                            Ready: <strong className="text-emerald-700">{thb(eligibleThb)}</strong>
+                            {p.heldMinor > 0 && (
+                              <>
+                                {" "}· 14d hold: <strong className="text-amber-800">{thb(heldThb)}</strong>
+                              </>
+                            )}
+                          </span>
+                        )}
+                        {p.unpaidMinor > 0 && p.meetsThreshold === false && (
+                          <span className="mt-1 inline-flex rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-900">
+                            Below {thb(minThb)} min
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap px-2 py-3">
+                        <span className="font-semibold text-ink">{thb(paidThb)}</span>
+                        {p.lastSettledAt && (
+                          <span className="mt-0.5 block text-[11.5px] text-slate-500">
+                            Last {formatShortDate(p.lastSettledAt)}
+                          </span>
+                        )}
+                      </td>
+                      <td className="whitespace-nowrap pl-2 pr-4 text-right">
+                        {p.unpaidMinor > 0 && (
+                          <button
+                            type="button"
+                            data-hub-mark-paid={p.id}
+                            onClick={() =>
+                              openPayoutModal({
+                                source: "partner_hub",
+                                id: p.id,
+                                name: p.businessName,
+                                gross: unpaidThb,
+                                month: hubPayoutMonth || undefined,
+                                readyToPay: eligibleThb,
+                                inHold: heldThb,
+                                defaultWhtBps: p.defaultWhtBps,
+                                payoutSummary: p.payoutProfile,
+                              })
+                            }
+                            className="rounded-lg bg-plum px-3 py-1.5 font-semibold text-white hover:opacity-90"
+                          >
+                            Mark paid
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
       <section className={box}>
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3">
           <h2 className="text-[15px] font-bold">Monthly payouts</h2>
@@ -1294,6 +1588,7 @@ export function AdminAffiliates() {
                             type="button"
                             onClick={() =>
                               openPayoutModal({
+                                source: "affiliate",
                                 id: p.id,
                                 name: p.name,
                                 gross: p.unpaid,

@@ -115,9 +115,17 @@ export function PartnerSignInForm({ nextPath }: { nextPath: string }) {
             </div>
 
             <div>
-              <label htmlFor="partner-password" className="block text-[14px] font-bold text-[var(--ph-text)]">
-                Password
-              </label>
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="partner-password" className="block text-[14px] font-bold text-[var(--ph-text)]">
+                  Password
+                </label>
+                <Link
+                  href="/partner/forgot-password"
+                  className="text-[13px] font-bold text-[var(--ph-nav-active-text)] hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="mt-1.5 flex min-h-[48px] items-center rounded-xl border border-[var(--ph-border)] bg-[var(--ph-input-bg)] px-3.5 transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/25">
                 <KeyRound size={18} className="shrink-0 text-[var(--ph-text-muted)]" aria-hidden="true" />
                 <input
