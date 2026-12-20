@@ -13,16 +13,22 @@ import { hashPartnerPassword, partnerSignInUrl } from "@/lib/partner-hub-auth-ru
 import { ensurePartnerHubTables } from "@/lib/partner-hub-db";
 import {
   cleanCode,
+  DEFAULT_MIN_PAYOUT_THB,
   isSelfReferralMatch,
   normalizeRefKey,
   normalizeRefParam,
   normalizeSubId,
+  payoutHoldCutoffDate,
   computeRefundClawbackThb,
 } from "@/lib/affiliate-rules";
+import { sendPartnerHubPayoutSettledEmail } from "@/lib/affiliate-emails";
+import { ensureFinanceLedgerTables, executeOwnerPayoutBatch } from "@/lib/modules/finance/ledger";
+import { getPayoutProfile, getPayoutProfilesMap, toPayoutSummary, type PayoutSummaryDto } from "@/lib/payout-profiles";
 import {
   NO_STORE_HEADERS,
   PARTNER_DEFAULT_COMMISSION_PERCENT,
   PARTNER_DEFAULT_DISCOUNT_PERCENT,
+  PARTNER_HUB_MONTH_REGEX,
   PARTNER_MUTABLE_SETTINGS_FIELDS,
   effectivePartnerCommissionMinor,
   maskEmail,
@@ -43,6 +49,7 @@ import {
   type PartnerStatus,
 } from "@/lib/partner-hub-rules";
 import { sha256 } from "@/lib/security";
+import type { SecurityDatabase } from "@/lib/worker-db";
 
 export type { PartnerProfileRow };
 
@@ -899,4 +906,481 @@ export async function syncPartnerBookingOnRefund(reference: string, refundedMino
       .run()
       .catch(() => undefined);
   }
+}
+
+// ---- Owner-only Admin Partner Hub payout settlement (V2 Finance Ledger) ----
+
+export type AdminPartnerHubPayoutPartnerDto = {
+  id: string;
+  businessName: string;
+  contactName: string;
+  email: string;
+  phone: string;
+  category: PartnerCategory;
+  status: PartnerStatus;
+  referralCode: string;
+  commissionPercent: number;
+  unpaidMinor: number;
+  unpaidRides: number;
+  eligibleMinor: number;
+  eligibleRides: number;
+  heldMinor: number;
+  heldRides: number;
+  paidMinor: number;
+  paidRides: number;
+  lastSettledAt: string | null;
+  minPayoutMinor: number;
+  meetsThreshold: boolean;
+  defaultWhtBps: number;
+  payoutProfile: PayoutSummaryDto | null;
+};
+
+export async function listAdminPartnerHubPayouts(month?: string): Promise<{
+  month: string | null;
+  holdCutoff: string;
+  partners: AdminPartnerHubPayoutPartnerDto[];
+}> {
+  await ensurePartnerHubTables();
+  const validMonth = month && PARTNER_HUB_MONTH_REGEX.test(month) ? month : null;
+  const holdCutoff = payoutHoldCutoffDate();
+  const database = env.DB as unknown as SecurityDatabase;
+
+  type PartnerRow = {
+    id: string;
+    business_name: string;
+    contact_name: string;
+    email: string;
+    phone: string;
+    category: string;
+    status: string;
+    referral_code: string;
+    commission_percent: number;
+    created_at: string;
+  };
+
+  type CompletedRideRow = {
+    partner_id: string;
+    commission_minor: number;
+    settled_at: string | null;
+    pickup_date: string;
+    customer_email: string;
+  };
+
+  const [partnersRes, ridesRes, profilesMap] = await Promise.all([
+    database
+      .prepare(
+        `SELECT id, business_name, contact_name, email, phone, category, status, referral_code, commission_percent, created_at
+         FROM partner_profiles
+         ORDER BY created_at DESC`,
+      )
+      .all<PartnerRow>(),
+    validMonth
+      ? database
+          .prepare(
+            `SELECT pb.partner_id, pb.commission_minor, pb.settled_at, b.pickup_date, b.customer_email
+             FROM partner_bookings pb
+             JOIN bookings b ON b.reference = pb.booking_reference
+             WHERE b.status = 'completed' AND b.pickup_date LIKE ?`,
+          )
+          .bind(`${validMonth}-%`)
+          .all<CompletedRideRow>()
+      : database
+          .prepare(
+            `SELECT pb.partner_id, pb.commission_minor, pb.settled_at, b.pickup_date, b.customer_email
+             FROM partner_bookings pb
+             JOIN bookings b ON b.reference = pb.booking_reference
+             WHERE b.status = 'completed'`,
+          )
+          .all<CompletedRideRow>(),
+    getPayoutProfilesMap("partner_hub", database),
+  ]);
+
+  const ridesByPartner = new Map<string, CompletedRideRow[]>();
+  for (const ride of ridesRes.results) {
+    const list = ridesByPartner.get(ride.partner_id);
+    if (list) list.push(ride);
+    else ridesByPartner.set(ride.partner_id, [ride]);
+  }
+
+  const partners: AdminPartnerHubPayoutPartnerDto[] = partnersRes.results.map((p) => {
+    const myRides = ridesByPartner.get(p.id) ?? [];
+    let eligibleMinor = 0;
+    let eligibleRides = 0;
+    let heldMinor = 0;
+    let heldRides = 0;
+    let paidMinor = 0;
+    let paidRides = 0;
+    let lastSettledAt: string | null = null;
+
+    for (const r of myRides) {
+      const commissionMinor = effectivePartnerCommissionMinor({
+        storedCommissionMinor: Number(r.commission_minor),
+        bookingStatus: "completed",
+        partnerEmail: p.email,
+        customerEmail: r.customer_email,
+      });
+      if (commissionMinor <= 0) continue;
+
+      if (r.settled_at) {
+        paidMinor += commissionMinor;
+        paidRides += 1;
+        if (!lastSettledAt || r.settled_at > lastSettledAt) {
+          lastSettledAt = r.settled_at;
+        }
+      } else if (r.pickup_date <= holdCutoff) {
+        eligibleMinor += commissionMinor;
+        eligibleRides += 1;
+      } else {
+        heldMinor += commissionMinor;
+        heldRides += 1;
+      }
+    }
+
+    const unpaidMinor = eligibleMinor + heldMinor;
+    const unpaidRides = eligibleRides + heldRides;
+    const profile = profilesMap.get(p.id) ?? null;
+    const minPayoutMinor = (profile?.minPayoutThb ?? DEFAULT_MIN_PAYOUT_THB) * 100;
+    const defaultWhtBps = profile?.configured ? profile.defaultWhtBps : 0;
+
+    return {
+      id: p.id,
+      businessName: p.business_name,
+      contactName: p.contact_name,
+      email: p.email,
+      phone: p.phone,
+      category: p.category as PartnerCategory,
+      status: p.status as PartnerStatus,
+      referralCode: p.referral_code,
+      commissionPercent: Number(p.commission_percent),
+      unpaidMinor,
+      unpaidRides,
+      eligibleMinor,
+      eligibleRides,
+      heldMinor,
+      heldRides,
+      paidMinor,
+      paidRides,
+      lastSettledAt,
+      minPayoutMinor,
+      meetsThreshold: eligibleMinor >= minPayoutMinor,
+      defaultWhtBps,
+      payoutProfile: toPayoutSummary(profile),
+    };
+  });
+
+  partners.sort(
+    (a, b) =>
+      b.eligibleMinor - a.eligibleMinor ||
+      b.unpaidMinor - a.unpaidMinor ||
+      b.paidMinor - a.paidMinor ||
+      a.businessName.localeCompare(b.businessName),
+  );
+
+  return {
+    month: validMonth,
+    holdCutoff,
+    partners,
+  };
+}
+
+export type ExecutePartnerHubPayoutInput = {
+  partnerId: string;
+  ownerId: string;
+  month?: string;
+  whtBps?: number | null;
+  transferReference?: string | null;
+  includeHeld?: boolean;
+  ipHash?: string | null;
+  idempotencyKey?: string;
+};
+
+export type ExecutePartnerHubPayoutResult =
+  | {
+      ok: true;
+      duplicate: boolean;
+      paid: number;
+      payoutId: string | null;
+      grossMinor: number;
+      whtMinor: number;
+      netMinor: number;
+      emailSent: boolean;
+    }
+  | {
+      ok: false;
+      status: number;
+      code: string;
+      error: string;
+    };
+
+/**
+ * Execute an Owner-approved Partner Hub payout through the V2 Finance Ledger (`executeOwnerPayoutBatch`):
+ * - Uses strict integer satang (`commission_minor`) and `payeeType: "affiliate"` to satisfy live prod D1 CHECK constraints
+ * - Enforces the 14-day post-ride refund hold unless `includeHeld: true`
+ * - Atomically stamps `partner_bookings.settled_at` + `payout_id` and records a `partner_profile_audit` entry
+ * - Sends a zero-PII remittance email once (skipped on duplicate replay)
+ */
+export async function executePartnerHubPayout(
+  input: ExecutePartnerHubPayoutInput,
+): Promise<ExecutePartnerHubPayoutResult> {
+  await ensurePartnerHubTables();
+  const database = env.DB as unknown as SecurityDatabase;
+
+  const month = input.month && PARTNER_HUB_MONTH_REGEX.test(input.month) ? input.month : undefined;
+  const includeHeld = Boolean(input.includeHeld);
+  const transferReference = input.transferReference?.trim().slice(0, 120) || null;
+  const callerIdempotencyKey = input.idempotencyKey?.trim().slice(0, 120) || undefined;
+
+  const partner = await database
+    .prepare("SELECT id, business_name, email, status FROM partner_profiles WHERE id = ? LIMIT 1")
+    .bind(input.partnerId)
+    .first<{ id: string; business_name: string; email: string; status: string }>();
+
+  if (!partner) {
+    return {
+      ok: false,
+      status: 404,
+      code: "PARTNER_NOT_FOUND",
+      error: "Partner profile not found.",
+    };
+  }
+
+  let whtBps: number;
+  if (input.whtBps === undefined || input.whtBps === null) {
+    const profile = await getPayoutProfile("partner_hub", input.partnerId, database).catch(() => null);
+    whtBps = profile?.configured ? profile.defaultWhtBps : 0;
+  } else {
+    whtBps = input.whtBps;
+  }
+
+  if (!Number.isInteger(whtBps) || whtBps < 0 || whtBps > 1500) {
+    return {
+      ok: false,
+      status: 400,
+      code: "INVALID_WHT_BPS",
+      error: "WHT rate must be an integer between 0 and 1500 basis points (0–15%).",
+    };
+  }
+
+  if (callerIdempotencyKey) {
+    await ensureFinanceLedgerTables(database);
+    const existing = await database
+      .prepare("SELECT id, payee_id, gross_minor, wht_minor, net_minor FROM payouts WHERE idempotency_key = ? LIMIT 1")
+      .bind(callerIdempotencyKey)
+      .first<{ id: string; payee_id: string; gross_minor: number; wht_minor: number; net_minor: number }>();
+    if (existing) {
+      if (existing.payee_id !== input.partnerId) {
+        return {
+          ok: false,
+          status: 409,
+          code: "IDEMPOTENCY_KEY_CONFLICT",
+          error: "This idempotency key was already used for another partner payout.",
+        };
+      }
+      const countRow = await database
+        .prepare("SELECT COUNT(*) AS n FROM payout_items WHERE payout_id = ?")
+        .bind(existing.id)
+        .first<{ n: number }>();
+      return {
+        ok: true,
+        duplicate: true,
+        paid: Number(countRow?.n ?? 0),
+        payoutId: existing.id,
+        grossMinor: Number(existing.gross_minor),
+        whtMinor: Number(existing.wht_minor),
+        netMinor: Number(existing.net_minor),
+        emailSent: false,
+      };
+    }
+  }
+
+  const holdCutoff = payoutHoldCutoffDate();
+  const unpaidRes = await (month
+    ? database
+        .prepare(
+          `SELECT pb.booking_reference, pb.commission_minor, b.pickup_date, b.customer_email
+           FROM partner_bookings pb
+           JOIN bookings b ON b.reference = pb.booking_reference
+           WHERE pb.partner_id = ?
+             AND pb.settled_at IS NULL
+             AND pb.commission_minor > 0
+             AND b.status = 'completed'
+             AND b.pickup_date LIKE ?
+           ORDER BY pb.created_at ASC, pb.booking_reference ASC`,
+        )
+        .bind(input.partnerId, `${month}-%`)
+    : database
+        .prepare(
+          `SELECT pb.booking_reference, pb.commission_minor, b.pickup_date, b.customer_email
+           FROM partner_bookings pb
+           JOIN bookings b ON b.reference = pb.booking_reference
+           WHERE pb.partner_id = ?
+             AND pb.settled_at IS NULL
+             AND pb.commission_minor > 0
+             AND b.status = 'completed'
+           ORDER BY pb.created_at ASC, pb.booking_reference ASC`,
+        )
+        .bind(input.partnerId)
+  ).all<{
+    booking_reference: string;
+    commission_minor: number;
+    pickup_date: string;
+    customer_email: string;
+  }>();
+
+  const eligibleItems: Array<{ bookingReference: string; commissionMinor: number }> = [];
+  let heldCount = 0;
+
+  for (const row of unpaidRes.results) {
+    const commissionMinor = effectivePartnerCommissionMinor({
+      storedCommissionMinor: Number(row.commission_minor),
+      bookingStatus: "completed",
+      partnerEmail: partner.email,
+      customerEmail: row.customer_email,
+    });
+    if (!Number.isSafeInteger(commissionMinor) || commissionMinor <= 0) continue;
+
+    if (includeHeld || row.pickup_date <= holdCutoff) {
+      eligibleItems.push({ bookingReference: row.booking_reference, commissionMinor });
+    } else {
+      heldCount += 1;
+    }
+  }
+
+  if (!includeHeld && eligibleItems.length === 0 && heldCount > 0) {
+    return {
+      ok: false,
+      status: 409,
+      code: "RIDES_IN_HOLD",
+      error: "Completed rides are still within the 14-day refund hold window. Check 'Include held rides' to override.",
+    };
+  }
+
+  if (eligibleItems.length === 0) {
+    return {
+      ok: true,
+      duplicate: false,
+      paid: 0,
+      payoutId: null,
+      grossMinor: 0,
+      whtMinor: 0,
+      netMinor: 0,
+      emailSent: false,
+    };
+  }
+
+  const fingerprint = await sha256(
+    `${input.partnerId}:${month ?? "all"}:${eligibleItems.map((i) => i.bookingReference).join(",")}:${whtBps}`,
+  );
+  const idempotencyKey = callerIdempotencyKey ?? `partner-hub-payout:${fingerprint.slice(0, 40)}`;
+
+  let batch = await executeOwnerPayoutBatch(
+    {
+      idempotencyKey,
+      payeeType: "affiliate",
+      payeeId: input.partnerId,
+      whtBps,
+      transferReference,
+      items: eligibleItems.map((item) => ({
+        sourceType: "commission",
+        sourceId: `partner-hub:${item.bookingReference}`,
+        bookingReference: item.bookingReference,
+        amountMinor: item.commissionMinor,
+      })),
+      actorType: "owner",
+      ownerId: input.ownerId,
+      ipHash: input.ipHash ?? null,
+    },
+    database,
+  );
+
+  // If two concurrent requests raced past the pre-insert lookup in executeOwnerPayoutBatch
+  // and hit UNIQUE on idempotency_key or payout_items, resolve the winning idempotent batch.
+  if (!batch.ok && batch.code === "DUPLICATE_PAYOUT_ITEM") {
+    const existing = await database
+      .prepare("SELECT id, payee_id, gross_minor, wht_minor, net_minor FROM payouts WHERE idempotency_key = ? LIMIT 1")
+      .bind(idempotencyKey)
+      .first<{ id: string; payee_id: string; gross_minor: number; wht_minor: number; net_minor: number }>();
+    if (existing && existing.payee_id === input.partnerId) {
+      batch = {
+        ok: true,
+        duplicate: true,
+        payoutId: existing.id,
+        grossMinor: Number(existing.gross_minor),
+        whtMinor: Number(existing.wht_minor),
+        netMinor: Number(existing.net_minor),
+      };
+    }
+  }
+
+  if (!batch.ok) {
+    return { ok: false, status: batch.status, code: batch.code, error: batch.message };
+  }
+
+  const now = new Date().toISOString();
+  const settleStmts = eligibleItems.map((item) =>
+    env.DB
+      .prepare(
+        "UPDATE partner_bookings SET settled_at = ?, payout_id = ? WHERE booking_reference = ? AND partner_id = ? AND settled_at IS NULL",
+      )
+      .bind(now, batch.payoutId, item.bookingReference, input.partnerId),
+  );
+
+  if (!batch.duplicate) {
+    settleStmts.push(
+      env.DB
+        .prepare(
+          "INSERT INTO partner_profile_audit (id, partner_id, actor_type, actor_id, changes_json, created_at) VALUES (?, ?, 'staff', ?, ?, ?)",
+        )
+        .bind(
+          crypto.randomUUID(),
+          input.partnerId,
+          input.ownerId,
+          JSON.stringify({
+            payoutSettled: {
+              payoutId: batch.payoutId,
+              rides: eligibleItems.length,
+              grossMinor: batch.grossMinor,
+              whtBps,
+              whtMinor: batch.whtMinor,
+              netMinor: batch.netMinor,
+              month: month ?? null,
+              includeHeld,
+              transferReference,
+            },
+          }),
+          now,
+        ),
+    );
+  }
+
+  if (settleStmts.length > 0) {
+    await env.DB.batch(settleStmts);
+  }
+
+  let emailSent = false;
+  if (!batch.duplicate && partner.email) {
+    emailSent = await sendPartnerHubPayoutSettledEmail(
+      { id: partner.id, businessName: partner.business_name, email: partner.email },
+      {
+        payoutId: batch.payoutId,
+        ridesCount: eligibleItems.length,
+        grossMinor: batch.grossMinor,
+        whtMinor: batch.whtMinor,
+        netMinor: batch.netMinor,
+        transferReference,
+        month: month ?? null,
+      },
+    ).catch(() => false);
+  }
+
+  return {
+    ok: true,
+    duplicate: batch.duplicate,
+    paid: eligibleItems.length,
+    payoutId: batch.payoutId,
+    grossMinor: batch.grossMinor,
+    whtMinor: batch.whtMinor,
+    netMinor: batch.netMinor,
+    emailSent,
+  };
 }

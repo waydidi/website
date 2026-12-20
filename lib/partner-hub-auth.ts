@@ -3,20 +3,27 @@ import { eq, lt } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { getDb } from "@/db";
 import { partnerProfiles, partnerSessions } from "@/db/schema";
+import { sendPartnerPasswordResetEmail } from "@/lib/affiliate-emails";
 import { cookieValue } from "@/lib/booking-management";
 import {
   DUMMY_PARTNER_PASSWORD_HASH,
+  PARTNER_PASSWORD_RESET_INVALID_ERROR,
+  PARTNER_PASSWORD_RESET_TOKEN_REGEX,
+  PARTNER_PASSWORD_RESET_TTL_MINUTES,
   PARTNER_REMEMBER_SECONDS,
   PARTNER_SESSION_COOKIE,
   PARTNER_SESSION_SECONDS,
+  generatePasswordResetToken,
   hashPartnerPassword,
   normalizePartnerAccount,
+  partnerPasswordSchema,
   verifyPartnerPassword,
   type AdminSetPartnerCredentialsInput,
 } from "@/lib/partner-hub-auth-rules";
 import { ensurePartnerHubTables } from "@/lib/partner-hub-db";
 import type { PartnerStatus } from "@/lib/partner-hub-rules";
 import { secureToken, sha256 } from "@/lib/security";
+import { SITE_URL } from "@/lib/site";
 
 export type PartnerProfileRow = typeof partnerProfiles.$inferSelect;
 
@@ -342,6 +349,166 @@ export async function changePartnerPassword(
         "INSERT INTO partner_profile_audit (id, partner_id, actor_type, actor_id, changes_json, created_at) VALUES (?, ?, 'partner', ?, ?, ?)",
       )
       .bind(crypto.randomUUID(), partnerId, partnerId, JSON.stringify({ passwordChanged: true }), now),
+  ]);
+
+  return { ok: true };
+}
+
+/**
+ * Self-service password reset request (anti-enumeration).
+ * Only sends an email when an approved Partner Hub account matches by email or username.
+ * Stores ONLY SHA-256(token) with a 30-minute TTL and invalidates prior unused tokens.
+ */
+export async function requestPartnerPasswordReset(
+  account: string,
+  ipHash: string | null = null,
+): Promise<{ ok: true }> {
+  await ensurePartnerHubTables();
+  const normalized = normalizePartnerAccount(account);
+  if (!normalized) return { ok: true };
+
+  const row = (await env.DB
+    .prepare(
+      `SELECT p.id, p.business_name, p.email
+       FROM partner_profiles p
+       LEFT JOIN partner_credentials c ON c.partner_id = p.id
+       WHERE p.status = 'approved'
+         AND (lower(p.email) = ? OR lower(c.username) = ?)
+       ORDER BY p.created_at DESC
+       LIMIT 1`,
+    )
+    .bind(normalized, normalized)
+    .first()) as { id: string; business_name: string; email: string } | null;
+
+  if (!row || !row.email) {
+    return { ok: true };
+  }
+
+  const token = generatePasswordResetToken();
+  const tokenHash = await sha256(token);
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const expiresAt = new Date(now.getTime() + PARTNER_PASSWORD_RESET_TTL_MINUTES * 60_000).toISOString();
+
+  await env.DB.batch([
+    env.DB
+      .prepare("UPDATE partner_password_resets SET used_at = ? WHERE partner_id = ? AND used_at IS NULL")
+      .bind(nowIso, row.id),
+    env.DB
+      .prepare(
+        `INSERT INTO partner_password_resets (
+           id, partner_id, token_hash, expires_at, used_at, requested_ip_hash, created_at
+         ) VALUES (?, ?, ?, ?, NULL, ?, ?)`,
+      )
+      .bind(crypto.randomUUID(), row.id, tokenHash, expiresAt, ipHash, nowIso),
+  ]);
+
+  await sendPartnerPasswordResetEmail({
+    partnerId: row.id,
+    businessName: row.business_name,
+    email: row.email,
+    resetUrl: `${SITE_URL}/partner/reset-password?token=${token}`,
+    expiresMinutes: PARTNER_PASSWORD_RESET_TTL_MINUTES,
+  }).catch(() => false);
+
+  return { ok: true };
+}
+
+/**
+ * Complete a self-service Partner Hub password reset using a single-use token.
+ * Atomically consumes the token (requiring changes === 1) before updating password,
+ * revoking all active partner_sessions, and recording a non-secret audit entry.
+ */
+export async function completePartnerPasswordReset(
+  token: string,
+  newPassword: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const passwordParsed = partnerPasswordSchema.safeParse(newPassword);
+  if (!passwordParsed.success) {
+    return {
+      ok: false,
+      error: passwordParsed.error.issues[0]?.message ?? "Password does not meet requirements.",
+    };
+  }
+
+  const trimmedToken = token.trim();
+  if (!PARTNER_PASSWORD_RESET_TOKEN_REGEX.test(trimmedToken)) {
+    return { ok: false, error: PARTNER_PASSWORD_RESET_INVALID_ERROR };
+  }
+
+  await ensurePartnerHubTables();
+  const tokenHash = await sha256(trimmedToken);
+  const nowIso = new Date().toISOString();
+
+  const row = (await env.DB
+    .prepare(
+      `SELECT r.id AS reset_id, r.partner_id, r.expires_at, r.used_at, c.username
+       FROM partner_password_resets r
+       JOIN partner_profiles p ON p.id = r.partner_id
+       LEFT JOIN partner_credentials c ON c.partner_id = r.partner_id
+       WHERE r.token_hash = ?
+         AND p.status = 'approved'
+       LIMIT 1`,
+    )
+    .bind(tokenHash)
+    .first()) as {
+    reset_id: string;
+    partner_id: string;
+    expires_at: string;
+    used_at: string | null;
+    username: string | null;
+  } | null;
+
+  if (!row || row.used_at !== null || row.expires_at <= nowIso) {
+    return { ok: false, error: PARTNER_PASSWORD_RESET_INVALID_ERROR };
+  }
+
+  // Atomic single-use claim: concurrent double-submits race here and strictly one gets changes === 1.
+  const claim = (await env.DB
+    .prepare(
+      `UPDATE partner_password_resets
+       SET used_at = ?
+       WHERE id = ?
+         AND used_at IS NULL
+         AND expires_at > ?
+         AND EXISTS (SELECT 1 FROM partner_profiles WHERE id = partner_password_resets.partner_id AND status = 'approved')`,
+    )
+    .bind(nowIso, row.reset_id, nowIso)
+    .run()) as { meta?: { changes?: number } };
+
+  if ((claim.meta?.changes ?? 0) !== 1) {
+    return { ok: false, error: PARTNER_PASSWORD_RESET_INVALID_ERROR };
+  }
+
+  const nextHash = await hashPartnerPassword(passwordParsed.data);
+  const completedAt = new Date().toISOString();
+
+  await env.DB.batch([
+    env.DB
+      .prepare(
+        `INSERT INTO partner_credentials (
+           partner_id, username, password_hash, password_updated_at, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?)
+         ON CONFLICT(partner_id) DO UPDATE SET
+           password_hash = excluded.password_hash,
+           password_updated_at = excluded.password_updated_at,
+           updated_at = excluded.updated_at`,
+      )
+      .bind(row.partner_id, row.username ?? null, nextHash, completedAt, completedAt, completedAt),
+    env.DB
+      .prepare("UPDATE partner_sessions SET revoked_at = ? WHERE partner_id = ? AND revoked_at IS NULL")
+      .bind(completedAt, row.partner_id),
+    env.DB
+      .prepare(
+        "INSERT INTO partner_profile_audit (id, partner_id, actor_type, actor_id, changes_json, created_at) VALUES (?, ?, 'partner', ?, ?, ?)",
+      )
+      .bind(
+        crypto.randomUUID(),
+        row.partner_id,
+        row.partner_id,
+        JSON.stringify({ passwordResetViaEmail: true }),
+        completedAt,
+      ),
   ]);
 
   return { ok: true };

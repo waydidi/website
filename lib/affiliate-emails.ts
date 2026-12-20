@@ -203,3 +203,67 @@ export async function sendPartnerPayoutSettledEmail(
   }).catch(() => null);
   return res?.status === "sent";
 }
+
+/** 7. Partner Hub payout settled remittance email (zero guest PII, links to Partner Hub Commission). */
+export async function sendPartnerHubPayoutSettledEmail(
+  partner: { id: string; businessName: string; email: string | null | undefined },
+  input: {
+    payoutId: string;
+    ridesCount: number;
+    grossMinor: number;
+    whtMinor: number;
+    netMinor: number;
+    transferReference?: string | null;
+    month?: string | null;
+  },
+): Promise<boolean> {
+  if (!partner.email) return false;
+  const rows: Array<[string, string]> = [
+    ...(input.month ? ([["Payout period", input.month]] as Array<[string, string]>) : []),
+    ["Completed rides", String(input.ridesCount)],
+    ["Gross commission", formatThbFromMinor(input.grossMinor)],
+    ["Withholding tax (WHT)", input.whtMinor > 0 ? `-${formatThbFromMinor(input.whtMinor)}` : "฿0"],
+    ["Net paid", formatThbFromMinor(input.netMinor)],
+    ...(input.transferReference ? ([["Transfer reference", input.transferReference]] as Array<[string, string]>) : []),
+    ["Payout ID", input.payoutId],
+  ];
+  const res = await sendTripEmail({
+    to: partner.email,
+    kicker: "Waydidi Partner Hub",
+    title: `Your Partner Hub payout of ${formatThbFromMinor(input.netMinor)} has been settled`,
+    intro: `Hi ${partner.businessName}, your Waydidi Partner Hub commission payout has been processed and recorded in our finance ledger.`,
+    rows,
+    cta: "View my commission statement",
+    link: `${SITE_URL}/partner/hub/commission`,
+    footer: `Keep this email as your remittance summary. For guest privacy, customer details are never included. Need a WHT certificate or help? WhatsApp ${WHATSAPP}.`,
+    tag: `partner-hub-payout-${input.payoutId}`,
+  }).catch(() => null);
+  return res?.status === "sent";
+}
+
+/** 8. Partner Hub self-service password reset email (single-use time-limited link). */
+export async function sendPartnerPasswordResetEmail(input: {
+  partnerId: string;
+  businessName: string;
+  email: string;
+  resetUrl: string;
+  expiresMinutes?: number;
+}): Promise<boolean> {
+  if (!input.email) return false;
+  const expiresMinutes = input.expiresMinutes ?? 30;
+  const res = await sendTripEmail({
+    to: input.email,
+    kicker: "Waydidi Partner Hub",
+    title: "Reset your Partner Hub password",
+    intro: `Hi ${input.businessName}, we received a request to reset your Partner Hub sign-in password. Use the single-use button below within ${expiresMinutes} minutes to set a new password.`,
+    rows: [
+      ["Account", input.businessName],
+      ["Link expires", `${expiresMinutes} minutes`],
+    ],
+    cta: "Reset password",
+    link: input.resetUrl,
+    footer: `If you didn't request a password reset, you can safely ignore this email—your current password will stay unchanged. Need help? WhatsApp ${WHATSAPP}.`,
+    tag: `partner-hub-reset-${input.partnerId}`,
+  }).catch(() => null);
+  return res?.status === "sent";
+}

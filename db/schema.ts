@@ -1730,9 +1730,13 @@ export const partnerBookings = sqliteTable(
     attributionVia: text("attribution_via").notNull(), // portal | qr | code | admin
     commissionMinor: integer("commission_minor").notNull().default(0),
     settledAt: text("settled_at"),
+    payoutId: text("payout_id"),
     createdAt: text("created_at").notNull(),
   },
-  (table) => [index("idx_partner_bookings_partner").on(table.partnerId, table.createdAt)],
+  (table) => [
+    index("idx_partner_bookings_partner").on(table.partnerId, table.createdAt),
+    index("idx_partner_bookings_payout").on(table.payoutId),
+  ],
 );
 
 export const partnerProfileAudit = sqliteTable(
@@ -1770,4 +1774,18 @@ export const partnerSessions = sqliteTable(
     revokedAt: text("revoked_at"),
   },
   (table) => [index("idx_partner_sessions_partner").on(table.partnerId, table.expiresAt)],
+);
+
+export const partnerPasswordResets = sqliteTable(
+  "partner_password_resets",
+  {
+    id: text("id").primaryKey(),
+    partnerId: text("partner_id").notNull().references(() => partnerProfiles.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: text("expires_at").notNull(),
+    usedAt: text("used_at"),
+    requestedIpHash: text("requested_ip_hash"),
+    createdAt: text("created_at").notNull(),
+  },
+  (table) => [index("idx_partner_password_resets_partner").on(table.partnerId, table.createdAt)],
 );
