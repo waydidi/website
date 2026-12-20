@@ -91,6 +91,7 @@ export function allowedStaffRoute(role: StaffRole, rawPath: string, method: stri
   if(path==="/admin" || path==="/api/admin/overview") return role==="operations";
   const section=path.replace(/^\/(?:api\/)?admin\/?/,"").split("/")[0];
   if(path==="/api/admin/cee/alerts") return ["operations","support"].includes(role);
+  if(path==="/api/admin/partner-hub/payouts") return false;
   if(section==="search") return ["operations","support","finance","editor"].includes(role) && method==="GET";
   if(section==="notifications") return ["operations","support"].includes(role);
   if(section==="crm") return ["operations","support"].includes(role);

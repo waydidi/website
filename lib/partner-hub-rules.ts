@@ -121,6 +121,41 @@ export const partnerCommissionQuerySchema = z.object({
 
 export type PartnerCommissionQuery = z.infer<typeof partnerCommissionQuerySchema>;
 
+export const PARTNER_HUB_MONTH_REGEX = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export const partnerHubPayoutMonthSchema = z
+  .string()
+  .trim()
+  .regex(PARTNER_HUB_MONTH_REGEX, "Invalid month format. Use YYYY-MM.");
+
+export const adminPartnerHubPayoutSchema = z
+  .object({
+    partnerId: z.string().trim().min(1, "Partner ID is required.").max(100, "Partner ID is too long."),
+    month: partnerHubPayoutMonthSchema.optional(),
+    whtBps: z
+      .number()
+      .int("WHT basis points must be an integer between 0 and 1500.")
+      .min(0, "WHT basis points must be an integer between 0 and 1500.")
+      .max(1500, "WHT basis points must be an integer between 0 and 1500.")
+      .nullable()
+      .optional(),
+    transferReference: z
+      .string()
+      .trim()
+      .max(120, "Transfer reference must be at most 120 characters.")
+      .nullable()
+      .optional(),
+    includeHeld: z.boolean().optional().default(false),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .max(120, "Idempotency key must be at most 120 characters.")
+      .optional(),
+  })
+  .strict();
+
+export type AdminPartnerHubPayoutInput = z.infer<typeof adminPartnerHubPayoutSchema>;
+
 export type PartnerCommissionState = "pending" | "earned" | "cancelled";
 export type PartnerCommissionPayoutStatus = "paid" | "awaiting_payout" | "pending" | "cancelled";
 
