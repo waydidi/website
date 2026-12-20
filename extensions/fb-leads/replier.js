@@ -277,6 +277,43 @@
     return false;
   }
 
+  /**
+   * Facebook's explicit commenting-disabled notice (e.g. "John Hodge turned off commenting for this post.") in
+   * English, Thai and Chinese. Returns false immediately when a visible comment box exists, and skips post bodies
+   * ([data-ad-preview="message"]), innermost/labelled comment articles, and our own #waydidi-reply-bar.
+   */
+  var COMMENTS_DISABLED = /turned off commenting for this post|commenting has been turned off|commenting is turned off|comments are turned off|comments have been turned off|limited who can comment on this post|ปิดการแสดงความคิดเห็น|ปิดคอมเมนต์|已关闭此帖子的评论|已關閉此貼文的留言|限制了可对此帖子发表评论的用户|限制了可對此貼文留言的用戶/i;
+  function commentsDisabled(doc) {
+    if (!doc || findCommentBox(doc)) return false;
+    var nodes = doc.querySelectorAll('div, span, p, h1, h2, h3, [role="heading"]');
+    for (var i = 0; i < nodes.length && i < 4000; i++) {
+      var el = nodes[i];
+      var t = String(el.textContent || "").replace(/\s+/g, " ").trim();
+      if (!t || t.length >= 140 || !COMMENTS_DISABLED.test(t)) continue;
+      if (el.closest && (el.closest("#waydidi-reply-bar") || el.closest('[data-ad-preview="message"]'))) continue;
+      if (el.querySelector && el.querySelector('#waydidi-reply-bar, [data-ad-preview="message"], [role="article"]')) continue;
+      var art = el.closest && el.closest('[role="article"]');
+      if (art) {
+        var artLabel = norm(art.getAttribute("aria-label"));
+        if (COMMENT_OR_REPLY_LABEL.test(artLabel) || !art.querySelector('[role="article"]')) continue;
+      }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * True when Facebook redirected to a sign-in or security checkpoint page (mirrors followup.js's login/checkpoint
+   * boundary check so reply.js never auto-skips the queue on an expired session).
+   */
+  function loginRequiredPage(doc) {
+    if (!doc) return false;
+    var loc = (doc.defaultView && doc.defaultView.location) || doc.location;
+    var pathname = String((loc && loc.pathname) || "");
+    if (/\/(?:login|checkpoint)\b/i.test(pathname)) return true;
+    return Boolean(doc.querySelector && doc.querySelector('form[action*="login"], input[name="pass"], a[href*="/checkpoint/"]'));
+  }
+
   /** A sales comment: it gives Waydidi's WhatsApp number (the word WhatsApp and a phone number). */
   function isSalesComment(text) {
     return /whats\s?app/i.test(text || "") && /\+?\d[\d\s-]{7,}\d/.test(text || "");
@@ -678,5 +715,5 @@
     return clicked;
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, commentsDisabled: commentsDisabled, loginRequiredPage: loginRequiredPage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
 })(typeof window !== "undefined" ? window : globalThis);

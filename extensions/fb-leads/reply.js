@@ -53,7 +53,7 @@
   var closing = false;
   window.addEventListener("beforeunload", function (e) { if (closing) e.stopImmediatePropagation(); }, true);
 
-  var finished = false, gone = 0; // gone: checks in a row that showed Facebook's "not available" page
+  var finished = false, gone = 0, commentsOff = 0; // consecutive checks showing unavailable / comments-off page
   var cleanups = [];
   function onCleanup(fn) { cleanups.push(fn); }
   function cleanupAll() {
@@ -61,12 +61,12 @@
       try { cleanups.pop()(); } catch { /* ignore */ }
     }
   }
-  function done(action) {
+  function done(action, customMessage) {
     if (finished) return;
     finished = true;
     closing = true;
     cleanupAll();
-    bar(action === "posted" ? "Marked as posted. Closing this tab…" : action === "auto_failed" ? "Could not post it. The team is told in Telegram. Closing this tab…" : gone >= 2 ? "This post is not available any more. Skipped. Closing this tab…" : "Skipped. Closing this tab…", []);
+    bar(customMessage || (action === "posted" ? "Marked as posted. Closing this tab…" : action === "auto_failed" ? "Could not post it. The team is told in Telegram. Closing this tab…" : gone >= 2 ? "This post is not available any more. Skipped. Closing this tab…" : "Skipped. Closing this tab…"), []);
     ask({ type: "reply-done", action: action });
   }
   function stop() {
@@ -286,20 +286,34 @@
       });
     }
 
-    var startedAt = Date.now(), noBoxShown = false;
+    var startedAt = Date.now(), loginShown = false;
     function checkDom(fromInterval) {
       if (finished) return;
       if (!box) {
         if (fill()) return;
         if (fromInterval) {
+          var W = window.WaydidiLeads || {};
+          // Login or checkpoint page: never auto-skip (an expired session must not burn through the whole queue).
+          if (typeof W.loginRequiredPage === "function" && W.loginRequiredPage(document)) {
+            gone = 0;
+            commentsOff = 0;
+            if (!loginShown) {
+              loginShown = true;
+              bar("Facebook sign-in or checkpoint required. Sign in, then restart the reply queue.", [{ text: "Copy draft", main: true, run: copy }].concat(common));
+            }
+            return;
+          }
           // "This content isn't available at the moment" (deleted, or only some people can see it): nothing to comment
           // on, so the lead is skipped, the tab closes and the queue goes on to the next post (owner choice). Seen on two
           // checks in a row, so a page still loading is not taken for it.
-          gone = window.WaydidiLeads.unavailablePage(document) ? gone + 1 : 0;
+          gone = typeof W.unavailablePage === "function" && W.unavailablePage(document) ? gone + 1 : 0;
           if (gone >= 2) return done("skipped");
-          if (!noBoxShown && Date.now() - startedAt >= FIND_MS) {
-            noBoxShown = true;
-            bar("No comment box found on this page (comments may be off).", [{ text: "Copy draft", main: true, run: copy }].concat(common));
+          // Explicit "comments are turned off" notice: fast-skip after 2 consecutive checks so a half-rendered page isn't skipped.
+          commentsOff = typeof W.commentsDisabled === "function" && W.commentsDisabled(document) ? commentsOff + 1 : 0;
+          if (commentsOff >= 2) return done("skipped", "Comments are turned off on this post. Skipped. Closing this tab…");
+          // No comment box appeared within FIND_MS (comments may be off or page layout changed): skip automatically.
+          if (Date.now() - startedAt >= FIND_MS) {
+            return done("skipped", "No comment box found on this page (comments may be off). Skipped. Closing this tab…");
           }
         }
         return;

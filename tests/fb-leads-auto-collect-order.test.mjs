@@ -1183,9 +1183,9 @@ test('background.js v2.3.0: collect-start explicit target/targetMode persistence
   assert.equal(hRemote.localStore.run.groupsSummary.length, 6);
 });
 
-test('extension v2.5.0: manifest version is 2.5.0, extractor.isLifestyleStoryPost filters diary posts, and content.js skips them without sending while preserving visible', async () => {
+test('extension v2.5.x: manifest version is 2.5.1, extractor.isLifestyleStoryPost filters diary posts, and content.js skips them without sending while preserving visible', async () => {
   const manifest = JSON.parse(readFileSync(fileURLToPath(new URL('../extensions/fb-leads/manifest.json', import.meta.url)), 'utf8'));
-  assert.equal(manifest.version, '2.5.0');
+  assert.equal(manifest.version, '2.5.1');
 
   const ext = loadExt('extractor.js', { WeakMap, WeakSet });
   const isStory = ext.WaydidiLeads.isLifestyleStoryPost;

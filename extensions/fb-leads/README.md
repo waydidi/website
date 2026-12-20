@@ -170,7 +170,7 @@ Posted taps in Telegram count too) and `FB_LEADS_REPLY_GAP_MIN` minutes between 
 extra 20 to 90 seconds in the extension). Many similar comments in a short time is what Facebook flags as spam,
 whoever presses Post, so keep these limits low and stop if Facebook warns the account.
 
-If the comment box is not found (comments turned off, or Facebook changed the page), the bar offers **Copy draft**.
+If commenting is turned off on the post, or no comment box appears within 20 seconds (2.5.1+), the extension skips the lead automatically, closes the tab, and moves on to the next post in the queue. If Facebook shows a sign-in or checkpoint page instead, the bar asks you to sign in and never skips leads automatically.
 
 ## Like first, page tag and QR picture
 
