@@ -27,26 +27,31 @@ test('real D1 rules calculate rounded route fares and unpublished routes disappe
  globalThis.__seoPricingEnv.TRANSFER_ROUTE_PAGES='1';
  try {
   // Keep the original Pattaya pricing assertions, but never advertise its partial quote.
-  const {pricesForArea}=await vite.ssrLoadModule('/lib/pricing.ts');
+  const {pricesForArea,invalidatePublishedPricingCache}=await vite.ssrLoadModule('/lib/pricing.ts');
   assert.equal((await pricesForArea('seo-pattaya',125000)).economy_sedan.total*100,120000,'1000 + 25km × 7 = 1175 THB rounded up to 1200');
   assert.equal(await publishedTransferRoute('bkk-airport-to-pattaya'),null);
   await db.prepare("UPDATE pricing_rules SET fixed_price=1551 WHERE id='seo-sedan'").run();
+  invalidatePublishedPricingCache();
   assert.equal((await pricesForArea('seo-pattaya',125000)).economy_sedan.total*100,160000);
   // A bookable Bangkok airport route needs all four real vehicle rules.
   const city=JSON.stringify([[{lat:13.48,lng:100.32},{lat:13.48,lng:100.95},{lat:13.97,lng:100.95},{lat:13.97,lng:100.32}]]);
   await db.prepare("INSERT INTO pricing_areas(id,name,code,status,pricing_type,published_geometry_json,created_at,updated_at) VALUES('seo-city','Test Bangkok','CITY','published','hybrid',?,'test','test')").bind(city).run();
   for(const vehicle of ['economy_sedan','comfort_bmw','comfort_suv','premium_minivan']) await db.prepare("INSERT INTO pricing_rules(id,area_id,vehicle_id,base_price,included_distance_km,extra_price_per_km,updated_at) VALUES(?,'seo-city',?,1000,7,7,'test')").bind('city-'+vehicle,vehicle).run();
+  invalidatePublishedPricingCache();
   const r=await publishedTransferRoute('bkk-airport-to-bangkok');
   assert.equal(r.pricesMinor.economy_sedan,120000,'1000 + (32 - 7)km × 7 rounded up to 1200');
   assert.equal(Object.keys(r.pricesMinor).length,4);
   await db.prepare("UPDATE pricing_rules SET fixed_price=1551 WHERE id='city-economy_sedan'").run();
+  invalidatePublishedPricingCache();
   assert.equal((await publishedTransferRoute(r.slug)).pricesMinor.economy_sedan,160000);
   const published=sitemapEntries({siteUrl:'https://waydidi.com',transferSlugs:(await publishedTransferRoutes()).map(r=>r.slug),pageSlugs:[],destinationSlugs:[],posts:[],packages:[],categorySlug:s=>s});
   assert.ok(published.some(e=>e.url.endsWith('/transfers/'+r.slug)));
   assert.ok(!published.some(e=>e.url.endsWith('/transfers/bkk-airport-to-pattaya')));
   await db.prepare("UPDATE pricing_rules SET vehicle_id='unavailable' WHERE id='city-comfort_bmw'").run();
+  invalidatePublishedPricingCache();
   assert.equal(await publishedTransferRoute(r.slug),null);
   await db.prepare("UPDATE pricing_areas SET status='draft'").run();
+  invalidatePublishedPricingCache();
   assert.equal(await publishedTransferRoute(r.slug),null);
   const entries=sitemapEntries({siteUrl:'https://waydidi.com',transferSlugs:(await publishedTransferRoutes()).map(r=>r.slug),pageSlugs:[],destinationSlugs:[],posts:[],packages:[],categorySlug:s=>s});
   assert.ok(!entries.some(e=>e.url.includes('/transfers')));
@@ -64,8 +69,10 @@ test('resolveTransferRoutePage enforces allowlist, fail-closed D1 pricing, and T
  assert.equal(unpriced.indexable,false);
 
  // Restore complete published D1 pricing for seo-city (4 required Bangkok airport vehicles).
+ const {invalidatePublishedPricingCache}=await vite.ssrLoadModule('/lib/pricing.ts');
  await db.prepare("UPDATE pricing_rules SET vehicle_id='comfort_bmw' WHERE id='city-comfort_bmw'").run();
  await db.prepare("UPDATE pricing_areas SET status='published' WHERE id='seo-city'").run();
+ invalidatePublishedPricingCache();
 
  try {
   // TRANSFER_ROUTE_PAGES='0' + full published D1 pricing -> real pricesMinor, indexable=false.

@@ -112,7 +112,7 @@ const vite = await createServer({
       load(id) {
         if (id === "\0sitemap-env") return "export const env = globalThis.__sitemapTestEnv;";
         if (id === "\0sitemap-blog") {
-          return 'export async function publishedPosts(){ return [{ slug: "bangkok-tips", date: "2026-10-01", categories: ["Guides"] }]; }';
+          return 'export async function publishedPosts(){ return [{ slug: "bangkok-tips", title: "Bangkok Tips", excerpt: "Tips", date: "2026-10-01", categories: ["Guides"] }]; } export const publishedPostSummaries = publishedPosts;';
         }
         if (id === "\0sitemap-packages") {
           return 'export async function listPackages(){ return [{ slug: "ayutthaya-day-trip", updatedAt: "2026-10-10T00:00:00.000Z" }]; }';

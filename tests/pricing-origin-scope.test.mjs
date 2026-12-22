@@ -59,6 +59,7 @@ const { matchesOriginScope, isAirportPoint, isOriginScope, isBangkokRattanakosin
 const fareRoute = await vite.ssrLoadModule('/app/api/fare-quote/route.ts');
 const { validTransferPrice } = await vite.ssrLoadModule('/lib/booking-quote-check.ts');
 const { publishedTransferRoute, resolveTransferRoutePage } = await vite.ssrLoadModule('/lib/transfer-routes-server.ts');
+const { invalidatePublishedPricingCache } = await vite.ssrLoadModule('/lib/pricing.ts');
 
 const bangkokArea = HOURLY_AREAS.find((a) => a.slug === 'bangkok');
 assert.ok(bangkokArea, 'Bangkok province polygon must exist in hourly-areas-data.ts');
@@ -151,6 +152,7 @@ async function seedArea({ id, code, priority = 80, pricingType = 'fixed', origin
 }
 
 beforeEach(async () => {
+  invalidatePublishedPricingCache();
   await d1.prepare('DELETE FROM pricing_rules').run();
   await d1.prepare('DELETE FROM fare_quotes').run();
   await d1.prepare('DELETE FROM pricing_areas').run();

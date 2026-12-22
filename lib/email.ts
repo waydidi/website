@@ -1,6 +1,6 @@
 import { parseRouteStopSnapshots } from "@/lib/route-stops";
 import { getMessages, translate } from "@/lib/i18n";
-import { confirmationPdfName } from "@/lib/confirmation-pdf";
+import { confirmationPdfName } from "@/lib/pdf-names";
 import type { BookingExtras } from "@/lib/booking-extras";
 import { VEHICLES } from "@/lib/vehicles";
 import { includesKohChangFerry } from "@/lib/booking-form";

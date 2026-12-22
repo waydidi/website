@@ -221,9 +221,9 @@ export async function buildLlmsResponse(
       .catch(() => null),
     variant === "full"
       ? import("@/lib/blog-store")
-          .then((m) => m.publishedPosts())
-          .catch(() => [] as BlogPost[])
-      : Promise.resolve([] as BlogPost[]),
+          .then((m) => m.publishedPostSummaries())
+          .catch(() => [] as LlmsPostSummary[])
+      : Promise.resolve([] as LlmsPostSummary[]),
   ]);
 
   const transferAreas = catalog?.transferAreas ?? [];

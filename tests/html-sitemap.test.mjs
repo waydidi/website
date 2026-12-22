@@ -38,7 +38,7 @@ const failingLoaderVite = await createServer({
         if (id === "\0hs-env") return "export const env = {};";
         if (id === "\0hs-transfers") return 'export async function publishedTransferRoutes(){ throw new Error("D1 down"); }';
         if (id === "\0hs-packages") return 'export async function listPackages(){ throw new Error("D1 down"); }';
-        if (id === "\0hs-blog") return 'export async function publishedPosts(){ throw new Error("D1 down"); }';
+        if (id === "\0hs-blog") return 'export async function publishedPosts(){ throw new Error("D1 down"); } export async function publishedPostSummaries(){ throw new Error("D1 down"); }';
         if (id === "\0hs-promos") return 'export async function publishedPromotionPages(){ throw new Error("D1 down"); }';
       },
     },

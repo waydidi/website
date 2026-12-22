@@ -334,7 +334,7 @@ export async function loadHtmlSitemapSections(): Promise<HtmlSitemapSection[]> {
   const [
     { publishedTransferRoutes },
     { listPackages },
-    { publishedPosts },
+    { publishedPostSummaries },
     { publishedPromotionPages },
   ] = await Promise.all([
     import("@/lib/transfer-routes-server"),
@@ -346,7 +346,7 @@ export async function loadHtmlSitemapSections(): Promise<HtmlSitemapSection[]> {
   const [transfers, packages, posts, promotions] = await Promise.all([
     publishedTransferRoutes().catch(() => []),
     listPackages({ publishedOnly: true }).catch(() => []),
-    publishedPosts().catch(() => []),
+    publishedPostSummaries().catch(() => []),
     publishedPromotionPages().catch(() => []),
   ]);
 

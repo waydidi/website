@@ -1,23 +1,45 @@
+import * as React from 'react';
 import { env } from 'cloudflare:workers';
-import { matchPublishedArea, pricesForArea } from './pricing';
-import { quoteTransferRoute, TRANSFER_ROUTES, type TransferRoute } from './transfer-routes';
+import { loadPublishedPricingSnapshot, type Point, type PublishedPricingSnapshot } from './pricing';
+import { quoteTransferRoute, TRANSFER_ROUTES, type PricedTransfer, type TransferRoute } from './transfer-routes';
+
+function perRenderCache<T extends (...args: never[]) => unknown>(fn: T): T {
+  const maybeCache = (React as { cache?: <F extends (...args: never[]) => unknown>(f: F) => F }).cache;
+  return typeof maybeCache === 'function' ? maybeCache(fn) : fn;
+}
+
+function snapshotDeps(snapshot: PublishedPricingSnapshot) {
+  return {
+    matchArea: async (destination: Point, origin?: Point) => snapshot.matchArea(destination, origin),
+    prices: async (areaId: string, distanceMeters: number) => snapshot.pricesForArea(areaId, distanceMeters),
+  };
+}
 
 export const transferPagesEnabled = () => (env as unknown as Record<string,unknown>).TRANSFER_ROUTE_PAGES === '1';
-/** Reads published rules only. No calls to Google or paid translation during indexing. */
-export async function publishedTransferRoutes() {
- if (!transferPagesEnabled()) return [];
- const priced=[];
- // Bounded sequential reads avoid one parallel D1 operation per route on a cache miss.
- for (const route of TRANSFER_ROUTES) {
-  const quote=await quoteTransferRoute(route,{matchArea:matchPublishedArea,prices:pricesForArea});
-  if(quote)priced.push(quote);
- }
- return priced;
+
+const loadPublishedTransferRoutes = perRenderCache(async (): Promise<PricedTransfer[]> => {
+  if (!transferPagesEnabled()) return [];
+  const snapshot = await loadPublishedPricingSnapshot();
+  const deps = snapshotDeps(snapshot);
+  const priced: PricedTransfer[] = [];
+  for (const route of TRANSFER_ROUTES) {
+    const quote = await quoteTransferRoute(route, deps);
+    if (quote) priced.push(quote);
+  }
+  return priced;
+});
+
+/** Reads published rules via a single pricing snapshot (<= 2 D1 queries). No Google or paid translation calls. */
+export async function publishedTransferRoutes(): Promise<PricedTransfer[]> {
+  return loadPublishedTransferRoutes();
 }
-export async function publishedTransferRoute(slug:string) {
- if(!transferPagesEnabled())return null;
- const route=TRANSFER_ROUTES.find(r=>r.slug===slug);
- return route ? quoteTransferRoute(route,{matchArea:matchPublishedArea,prices:pricesForArea}) : null;
+
+export async function publishedTransferRoute(slug: string): Promise<PricedTransfer | null> {
+  if (!transferPagesEnabled()) return null;
+  const route = TRANSFER_ROUTES.find((r) => r.slug === slug);
+  if (!route) return null;
+  const snapshot = await loadPublishedPricingSnapshot();
+  return quoteTransferRoute(route, snapshotDeps(snapshot));
 }
 
 export type TransferRoutePageData = {
@@ -28,20 +50,23 @@ export type TransferRoutePageData = {
   indexable: boolean;
 };
 
-/**
- * Resolves a curated transfer route page from the strict `TRANSFER_ROUTES` allowlist.
- * Runs at most one bounded D1 pricing quote with zero Google API calls and zero fallback fares.
- */
-export async function resolveTransferRoutePage(slug: string): Promise<TransferRoutePageData | null> {
+const loadTransferRoutePage = perRenderCache(async (slug: string): Promise<TransferRoutePageData | null> => {
   const route = TRANSFER_ROUTES.find((r) => r.slug === slug);
   if (!route) return null;
-  const quote = await quoteTransferRoute(route, {
-    matchArea: matchPublishedArea,
-    prices: pricesForArea,
-  }).catch(() => null);
+  const quote = await loadPublishedPricingSnapshot()
+    .then((snapshot) => quoteTransferRoute(route, snapshotDeps(snapshot)))
+    .catch(() => null);
   return {
     route,
     pricesMinor: quote ? quote.pricesMinor : null,
     indexable: transferPagesEnabled() && quote !== null,
   };
+});
+
+/**
+ * Resolves a curated transfer route page from the strict `TRANSFER_ROUTES` allowlist.
+ * Deduplicated per React Server render and backed by the single published pricing snapshot.
+ */
+export async function resolveTransferRoutePage(slug: string): Promise<TransferRoutePageData | null> {
+  return loadTransferRoutePage(slug);
 }

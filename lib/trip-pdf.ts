@@ -1,15 +1,6 @@
-import { PDFDocument, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
-import { logoPng } from "@/lib/pdf-addon-images";
-import { receiptFontBase64 } from "@/lib/pdf-receipt-font";
+import type { PDFDocument, PDFFont, PDFImage, PDFPage } from "pdf-lib";
 import { PDF_IMAGE_MAX_BYTES, PDF_IMAGE_MAX_PER_FILE, PDF_IMAGE_MAX_REDIRECTS, imageHeader, imageWithinLimits, pdfImageUrl, readCapped } from "@/lib/pdf-image-policy";
 import type { TripSnapshot } from "@/lib/smart-trips";
-
-const orange = rgb(254 / 255, 139 / 255, 5 / 255);
-const ink = rgb(0.122, 0.09, 0.149);
-const muted = rgb(0.45, 0.5, 0.58);
-const line = rgb(0.9, 0.92, 0.94);
-const pale = rgb(1, 0.965, 0.91);
 
 const hhmm = (min: number) => { const m = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; };
 const longDate = (d: string | null) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }) : "Date to be confirmed");
@@ -59,9 +50,21 @@ async function image(pdf: PDFDocument, url: string | null, origin: string): Prom
 }
 
 export async function createTripPdf(s: TripSnapshot, origin: string, preparedBy: string | null, dayNumber?: number) {
+  const [{ PDFDocument, rgb }, fontkitMod, { receiptFontBase64 }, { logoPng }] = await Promise.all([
+    import("pdf-lib"),
+    import("@pdf-lib/fontkit"),
+    import("@/lib/pdf-receipt-font"),
+    import("@/lib/pdf-addon-images"),
+  ]);
+  const orange = rgb(254 / 255, 139 / 255, 5 / 255);
+  const ink = rgb(0.122, 0.09, 0.149);
+  const muted = rgb(0.45, 0.5, 0.58);
+  const line = rgb(0.9, 0.92, 0.94);
+  const pale = rgb(1, 0.965, 0.91);
+
   // No creation time inside: the same version always makes the same file (the customer's and the Admin download match).
   const pdf = await PDFDocument.create({ updateMetadata: false });
-  pdf.registerFontkit(fontkit);
+  pdf.registerFontkit(fontkitMod.default ?? (fontkitMod as unknown as typeof fontkitMod.default));
   pdf.setTitle(`${latin(s.title)} - ${s.ref}`);
   const thaiFontBytes = Uint8Array.from(atob(receiptFontBase64), (c) => c.charCodeAt(0));
   const regular = await pdf.embedFont(thaiFontBytes, { subset: true });

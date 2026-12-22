@@ -3,7 +3,7 @@ import {
   routesForOrigin,
   type WidgetRouteEstimate,
 } from "@/components/ecosystem/widget-config";
-import { matchPublishedArea, pricesForArea, type Point } from "@/lib/pricing";
+import { loadPublishedPricingSnapshot, type Point } from "@/lib/pricing";
 
 export type EmbedQuotePriceRoute = WidgetRouteEstimate & {
   source: "live" | "estimate";
@@ -51,34 +51,42 @@ export type PricingResolverDeps = {
   pricesFor: (areaId: string, distanceMeters: number) => Promise<Record<string, { total: number } | undefined>>;
 };
 
-const defaultDeps: PricingResolverDeps = {
-  matchArea: matchPublishedArea,
-  pricesFor: pricesForArea,
-};
-
 /**
  * Resolve live D1 fares for curated embed widget routes (zero Google Maps API calls),
  * falling back cleanly to static estimates when a pricing area or vehicle class is absent.
  */
 export async function resolveEmbedQuotePrices(
   originRaw: string | null | undefined,
-  deps: PricingResolverDeps = defaultDeps,
+  deps?: PricingResolverDeps,
 ): Promise<EmbedQuotePricesPayload> {
   const hub = resolveOriginHub((originRaw ?? "").trim() || "bkk");
   const baseRoutes = routesForOrigin(hub.id);
   const originPoint = ORIGIN_POINTS[hub.id] ?? null;
 
+  let resolvedDeps: PricingResolverDeps | null = deps ?? null;
+  if (!resolvedDeps) {
+    try {
+      const snapshot = await loadPublishedPricingSnapshot();
+      resolvedDeps = {
+        matchArea: async (destination, origin) => snapshot.matchArea(destination, origin),
+        pricesFor: async (areaId, distanceMeters) => snapshot.pricesForArea(areaId, distanceMeters),
+      };
+    } catch {
+      resolvedDeps = null;
+    }
+  }
+
   let liveCount = 0;
   const routes: EmbedQuotePriceRoute[] = await Promise.all(
     baseRoutes.map(async (route) => {
       const geo = CURATED_ROUTE_GEO[`${route.originId}|${route.destinationLabel}`];
-      if (!geo || !originPoint) {
+      if (!geo || !originPoint || !resolvedDeps) {
         return { ...route, source: "estimate" as const };
       }
       try {
-        const area = await deps.matchArea(geo.destination, originPoint);
+        const area = await resolvedDeps.matchArea(geo.destination, originPoint);
         if (!area) return { ...route, source: "estimate" as const };
-        const prices = await deps.pricesFor(area.id, geo.distanceMeters);
+        const prices = await resolvedDeps.pricesFor(area.id, geo.distanceMeters);
         const sedan = prices.economy_sedan?.total;
         const suv = prices.comfort_suv?.total;
         const van = prices.premium_minivan?.total;

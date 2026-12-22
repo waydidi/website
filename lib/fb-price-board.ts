@@ -1,7 +1,7 @@
 import type { Car } from "@/lib/cee/quotes";
 import type { Point } from "@/lib/geo";
 import type { Route } from "@/lib/post-helper-rules";
-import { matchPublishedArea, pricesForArea } from "@/lib/pricing";
+import { loadPublishedPricingSnapshot, matchPublishedArea, pricesForArea } from "@/lib/pricing";
 import { SITE_URL } from "@/lib/site";
 import {
   TRANSFER_ROUTES,
@@ -299,9 +299,14 @@ export async function quoteFromPriceBoard(
   }
 
   const runQuote = deps.quoteRoute ?? quoteTransferRoute;
+  const snapshot = !deps.matchArea && !deps.prices ? await loadPublishedPricingSnapshot() : null;
   const priced = await runQuote(matched, {
-    matchArea: deps.matchArea ?? matchPublishedArea,
-    prices: deps.prices ?? pricesForArea,
+    matchArea:
+      deps.matchArea ??
+      (snapshot ? async (destination, origin) => snapshot.matchArea(destination, origin) : matchPublishedArea),
+    prices:
+      deps.prices ??
+      (snapshot ? async (areaId, distanceMeters) => snapshot.pricesForArea(areaId, distanceMeters) : pricesForArea),
   });
   if (!priced) {
     return { ok: false, reason: "No published D1 price for this route.", handover: true };
