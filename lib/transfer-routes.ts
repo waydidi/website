@@ -54,6 +54,11 @@ const pairs: [TransferPlace,TransferPlace,number,number][] = [
  [bkk,kanchanaburi,170,165],[bkk,saiyok,225,215],[bkk,laemchabang,105,95],
  [hkt,aonang,155,170],[kbv,krabi,15,25],
  [cnxAirport,cnx,6,20],[cnxAirport,rai,190,215],[cnxAirport,pai,135,185],
+ [patong,aonang,165,180],
+ [bkk,banphe,185,165],[bangkok,banphe,200,180],[dmk,banphe,220,195],
+ [bkk,ayutthaya,95,90],[bkk,khaoyai,190,180],[dmk,khaoyai,165,160],
+ [dmk,kanchanaburi,165,160],[dmk,laemchabang,145,130],[dmk,rayong,200,180],
+ [dmk,pier,340,295],[dmk,laemsok,365,320],
 ];
 export const TRANSFER_ROUTES: TransferRoute[] = pairs.flatMap(([from,to,km,durationMinutes])=>[
  {slug:`${from.slug}-to-${to.slug}`,from,to,distanceMeters:km*1000,durationMinutes},

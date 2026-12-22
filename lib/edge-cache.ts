@@ -5,7 +5,7 @@
 // Unit tested in tests/edge-cache.test.mjs.
 import { parseLanguagePath } from "./language-urls";
 
-const PUBLIC_PAGES = /^\/(destinations(\/[a-z0-9-]+)?|airports(\/[a-z0-9-]+)?|stops(\/[a-z0-9-]+)?|promotions(\/[a-z0-9-]+)?|fleet|golf-transfers|cruise-port-transfers|island-ferry-transfers|airport-vip-fast-track|corporate|events|hotels|vacation-rentals|creators|developers|gift-cards|sustainability|press|careers|about|contact|faq|airport-transfer|meet-and-greet|a-to-b-transfer|long-journeys|hourly-driver|luggage-policy|airport-pickup-instructions|safety-driver-standards|drivers|agencies|partners|terms|privacy|refund-policy|sitemap)$/;
+const PUBLIC_PAGES = /^\/(destinations(\/[a-z0-9-]+)?|airports(\/[a-z0-9-]+)?|stops(\/[a-z0-9-]+)?|promotions(\/[a-z0-9-]+)?|fleet|golf-transfers|cruise-port-transfers|island-ferry-transfers|family-car-seat-transfers|group-van-transfers|airport-vip-fast-track|corporate|events|hotels|vacation-rentals|creators|developers|gift-cards|sustainability|press|careers|about|contact|faq|airport-transfer|meet-and-greet|a-to-b-transfer|long-journeys|hourly-driver|luggage-policy|airport-pickup-instructions|safety-driver-standards|drivers|agencies|partners|terms|privacy|refund-policy|sitemap)$/;
 
 /** Seconds a public GET response may be served from the edge cache (0 = never). */
 export function edgeTtl(url: URL) {

@@ -87,6 +87,8 @@ const SERVICES_LINKS: readonly HtmlSitemapLink[] = [
   { label: "Cruise port transfers", href: "/cruise-port-transfers" },
   { label: "Island ferry piers", href: "/island-ferry-transfers" },
   { label: "Golf transfers", href: "/golf-transfers" },
+  { label: "Family & car seat transfers", href: "/family-car-seat-transfers" },
+  { label: "Group minivan transfers", href: "/group-van-transfers" },
   { label: "Gift cards", href: "/gift-cards" },
 ];
 

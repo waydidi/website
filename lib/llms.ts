@@ -63,6 +63,8 @@ function renderOverviewBlock(): string[] {
     `- Airport transfers: ${SITE_URL}/airport-transfer`,
     `- Thailand destinations: ${SITE_URL}/destinations`,
     `- Fleet & luggage guide: ${SITE_URL}/fleet`,
+    `- Family transfers with child car seats: ${SITE_URL}/family-car-seat-transfers`,
+    `- Group & minivan transfers: ${SITE_URL}/group-van-transfers`,
     `- Travel guides: ${SITE_URL}/blog`,
     `- FAQ: ${SITE_URL}/faq`,
     `- Refund & cancellation policy: ${SITE_URL}/refund-policy`,

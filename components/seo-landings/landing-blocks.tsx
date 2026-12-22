@@ -2,12 +2,14 @@ import Link from "next/link";
 import {
   Anchor,
   ArrowRight,
+  Baby,
   CarFront,
   ChevronDown,
   Flag,
   MessageCircle,
   PlaneLanding,
   Ship,
+  Users,
 } from "lucide-react";
 import { WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
 
@@ -116,7 +118,7 @@ export function BookingCtaBanner({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_88%_18%,rgba(255,138,5,0.28),transparent_50%)]"
           />
-          <div className="relative grid items-center gap-6 md:grid-cols-[1fr_auto]">
+          <div className="relative grid items-center gap-6 lg:grid-cols-[minmax(360px,1fr)_auto]">
             <div>
               <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-soft">
                 {eyebrow}
@@ -195,6 +197,18 @@ const RELATED_HUBS = [
     description: "Interactive golf-bag vehicle recommender for Bangkok, Pattaya, Hua Hin & Phuket.",
     icon: Flag,
   },
+  {
+    path: "/family-car-seat-transfers",
+    title: "Family & Car Seat Transfers",
+    description: "Private airport & resort rides with infant, toddler & booster seats plus stroller room.",
+    icon: Baby,
+  },
+  {
+    path: "/group-van-transfers",
+    title: "Group Minivan Transfers",
+    description: "Fixed per-vehicle Toyota Commuter (up to 10 pax) & Luxury Alphard group transfers.",
+    icon: Users,
+  },
 ] as const;
 
 export function ExploreMoreTransfersStrip({ currentPath }: { currentPath: string }) {
@@ -221,7 +235,7 @@ export function ExploreMoreTransfersStrip({ currentPath }: { currentPath: string
           </Link>
         </div>
 
-        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {hubs.map((hub) => {
             const Icon = hub.icon;
             return (
