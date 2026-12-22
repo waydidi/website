@@ -13,7 +13,15 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
-import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
+import {
+  Breadcrumbs,
+  JsonLd,
+  SHARE_IMAGE,
+  airportMetaDescription,
+  airportMetaTitle,
+  breadcrumbSchema,
+  faqSchema,
+} from "@/components/seo";
 import {
   BookingCtaBanner,
   ExploreMoreTransfersStrip,
@@ -38,8 +46,8 @@ export async function generateMetadata({
   const airport = getAirportBySlug(slug);
   if (!airport) return {};
 
-  const title = `${airport.name} (${airport.iata}) Private Transfers & Arrival Gate Guide | Waydidi`;
-  const description = `Pre-book a fixed-price private transfer from ${airport.name} (${airport.iata}). Exact driver meeting point (${airport.meetingGateBadge}), honest Taxi vs. Grab vs. Waydidi comparison, and ${AIRPORT_FREE_WAIT_MINUTES}-minute flight-tracked waiting.`;
+  const title = airportMetaTitle(airport);
+  const description = airportMetaDescription(airport);
   const url = `${SITE_URL}/airports/${airport.slug}`;
 
   return {

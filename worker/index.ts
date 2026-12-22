@@ -5,7 +5,7 @@ import { LEGACY_HOSTS, SITE_URL } from "../lib/site";
 import { edgeTtl, mayFillEdgeCache } from "../lib/edge-cache";
 import { languageDelivery } from "../lib/language-delivery";
 import { localizePublicHtml } from "../lib/language-html";
-import { publicLanguagePath } from "../lib/language-urls";
+import { activePublicLanguages, publicLanguagePath } from "../lib/language-urls";
 import { openInMaintenance } from "../lib/maintenance-paths";
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
@@ -59,7 +59,9 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const languagesEnabled = (env as unknown as Record<string, unknown>).PUBLIC_LANGUAGE_URLS === "1";
-    const delivery = languageDelivery(request, languagesEnabled);
+    const rawLanguageCodes = String((env as unknown as Record<string, unknown>).PUBLIC_LANGUAGE_CODES ?? "").trim() || undefined;
+    const activeLangs = activePublicLanguages(rawLanguageCodes);
+    const delivery = languageDelivery(request, languagesEnabled, activeLangs);
     if (languagesEnabled && !delivery.valid) return withSecurityHeaders(new Response("Not found", {status:404}), url);
     // Page visits on alternate hostnames move to the primary domain. API and
     // webhook calls (Telegram, LINE, WhatsApp) keep working there until they are re-pointed.
@@ -209,8 +211,11 @@ const worker = {
     const ttl = request.method === "GET" ? edgeTtl(url) : 0;
     const cacheUrl = new URL(url);
     // A rollout cannot reuse pre-prefix English/cookie HTML under the same URL.
-    if (languagesEnabled) cacheUrl.searchParams.set('__wd_language_version', '1');
-    if (/^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) cacheUrl.searchParams.set('__wd_transfer_pages', (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === '1' ? '1' : '0');
+    if (languagesEnabled) {
+      cacheUrl.searchParams.set('__wd_language_version', '1');
+      if (rawLanguageCodes) cacheUrl.searchParams.set('__wd_language_codes', activeLangs.join(','));
+    }
+    if (url.pathname === '/sitemap.xml' || /^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) cacheUrl.searchParams.set('__wd_transfer_pages', (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === '1' ? '1' : '0');
     const edgeCache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
     const cookieHeader = request.headers.get("cookie") ?? "";
     const hasPartnerCookie = /(?:^|;\s*)(?:wd_store|wd_ref)=[^;]+/.test(cookieHeader);
@@ -220,7 +225,7 @@ const worker = {
     }
     let response = await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx);
     if (languagesEnabled && delivery.valid && publicLanguagePath(delivery.path)) {
-      response = await localizePublicHtml(response, {lang:delivery.lang,path:delivery.path,origin:SITE_URL},
+      response = await localizePublicHtml(response, {lang:delivery.lang,path:delivery.path,origin:SITE_URL,activeLangs},
         async (lang,texts) => (await import("../lib/site-translate")).cachedTranslations(lang,texts));
     }
     // Affiliate or Partner Hub link (?ref=mint&subid=ig-bio): remember partner + SubID for 30 days and count non-bot, non-prefetch, deduplicated clicks asynchronously.

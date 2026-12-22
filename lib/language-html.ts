@@ -1,4 +1,4 @@
-import { languageAlternates, languagePath, parseLanguagePath } from './language-urls';
+import { languageAlternates, languagePath, parseLanguagePath, resolveActiveLanguageCodes } from './language-urls';
 import { SITE_LANGS, usableText, type SiteLang } from './site-languages';
 import { approvedTranslationText } from './site-translation-policy';
 
@@ -33,7 +33,7 @@ const attrs = ['placeholder','aria-label','title','alt'];
 const core = (s: string) => { const t=usableText(s); return t && approvedTranslationText(t) ? t : null; };
 
 /** Cache reads only: a crawler request never calls a model or claims translation budget. */
-export async function localizePublicHtml(response: Response, page: {lang: SiteLang; path: string; origin: string}, cached: (lang: SiteLang, texts: string[]) => Promise<Map<string,string>>) {
+export async function localizePublicHtml(response: Response, page: {lang: SiteLang; path: string; origin: string; activeLangs?: readonly SiteLang[]}, cached: (lang: SiteLang, texts: string[]) => Promise<Map<string,string>>) {
   if (response.status !== 200 || !response.headers.get('content-type')?.includes('text/html')) return response;
   const html = await response.text();
   const texts = new Set<string>();
@@ -91,10 +91,11 @@ export async function localizePublicHtml(response: Response, page: {lang: SiteLa
     else if (declared) target = parseLanguagePath(declared.pathname).path;
   } catch { /* unparseable: fall back to self */ }
   if (target !== null) canonical = page.origin + languagePath(target,page.lang);
-  const tags = noindex || !canonical ? '' : `<link rel="canonical" href="${escape(canonical)}">` + (target === null ? '' : Object.entries(languageAlternates(target,page.origin)).map(([lang,url])=>`<link rel="alternate" hreflang="${lang}" href="${escape(url)}">`).join(''));
+  const resolvedLangCodes = resolveActiveLanguageCodes(page.activeLangs);
+  const tags = noindex || !canonical ? '' : `<link rel="canonical" href="${escape(canonical)}">` + (target === null ? '' : Object.entries(languageAlternates(target,page.origin,resolvedLangCodes)).map(([lang,url])=>`<link rel="alternate" hreflang="${lang}" href="${escape(url)}">`).join(''));
   const seed = JSON.stringify(Object.fromEntries(translations)).replaceAll('<','\\u003c');
   const rewriter = scan(translations)
-    .on('html',{element(el){el.setAttribute('lang',SITE_LANGS.find(l=>l.code===page.lang)!.htmlLang);el.setAttribute('data-url-language',page.lang);}})
+    .on('html',{element(el){el.setAttribute('lang',SITE_LANGS.find(l=>l.code===page.lang)!.htmlLang);el.setAttribute('data-url-language',page.lang);el.setAttribute('data-url-languages',resolvedLangCodes.join(','));}})
     .on('link[rel="canonical"],link[hreflang]',{element(el){el.remove();}})
     .on('meta[property="og:url"]',{element(el){if(!noindex && canonical) el.setAttribute('content',canonical);}})
     .on('meta[name="description"],meta[property="og:title"],meta[property="og:description"]',{element(el){const raw=el.getAttribute('content'),v=raw && decodeText(raw),t=v && core(v);if(t && translations.has(t)) el.setAttribute('content',escape(v!.replace(t,()=>translations.get(t)!)));}})

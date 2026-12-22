@@ -6,6 +6,7 @@ import { publishedPosts } from "@/lib/blog-store";
 import { categorySlug } from "@/lib/blog-posts";
 import { listPackages } from "@/lib/packages";
 import { sitemapEntries } from "@/lib/sitemap-entries";
+import { activePublicLanguages, languageAlternates, languagePath } from "@/lib/language-urls";
 import { transferHubs } from "@/lib/transfer-routes";
 import { publishedPromotionPages } from "@/lib/promotion-pages";
 import { AIRPORT_SLUGS } from "@/lib/seo-landing-data";
@@ -51,19 +52,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     publishedPromotionPages().catch(() => []),
   ]);
   const transfers = await publishedTransferRoutes();
+  const envRecord = env as unknown as Record<string, unknown>;
+  const languageUrls = envRecord.PUBLIC_LANGUAGE_URLS === "1";
+  const activeLangs = activePublicLanguages(String(envRecord.PUBLIC_LANGUAGE_CODES ?? ""));
+  const transferUpdatedBySlug = Object.fromEntries(
+    transfers.flatMap((r) => (r.updatedAt ? [[r.slug, r.updatedAt]] : [])),
+  );
 
-  const rawEntries: MetadataRoute.Sitemap = [
-    ...sitemapEntries({
-      siteUrl: SITE_URL,
-      transferSlugs: transfers.map((r) => r.slug),
-      transferCitySlugs: transferHubs(transfers).map((c) => c.slug),
-      languageUrls: (env as unknown as Record<string, unknown>).PUBLIC_LANGUAGE_URLS === "1",
-      pageSlugs: publicPages.map((p) => p.slug),
-      destinationSlugs: destinations.map((d) => d.slug),
-      posts,
-      packages,
-      categorySlug,
-    }),
+  const extraEntries: MetadataRoute.Sitemap = [
     ...PUBLIC_LANDING_ENTRIES.map((item) => ({
       url: `${SITE_URL}${item.path}`,
       changeFrequency: item.changeFrequency,
@@ -86,6 +82,35 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly" as const,
       priority: 0.7,
     })),
+  ];
+
+  const localizedExtraEntries: MetadataRoute.Sitemap = languageUrls
+    ? extraEntries.flatMap((entry) => {
+        const path = new URL(entry.url).pathname;
+        const alternates = { languages: languageAlternates(path, SITE_URL, activeLangs) };
+        return activeLangs.map((code) => ({
+          ...entry,
+          url: SITE_URL + languagePath(path, code),
+          alternates,
+        }));
+      })
+    : extraEntries;
+
+  const rawEntries: MetadataRoute.Sitemap = [
+    ...sitemapEntries({
+      siteUrl: SITE_URL,
+      transferSlugs: transfers.map((r) => r.slug),
+      transferUpdatedBySlug,
+      transferCitySlugs: transferHubs(transfers).map((c) => c.slug),
+      languageUrls,
+      activeLangs,
+      pageSlugs: publicPages.map((p) => p.slug),
+      destinationSlugs: destinations.map((d) => d.slug),
+      posts,
+      packages,
+      categorySlug,
+    }),
+    ...localizedExtraEntries,
   ];
 
   // Deduplicate cleanly by URL (preserving first occurrence).

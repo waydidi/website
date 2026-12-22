@@ -20,6 +20,26 @@ export const isSiteLang = (v: unknown): v is SiteLang => SITE_LANGS.some((l) => 
 export const LANG_COOKIE = "waydidi-lang";
 
 /**
+ * Parse optional comma-separated public language codes (e.g. `env.PUBLIC_LANGUAGE_CODES = "en,th,zh,ko"`).
+ * - Unset or blank preserves all `SITE_LANGS` codes (backwards-compatible).
+ * - When set, keeps only valid `SiteLang` codes, always includes `"en"` first, and deduplicates.
+ */
+export function activePublicLanguages(rawCodes?: string | null): SiteLang[] {
+  if (typeof rawCodes !== "string" || !rawCodes.trim()) {
+    return SITE_LANGS.map((l) => l.code);
+  }
+  const seen = new Set<SiteLang>(["en"]);
+  const out: SiteLang[] = ["en"];
+  for (const token of rawCodes.split(",")) {
+    const code = token.trim().toLowerCase();
+    if (!isSiteLang(code) || seen.has(code)) continue;
+    seen.add(code);
+    out.push(code);
+  }
+  return out;
+}
+
+/**
  * Pages that are never machine-translated: staff and driver tools,
  * and pages showing a customer's own details (names, addresses, phone numbers must never be sent to
  * the AI or stored in the shared translation table).

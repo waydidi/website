@@ -16,7 +16,15 @@ import {
   Ticket,
 } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
-import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
+import {
+  Breadcrumbs,
+  JsonLd,
+  SHARE_IMAGE,
+  breadcrumbSchema,
+  faqSchema,
+  sightseeingStopMetaDescription,
+  sightseeingStopMetaTitle,
+} from "@/components/seo";
 import { SITE_URL } from "@/lib/public-content";
 import {
   buildStopBookingHref,
@@ -38,13 +46,15 @@ export async function generateMetadata({
     };
   }
   const url = `${SITE_URL}/stops/${stop.slug}`;
+  const title = sightseeingStopMetaTitle(stop);
+  const description = sightseeingStopMetaDescription(stop);
   return {
-    title: `${stop.name} En-Route Transfer Stop (+฿${stop.extraStopFeeThb.toLocaleString()}) | Waydidi`,
-    description: `${stop.tagline} Recommended duration: ${stop.recommendedDurationLabel}. Fixed extra stop fee +฿${stop.extraStopFeeThb.toLocaleString()} per private vehicle along ${stop.corridors[0]?.label ?? "Thailand transfer routes"}.`,
+    title,
+    description,
     alternates: { canonical: url },
     openGraph: {
-      title: `${stop.name} — Private Transfer Sightseeing Stop | Waydidi`,
-      description: stop.tagline,
+      title,
+      description,
       url,
       type: "article",
       images: [SHARE_IMAGE],

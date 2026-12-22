@@ -1,6 +1,7 @@
 import { SITE_URL } from "@/lib/public-content";
 import { SUPPORT_EMAIL, WHATSAPP_E164 } from "@/lib/contact";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 export type Crumb = { name: string; path: string };
 
@@ -93,21 +94,245 @@ export type TransferRouteSchemaInput = {
   averageRating?: number | null;
 };
 
-/** Route-specific meta description for `/transfers/[slug]` pages. */
+function minPositivePriceThb(pricesMinor: Record<string, number> | null | undefined): number | null {
+  const validPrices = Object.values(pricesMinor ?? {}).filter(
+    (minor) => typeof minor === "number" && Number.isFinite(minor) && minor > 0,
+  );
+  return validPrices.length > 0 ? Math.round(Math.min(...validPrices) / 100) : null;
+}
+
+function compactTransferPlaceName(name: string): string {
+  const airportMatch = name.match(/\(([A-Z]{3})\)$/);
+  if (airportMatch && /\bairport\b/i.test(name)) {
+    return `${airportMatch[1]} Airport`;
+  }
+  return name
+    .replace(/\s*\(mainland\)$/i, "")
+    .replace(/\s*\(Pak Chong\)$/i, "")
+    .replace(/\s+city centre$/i, "")
+    .trim();
+}
+
+function fitWithSuffix(prefix: string, suffix: string, maxLen: number): string {
+  const full = `${prefix}${suffix}`;
+  if (full.length <= maxLen) return full;
+  const budget = Math.max(1, maxLen - suffix.length - 1);
+  return `${prefix.slice(0, budget).trimEnd()}…${suffix}`;
+}
+
+/** Concise, CTR-focused meta title (`<= 65` chars) for `/transfers/[slug]` pages. Includes real "From ฿X" only when live prices exist. */
+export function transferRouteMetaTitle(input: {
+  fromName: string;
+  toName: string;
+  pricesMinor: Record<string, number> | null;
+}): string {
+  const MAX_LEN = 65;
+  const minPriceThb = minPositivePriceThb(input.pricesMinor);
+  const compactFrom = compactTransferPlaceName(input.fromName);
+  const compactTo = compactTransferPlaceName(input.toName);
+
+  if (minPriceThb !== null) {
+    const pricePart = `From ฿${minPriceThb.toLocaleString("en-US")}`;
+    const candidates = [
+      `${input.fromName} to ${input.toName} Transfer · ${pricePart} | Waydidi`,
+      `${input.fromName} to ${input.toName} · ${pricePart} | Waydidi`,
+      `${compactFrom} to ${compactTo} Transfer · ${pricePart} | Waydidi`,
+      `${compactFrom} to ${compactTo} · ${pricePart} | Waydidi`,
+    ];
+    const hit = candidates.find((c) => c.length <= MAX_LEN);
+    return hit ?? fitWithSuffix(`${compactFrom} to ${compactTo}`, ` · ${pricePart} | Waydidi`, MAX_LEN);
+  }
+
+  const candidates = [
+    `${input.fromName} to ${input.toName} Private Transfer | Waydidi`,
+    `${input.fromName} to ${input.toName} Transfer | Waydidi`,
+    `${compactFrom} to ${compactTo} Transfer | Waydidi`,
+    `${compactFrom} to ${compactTo} | Waydidi`,
+  ];
+  const hit = candidates.find((c) => c.length <= MAX_LEN);
+  return hit ?? fitWithSuffix(`${compactFrom} to ${compactTo}`, " | Waydidi", MAX_LEN);
+}
+
+/** Route-specific meta description (`<= 160` chars) for `/transfers/[slug]` pages. */
 export function transferRouteMetaDescription(input: {
   fromName: string;
   toName: string;
   durationText: string;
   pricesMinor: Record<string, number> | null;
 }): string {
-  const validPrices = Object.values(input.pricesMinor ?? {}).filter(
-    (minor) => typeof minor === "number" && Number.isFinite(minor) && minor > 0,
-  );
-  if (validPrices.length > 0) {
-    const minPriceThb = Math.round(Math.min(...validPrices) / 100);
-    return `Book a private car transfer from ${input.fromName} to ${input.toName} (${input.durationText}) from ฿${minPriceThb.toLocaleString("en-US")}. Door-to-door service with fixed upfront THB fares.`;
+  const MAX_LEN = 160;
+  const minPriceThb = minPositivePriceThb(input.pricesMinor);
+  const compactFrom = compactTransferPlaceName(input.fromName);
+  const compactTo = compactTransferPlaceName(input.toName);
+
+  if (minPriceThb !== null) {
+    const price = `฿${minPriceThb.toLocaleString("en-US")}`;
+    const candidates = [
+      `Book a private car transfer from ${input.fromName} to ${input.toName} (${input.durationText}) from ${price}. Door-to-door service with fixed upfront THB fares.`,
+      `Private transfer from ${input.fromName} to ${input.toName} (${input.durationText}) from ${price}. Door-to-door service with fixed upfront THB fares.`,
+      `Private transfer from ${compactFrom} to ${compactTo} (${input.durationText}) from ${price}. Door-to-door service with fixed upfront THB fares.`,
+      `Private transfer from ${compactFrom} to ${compactTo} (${input.durationText}) from ${price}. Fixed upfront THB fares.`,
+    ];
+    const hit = candidates.find((c) => c.length <= MAX_LEN);
+    return hit ?? fitWithSuffix(`Private transfer from ${compactFrom} to ${compactTo}`, ` (${input.durationText}) from ${price}.`, MAX_LEN);
   }
-  return `Book a private car transfer from ${input.fromName} to ${input.toName} (${input.durationText}). Door-to-door private service across Thailand with fixed upfront THB fares.`;
+
+  const candidates = [
+    `Book a private car transfer from ${input.fromName} to ${input.toName} (${input.durationText}). Door-to-door private service across Thailand with fixed upfront THB fares.`,
+    `Private transfer from ${input.fromName} to ${input.toName} (${input.durationText}). Door-to-door private service across Thailand with fixed upfront THB fares.`,
+    `Private transfer from ${compactFrom} to ${compactTo} (${input.durationText}). Door-to-door private service in Thailand with fixed upfront THB fares.`,
+    `Private transfer from ${compactFrom} to ${compactTo} (${input.durationText}). Door-to-door private service with fixed upfront THB fares.`,
+  ];
+  const hit = candidates.find((c) => c.length <= MAX_LEN);
+  return hit ?? fitWithSuffix(`Private transfer from ${compactFrom} to ${compactTo}`, ` (${input.durationText}). Fixed upfront THB fares.`, MAX_LEN);
+}
+
+/** Concise meta title (`<= 60` chars) for `/airports/[slug]` pages. */
+export function airportMetaTitle(input: { name: string; iata: string }): string {
+  const MAX_LEN = 60;
+  const candidates = [
+    `${input.name} (${input.iata}) Private Transfers | Waydidi`,
+    `${input.name} (${input.iata}) Transfers | Waydidi`,
+  ];
+  const hit = candidates.find((c) => c.length <= MAX_LEN);
+  return hit ?? fitWithSuffix(input.name, ` (${input.iata}) Transfers | Waydidi`, MAX_LEN);
+}
+
+/** Concise meta description (`<= 155` chars) for `/airports/[slug]` pages. */
+export function airportMetaDescription(input: {
+  name: string;
+  iata: string;
+  meetingGateBadge: string;
+  freeWaitMinutes?: number;
+}): string {
+  const MAX_LEN = 155;
+  const wait = input.freeWaitMinutes ?? AIRPORT_FREE_WAIT_MINUTES;
+  const candidates = [
+    `${input.name} (${input.iata}) transfers: meet at ${input.meetingGateBadge}. Taxi vs. Grab guide & ${wait}-min free wait.`,
+    `${input.name} (${input.iata}) private transfers at ${input.meetingGateBadge}. Taxi vs. Grab guide & ${wait}-min free wait.`,
+  ];
+  const hit = candidates.find((c) => c.length <= MAX_LEN);
+  return hit ?? fitWithSuffix(`${input.name} (${input.iata}) transfers: ${input.meetingGateBadge}`, `. Taxi vs. Grab & ${wait}-min free wait.`, MAX_LEN);
+}
+
+/** Concise meta title (`<= 60` chars) for `/stops/[slug]` pages preserving `+฿...`. */
+export function sightseeingStopMetaTitle(input: {
+  name: string;
+  extraStopFeeThb: number;
+}): string {
+  const MAX_LEN = 60;
+  const fee = `+฿${input.extraStopFeeThb.toLocaleString("en-US")}`;
+  const candidates = [
+    `${input.name} Transfer Stop (${fee}) | Waydidi`,
+    `${input.name} Stop (${fee}) | Waydidi`,
+    `${input.name} (${fee}) | Waydidi`,
+  ];
+  const hit = candidates.find((c) => c.length <= MAX_LEN);
+  return hit ?? fitWithSuffix(input.name, ` (${fee}) | Waydidi`, MAX_LEN);
+}
+
+/** Concise meta description (`<= 155` chars) for `/stops/[slug]` pages preserving `+฿...`. */
+export function sightseeingStopMetaDescription(input: {
+  name: string;
+  tagline: string;
+  recommendedDurationLabel: string;
+  extraStopFeeThb: number;
+}): string {
+  const MAX_LEN = 155;
+  const fee = `+฿${input.extraStopFeeThb.toLocaleString("en-US")}`;
+  const candidates = [
+    `${input.tagline} Add this ${input.recommendedDurationLabel} private transfer stop (${fee}/car).`,
+    `${input.tagline} ${input.recommendedDurationLabel} private stop (${fee}/car).`,
+    `Add ${input.name} (${input.recommendedDurationLabel}) as an en-route private transfer stop (${fee}/car).`,
+  ];
+  const hit = candidates.find((c) => c.length <= MAX_LEN);
+  return hit ?? fitWithSuffix(`Add ${input.name}`, ` (${input.recommendedDurationLabel}) private transfer stop (${fee}/car).`, MAX_LEN);
+}
+
+/** Structured data for public marketing/info pages (`BreadcrumbList` + optional `FAQPage`). */
+export function marketingPageSchemas(page: {
+  slug: string;
+  eyebrow: string;
+  faq?: { q: string; a: string }[];
+}): object[] {
+  const crumbs: Crumb[] = [
+    { name: "Home", path: "/" },
+    { name: page.eyebrow, path: `/${page.slug}` },
+  ];
+  return [
+    breadcrumbSchema(crumbs),
+    ...(page.faq?.length ? [faqSchema(page.faq)] : []),
+  ];
+}
+
+/** Structured data for `/destinations/[slug]` pages (`BreadcrumbList`, `TaxiService` linked to `ORGANIZATION_ID`, + optional `FAQPage`). */
+export function destinationSchemas(d: {
+  slug: string;
+  name: string;
+  intro: string;
+  seoDescription?: string;
+  faq?: { q: string; a: string }[];
+}): object[] {
+  const crumbs: Crumb[] = [
+    { name: "Home", path: "/" },
+    { name: "Destinations", path: "/destinations" },
+    { name: d.name, path: `/destinations/${d.slug}` },
+  ];
+  return [
+    breadcrumbSchema(crumbs),
+    {
+      "@context": "https://schema.org",
+      "@type": "TaxiService",
+      name: `Waydidi private transfers in ${d.name}`,
+      description: d.seoDescription ?? d.intro,
+      url: `${SITE_URL}/destinations/${d.slug}`,
+      provider: { "@id": ORGANIZATION_ID },
+      areaServed: {
+        "@type": "City",
+        name: d.name,
+        containedInPlace: { "@type": "Country", name: "Thailand" },
+      },
+    },
+    ...(d.faq?.length ? [faqSchema(d.faq)] : []),
+  ];
+}
+
+/**
+ * Schema.org `Service` JSON-LD for `/reviews`, linked to `ORGANIZATION_ID`.
+ * Strictly fail-closed: omits `aggregateRating` when there are 0 verified reviews or no positive average.
+ */
+export function reviewsHubServiceSchema(stats: {
+  totalCount: number;
+  averageRating: number | null;
+}) {
+  const hasVerifiedRating =
+    typeof stats.totalCount === "number" &&
+    Number.isFinite(stats.totalCount) &&
+    stats.totalCount > 0 &&
+    typeof stats.averageRating === "number" &&
+    Number.isFinite(stats.averageRating) &&
+    stats.averageRating > 0;
+
+  return {
+    "@context": "https://schema.org",
+    "@type": "Service",
+    name: "Waydidi Private Transfers",
+    serviceType: "Private passenger transfer",
+    provider: { "@id": ORGANIZATION_ID },
+    areaServed: { "@type": "Country", name: "Thailand" },
+    url: `${SITE_URL}/reviews`,
+    ...(hasVerifiedRating
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: Math.round(stats.averageRating! * 100) / 100,
+            reviewCount: stats.totalCount,
+            bestRating: 5,
+            worstRating: 1,
+          },
+        }
+      : {}),
+  };
 }
 
 /** Schema.org `Service` JSON-LD for a curated transfer route page. */
