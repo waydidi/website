@@ -5,6 +5,7 @@ import { pricingAreas, pricingAudit, pricingRules } from "@/db/schema";
 import { getWaydidiAdmin } from "@/lib/admin";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import {
+  invalidatePublishedPricingCache,
   isOriginScope,
   validPolygon,
   VEHICLE_IDS,
@@ -232,6 +233,7 @@ export async function POST(request: Request) {
       }),
       createdAt: now,
     });
+  invalidatePublishedPricingCache();
   return NextResponse.json({
     id,
     status:

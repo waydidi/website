@@ -1,11 +1,7 @@
-import { PDFDocument, rgb, type PDFPage } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
-import { receiptFontBase64 } from "@/lib/pdf-receipt-font";
-import { logoPng } from "@/lib/pdf-addon-images";
+import type { PDFPage } from "pdf-lib";
 import type { Receipt } from "@/lib/receipt";
 import { WHATSAPP } from "@/lib/contact";
 
-const orange = rgb(1, 0.541, 0.02), ink = rgb(0.122, 0.09, 0.149), muted = rgb(0.38, 0.43, 0.52), line = rgb(0.9, 0.91, 0.93);
 const amount = (minor: number) => (minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const clean = (s: string) => s.replace(/[\x00-\x08\x0B-\x1F\x7F]/g, "");
 export function amountInWords(minor: number): string {
@@ -21,8 +17,15 @@ export function amountInWords(minor: number): string {
   return value[0].toUpperCase() + value.slice(1);
 }
 export async function createReceiptPdf(r: Receipt) {
+  const [{ PDFDocument, rgb }, fontkitMod, { receiptFontBase64 }, { logoPng }] = await Promise.all([
+    import("pdf-lib"),
+    import("@pdf-lib/fontkit"),
+    import("@/lib/pdf-receipt-font"),
+    import("@/lib/pdf-addon-images"),
+  ]);
+  const orange = rgb(1, 0.541, 0.02), ink = rgb(0.122, 0.09, 0.149), muted = rgb(0.38, 0.43, 0.52), line = rgb(0.9, 0.91, 0.93);
   const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
+  pdf.registerFontkit(fontkitMod.default ?? (fontkitMod as unknown as typeof fontkitMod.default));
   const font = await pdf.embedFont(Uint8Array.from(atob(receiptFontBase64), c => c.charCodeAt(0)), { subset: true });
   const logo = await pdf.embedPng(Uint8Array.from(atob(logoPng), c => c.charCodeAt(0)));
   pdf.setTitle(`${r.kind === "tax_invoice" ? "Tax invoice / receipt" : "Receipt"} ${r.number}`);

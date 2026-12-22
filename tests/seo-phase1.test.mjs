@@ -36,7 +36,7 @@ const vite = await createServer({
       load(id) {
         if (id === "\0seo-phase1-env") return "export const env = globalThis.__seoPhase1Env;";
         if (id === "\0seo-phase1-blog") {
-          return 'export async function publishedPosts(){ return [{ slug: "bangkok-tips", date: "2026-10-01", categories: ["Guides"] }]; }';
+          return 'export async function publishedPosts(){ return [{ slug: "bangkok-tips", title: "Bangkok Tips", excerpt: "Tips", date: "2026-10-01", categories: ["Guides"] }]; } export const publishedPostSummaries = publishedPosts;';
         }
         if (id === "\0seo-phase1-packages") {
           return 'export async function listPackages(){ return [{ slug: "ayutthaya-day-trip", updatedAt: "2026-10-10T00:00:00.000Z" }]; }';

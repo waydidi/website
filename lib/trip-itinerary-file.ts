@@ -1,5 +1,4 @@
 import { eq } from "drizzle-orm";
-import { PDFDocument } from "pdf-lib";
 import { getDb } from "@/db";
 import { agencyApplications } from "@/db/schema";
 import { groupDays, tripSnapshot, type TripRow } from "@/lib/smart-trips";
@@ -17,6 +16,7 @@ export async function itineraryPdf(trip: TripRow, origin: string): Promise<{ byt
   const days = (await groupDays(trip)).map((d) => tripSnapshot(d)).filter((d): d is NonNullable<typeof d> => Boolean(d));
   let bytes = await createTripPdf(days[0] ?? snap, origin, agency?.name ?? null, days.length > 1 ? 1 : undefined);
   if (days.length > 1) {
+    const { PDFDocument } = await import("pdf-lib");
     const merged = await PDFDocument.create({ updateMetadata: false });
     for (const [i, d] of days.entries()) {
       const part = await PDFDocument.load(i === 0 ? bytes : await createTripPdf(d, origin, agency?.name ?? null, i + 1));

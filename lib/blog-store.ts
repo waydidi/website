@@ -37,6 +37,55 @@ export function rowToPost(row: Row): BlogPost & { id: string; status: string } {
   };
 }
 
+export type PublishedPostSummary = {
+  slug: string;
+  title: string;
+  excerpt: string;
+  date: string;
+  updated?: string;
+  categories: string[];
+};
+
+const starterPostSummaries = (): PublishedPostSummary[] =>
+  BLOG_POSTS.map((p) => ({
+    slug: p.slug,
+    title: p.title,
+    excerpt: p.excerpt,
+    date: p.date,
+    ...(p.updated ? { updated: p.updated } : {}),
+    categories: p.categories,
+  }));
+
+// Lightweight metadata-only list for /sitemap.xml, /sitemap, and /llms-full.txt (never selects blocksJson).
+export async function publishedPostSummaries(): Promise<PublishedPostSummary[]> {
+  try {
+    const any = await getDb().select({ id: blogPosts.id }).from(blogPosts).limit(1);
+    if (!any.length) return starterPostSummaries();
+    const rows = await getDb()
+      .select({
+        slug: blogPosts.slug,
+        title: blogPosts.title,
+        excerpt: blogPosts.excerpt,
+        publishedAt: blogPosts.publishedAt,
+        updatedAt: blogPosts.updatedAt,
+        categoriesJson: blogPosts.categoriesJson,
+      })
+      .from(blogPosts)
+      .where(and(eq(blogPosts.status, "published"), lte(blogPosts.publishedAt, new Date().toISOString())))
+      .orderBy(desc(blogPosts.publishedAt));
+    return rows.map((row) => ({
+      slug: row.slug,
+      title: row.title,
+      excerpt: row.excerpt,
+      date: (row.publishedAt ?? row.updatedAt).slice(0, 10),
+      updated: row.updatedAt.slice(0, 10),
+      categories: parse<string[]>(row.categoriesJson, []),
+    }));
+  } catch {
+    return starterPostSummaries(); // table not created yet
+  }
+}
+
 // Public pages. Until the first post is written in admin, the built-in starter guides show.
 export async function publishedPosts(): Promise<BlogPost[]> {
   try {

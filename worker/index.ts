@@ -10,9 +10,7 @@ import { openInMaintenance } from "../lib/maintenance-paths";
 /** Cloudflare Worker entry point for the vinext-starter template. */
 import { handleImageOptimization, DEFAULT_DEVICE_SIZES, DEFAULT_IMAGE_SIZES } from "vinext/server/image-optimization";
 import handler from "vinext/server/app-router-entry";
-import { runOperationsAutomation } from "../lib/operations-automation";
 import { DurableObject } from "cloudflare:workers";
-import { runCee } from "../lib/cee/bot";
 import { WAIT_MS } from "../lib/cee/schedule";
 
 /**
@@ -27,7 +25,10 @@ export class NonChat extends DurableObject {
   }
   async alarm() {
     const id = await this.ctx.storage.get("conversationId") as string | undefined;
-    if (id) await runCee(id);
+    if (id) {
+      const { runCee } = await import("../lib/cee/bot");
+      await runCee(id);
+    }
   }
 }
 
@@ -148,12 +149,13 @@ const worker = {
       if (staff && !adminLanding && !ownerV1Api && !allowedStaffRoute(staff.role,accessPath,request.method)) return withSecurityHeaders(Response.json({error:"Your staff role does not permit this action."},{status:403}),url);
     }
 
-    // MCP endpoints stay strictly gated on MCP_PUBLIC; /llms.txt and /llms-full.txt are public.
-    // None of these read sessions, bypass maintenance, or use cached public HTML.
+    // MCP endpoints stay strictly gated on MCP_PUBLIC and uncached; /llms.txt and /llms-full.txt
+    // are public and edge-cached (1800s, separated by MCP_PUBLIC) after checking maintenance.
     const isMcpEndpoint = accessPath === "/mcp" || accessPath === "/.well-known/mcp.json";
     const isLlmsEndpoint = accessPath === "/llms.txt" || accessPath === "/llms-full.txt";
     if (isMcpEndpoint || isLlmsEndpoint) {
-      if (isMcpEndpoint && (env as Env & { MCP_PUBLIC?: string }).MCP_PUBLIC !== "1") return withSecurityHeaders(new Response(null, { status: 404 }), url);
+      const mcpPublic = (env as Env & { MCP_PUBLIC?: string }).MCP_PUBLIC === "1";
+      if (isMcpEndpoint && !mcpPublic) return withSecurityHeaders(new Response(null, { status: 404 }), url);
       if (await maintenanceOn(env)) {
         return withSecurityHeaders(
           isLlmsEndpoint
@@ -162,8 +164,25 @@ const worker = {
           url,
         );
       }
+      const llmsCache =
+        isLlmsEndpoint && request.method === "GET"
+          ? (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default
+          : undefined;
+      const llmsCacheKey = llmsCache
+        ? `${url.origin}${accessPath}?__wd_mcp_public=${mcpPublic ? "1" : "0"}`
+        : null;
+      if (llmsCache && llmsCacheKey) {
+        const hit = await llmsCache.match(llmsCacheKey).catch(() => undefined);
+        if (hit) return withSecurityHeaders(hit, url);
+      }
       // With PUBLIC_LANGUAGE_URLS on, languageDelivery already moved the POST body into delivery.request.
-      return withSecurityHeaders(await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx), url);
+      const res = await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx);
+      if (llmsCache && llmsCacheKey && res.status === 200 && !res.headers.has("Set-Cookie") && mayFillEdgeCache(request)) {
+        const copy = new Response(res.clone().body, res);
+        copy.headers.set("Cache-Control", "public, max-age=300, s-maxage=1800");
+        ctx.waitUntil(llmsCache.put(llmsCacheKey, copy).catch(() => undefined));
+      }
+      return withSecurityHeaders(res, url);
     }
 
     // Maintenance mode (Admin → Settings): visitors see the maintenance page. Staff who are signed in,
@@ -334,7 +353,11 @@ const worker = {
         )
         .catch((e) => console.error("Flight tracking sweep failed", e instanceof Error ? e.message : "unknown")),
     );
-    ctx.waitUntil(runOperationsAutomation(new Date(controller.scheduledTime)));
+    ctx.waitUntil(
+      import("../lib/operations-automation")
+        .then((m) => m.runOperationsAutomation(new Date(controller.scheduledTime)))
+        .catch((e) => console.error("Operations automation failed", e)),
+    );
   },
 };
 

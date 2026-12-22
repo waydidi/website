@@ -1,11 +1,9 @@
 import { parseRouteStopSnapshots, stopTotalMinor } from "@/lib/route-stops";
 import { getMessages, translate } from "@/lib/i18n";
-import { PDFDocument, StandardFonts, rgb, type PDFFont } from "pdf-lib";
-import fontkit from "@pdf-lib/fontkit";
+import type { PDFFont } from "pdf-lib";
 import type { BookingExtras } from "@/lib/booking-extras";
-import { childSeatPng, exchangePng, ferryPng, logoPng } from "@/lib/pdf-addon-images";
-import { receiptFontBase64 } from "@/lib/pdf-receipt-font";
 import { offlineConfirmationLabel } from "@/lib/payment-methods";
+export { confirmationPdfName } from "@/lib/pdf-names";
 
 type Confirmation = {
   routeStopsJson?: string | null;
@@ -18,11 +16,6 @@ type Confirmation = {
   serviceType?: string; bookedHours?: number | null; pricingArea?: string | null; includedDistanceMeters?: number | null; extraHourRate?: number | null; extraDistanceRate?: number | null;
   returnPickup?: string | null; returnDropoff?: string | null; returnDate?: string | null; returnTime?: string | null;
 };
-
-const orange = rgb(1, 0.541, 0.02);
-const ink = rgb(0.122, 0.09, 0.149);
-const muted = rgb(0.58, 0.65, 0.75);
-const paleOrange = rgb(1, 0.965, 0.91);
 
 function fitText(value: string, font: PDFFont, size: number, maxWidth: number) {
   if (font.widthOfTextAtSize(value, size) <= maxWidth) return value;
@@ -37,6 +30,15 @@ function latin(value: string) {
 }
 
 export async function createConfirmationPdf(booking: Confirmation, extras?: BookingExtras) {
+  const [{ PDFDocument, StandardFonts, rgb }, { childSeatPng, exchangePng, ferryPng, logoPng }] = await Promise.all([
+    import("pdf-lib"),
+    import("@/lib/pdf-addon-images"),
+  ]);
+  const orange = rgb(1, 0.541, 0.02);
+  const ink = rgb(0.122, 0.09, 0.149);
+  const muted = rgb(0.58, 0.65, 0.75);
+  const paleOrange = rgb(1, 0.965, 0.91);
+
   // No creation/modification time is written: the same booking always makes the same bytes (a download is stable, and a stored copy can be compared).
   const pdf = await PDFDocument.create({ updateMetadata: false });
   const page = pdf.addPage([595, 842]);
@@ -44,7 +46,11 @@ export async function createConfirmationPdf(booking: Confirmation, extras?: Book
   let regular: PDFFont;
   let bold: PDFFont;
   if (hasThai) {
-    pdf.registerFontkit(fontkit);
+    const [fontkitMod, { receiptFontBase64 }] = await Promise.all([
+      import("@pdf-lib/fontkit"),
+      import("@/lib/pdf-receipt-font"),
+    ]);
+    pdf.registerFontkit(fontkitMod.default ?? (fontkitMod as unknown as typeof fontkitMod.default));
     const thaiFontBytes = Uint8Array.from(atob(receiptFontBase64), (c) => c.charCodeAt(0));
     regular = await pdf.embedFont(thaiFontBytes, { subset: true });
     bold = regular;
@@ -187,9 +193,4 @@ export async function createConfirmationPdf(booking: Confirmation, extras?: Book
     drawLine(`${translate(messages, "routeStops.snapshotTotal")} | THB ${(stopTotalMinor(stops) / 100).toFixed(2)}`);
   }
   return pdf.save();
-}
-
-/** File name for a booking's confirmation PDF, e.g. "Waydidi-B5L3RM.pdf". */
-export function confirmationPdfName(reference: string, _pickupDate?: string | null) {
-  return `Waydidi-${reference.replace(/[^A-Za-z0-9-]/g, "")}.pdf`;
 }

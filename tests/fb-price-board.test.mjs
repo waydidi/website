@@ -20,7 +20,7 @@ const vite = await createServer({
       load(id) {
         if (id === '\0pb-env') return 'export const env = {};';
         if (id === '\0pb-pricing') {
-          return 'export async function matchPublishedArea(){return null;} export async function pricesForArea(){return {};}';
+          return 'export async function matchPublishedArea(){return null;} export async function pricesForArea(){return {};} export async function loadPublishedPricingSnapshot(){return {matchArea:()=>null,pricesForArea:()=>({})};}';
         }
       },
     },
