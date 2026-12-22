@@ -11,7 +11,7 @@ import {
   Trophy,
 } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
-import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
+import { Breadcrumbs, JsonLd, ORGANIZATION_ID, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
 import { GolfVehicleRecommender } from "@/components/seo-landings/golf-vehicle-recommender";
 import {
   BookingCtaBanner,
@@ -25,14 +25,14 @@ import { GOLF_FAQ, GOLF_REGIONS } from "@/lib/seo-landing-data";
 const URL_PATH = "/golf-transfers";
 
 export const metadata: Metadata = {
-  title: "Thailand Golf Course Private Transfers & Golf-Bag Vehicle Calculator | Waydidi",
+  title: "Thailand Golf Course Private Transfers | Waydidi",
   description:
-    "Private chauffeur transfers for golfers across Bangkok, Pattaya (Siam Country Club), Hua Hin (Black Mountain), and Phuket (Red Mountain). Use our interactive Golf-Bag & Suitcase Vehicle Recommender to fit 1–8 golfers with hard travel cases in an SUV, Toyota Alphard, or Toyota Commuter VIP Van.",
+    "Private chauffeur transfers for Bangkok, Pattaya, Hua Hin & Phuket golf courses. Size your SUV, Alphard, or Commuter van for hard golf travel cases.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Thailand Golf Transfers — Interactive Golf-Bag Vehicle Recommender | Waydidi",
+    title: "Thailand Golf Course Private Transfers | Waydidi",
     description:
-      "Guaranteed golf-bag space across Bangkok, Pattaya, Hua Hin & Phuket championship courses. Calculate the exact Fortuner SUV, Alphard, or Commuter Van for your foursome.",
+      "Private chauffeur transfers for Bangkok, Pattaya, Hua Hin & Phuket golf courses. Size your SUV, Alphard, or Commuter van for hard golf travel cases.",
     url: `${SITE_URL}${URL_PATH}`,
     type: "website",
     images: [
@@ -83,7 +83,7 @@ export default function GolfTransfersPage() {
     "@type": "Service",
     name: "Waydidi Thailand Golf Course Private Transfers",
     serviceType: "Golf Group Chauffeur & Airport Transfer",
-    provider: { "@type": "Organization", name: "Waydidi", url: SITE_URL },
+    provider: { "@id": ORGANIZATION_ID },
     areaServed: [
       { "@type": "City", name: "Bangkok" },
       { "@type": "City", name: "Pattaya" },

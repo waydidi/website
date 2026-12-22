@@ -63,6 +63,8 @@ const TRACK_1_TO_6_ROUTES = [
   "/cruise-port-transfers",
   "/island-ferry-transfers",
   "/golf-transfers",
+  "/family-car-seat-transfers",
+  "/group-van-transfers",
   "/corporate",
   "/events",
   "/airport-vip-fast-track",
@@ -133,7 +135,7 @@ test("all 18 Track 1–6 routes are present and every static href resolves to a 
       "company-and-policies",
     ],
   );
-  assert.equal(sections.find((s) => s.id === "services").links.length, 13);
+  assert.equal(sections.find((s) => s.id === "services").links.length, 15);
   assert.equal(sections.find((s) => s.id === "destinations").links.length, 1 + destinations.length);
   assert.equal(sections.find((s) => s.id === "airports").links.length, 1 + AIRPORT_GUIDES.length);
   assert.equal(sections.find((s) => s.id === "sightseeing-stops").links.length, 1 + CURATED_SIGHTSEEING_STOPS.length);

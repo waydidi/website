@@ -11,7 +11,7 @@ import {
   Ship,
 } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
-import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
+import { Breadcrumbs, JsonLd, ORGANIZATION_ID, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
 import {
   BookingCtaBanner,
   ExploreMoreTransfersStrip,
@@ -24,14 +24,14 @@ import { ISLAND_FERRY_FAQ, ISLAND_FERRY_PIERS } from "@/lib/seo-landing-data";
 const URL_PATH = "/island-ferry-transfers";
 
 export const metadata: Metadata = {
-  title: "Thailand Island Ferry Pier Transfers (Koh Chang, Koh Kood, Koh Samet, Samui & Koh Lanta) | Waydidi",
+  title: "Thailand Island Ferry Pier Transfers | Waydidi",
   description:
-    "Private door-to-pier transfers from Bangkok, BKK, Phuket & Krabi to Ao Thammachat (Koh Chang), Laem Sok (Koh Kood), Ban Phe (Koh Samet), Donsak (Koh Samui), and Ban Hua Hin car ferry (Koh Lanta). Timed accurately so you never miss the last boat.",
+    "Private door-to-pier transfers for Koh Chang, Koh Kood, Koh Samet, Koh Samui & Koh Lanta. Timed accurately so you never miss the last boat.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Thailand Island Ferry Pier Private Transfers | Waydidi",
+    title: "Thailand Island Ferry Pier Transfers | Waydidi",
     description:
-      "Mainland pier door-to-door private transfers for Koh Chang, Koh Kood, Koh Samet, Koh Samui & Koh Lanta with honest last-boat timing cutoffs.",
+      "Private door-to-pier transfers for Koh Chang, Koh Kood, Koh Samet, Koh Samui & Koh Lanta. Timed accurately so you never miss the last boat.",
     url: `${SITE_URL}${URL_PATH}`,
     type: "website",
     images: [
@@ -64,7 +64,7 @@ export default function IslandFerryTransfersPage() {
     "@type": "Service",
     name: "Thailand Island Ferry Pier Private Transfers",
     serviceType: "Island Ferry Pier Ground Transfer",
-    provider: { "@type": "Organization", name: "Waydidi", url: SITE_URL },
+    provider: { "@id": ORGANIZATION_ID },
     areaServed: ISLAND_FERRY_PIERS.map((pier) => ({
       "@type": "Place",
       name: `${pier.island} — ${pier.pierName}, ${pier.province}, Thailand`,
