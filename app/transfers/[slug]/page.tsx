@@ -33,6 +33,7 @@ import {
   breadcrumbSchema,
   faqSchema,
   transferRouteMetaDescription,
+  transferRouteMetaTitle,
   transferRouteSchema,
   type Crumb,
 } from "@/components/seo";
@@ -93,7 +94,11 @@ export async function generateMetadata({
   const data = await resolveTransferRoutePage(slug);
   if (!data) return {};
   const { route, pricesMinor, indexable } = data;
-  const title = `Private car transfer from ${route.from.name} to ${route.to.name} | Waydidi`;
+  const title = transferRouteMetaTitle({
+    fromName: route.from.name,
+    toName: route.to.name,
+    pricesMinor,
+  });
   const description = transferRouteMetaDescription({
     fromName: route.from.name,
     toName: route.to.name,

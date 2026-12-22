@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
-import { languageAlternates, languagePath } from './language-urls';
-import { SITE_LANGS } from './site-languages';
+import { languageAlternates, languagePath, resolveActiveLanguageCodes } from './language-urls';
+import type { SiteLang } from './site-languages';
 
 // Sitemap entries from already-loaded data. Kept free of database imports so it is unit tested
 // (tests/sitemap.test.mjs). `lastModified` is only given when the date is real: Google ignores
@@ -11,15 +11,19 @@ export type SitemapPost = { slug: string; date: string; updated?: string; catego
 export type SitemapPackage = { slug: string; updatedAt: string };
 
 const day = (iso: string | undefined) => {
-  const t = iso ? Date.parse(iso) : NaN;
+  if (!iso) return undefined;
+  const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(iso) ? `${iso.replace(" ", "T")}Z` : iso;
+  const t = Date.parse(normalized);
   return Number.isFinite(t) ? new Date(t) : undefined;
 };
 const latest = (dates: (Date | undefined)[]) => dates.reduce<Date | undefined>((a, b) => (b && (!a || b > a) ? b : a), undefined);
 
 export function sitemapEntries(input: {
   transferSlugs?: string[];
+  transferUpdatedBySlug?: Record<string, string | undefined>;
   transferCitySlugs?: string[];
   languageUrls?: boolean;
+  activeLangs?: readonly SiteLang[];
   siteUrl: string;
   pageSlugs: string[];
   destinationSlugs: string[];
@@ -36,8 +40,10 @@ export function sitemapEntries(input: {
     const slug = categorySlug(c);
     categories.set(slug, latest([categories.get(slug), postDate(post)]));
   }
+  const transferDate = (slug: string) => day(input.transferUpdatedBySlug?.[slug]);
+  const transferLatest = latest((input.transferSlugs ?? []).map(transferDate));
   const entries: Entry[] = [
-    ...(input.transferSlugs?.length ? [page('/transfers','weekly',.8), ...input.transferSlugs.map(slug=>page(`/transfers/${slug}`,'weekly',.8))] : []),
+    ...(input.transferSlugs?.length ? [page('/transfers','weekly',.8,transferLatest), ...input.transferSlugs.map(slug=>page(`/transfers/${slug}`,'weekly',.8,transferDate(slug)))] : []),
     ...(input.transferCitySlugs ?? []).map(slug=>page(`/transfers/city/${slug}`,'weekly',.8)),
     page("", "weekly", 1),
     page("/help", "monthly", .7),
@@ -60,9 +66,10 @@ export function sitemapEntries(input: {
     page("/data-deletion", "yearly", .2),
   ];
   if (!input.languageUrls) return entries;
+  const langs = resolveActiveLanguageCodes(input.activeLangs);
   return entries.flatMap(entry=>{
     const path=new URL(entry.url).pathname;
-    const alternates={languages:languageAlternates(path,siteUrl)};
-    return SITE_LANGS.map(lang=>({...entry,url:siteUrl+languagePath(path,lang.code),alternates}));
+    const alternates={languages:languageAlternates(path,siteUrl,langs)};
+    return langs.map(code=>({...entry,url:siteUrl+languagePath(path,code),alternates}));
   });
 }

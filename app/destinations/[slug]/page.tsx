@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { PublicFooter } from "@/components/public-footer";
 import { BookingFlow } from "@/components/home/booking-flow";
-import { Breadcrumbs, JsonLd, breadcrumbSchema, SHARE_IMAGE, destinationShareImage } from "@/components/seo";
+import { Breadcrumbs, JsonLd, destinationSchemas, SHARE_IMAGE, destinationShareImage } from "@/components/seo";
 import { destinations, SITE_URL } from "@/lib/public-content";
 import { multiCityEnabled } from "@/lib/multi-city-server";
 import { CitySections } from "@/components/city/city-sections";
@@ -22,7 +22,7 @@ export async function generateMetadata({params}:{params:Promise<{slug:string}>})
 export default async function DestinationPage({params}:{params:Promise<{slug:string}>}){
   const {slug}=await params;const d=destinations.find(x=>x.slug===slug);if(!d)notFound();
   const crumbs=[{name:"Home",path:"/"},{name:"Destinations",path:"/destinations"},{name:d.name,path:`/destinations/${d.slug}`}];
-  const schemas:object[]=[breadcrumbSchema(crumbs),{"@context":"https://schema.org","@type":"TaxiService",name:`Waydidi private transfers in ${d.name}`,description:d.seoDescription??d.intro,url:`${SITE_URL}/destinations/${d.slug}`,provider:{"@type":"Organization",name:"Waydidi",url:SITE_URL},areaServed:{"@type":"City",name:d.name,containedInPlace:{"@type":"Country",name:"Thailand"}}}];
+  const schemas=destinationSchemas(d);
   const [priced, publishedPackages] = await Promise.all([
     publishedTransferRoutes().catch(()=>[]),
     listPackages({ publishedOnly: true }).catch(()=>[] as PackageView[]),

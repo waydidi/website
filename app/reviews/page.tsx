@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { WaydidiFooter } from "@/components/home/footer";
 import { ReviewsHubClient } from "@/components/reviews/reviews-hub-client";
-import { JsonLd, SHARE_IMAGE, breadcrumbSchema } from "@/components/seo";
+import { JsonLd, SHARE_IMAGE, breadcrumbSchema, reviewsHubServiceSchema } from "@/components/seo";
 import {
   getReviewSummaryStats,
   listPublishedReviews,
@@ -80,7 +80,7 @@ export default async function ReviewsHubPage({
 
   return (
     <div className="min-h-screen bg-white">
-      <JsonLd data={[breadcrumbSchema(crumbs)]} />
+      <JsonLd data={[breadcrumbSchema(crumbs), reviewsHubServiceSchema(stats)]} />
       <ReviewsHubClient
         initialStats={stats}
         initialReviews={listing.items}

@@ -16,13 +16,14 @@ import { JsonLd, organizationSchema, websiteSchema, SHARE_IMAGE } from "@/compon
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: "Waydidi.com Official Site | Private Transfers, Day Trips, and Hourly Drivers in Thailand",
+  title: "Waydidi | Private Transfers & Airport Taxi in Thailand",
   description:
-    "Book a comfortable private transfer across Thailand with professional drivers and clear, upfront pricing.",
+    "Book fixed-price private transfers, airport taxis, and hourly drivers across Thailand with 60-min free airport wait and 24/7 local support.",
   applicationName: "Waydidi Travel",
   openGraph: {
-    title: "Waydidi.com Official Site | Private Transfers, Day Trips, and Hourly Drivers in Thailand",
-    description: "Book a comfortable private transfer across Thailand with trusted local drivers.",
+    title: "Waydidi | Private Transfers & Airport Taxi in Thailand",
+    description:
+      "Book fixed-price private transfers, airport taxis, and hourly drivers across Thailand with 60-min free airport wait and 24/7 local support.",
     type: "website",
     locale: "en_TH",
     images: [SHARE_IMAGE],

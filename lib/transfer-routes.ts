@@ -76,21 +76,29 @@ export function transferHubs(routes:TransferRoute[]){
 }
 
 type PricingDeps = {
- matchArea:(destination:Point,origin?:Point)=>Promise<{id:string;pricingType:string}|null>;
+ matchArea:(destination:Point,origin?:Point)=>Promise<{id:string;pricingType:string;updatedAt?:string|null;publishedAt?:string|null}|null>;
  prices:(areaId:string,distanceMeters:number)=>Promise<Record<string,{total:number}>>;
 };
-export type PricedTransfer = TransferRoute & {pricesMinor:Record<string,number>};
+export type PricedTransfer = TransferRoute & {pricesMinor:Record<string,number>;updatedAt?:string};
+function validIsoTimestamp(raw: string | null | undefined): string | undefined {
+ if (typeof raw !== 'string') return undefined;
+ const trimmed = raw.trim();
+ if (!trimmed) return undefined;
+ const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(trimmed) ? `${trimmed.replace(' ', 'T')}Z` : trimmed;
+ return Number.isFinite(Date.parse(normalized)) ? normalized : undefined;
+}
 /** No demo fares, network routing calls, or fallback prices. Missing pricing fails closed. */
 export async function quoteTransferRoute(route:TransferRoute, deps:PricingDeps):Promise<PricedTransfer|null> {
  try {
   const area=await deps.matchArea({lat:route.to.lat,lng:route.to.lng},{lat:route.from.lat,lng:route.from.lng});
   if(!area || area.pricingType==='manual')return null;
   const from={latitude:route.from.lat,longitude:route.from.lng},to={latitude:route.to.lat,longitude:route.to.lng};
- const prices=limitVehicles(await deps.prices(area.id,route.distanceMeters),from,to);
+  const prices=limitVehicles(await deps.prices(area.id,route.distanceMeters),from,to);
   const entries=Object.entries(prices);
   // Match fare-quote's fail-closed guard AFTER applying its BMW restriction.
   if(!routeHasAllPrices(prices,from,to) || entries.some(([,p])=>!Number.isSafeInteger(p.total*100)||p.total<=0))return null;
-  return {...route,pricesMinor:Object.fromEntries(entries.map(([id,p])=>[id,p.total*100]))};
+  const updatedAt = validIsoTimestamp(area.updatedAt) ?? validIsoTimestamp(area.publishedAt);
+  return {...route,pricesMinor:Object.fromEntries(entries.map(([id,p])=>[id,p.total*100])),...(updatedAt?{updatedAt}:{})};
  }catch{return null;}
 }
 export function transferBookingUrl(route:TransferRoute) {

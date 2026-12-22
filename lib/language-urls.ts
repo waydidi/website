@@ -1,4 +1,6 @@
-import { isSiteLang, SITE_LANGS, type SiteLang } from './site-languages';
+import { activePublicLanguages, isSiteLang, SITE_LANGS, type SiteLang } from './site-languages';
+
+export { activePublicLanguages };
 
 // Reserve actual ISO 639-1 language codes (plus the conventional unknown `zz`),
 // not arbitrary short English route names such as /mcp, /go or /app.
@@ -41,6 +43,76 @@ export function languageLinkTarget(href: string, current: string, lang: SiteLang
   } catch { return null; }
 }
 
-export function languageAlternates(path: string, origin: string): Record<string,string> {
-  return Object.fromEntries([...SITE_LANGS.map(l => [l.htmlLang,origin+languagePath(path,l.code)]),['x-default',origin+languagePath(path,'en')]]);
+export function resolveActiveLanguageCodes(activeLangs?: readonly SiteLang[]): SiteLang[] {
+  if (!activeLangs) return SITE_LANGS.map((l) => l.code);
+  const allowed = new Set<SiteLang>(['en']);
+  const ordered: SiteLang[] = ['en'];
+  for (const code of activeLangs) {
+    if (!isSiteLang(code) || allowed.has(code)) continue;
+    allowed.add(code);
+    ordered.push(code);
+  }
+  return ordered;
+}
+
+function parseActiveUrlLangs(urlLanguages?: string | readonly SiteLang[] | null): SiteLang[] {
+  if (Array.isArray(urlLanguages)) return resolveActiveLanguageCodes(urlLanguages);
+  return activePublicLanguages(typeof urlLanguages === 'string' ? urlLanguages : undefined);
+}
+
+/**
+ * Determine the active client-side site language.
+ * - When URL-based languages are off (`!urlLanguage`), follow the preference cookie.
+ * - When URL-based languages are on: prefixed URLs always win; on an unprefixed English URL,
+ *   allow a valid preference cookie only if it is outside the active URL language subset
+ *   (so non-Wave-1 visitors still get in-browser AI translation without 404 prefixes).
+ */
+export function resolveClientSiteLang(input: {
+  pathname: string;
+  urlLanguage?: string | null;
+  urlLanguages?: string | readonly SiteLang[] | null;
+  cookieLang?: string | null;
+}): SiteLang {
+  const cookie = isSiteLang(input.cookieLang) ? input.cookieLang : null;
+  if (!input.urlLanguage) return cookie ?? 'en';
+  const parsed = parseLanguagePath(input.pathname);
+  if (parsed.prefixed) return parsed.lang;
+  const activeUrlLangs = parseActiveUrlLangs(input.urlLanguages);
+  if (cookie && !activeUrlLangs.includes(cookie)) return cookie;
+  return 'en';
+}
+
+/**
+ * Decide how the header language picker should navigate after saving the language cookie.
+ * Never produces a URL prefix for languages outside `urlLanguages`.
+ */
+export function chooseLanguageNavigation(input: {
+  pathname: string;
+  search?: string;
+  hash?: string;
+  code: SiteLang;
+  urlLanguage?: string | null;
+  urlLanguages?: string | readonly SiteLang[] | null;
+}): { mode: 'reload' } | { mode: 'assign'; url: string } {
+  if (!input.urlLanguage) return { mode: 'reload' };
+  const target = input.pathname + (input.search ?? '') + (input.hash ?? '');
+  const activeUrlLangs = parseActiveUrlLangs(input.urlLanguages);
+  if (activeUrlLangs.includes(input.code)) {
+    return { mode: 'assign', url: languagePath(target, input.code) };
+  }
+  if (parseLanguagePath(input.pathname).prefixed) {
+    return { mode: 'assign', url: languagePath(target, 'en') };
+  }
+  return { mode: 'reload' };
+}
+
+function resolveLanguageEntries(activeLangs?: readonly SiteLang[]) {
+  return resolveActiveLanguageCodes(activeLangs)
+    .map((code) => SITE_LANGS.find((l) => l.code === code)!)
+    .filter(Boolean);
+}
+
+export function languageAlternates(path: string, origin: string, activeLangs?: readonly SiteLang[]): Record<string,string> {
+  const langs = resolveLanguageEntries(activeLangs);
+  return Object.fromEntries([...langs.map(l => [l.htmlLang,origin+languagePath(path,l.code)]),['x-default',origin+languagePath(path,'en')]]);
 }
