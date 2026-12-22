@@ -7,6 +7,7 @@ import { cardText, quoteCard, type ChatCard, type PaymentCard } from "@/lib/chat
 import { searchKnowledge } from "./knowledge";
 import { findPlaces } from "./places";
 import { checkBooking } from "./booking-lookup";
+import { calculateTripExtras, checkMemberPerks, listActivePromos } from "./sales-tools";
 import { activeAlerts, actorFor, alertBrief, alertsFor, cachedSearch, logPlaceSearch, claimPlaceSearch, saveSearch, searchKey, type Alert } from "./guard";
 import { HOURLY_CITIES, findPackages, quoteHourly, quoteMultiLeg, quoteTransfer, type MultiLegInput } from "./quotes";
 import { PRICE_TABLE_VERSION, modelCost, resolveModels, type ModelPair, type Usage } from "@/lib/sales-ai/model-config";
@@ -101,6 +102,9 @@ How you work:
 - Before quoting, you need: pickup, drop-off (or city + hours for hourly), date, time, number of passengers, number of bags. Ask only for what is missing, in one short message. Resolve relative dates ("tomorrow", "next Friday") from the current date and confirm them in your reply. Any hotel, condo, mall, address, or WhatsApp location pin in Thailand works as a pickup or drop-off; pass it as the customer wrote it.${isWeb ? `
 - When you call quote_transfer or quote_hourly, write one short line in the customer's language in the same response, e.g. "Checking prices for Marriott Thong Lor → Suvarnabhumi…". It is shown while the price loads.` : ""}
 - For questions about Waydidi's live add-on prices, refund/waiting/hourly policies, fleet and luggage capacities, airport pickup guides, member perks, sales/B2B info, staff notes, places, restaurants, cafés, attractions or opening hours, call search_knowledge first and answer from what it returns. If it returns nothing useful, say you'll check with the team and call handover; don't guess facts about Waydidi.
+- When the customer asks about promos, discounts, or a promo code, call list_active_promos; never invent codes or discounts.
+- When the customer asks for an all-in price with add-ons (child seat, exchange stop, ferry, VIP Fast-Track, buggy, Thai eSIM, or 10% return bundle), call calculate_trip_extras; never do mental add-on math.
+- When the customer asks about their member tier, loyalty progress, rewards, or personal coupons, call check_member_perks.
 - A trip with several stops in one city, or "I don't know my plan yet", usually fits hourly car with driver (quote_hourly) or a package (find_packages). Suggest options and help the customer decide; don't push.
 - A round-trip or multi-city trip of 2 to 3 legs: call quote_multi_leg; hand over if it needs more than 3 legs or a custom multi-day tour.
 - When a tool returns cars, list each fitting car with its price and its booking link, plus the notes. Say the customer can book from the link. Do not mention any expiry or time limit for the price.
@@ -126,7 +130,7 @@ const ESCALATE_NOTE = `
   - Sales objections or price comparisons (e.g. comparing with Grab/taxi, asking why Waydidi costs more, or negotiating group/B2B/corporate multi-van requests)
   - Long, nuanced, or multi-part requests`;
 
-const str = { type: "string" } as const, int = { type: "integer" } as const;
+const str = { type: "string" } as const, int = { type: "integer" } as const, bool = { type: "boolean" } as const;
 export const TOOLS: BetaTool[] = [
   { name: "quote_transfer", strict: true, description: "Price a one-way private transfer between two places in Thailand. Returns the cars that fit the group with prices and booking links, or what to ask / whether to hand over.",
     input_schema: { type: "object", additionalProperties: false, required: ["pickup", "dropoff", "date", "time", "passengers", "bags"],
@@ -168,15 +172,36 @@ export const TOOLS: BetaTool[] = [
     input_schema: { type: "object", additionalProperties: false, required: ["reference", "surname"], properties: { reference: str, surname: { ...str, description: "Lead passenger's last name as the customer typed it" } } } },
   { name: "ask_location", strict: true, description: "The customer said 'near me' / 'nearby' without naming a place. On the website this shows a 'Share my location' button (the browser asks their permission); on WhatsApp/LINE it asks them to send their location pin. Their reply comes back as '📍 My location: lat,lng'; then call find_places with that in near.",
     input_schema: { type: "object", additionalProperties: false, required: ["reason"], properties: { reason: { ...str, description: "What you'll look for, e.g. 'restaurants near you'" } } } },
+  { name: "list_active_promos", strict: true, description: "List active public Waydidi promo codes and optionally validate a specific promo code or estimate the server-verified discount for a trip fare. Never invent codes or discounts.",
+    input_schema: { type: "object", additionalProperties: false, required: ["service_type", "fare", "vehicle", "return_trip", "code"], properties: {
+      service_type: { type: "string", enum: ["any", "transfer", "hourly"] },
+      fare: { ...int, description: "Quoted trip fare in THB, or 0 if not yet quoted" },
+      vehicle: { ...str, description: "Vehicle id (e.g. comfort_suv), or empty string" },
+      return_trip: { ...bool, description: "True if transfer includes a return journey" },
+      code: { ...str, description: "Specific promo code to check, or empty string" } } } },
+  { name: "check_member_perks", strict: true, description: "Check the signed-in customer's live Waydidi member tier, loyalty progress toward every 5th ride reward, available coupons, and gifts. When signed out or on non-web channels, returns public sign-up perks and the sign-in link.",
+    input_schema: { type: "object", additionalProperties: false, required: [], properties: {} } },
   { name: "handover", strict: true, description: "Pass this chat to the Waydidi team. After this you stop replying in this chat.",
     input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary"], properties: { reason: str, summary: { ...str, description: "One or two lines for staff: what the customer wants and details collected so far" } } } },
 ];
+const EXTRAS_TOOL: BetaTool = { name: "calculate_trip_extras", strict: true, description: "Calculate exact server-verified pricing for trip add-ons (child seats, currency exchange stop, Koh Kood/Koh Mak ferry, BKK/HKT VIP Fast-Track & BKK electric buggy, 8-day Thai eSIM) and 10% return-transfer bundle on top of a quoted base fare. Never do mental add-on math.",
+  input_schema: { type: "object", additionalProperties: false, required: ["base_fare", "child_seats", "exchange_stop", "ferry_hotel_passengers", "vip_fast_track_passengers", "vip_airport", "vip_direction", "vip_buggy", "thai_esim_qty", "include_return_bundle"], properties: {
+    base_fare: { ...int, description: "Quoted base fare in THB (or 0 to price extras alone)" },
+    child_seats: { ...int, description: "Number of child seats (0-6)" },
+    exchange_stop: { ...bool, description: "True to include a currency exchange stop" },
+    ferry_hotel_passengers: { ...int, description: "Passengers for Koh Kood/Koh Mak ferry & hotel transfer (0-20)" },
+    vip_fast_track_passengers: { ...int, description: "Passengers for VIP Immigration Fast-Track (0-20)" },
+    vip_airport: { type: "string", enum: ["", "BKK", "HKT"], description: "VIP Fast-Track airport (BKK or HKT; empty if none)" },
+    vip_direction: { type: "string", enum: ["", "arrival", "departure"], description: "VIP Fast-Track direction (arrival or departure; empty if none)" },
+    vip_buggy: { ...bool, description: "True to include BKK electric buggy (BKK only)" },
+    thai_esim_qty: { ...int, description: "Quantity of 8-day unlimited 5G Thai eSIMs (0-20)" },
+    include_return_bundle: { ...bool, description: "True to include 10%-off return transfer bundle on base_fare" } } } };
 const ESCALATE: BetaTool = { name: "escalate", strict: true, description: "Pass this message to the senior assistant for trip planning or complicated requests.",
   input_schema: { type: "object", additionalProperties: false, required: ["why"], properties: { why: str } } };
 
 /** What the tools do. Swappable in tests. */
-export type CeeTools = { quoteTransfer: typeof quoteTransfer; quoteHourly: typeof quoteHourly; quoteMultiLeg?: typeof quoteMultiLeg; findPackages: typeof findPackages; searchKnowledge: typeof searchKnowledge; findPlaces?: typeof findPlaces };
-const realTools: CeeTools = { quoteTransfer, quoteHourly, quoteMultiLeg, findPackages, searchKnowledge, findPlaces };
+export type CeeTools = { quoteTransfer: typeof quoteTransfer; quoteHourly: typeof quoteHourly; quoteMultiLeg?: typeof quoteMultiLeg; findPackages: typeof findPackages; searchKnowledge: typeof searchKnowledge; findPlaces?: typeof findPlaces; listActivePromos?: typeof listActivePromos; calculateTripExtras?: typeof calculateTripExtras; checkMemberPerks?: typeof checkMemberPerks };
+const realTools: CeeTools = { quoteTransfer, quoteHourly, quoteMultiLeg, findPackages, searchKnowledge, findPlaces, listActivePromos, calculateTripExtras, checkMemberPerks };
 type Block = { type: string; [k: string]: unknown };
 type Client = { beta: { messages: { create: (body: Record<string, unknown>) => Promise<{ content: Block[]; stop_reason: string | null; usage?: Usage }> } } };
 
@@ -273,7 +298,7 @@ async function runLoop(history: { sender: "visitor" | "staff"; body: string }[],
   let progressSent = false;
   for (let step = 0; step < 6; step++) {
     const res = await client.beta.messages.create({
-      model, max_tokens: maxTokens, system, tools: [...TOOLS, ...(options.payLink ? [PAY_TOOL] : []), ...(canEscalate ? [ESCALATE] : [])], tool_choice: { type: "auto" }, messages,
+      model, max_tokens: maxTokens, system, tools: [...TOOLS, ...(!options.quoteApproval ? [EXTRAS_TOOL] : []), ...(options.payLink ? [PAY_TOOL] : []), ...(canEscalate ? [ESCALATE] : [])], tool_choice: { type: "auto" }, messages,
       ...(smart ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default", output_config: { effort: "low" } } : {}),
     });
     const c = modelCost(model, res.usage as Usage);
@@ -386,6 +411,56 @@ async function runLoop(history: { sender: "visitor" | "staff"; body: string }[],
             passengers: Number(i.passengers) || 0, bags: Number(i.bags) || 0, vehicle: i.vehicle, leadName: rawInput.lead_name ?? "", leadPhone: rawInput.lead_phone ?? "", ...(rawInput.lead_email ? { leadEmail: rawInput.lead_email } : {}) });
           if (r.ok) out.cards!.push(r.card);
           content = JSON.stringify(r.ok ? { ...r, card: undefined } : r);
+        }
+        else if (u.name === "list_active_promos") {
+          const fn = tools.listActivePromos ?? listActivePromos;
+          const raw = u.input as Record<string, unknown>;
+          const res = await fn(
+            {
+              serviceType: raw.service_type === "transfer" || raw.service_type === "hourly" ? raw.service_type : "any",
+              fare: options.quoteApproval ? undefined : typeof raw.fare === "number" ? raw.fare : 0,
+              vehicle: typeof raw.vehicle === "string" ? raw.vehicle : "",
+              returnTrip: Boolean(raw.return_trip),
+              code: typeof raw.code === "string" ? raw.code : "",
+            },
+            options.placeGuard?.conversationId,
+          );
+          const safe = options.quoteApproval
+            ? {
+                promos: res.promos.map((p) => ({ code: p.code, title: p.title, service: p.service, discountSummary: p.discountSummary, minFare: p.minFare, firstBookingOnly: p.firstBookingOnly, endsAt: p.endsAt, offerTerms: p.offerTerms })),
+                ...(res.checkedCode ? { checkedCode: { ...res.checkedCode, discount: null, finalTotal: null } } : {}),
+              }
+            : res;
+          content = JSON.stringify(safe);
+        }
+        else if (u.name === "calculate_trip_extras") {
+          if (options.quoteApproval) {
+            content = JSON.stringify({ ok: false, reason: "Prices are confirmed by the Waydidi team on this channel." });
+          } else {
+            const fn = tools.calculateTripExtras ?? calculateTripExtras;
+            const raw = u.input as Record<string, unknown>;
+            const res = await fn(
+              {
+                baseFare: typeof raw.base_fare === "number" ? raw.base_fare : 0,
+                childSeats: typeof raw.child_seats === "number" ? raw.child_seats : 0,
+                exchangeStop: Boolean(raw.exchange_stop),
+                ferryHotelPassengers: typeof raw.ferry_hotel_passengers === "number" ? raw.ferry_hotel_passengers : 0,
+                vipFastTrackPassengers: typeof raw.vip_fast_track_passengers === "number" ? raw.vip_fast_track_passengers : 0,
+                vipAirport: raw.vip_airport === "BKK" || raw.vip_airport === "HKT" ? raw.vip_airport : "",
+                vipDirection: raw.vip_direction === "arrival" || raw.vip_direction === "departure" ? raw.vip_direction : "",
+                vipBuggy: Boolean(raw.vip_buggy),
+                thaiEsimQty: typeof raw.thai_esim_qty === "number" ? raw.thai_esim_qty : 0,
+                includeReturnBundle: Boolean(raw.include_return_bundle),
+              },
+              options.placeGuard?.conversationId,
+            );
+            content = JSON.stringify(res);
+          }
+        }
+        else if (u.name === "check_member_perks") {
+          const fn = tools.checkMemberPerks ?? checkMemberPerks;
+          const res = await fn(options.placeGuard?.conversationId);
+          content = JSON.stringify(res);
         }
         else if (u.name === "handover") { out.handover = { reason: String(i.reason), summary: String(i.summary) }; content = "Handed over. Tell the customer a team member will reply here soon."; }
         else content = "Unknown tool.";
