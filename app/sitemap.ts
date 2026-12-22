@@ -27,6 +27,8 @@ const PUBLIC_LANDING_ENTRIES: readonly {
   { path: "/cruise-port-transfers", changeFrequency: "monthly", priority: 0.8 },
   { path: "/island-ferry-transfers", changeFrequency: "monthly", priority: 0.8 },
   { path: "/golf-transfers", changeFrequency: "monthly", priority: 0.8 },
+  { path: "/family-car-seat-transfers", changeFrequency: "monthly", priority: 0.8 },
+  { path: "/group-van-transfers", changeFrequency: "monthly", priority: 0.8 },
   // Track 4: Corporate & Event Fleets
   { path: "/corporate", changeFrequency: "monthly", priority: 0.75 },
   { path: "/events", changeFrequency: "monthly", priority: 0.75 },
