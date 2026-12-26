@@ -12,7 +12,6 @@ import {
   MessageCircle,
   PlaneLanding,
   ShieldCheck,
-  Sparkles,
   Wifi,
   Zap,
 } from "lucide-react";
@@ -31,14 +30,14 @@ import { SITE_URL } from "@/lib/public-content";
 const URL_PATH = "/airport-vip-fast-track";
 
 export const metadata: Metadata = {
-  title: "Bangkok (BKK) & Phuket (HKT) Airport VIP Immigration Fast-Track | Waydidi",
+  title: "Bangkok BKK & Phuket HKT Airport VIP Fast-Track | Waydidi",
   description:
-    "Bypass 60-minute immigration queues at Suvarnabhumi (BKK) and Phuket (HKT). Uniformed VIP hostess gate escort, optional BKK electric terminal buggy, baggage porterage, and seamless curbside handoff to your private Toyota Alphard or BMW.",
+    "Skip 45 to 90 minute immigration queues at Suvarnabhumi (BKK) and Phuket (HKT) with a gate hostess, optional BKK electric buggy, and private car pickup.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Airport VIP Immigration Fast-Track (BKK & HKT) | Waydidi",
+    title: "Bangkok BKK & Phuket HKT Airport VIP Fast-Track | Waydidi",
     description:
-      "Gate-to-curb VIP Fast-Track immigration escort at Suvarnabhumi (BKK) & Phuket (HKT) from ฿1,600/passenger with electric buggy and Alphard/BMW private transfer handoff.",
+      "Gate-to-curb VIP Fast-Track immigration escort at BKK and HKT from ฿1,600/passenger with optional BKK electric buggy and private car handoff.",
     url: `${SITE_URL}${URL_PATH}`,
     type: "website",
     images: [SHARE_IMAGE],
@@ -48,69 +47,73 @@ export const metadata: Metadata = {
 const VIP_FAQ = [
   {
     q: "Where does my VIP Fast-Track hostess meet me at Suvarnabhumi (BKK) and Phuket (HKT)?",
-    a: "For arrivals, your uniformed VIP airport concierge meets you right at the aerobridge exit gate holding your personalised name board (or at the main concourse connector for remote bus gates). They escort you directly to the dedicated Priority / Fast-Track Immigration lane.",
+    a: "For arrivals, your uniformed VIP airport concierge meets you at the aerobridge exit gate holding your personalised name board (or at the main concourse connector for remote bus gates) and escorts you to the dedicated Priority / Fast-Track Immigration lane.",
   },
   {
-    q: "How much time does VIP Immigration Fast-Track actually save?",
-    a: "During peak international waves at Suvarnabhumi (BKK) and Phuket (HKT) (11:00–16:00 and 20:00–01:00), regular passport control queues frequently take 45 to 90 minutes. Fast-Track guests typically clear immigration in 5 to 10 minutes.",
+    q: "How much time does VIP Immigration Fast-Track save?",
+    a: "During peak international arrival waves at Suvarnabhumi (BKK) and Phuket (HKT) (11:00–16:00 and 20:00–01:00), regular passport control queues often take 45 to 90 minutes. Fast-Track guests usually clear immigration in 5 to 10 minutes.",
   },
   {
     q: "When should I add the BKK electric terminal buggy?",
-    a: `Suvarnabhumi's long international piers (Concourses E, F, G and the SAT-1 satellite connector) can involve a 15–20 minute walk after a long-haul flight. Our private electric buggy (+฿${VIP_BUGGY_ADDON_THB.toLocaleString()} per cart, seating up to ${VIP_BUGGY_MAX_PAX_PER_CART} passengers) is available exclusively at BKK and glides you straight from the gate to Fast-Track Immigration.`,
+    a: `Suvarnabhumi's outer piers (Concourses E, F, G and the SAT-1 satellite connector) can mean a 15–20 minute walk after a long-haul flight. Our private electric buggy (+฿${VIP_BUGGY_ADDON_THB.toLocaleString()} per cart, seating up to ${VIP_BUGGY_MAX_PAX_PER_CART} passengers) operates at BKK and drives you from the gate to Fast-Track Immigration.`,
   },
   {
     q: "What if my flight lands early or is delayed?",
-    a: "We track your flight number live. Both your airport VIP hostess and your Waydidi private chauffeur automatically adjust to your actual touchdown time at no extra waiting charge.",
+    a: "We track your flight number live. Both your airport VIP hostess and your Waydidi private driver adjust automatically to your actual landing time with no extra waiting charge.",
   },
   {
-    q: "Does VIP Fast-Track include Visa on Arrival (VOA) or Thailand Digital Arrival Card assistance?",
-    a: "Our hostess guides visa-exempt, e-Visa, and pre-approved passport holders directly through the dedicated priority channel. If you require Visa on Arrival counter escort, let us know your passport nationality when booking so we assign a VOA-licensed agent.",
+    q: "Does VIP Fast-Track include Visa on Arrival (VOA) assistance?",
+    a: "Our hostess guides visa-exempt, e-Visa, and pre-approved passport holders through the priority immigration channel. If you need Visa on Arrival counter escort, share your passport nationality when booking so we assign a VOA-licensed agent.",
   },
   {
-    q: "Can I bundle an 8-day 5G Thai eSIM and my return airport transfer?",
-    a: `Yes. Add an 8-day unlimited 5G Thai eSIM for ฿${THAI_ESIM_THB} (delivered instantly via QR before departure) and save ${RETURN_BUNDLE_DISCOUNT_PCT}% immediately when booking your return airport transfer.`,
+    q: "Can I add an 8-day 5G Thai eSIM and my return airport transfer?",
+    a: `Yes. Add an 8-day unlimited 5G Thai eSIM for ฿${THAI_ESIM_THB} (delivered via QR before departure) and save ${RETURN_BUNDLE_DISCOUNT_PCT}% when booking your return airport transfer.`,
   },
 ] as const;
 
 const JOURNEY_STEPS = [
   {
-    step: "01",
-    title: "Aerobridge Gate Welcome",
-    detail: "Your uniformed VIP hostess greets you at the arrival gate with your name sign the moment you step off the aircraft.",
+    step: "1",
+    title: "Aerobridge gate greeting",
+    detail:
+      "Your uniformed VIP hostess meets you at the arrival gate with your name sign as you step off the aircraft.",
   },
   {
-    step: "02",
-    title: "Optional BKK Electric Buggy",
-    detail: "Glide effortlessly down Suvarnabhumi's long international concourses without a 20-minute post-flight walk.",
+    step: "2",
+    title: "Optional BKK electric buggy",
+    detail:
+      "Ride across Suvarnabhumi's long international concourses instead of walking 15 to 20 minutes after a long-haul flight.",
   },
   {
-    step: "03",
-    title: "Priority Fast-Track Immigration",
-    detail: "Bypass standard 45–90 minute queues through Thailand's dedicated priority passport control lane in ~5–10 minutes.",
+    step: "3",
+    title: "Priority Fast-Track immigration",
+    detail:
+      "Clear passport control via Thailand's priority lane in roughly 5 to 10 minutes rather than waiting 45 to 90 minutes.",
   },
   {
-    step: "04",
-    title: "Baggage Porterage & Alphard / BMW Handoff",
-    detail: "Your hostess assists with luggage collection and hands you seamlessly to your private Waydidi chauffeur waiting curbside.",
+    step: "4",
+    title: "Baggage porterage & curbside pickup",
+    detail:
+      "Your hostess assists at the baggage carousel and walks you straight to your waiting Waydidi private car.",
   },
 ] as const;
 
 const FLEET_PAIRINGS = [
   {
-    name: "Toyota Alphard Executive",
-    subtitle: "Reclining captain chairs · Up to 4 pax + 4 large bags",
+    name: "Luxury Minivan (Toyota Alphard)",
+    subtitle: "Reclining captain chairs · Up to 4 passengers + 4 large bags",
     image: "/vehicle-luxury-minivan.webp",
     href: "/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&vehicle=luxury_minivan&upsell=vip_fast_track#booking-search",
   },
   {
-    name: "BMW 5 Series Comfort",
-    subtitle: "Executive saloon · Up to 3 pax + 2 large bags",
+    name: "Comfort BMW",
+    subtitle: "Executive sedan · Up to 2 passengers + 2 large bags",
     image: "/vehicle-comfort-bmw.webp",
     href: "/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&vehicle=comfort_bmw&upsell=vip_fast_track#booking-search",
   },
   {
-    name: "Executive SUV",
-    subtitle: "Spacious family comfort · Up to 4 pax + 4 bags",
+    name: "Comfort SUV",
+    subtitle: "Spacious family cabin · Up to 4 passengers + 4 large bags",
     image: "/vehicle-comfort-suv.webp",
     href: "/?rebook=again&pickup=Phuket+International+Airport+(HKT)&dropoff=Patong+Beach,+Phuket&vehicle=comfort_suv&upsell=vip_fast_track#booking-search",
   },
@@ -161,101 +164,82 @@ export default function AirportVipFastTrackPage() {
   };
 
   return (
-    <main className="font-home bg-white text-plum">
+    <main className="font-home bg-white text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), faqSchema([...VIP_FAQ]), serviceSchema]} />
 
-      {/* 1. Executive Dark Navy Hero */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_80%_18%,rgba(255,138,5,0.32),transparent_52%),linear-gradient(135deg,#0f294d_0%,#15161c_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1180px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
-          <Breadcrumbs crumbs={crumbs} className="text-white/80" />
+      {/* 1. Split Light/Canvas Hero with Real BKK Airport Photo */}
+      <section className="border-b border-black/[0.06] bg-canvas py-10 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
+          <Breadcrumbs crumbs={crumbs} className="mb-5 text-[13px] text-[#5B616E]" />
 
-          <div className="mt-6 grid items-center gap-10 lg:grid-cols-[1.15fr_0.95fr]">
+          <div className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-wider text-brand-soft ring-1 ring-white/15">
-                <Sparkles size={14} aria-hidden="true" />
-                Suvarnabhumi (BKK) &amp; Phuket (HKT) · VIP Arrival &amp; Departure
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Suvarnabhumi (BKK) &amp; Phuket (HKT) · Arrival &amp; Departure
               </p>
-              <h1 className="mt-4 text-[34px] font-black leading-[1.06] tracking-[-.035em] text-white sm:text-[48px]">
-                Skip 60-Minute Airport Immigration Queues in Thailand.
+              <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
+                Skip 60-minute airport immigration queues in Thailand
               </h1>
-              <p className="mt-4 max-w-xl text-[16px] leading-7 text-white/85 sm:text-[18px]">
-                Step off your flight to a uniformed VIP hostess at the aerobridge gate. Glide past passport control via
-                the priority Fast-Track lane with optional BKK electric buggy, baggage porterage, and seamless curbside
-                handoff straight into your private Toyota Alphard or BMW.
+              <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
+                Meet a uniformed VIP hostess at the aerobridge gate, clear priority passport control
+                in around 5 to 10 minutes, add an optional BKK electric buggy, and walk straight out
+                to your waiting Waydidi private car.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <Link
                   href="/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&upsell=vip_fast_track#booking-search"
-                  className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-brand px-7 text-[15px] font-black text-ink transition hover:bg-brand-hover"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
-                  Book Transfer + VIP Fast-Track
-                  <ArrowRight size={17} aria-hidden="true" />
+                  Book transfer + VIP Fast-Track
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
                 <a
                   href="#pricing"
-                  className="inline-flex min-h-[52px] items-center rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center rounded-full border border-black/15 bg-white px-6 py-3 text-[15px] font-semibold text-[#15161C] transition hover:bg-white/80"
                 >
-                  See transparent pricing
+                  View fixed pricing
                 </a>
               </div>
 
-              <div className="mt-7 flex flex-wrap gap-x-6 gap-y-2 text-[13.5px] font-semibold text-white/80">
+              <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-[13.5px] font-medium text-[#4A4F5A]">
                 <span className="inline-flex items-center gap-1.5">
-                  <BadgeCheck size={16} className="text-brand" aria-hidden="true" />
-                  Live flight tracking included
+                  <BadgeCheck className="size-4 text-brand-deep" aria-hidden="true" />
+                  Live flight tracking
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <BadgeCheck size={16} className="text-brand" aria-hidden="true" />
-                  Official priority immigration lane
+                  <BadgeCheck className="size-4 text-brand-deep" aria-hidden="true" />
+                  Priority immigration lane
                 </span>
                 <span className="inline-flex items-center gap-1.5">
-                  <BadgeCheck size={16} className="text-brand" aria-hidden="true" />
-                  100% coordinated with your Waydidi driver
+                  <BadgeCheck className="size-4 text-brand-deep" aria-hidden="true" />
+                  Direct handoff to your Waydidi driver
                 </span>
               </div>
             </div>
 
-            {/* Gate-to-car timeline comparison card */}
-            <div className="rounded-[28px] border border-white/15 bg-white/10 p-6 backdrop-blur-md sm:p-7">
-              <div className="flex items-center justify-between gap-3 border-b border-white/15 pb-4">
-                <div>
-                  <p className="text-[11px] font-black uppercase tracking-[.16em] text-brand-soft">
-                    Gate-to-Car Clearance
-                  </p>
-                  <p className="mt-1 text-[22px] font-black text-white">~10 Minutes vs. 60+ Min</p>
-                </div>
-                <span className="rounded-full bg-brand px-3.5 py-1.5 text-[12px] font-black text-ink">
-                  From ฿{VIP_FAST_TRACK_THB.toLocaleString()}
-                </span>
+            <div className="overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_2px_12px_rgba(21,22,28,0.06)]">
+              <div className="relative aspect-[16/10] w-full">
+                <Image
+                  src="/hero-suvarnabhumi-airport.webp"
+                  alt="Suvarnabhumi Airport (BKK) terminal arrival concourse in Bangkok"
+                  fill
+                  priority
+                  unoptimized
+                  sizes="(max-width: 1024px) 100vw, 42vw"
+                  className="object-cover"
+                />
               </div>
-
-              <ol className="mt-5 space-y-4">
-                {JOURNEY_STEPS.map((item) => (
-                  <li key={item.step} className="flex items-start gap-3.5">
-                    <span className="grid size-8 shrink-0 place-items-center rounded-full bg-brand/20 text-[12px] font-black text-brand-soft ring-1 ring-brand/40">
-                      {item.step}
-                    </span>
-                    <div>
-                      <p className="text-[15px] font-black text-white">{item.title}</p>
-                      <p className="mt-0.5 text-[13px] leading-5 text-white/75">{item.detail}</p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-
-              <div className="mt-6 grid grid-cols-2 gap-3 rounded-2xl bg-black/25 p-3.5 text-center">
+              <div className="grid grid-cols-2 divide-x divide-black/[0.08] border-t border-black/[0.08] p-4 text-center">
                 <div>
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-white/60">Standard Queue</p>
-                  <p className="mt-0.5 text-[18px] font-black text-white/75 line-through">45 – 90 min</p>
+                  <p className="text-[12px] font-medium text-[#5B616E]">Standard peak queue</p>
+                  <p className="mt-0.5 text-[17px] font-semibold text-[#5B616E] line-through">
+                    45–90 min
+                  </p>
                 </div>
-                <div className="border-l border-white/15">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-brand-soft">Waydidi VIP</p>
-                  <p className="mt-0.5 text-[18px] font-black text-brand">~5 – 10 min</p>
+                <div>
+                  <p className="text-[12px] font-medium text-brand-deep">Priority Fast-Track</p>
+                  <p className="mt-0.5 text-[17px] font-semibold text-[#15161C]">~5–10 min</p>
                 </div>
               </div>
             </div>
@@ -263,345 +247,372 @@ export default function AirportVipFastTrackPage() {
         </div>
       </section>
 
-      {/* 2. Key Pricing & Value Strip */}
-      <section aria-label="VIP Fast-Track highlights" className="border-b border-slate-200/80 bg-canvas">
-        <div className="mx-auto grid max-w-[1180px] grid-cols-2 gap-4 px-4 py-7 sm:px-6 lg:grid-cols-4 lg:px-8">
-          <div className="rounded-2xl bg-white px-4 py-4 shadow-[0_1px_4px_rgba(33,23,38,.05)]">
-            <p className="text-[24px] font-black tracking-[-.02em] text-plum sm:text-[28px]">
+      {/* 2. Compact Pricing Strip */}
+      <section aria-label="VIP Fast-Track highlights" className="border-b border-black/[0.06] bg-white">
+        <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-x-6 gap-y-4 px-5 py-5 lg:grid-cols-4 lg:divide-x lg:divide-black/[0.08] lg:px-8">
+          <div>
+            <p className="text-[20px] font-semibold text-[#15161C]">
               ฿{VIP_FAST_TRACK_THB.toLocaleString()}
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-slate-600">Per passenger · BKK &amp; HKT VIP Fast-Track</p>
+            <p className="mt-0.5 text-[13px] text-[#4A4F5A]">Per passenger · BKK &amp; HKT Fast-Track</p>
           </div>
-          <div className="rounded-2xl bg-white px-4 py-4 shadow-[0_1px_4px_rgba(33,23,38,.05)]">
-            <p className="text-[24px] font-black tracking-[-.02em] text-plum sm:text-[28px]">
+          <div className="lg:pl-6">
+            <p className="text-[20px] font-semibold text-[#15161C]">
               +฿{VIP_BUGGY_ADDON_THB.toLocaleString()}
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-slate-600">
-              BKK electric terminal buggy (up to {VIP_BUGGY_MAX_PAX_PER_CART} guests)
+            <p className="mt-0.5 text-[13px] text-[#4A4F5A]">
+              BKK electric buggy (up to {VIP_BUGGY_MAX_PAX_PER_CART} guests)
             </p>
           </div>
-          <div className="rounded-2xl bg-white px-4 py-4 shadow-[0_1px_4px_rgba(33,23,38,.05)]">
-            <p className="text-[24px] font-black tracking-[-.02em] text-plum sm:text-[28px]">฿{THAI_ESIM_THB}</p>
-            <p className="mt-0.5 text-[13px] leading-5 text-slate-600">8-day unlimited 5G Thai eSIM via instant QR</p>
+          <div className="lg:pl-6">
+            <p className="text-[20px] font-semibold text-[#15161C]">฿{THAI_ESIM_THB}</p>
+            <p className="mt-0.5 text-[13px] text-[#4A4F5A]">8-day unlimited 5G Thai eSIM via QR</p>
           </div>
-          <div className="rounded-2xl bg-white px-4 py-4 shadow-[0_1px_4px_rgba(33,23,38,.05)]">
-            <p className="text-[24px] font-black tracking-[-.02em] text-brand-deep sm:text-[28px]">
-              {RETURN_BUNDLE_DISCOUNT_PCT}% Off
+          <div className="lg:pl-6">
+            <p className="text-[20px] font-semibold text-brand-deep">
+              {RETURN_BUNDLE_DISCOUNT_PCT}% off
             </p>
-            <p className="mt-0.5 text-[13px] leading-5 text-slate-600">Instant savings when bundling return transfer</p>
+            <p className="mt-0.5 text-[13px] text-[#4A4F5A]">Savings when adding return transfer</p>
           </div>
         </div>
       </section>
 
-      {/* 3. Transparent Pricing Cards */}
-      <section id="pricing" className="py-14 sm:py-20">
-        <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
+      {/* 3. How Gate-to-Car Clearance Works */}
+      <section className="py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Transparent Fixed Pricing
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Arrival sequence
             </p>
-            <h2 className="mt-2 text-[30px] font-black leading-[1.1] tracking-[-.03em] text-plum sm:text-[38px]">
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+              Four steps from aircraft gate to hotel car
+            </h2>
+          </div>
+
+          <ol className="mt-7 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {JOURNEY_STEPS.map((item) => (
+              <li
+                key={item.step}
+                className="rounded-2xl border border-black/[0.08] bg-canvas p-5"
+              >
+                <span className="inline-flex size-7 items-center justify-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand-deep">
+                  {item.step}
+                </span>
+                <h3 className="mt-3.5 text-[17px] font-semibold leading-[1.3] text-[#15161C]">
+                  {item.title}
+                </h3>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#4A4F5A]">{item.detail}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      {/* 4. Fixed Pricing Tiers */}
+      <section id="pricing" className="scroll-mt-24 border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Fixed THB rates
+            </p>
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
               Choose your VIP arrival tier
             </h2>
-            <p className="mt-3 text-[15.5px] leading-7 text-slate-600">
-              All rates are fixed in Thai Baht with zero hidden airport surcharges. Pair any tier directly with your
-              Waydidi private airport transfer for single-record coordination.
+            <p className="mt-2.5 text-[15px] leading-[1.6] text-[#4A4F5A]">
+              Fixed Thai Baht rates with no hidden airport surcharges. Pair any tier with your
+              Waydidi private airport transfer on one confirmation.
             </p>
           </div>
 
-          <div className="mt-9 grid gap-6 lg:grid-cols-3">
-            {/* Tier 1: VIP Immigration Fast-Track */}
-            <article className="flex flex-col justify-between rounded-[28px] border border-slate-200 bg-white p-7 shadow-[0_4px_20px_rgba(33,23,38,.05)]">
+          <div className="mt-8 grid gap-5 lg:grid-cols-3">
+            {/* Tier 1 */}
+            <article className="flex flex-col justify-between rounded-2xl border border-black/[0.08] bg-white p-6">
               <div>
-                <p className="text-[12px] font-black uppercase tracking-[.15em] text-slate-500">
+                <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5B616E]">
                   Suvarnabhumi (BKK) &amp; Phuket (HKT)
                 </p>
-                <h3 className="mt-2 text-[24px] font-black text-plum">VIP Immigration Fast-Track</h3>
-                <p className="mt-2 text-[14px] leading-6 text-slate-600">
-                  Direct gate-to-curb priority immigration escort with luggage carousel assistance.
+                <h3 className="mt-2 text-[20px] font-semibold text-[#15161C]">
+                  VIP Immigration Fast-Track
+                </h3>
+                <p className="mt-1.5 text-[14px] leading-[1.55] text-[#4A4F5A]">
+                  Gate-to-curb priority immigration escort with luggage carousel assistance.
                 </p>
-                <div className="mt-5 flex items-baseline gap-1.5 border-y border-slate-100 py-4">
-                  <span className="text-[36px] font-black tracking-[-.03em] text-plum">
+                <div className="mt-5 flex items-baseline gap-1.5 border-y border-black/[0.08] py-4">
+                  <span className="text-[30px] font-semibold tracking-[-0.02em] text-[#15161C]">
                     ฿{VIP_FAST_TRACK_THB.toLocaleString()}
                   </span>
-                  <span className="text-[14px] font-bold text-slate-500">/ passenger</span>
+                  <span className="text-[14px] text-[#5B616E]">/ passenger</span>
                 </div>
-                <ul className="mt-5 space-y-3 text-[14px] text-slate-700">
+                <ul className="mt-5 space-y-2.5 text-[14px] text-[#4A4F5A]">
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Personal hostess meets you at the arrival gate with your name sign
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Hostess meets you at the arrival gate with your name sign
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Dedicated VIP Fast-Track immigration lane (skip 45–90 min lines)
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Dedicated VIP Fast-Track immigration lane
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Luggage carousel support &amp; direct walk to your Waydidi chauffeur
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Luggage carousel support and direct walk to your driver
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Available for international arrivals &amp; departures at BKK and HKT
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Available for international arrivals and departures at BKK and HKT
                   </li>
                 </ul>
               </div>
               <Link
                 href="/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&upsell=vip_fast_track#booking-search"
-                className="mt-7 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full border-2 border-plum bg-white px-6 text-[14.5px] font-black text-plum transition hover:bg-plum hover:text-white"
+                className="mt-6 inline-flex min-h-tap w-full items-center justify-center gap-2 rounded-full border border-black/15 bg-white px-5 py-3 text-[14.5px] font-semibold text-[#15161C] transition hover:bg-canvas"
               >
-                Book with Transfer
-                <ArrowRight size={16} aria-hidden="true" />
+                Book with transfer
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </article>
 
-            {/* Tier 2: Featured BKK Fast-Track + Electric Buggy */}
-            <article className="relative flex flex-col justify-between rounded-[28px] border-2 border-brand bg-brand-wash/60 p-7 shadow-[0_12px_32px_rgba(255,138,5,.14)]">
-              <span className="absolute -top-3.5 left-7 rounded-full bg-brand px-3.5 py-1 text-[11px] font-black uppercase tracking-[.14em] text-ink">
-                Most Popular at BKK
-              </span>
+            {/* Tier 2: Most popular */}
+            <article className="relative flex flex-col justify-between rounded-2xl border-2 border-brand bg-brand-wash p-6">
               <div>
-                <p className="text-[12px] font-black uppercase tracking-[.15em] text-brand-deep">
-                  Suvarnabhumi Airport (BKK)
+                <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
+                  Most popular at Suvarnabhumi (BKK)
                 </p>
-                <h3 className="mt-2 text-[24px] font-black text-plum">VIP Fast-Track + Electric Buggy</h3>
-                <p className="mt-2 text-[14px] leading-6 text-slate-700">
-                  Zero terminal walking from distant concourses plus Fast-Track clearance and porterage.
+                <h3 className="mt-2 text-[20px] font-semibold text-[#15161C]">
+                  VIP Fast-Track + Electric Buggy
+                </h3>
+                <p className="mt-1.5 text-[14px] leading-[1.55] text-[#4A4F5A]">
+                  Skip the long terminal walk from distant BKK piers plus Fast-Track clearance and
+                  porterage.
                 </p>
-                <div className="mt-5 border-y border-orange-200/80 py-4">
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-[36px] font-black tracking-[-.03em] text-plum">
+                <div className="mt-5 border-y border-brand/20 py-4">
+                  <div className="flex flex-wrap items-baseline gap-2">
+                    <span className="text-[30px] font-semibold tracking-[-0.02em] text-[#15161C]">
                       ฿{VIP_FAST_TRACK_THB.toLocaleString()}
                     </span>
-                    <span className="text-[14px] font-bold text-slate-600">/ pax</span>
-                    <span className="ml-1 rounded-full bg-white px-2.5 py-0.5 text-[13px] font-black text-brand-deep ring-1 ring-orange-200">
+                    <span className="text-[14px] text-[#4A4F5A]">/ pax</span>
+                    <span className="rounded-full bg-white px-2.5 py-0.5 text-[12.5px] font-semibold text-brand-deep ring-1 ring-brand/25">
                       + ฿{VIP_BUGGY_ADDON_THB.toLocaleString()} buggy
                     </span>
                   </div>
-                  <p className="mt-1 text-[12.5px] font-semibold text-slate-600">
-                    Each BKK electric buggy seats up to {VIP_BUGGY_MAX_PAX_PER_CART} passengers (e.g., 2 guests = ฿
+                  <p className="mt-1.5 text-[12.5px] text-[#4A4F5A]">
+                    Seats up to {VIP_BUGGY_MAX_PAX_PER_CART} guests per cart (2 guests = ฿
                     {(VIP_FAST_TRACK_THB * 2 + VIP_BUGGY_ADDON_THB).toLocaleString()} total)
                   </p>
                 </div>
-                <ul className="mt-5 space-y-3 text-[14px] text-plum">
+                <ul className="mt-5 space-y-2.5 text-[14px] text-[#15161C]">
                   <li className="flex items-start gap-2.5">
-                    <Zap size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Private electric golf cart waiting directly outside your BKK arrival gate
+                    <Zap className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Private electric cart waiting directly outside your BKK arrival gate
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Priority Fast-Track immigration lane for every passenger in your party
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Priority Fast-Track immigration lane for every passenger in your group
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Dedicated luggage porter from baggage belt straight to curbside car
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Luggage porter from baggage belt straight to curbside vehicle
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    Ideal for families with children, seniors, and long-haul arrivals
+                    <Check className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    Well suited to families with children, seniors, and long-haul flights
                   </li>
                 </ul>
               </div>
               <Link
                 href="/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&upsell=vip_buggy#booking-search"
-                className="mt-7 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-[14.5px] font-black text-ink transition hover:bg-brand-hover"
+                className="mt-6 inline-flex min-h-tap w-full items-center justify-center gap-2 rounded-full bg-brand px-5 py-3 text-[14.5px] font-semibold text-ink transition hover:bg-brand-hover"
               >
-                Book BKK VIP + Buggy
-                <ArrowRight size={16} aria-hidden="true" />
+                Book BKK VIP + buggy
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </article>
 
-            {/* Tier 3: Thai 5G eSIM & Return Bundle Add-Ons */}
-            <article className="flex flex-col justify-between rounded-[28px] border border-slate-200 bg-white p-7 shadow-[0_4px_20px_rgba(33,23,38,.05)]">
+            {/* Tier 3 */}
+            <article className="flex flex-col justify-between rounded-2xl border border-black/[0.08] bg-white p-6">
               <div>
-                <p className="text-[12px] font-black uppercase tracking-[.15em] text-emerald-700">
-                  Instant Post-Booking Add-Ons
+                <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-[#5B616E]">
+                  Optional add-ons
                 </p>
-                <h3 className="mt-2 text-[24px] font-black text-plum">5G Thai eSIM &amp; Return Bundle</h3>
-                <p className="mt-2 text-[14px] leading-6 text-slate-600">
-                  Stay online the second your wheels touch down and save automatically on your return trip.
+                <h3 className="mt-2 text-[20px] font-semibold text-[#15161C]">
+                  5G Thai eSIM &amp; Return Bundle
+                </h3>
+                <p className="mt-1.5 text-[14px] leading-[1.55] text-[#4A4F5A]">
+                  Get online immediately after landing and save automatically on your return trip.
                 </p>
-                <div className="mt-5 space-y-2 border-y border-slate-100 py-4">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 text-[14px] font-bold text-plum">
-                      <Wifi size={16} className="text-brand-deep" aria-hidden="true" />
-                      8-Day Unlimited 5G Thai eSIM
+                <div className="mt-5 space-y-2.5 border-y border-black/[0.08] py-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[14px] font-medium text-[#15161C]">
+                      <Wifi className="size-4 text-brand-deep" aria-hidden="true" />
+                      8-day unlimited 5G Thai eSIM
                     </span>
-                    <strong className="text-[20px] font-black text-plum">฿{THAI_ESIM_THB}</strong>
+                    <strong className="text-[18px] font-semibold text-[#15161C]">
+                      ฿{THAI_ESIM_THB}
+                    </strong>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-2 text-[14px] font-bold text-plum">
-                      <CarFront size={16} className="text-brand-deep" aria-hidden="true" />
-                      Return Airport Transfer Bundle
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-2 text-[14px] font-medium text-[#15161C]">
+                      <CarFront className="size-4 text-brand-deep" aria-hidden="true" />
+                      Return airport transfer
                     </span>
-                    <strong className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-[14px] font-black text-emerald-800">
+                    <strong className="rounded-full bg-success-soft px-2.5 py-0.5 text-[13px] font-semibold text-success">
                       Save {RETURN_BUNDLE_DISCOUNT_PCT}%
                     </strong>
                   </div>
                 </div>
-                <ul className="mt-5 space-y-3 text-[14px] text-slate-700">
+                <ul className="mt-5 space-y-2.5 text-[14px] text-[#4A4F5A]">
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
-                    Instant QR code sent to your email — activate before boarding
+                    <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                    QR code delivered by email so you can install before boarding
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
-                    Unlimited high-speed Thai 5G data for WhatsApp, Grab, maps &amp; live tracking
+                    <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                    Unlimited Thai 5G data for WhatsApp, maps, and live driver tracking
                   </li>
                   <li className="flex items-start gap-2.5">
-                    <Check size={17} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
-                    One-tap {RETURN_BUNDLE_DISCOUNT_PCT}% discount pre-filled on your confirmation page
+                    <Check className="mt-0.5 size-4 shrink-0 text-success" aria-hidden="true" />
+                    {RETURN_BUNDLE_DISCOUNT_PCT}% return discount applied right from confirmation
                   </li>
                 </ul>
               </div>
               <Link
                 href="/?rebook=again&pickup=Phuket+International+Airport+(HKT)&dropoff=Patong+Beach,+Phuket&upsell=vip_fast_track#booking-search"
-                className="mt-7 inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-plum px-6 text-[14.5px] font-black text-white transition hover:bg-navy"
+                className="mt-6 inline-flex min-h-tap w-full items-center justify-center gap-2 rounded-full bg-[#15161C] px-5 py-3 text-[14.5px] font-semibold text-white transition hover:bg-black"
               >
-                Start Airport Transfer Booking
-                <ArrowRight size={16} aria-hidden="true" />
+                Start airport transfer booking
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </article>
           </div>
         </div>
       </section>
 
-      {/* 4. BKK vs HKT Airport Coverage */}
-      <section className="bg-canvas py-14 sm:py-20">
-        <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
+      {/* 5. BKK vs HKT Gate Coverage & Executive Fleet Pairings */}
+      <section className="py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Thailand International Gateways
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              BKK &amp; HKT airport gateways
             </p>
-            <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[36px]">
-              Seamless tarmac-to-hotel coordination at BKK &amp; HKT
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+              Coordinated gate-to-curb handoff at both airports
             </h2>
           </div>
 
-          <div className="mt-8 grid gap-6 md:grid-cols-2">
-            <article className="rounded-[26px] border border-slate-200/80 bg-white p-7 shadow-[0_2px_12px_rgba(33,23,38,.04)]">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 rounded-full bg-brand-soft px-3 py-1 text-[12px] font-black text-brand-deep">
-                  <PlaneLanding size={15} aria-hidden="true" />
+          <div className="mt-7 grid gap-5 md:grid-cols-2">
+            <article className="rounded-2xl border border-black/[0.08] bg-canvas p-6">
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand-deep">
+                  <PlaneLanding className="size-4" aria-hidden="true" />
                   BKK · Bangkok
                 </span>
-                <span className="text-[12.5px] font-bold text-slate-500">Buggy + Fast-Track</span>
+                <span className="text-[12.5px] font-medium text-[#5B616E]">Buggy + Fast-Track</span>
               </div>
-              <h3 className="mt-4 text-[23px] font-black text-plum">Suvarnabhumi International Airport (BKK)</h3>
-              <p className="mt-2.5 text-[14.5px] leading-7 text-slate-600">
-                Covering all Main Terminal concourses and the SAT-1 midfield satellite. After priority immigration and
-                porter-assisted baggage claim, your hostess escorts you directly past Level 2 Gate 3 to your waiting
-                Toyota Alphard, BMW 5 Series, or private minivan for Sukhumvit, Silom, Riverside, Pattaya, or Hua Hin.
+              <h3 className="mt-3 text-[20px] font-semibold text-[#15161C]">
+                Suvarnabhumi International Airport (BKK)
+              </h3>
+              <p className="mt-2 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                Covers Main Terminal concourses and the SAT-1 midfield satellite. After priority
+                immigration and baggage assistance, your hostess escorts you past Level 2 Gate 3 to
+                your waiting Toyota Alphard, Comfort BMW, or private minivan for Sukhumvit, Silom,
+                Riverside, Pattaya, or Hua Hin.
               </p>
-              <div className="mt-5 flex flex-wrap gap-2 text-[12.5px] font-bold text-plum">
-                <span className="rounded-full bg-slate-100 px-3 py-1">Electric buggy optional</span>
-                <span className="rounded-full bg-slate-100 px-3 py-1">Baggage porterage</span>
-                <span className="rounded-full bg-slate-100 px-3 py-1">Arrival &amp; Departure VIP</span>
-              </div>
             </article>
 
-            <article className="rounded-[26px] border border-slate-200/80 bg-white p-7 shadow-[0_2px_12px_rgba(33,23,38,.04)]">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-2 rounded-full bg-navy/10 px-3 py-1 text-[12px] font-black text-navy">
-                  <PlaneLanding size={15} aria-hidden="true" />
+            <article className="rounded-2xl border border-black/[0.08] bg-canvas p-6">
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-brand-deep">
+                  <PlaneLanding className="size-4" aria-hidden="true" />
                   HKT · Phuket
                 </span>
-                <span className="text-[12.5px] font-bold text-slate-500">Fast-Track + Porter</span>
+                <span className="text-[12.5px] font-medium text-[#5B616E]">Fast-Track + Porter</span>
               </div>
-              <h3 className="mt-4 text-[23px] font-black text-plum">Phuket International Airport (HKT)</h3>
-              <p className="mt-2.5 text-[14.5px] leading-7 text-slate-600">
-                Skip high-season charter and evening wide-body congestion inside Phuket&apos;s International Terminal.
-                Your concierge guides you through the priority passport desk, collects your luggage with a trolley, and
-                hands you straight to your chilled private car bound for Patong, Kata, Bang Tao, Laguna, or Khao Lak.
+              <h3 className="mt-3 text-[20px] font-semibold text-[#15161C]">
+                Phuket International Airport (HKT)
+              </h3>
+              <p className="mt-2 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                Bypass high-season charter and evening arrival queues inside Phuket&apos;s
+                International Terminal. Your escort guides you through the priority passport desk,
+                assists with bags on a trolley, and walks you out to your air-conditioned car bound
+                for Patong, Kata, Bang Tao, Laguna, or Khao Lak.
               </p>
-              <div className="mt-5 flex flex-wrap gap-2 text-[12.5px] font-bold text-plum">
-                <span className="rounded-full bg-slate-100 px-3 py-1">Priority immigration lane</span>
-                <span className="rounded-full bg-slate-100 px-3 py-1">Trolley luggage assistance</span>
-                <span className="rounded-full bg-slate-100 px-3 py-1">Direct resort / marina handoff</span>
-              </div>
             </article>
           </div>
-        </div>
-      </section>
 
-      {/* 5. Curbside Executive Fleet Handoff */}
-      <section className="py-14 sm:py-20">
-        <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-            <div className="max-w-2xl">
-              <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-                Seamless Curbside Handoff
+          <div className="mt-12 flex flex-wrap items-end justify-between gap-4">
+            <div>
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Curbside handoff fleet
               </p>
-              <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[36px]">
-                Paired directly with our private Alphard &amp; BMW fleet
+              <h2 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
+                Pair VIP Fast-Track with your private vehicle
               </h2>
             </div>
             <Link
               href="/meet-and-greet"
-              className="inline-flex items-center gap-1.5 text-[14px] font-black text-brand-deep hover:underline"
+              className="inline-flex min-h-tap items-center gap-1.5 text-[14px] font-semibold text-brand-deep hover:underline"
             >
-              See standard BKK/DMK Meet &amp; Greet guide
-              <ArrowRight size={15} aria-hidden="true" />
+              Standard BKK/DMK Meet &amp; Greet guide
+              <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
 
-          <div className="mt-8 grid gap-5 md:grid-cols-3">
+          <div className="mt-6 grid gap-5 md:grid-cols-3">
             {FLEET_PAIRINGS.map((car) => (
               <article
                 key={car.name}
-                className="group overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-[0_2px_12px_rgba(33,23,38,.05)] transition hover:border-brand/60"
+                className="overflow-hidden rounded-2xl border border-black/[0.08] bg-white"
               >
-                <div className="relative h-48 overflow-hidden bg-surface">
+                <div className="relative h-44 bg-surface">
                   <Image
                     src={car.image}
                     alt={car.name}
                     fill
                     unoptimized
-                    loading="eager"
                     sizes="(max-width: 767px) 100vw, 33vw"
-                    style={{ objectFit: "contain" }}
-                    className="p-5 transition duration-300 group-hover:scale-105"
+                    className="object-contain p-5"
                   />
                 </div>
                 <div className="p-5">
-                  <h3 className="text-[19px] font-black text-plum">{car.name}</h3>
-                  <p className="mt-1 text-[13.5px] text-slate-600">{car.subtitle}</p>
+                  <h3 className="text-[18px] font-semibold text-[#15161C]">{car.name}</h3>
+                  <p className="mt-1 text-[13.5px] text-[#4A4F5A]">{car.subtitle}</p>
                   <Link
                     href={car.href}
-                    className="mt-4 inline-flex items-center gap-1.5 text-[13.5px] font-black text-brand-deep hover:underline"
+                    className="mt-4 inline-flex min-h-tap items-center gap-1.5 text-[14px] font-semibold text-brand-deep hover:underline"
                   >
-                    Book {car.name.split(" ")[0]} + VIP Fast-Track
-                    <ArrowRight size={15} aria-hidden="true" />
+                    Book with VIP Fast-Track
+                    <ArrowRight className="size-4" aria-hidden="true" />
                   </Link>
                 </div>
               </article>
             ))}
           </div>
 
-          <div className="mt-8 grid gap-4 rounded-[24px] bg-canvas p-6 sm:grid-cols-3">
+          <div className="mt-7 grid gap-4 rounded-2xl border border-black/[0.08] bg-canvas p-6 sm:grid-cols-3">
             <div className="flex items-start gap-3">
-              <Clock3 size={20} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+              <Clock3 className="mt-0.5 size-5 shrink-0 text-brand-deep" aria-hidden="true" />
               <div>
-                <p className="font-black text-plum">Zero double-coordination</p>
-                <p className="mt-0.5 text-[13.5px] leading-6 text-slate-600">
-                  Your airport hostess stays in direct phone contact with your Waydidi driver as you clear baggage.
+                <p className="font-semibold text-[#15161C]">Single-record coordination</p>
+                <p className="mt-1 text-[13.5px] leading-[1.55] text-[#4A4F5A]">
+                  Your hostess coordinates directly by phone with your Waydidi driver as you clear
+                  baggage.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <Luggage size={20} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+              <Luggage className="mt-0.5 size-5 shrink-0 text-brand-deep" aria-hidden="true" />
               <div>
-                <p className="font-black text-plum">Porterage to the trunk</p>
-                <p className="mt-0.5 text-[13.5px] leading-6 text-slate-600">
-                  Ideal for families, golf bags, strollers, and multi-week Thailand itineraries.
+                <p className="font-semibold text-[#15161C]">Porterage to the trunk</p>
+                <p className="mt-1 text-[13.5px] leading-[1.55] text-[#4A4F5A]">
+                  Practical support for families, golf bags, strollers, and multi-week luggage.
                 </p>
               </div>
             </div>
             <div className="flex items-start gap-3">
-              <ShieldCheck size={20} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+              <ShieldCheck className="mt-0.5 size-5 shrink-0 text-brand-deep" aria-hidden="true" />
               <div>
-                <p className="font-black text-plum">Verified airport-pass staff</p>
-                <p className="mt-0.5 text-[13.5px] leading-6 text-slate-600">
-                  Official AOT airside escorts at BKK &amp; HKT with 24/7 Waydidi WhatsApp operations backup.
+                <p className="font-semibold text-[#15161C]">Verified airport-pass staff</p>
+                <p className="mt-1 text-[13.5px] leading-[1.55] text-[#4A4F5A]">
+                  Authorised AOT airside escorts at BKK and HKT backed by 24/7 WhatsApp operations.
                 </p>
               </div>
             </div>
@@ -610,67 +621,68 @@ export default function AirportVipFastTrackPage() {
       </section>
 
       {/* 6. FAQ */}
-      <section id="faq" className="bg-canvas py-14 sm:py-20">
-        <div className="mx-auto max-w-[900px] px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">FAQ</p>
-            <h2 className="mt-2 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[36px]">
-              VIP Fast-Track questions
-            </h2>
-          </div>
+      <section id="faq" className="border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
+        <div className="mx-auto max-w-[900px] px-5 lg:px-8">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+            FAQ
+          </p>
+          <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+            VIP Fast-Track questions
+          </h2>
 
-          <div className="mt-8 space-y-3">
+          <div className="mt-6 space-y-3">
             {VIP_FAQ.map((item) => (
               <details
                 key={item.q}
-                className="group rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-[0_1px_4px_rgba(33,23,38,.03)]"
+                className="group rounded-2xl border border-black/[0.08] bg-white px-5 py-1"
               >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-bold text-plum">
+                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15.5px] font-semibold text-[#15161C] [&::-webkit-details-marker]:hidden">
                   <span>{item.q}</span>
                   <ChevronDown
-                    size={19}
-                    className="shrink-0 text-slate-400 transition group-open:rotate-180 group-open:text-brand-deep"
+                    className="size-4 shrink-0 text-[#5B616E] transition-transform duration-200 group-open:rotate-180 group-open:text-brand-deep"
                     aria-hidden="true"
                   />
                 </summary>
-                <p className="mt-3 text-[14.5px] leading-7 text-slate-600">{item.a}</p>
+                <p className="border-t border-black/[0.06] pb-4 pt-3 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                  {item.a}
+                </p>
               </details>
             ))}
           </div>
         </div>
       </section>
 
-      {/* 7. Bottom Brand CTA */}
-      <section className="py-14 sm:py-16">
-        <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
-          <div className="grid items-center gap-6 rounded-[28px] bg-brand p-7 text-ink sm:p-11 md:grid-cols-[1fr_auto]">
-            <div>
-              <p className="text-[12px] font-black uppercase tracking-[.16em] text-ink/75">
+      {/* 7. Bottom CTA */}
+      <section className="py-12 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-brand/25 bg-brand-wash p-7 sm:flex-row sm:items-center sm:p-9">
+            <div className="max-w-xl">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
                 Suvarnabhumi (BKK) &amp; Phuket (HKT)
               </p>
-              <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-ink sm:text-[36px]">
-                Arrive in Thailand like a VIP — from gate to hotel lobby.
+              <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
+                Book your airport transfer and VIP Fast-Track together
               </h2>
-              <p className="mt-2.5 max-w-2xl text-[16px] leading-7 text-ink/85">
-                Book your private airport transfer now and attach VIP Immigration Fast-Track, BKK electric buggy, or 5G
-                Thai eSIM in one tap right on your confirmation screen.
+              <p className="mt-2 text-[15px] leading-[1.6] text-[#4A4F5A]">
+                Reserve your private vehicle first, then add VIP Immigration Fast-Track, BKK
+                electric buggy, or 5G Thai eSIM directly on your booking.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&upsell=vip_fast_track#booking-search"
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-plum px-7 text-[15px] font-black text-white transition hover:bg-navy"
+                className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
               >
-                Book Transfer + VIP
-                <ArrowRight size={17} aria-hidden="true" />
+                Book transfer + VIP
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <a
                 href={WHATSAPP_URL}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-white px-6 text-[14px] font-black text-ink ring-1 ring-ink/15 transition hover:bg-brand-wash"
+                className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-black/15 bg-white px-5 py-3 text-[14.5px] font-semibold text-[#15161C] transition hover:bg-canvas"
               >
-                <MessageCircle size={16} aria-hidden="true" />
+                <MessageCircle className="size-4 text-brand-deep" aria-hidden="true" />
                 Concierge ({WHATSAPP})
               </a>
             </div>

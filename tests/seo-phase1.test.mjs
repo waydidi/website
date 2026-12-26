@@ -313,7 +313,12 @@ test("JSON-LD schemas: FAQPage on /faq, ORGANIZATION_ID link on destinations, fa
   const hktSchemas = destinationSchemas(phuket);
   const hktService = hktSchemas.find((s) => s["@type"] === "TaxiService");
   assert.deepEqual(hktService?.provider, { "@id": ORGANIZATION_ID });
-  assert.equal(hktSchemas.some((s) => s["@type"] === "FAQPage"), false);
+  // Phuket ships a real FAQ array, so it emits FAQPage JSON-LD (while /about still emits none).
+  assert.ok(phuket.faq?.length >= 4, "Phuket must ship a real FAQ array");
+  const hktFaq = hktSchemas.find((s) => s["@type"] === "FAQPage");
+  assert.ok(hktFaq, "Phuket destination must emit FAQPage JSON-LD");
+  assert.equal(hktFaq.mainEntity.length, phuket.faq.length);
+  assert.equal(marketingPageSchemas(aboutPage).some((s) => s["@type"] === "FAQPage"), false);
 
   // 3. Reviews hub: fail-closed AggregateRating
   const emptySchema = reviewsHubServiceSchema({ totalCount: 0, averageRating: null });
