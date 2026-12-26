@@ -1499,7 +1499,7 @@ export const tripPackages = sqliteTable("trip_packages", {
  id:text("id").primaryKey(), slug:text("slug").notNull().unique(), city:text("city").notNull(), templateId:text("template_id").notNull().references(()=>smartTrips.id),
  name:text("name").notNull(), kind:text("kind").notNull().default("half_day"), summary:text("summary"), highlightsJson:text("highlights_json").notNull().default("[]"),
  includedJson:text("included_json").notNull().default("[]"), excludedJson:text("excluded_json").notNull().default("[]"), startTimesJson:text("start_times_json").notNull().default('["08:00"]'),
- coverImage:text("cover_image"), pricesJson:text("prices_json").notNull().default("{}"), minNoticeHours:integer("min_notice_hours").notNull().default(24), published:integer("published",{mode:"boolean"}).notNull().default(false),
+ coverImage:text("cover_image"), pricesJson:text("prices_json").notNull().default("{}"), variantsJson:text("variants_json").notNull().default("[]"), addonsJson:text("addons_json").notNull().default("[]"), minNoticeHours:integer("min_notice_hours").notNull().default(24), published:integer("published",{mode:"boolean"}).notNull().default(false),
  sortOrder:integer("sort_order").notNull().default(0), i18nJson:text("i18n_json").notNull().default("{}"), createdAt:text("created_at").notNull(), updatedAt:text("updated_at").notNull(),
 },t=>[index("trip_packages_city").on(t.city,t.published,t.sortOrder)]);
 
