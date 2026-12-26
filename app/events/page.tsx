@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
+import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
   BadgeCheck,
   Briefcase,
   Building2,
-  CalendarRange,
   ChevronDown,
   ClipboardCheck,
   Crown,
@@ -23,12 +23,12 @@ import { EventsFleetForm } from "./events-fleet-form";
 const URL_PATH = "/events";
 
 export const metadata: Metadata = {
-  title: "Event & Group Fleet Coordination — QSNCC, BITEC, IMPACT & Weddings | Waydidi",
+  title: "Thailand Event & Group Fleet Coordination | Waydidi",
   description:
-    "Multi-vehicle private fleets for Thailand conferences (QSNCC, BITEC, IMPACT), executive roadshows, diplomatic delegations, and destination weddings. Build your mix of Sedans, SUVs, Commuters, and VIP Alphards.",
+    "Multi-vehicle private fleets for QSNCC, BITEC, and IMPACT conferences, executive roadshows, and weddings across Thailand with sedans, vans, and Alphards.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Event & Group Fleet Coordination — QSNCC, BITEC, IMPACT & Weddings | Waydidi",
+    title: "Thailand Event & Group Fleet Coordination | Waydidi",
     description:
       "Coordinated multi-vehicle convoys with on-site staging leads, branded Meet & Greet signs, and live flight manifests across Thailand.",
     url: `${SITE_URL}${URL_PATH}`,
@@ -41,22 +41,22 @@ const VENUE_HIGHLIGHTS = [
   {
     code: "QSNCC",
     title: "Queen Sirikit National Convention Center",
-    detail: "Ratchadaphisek CBD · Dedicated VIP drop-off & Asoke/Wireless hotel loops",
+    detail: "Ratchadaphisek CBD · VIP drop-off and Asoke/Wireless hotel loops",
   },
   {
     code: "BITEC",
     title: "BITEC Bangna Exhibition Centre",
-    detail: "Direct BKK Suvarnabhumi expressway shuttles & trade-show exhibitor vans",
+    detail: "Direct BKK Suvarnabhumi expressway shuttles and exhibitor vans",
   },
   {
     code: "IMPACT",
     title: "IMPACT Muang Thong Thani",
-    detail: "DMK & BKK staggered delegate arrivals for Challenger Hall & Arena summits",
+    detail: "DMK and BKK staggered delegate arrivals for Challenger Hall and Arena",
   },
   {
     code: "RESORTS",
     title: "Phuket, Samui, Hua Hin & Chiang Mai",
-    detail: "Synchronized multi-villa wedding guest shuttles & leadership offsites",
+    detail: "Synchronized multi-villa wedding guest shuttles and leadership offsites",
   },
 ];
 
@@ -65,52 +65,52 @@ const EVENT_PLAYBOOKS = [
     title: "Conferences & International Summits",
     subtitle: "QSNCC · BITEC · IMPACT",
     description:
-      "Coordinate dozens of staggered BKK and DMK delegate flights with custom event-branded Meet & Greet placards, consolidated hotel shuttle loops, and real-time flight delay adjustments.",
+      "Coordinate staggered BKK and DMK delegate flights with branded Meet & Greet signs, hotel shuttle loops, and live flight-delay tracking.",
     Icon: Building2,
   },
   {
     title: "Executive & Investor Roadshows",
     subtitle: "Silom · Sathorn · Wireless · EEC",
     description:
-      "Dedicated standby Alphards and executive sedans for tight back-to-back institutional meetings. Instant itinerary updates over a shared WhatsApp / LINE operations channel.",
+      "Dedicated standby Alphards and executive sedans for back-to-back institutional meetings, managed over a shared WhatsApp / LINE dispatch thread.",
     Icon: Briefcase,
   },
   {
     title: "Destination Weddings & Celebrations",
     subtitle: "Phuket · Samui · Hua Hin · Khao Yai",
     description:
-      "Seamless airport transfers for overseas family and synchronized Toyota Commuter + VIP Alphard shuttles between resorts, ceremony venues, and evening receptions.",
+      "Direct airport pickups for overseas family plus scheduled Toyota Commuter and Toyota Alphard shuttles between resorts, ceremony venues, and receptions.",
     Icon: Heart,
   },
   {
     title: "Diplomatic & VIP Delegations",
     subtitle: "Embassies · Protocol Convoys",
     description:
-      "Uniformed, vetted Thai chauffeurs with numbered vehicle placards, synchronized convoy spacing, quiet-cabin protocol, and confidential manifest handling.",
+      "Vetted Thai drivers with numbered vehicle placards, coordinated convoy spacing, quiet-cabin protocol, and confidential passenger manifests.",
     Icon: Crown,
   },
 ];
 
 const DISPATCH_STEPS = [
   {
-    step: "01",
+    step: "1",
     title: "Submit your vehicle mix & manifest",
     description:
-      "Select Sedans, SUVs, Commuters, and VIP Alphards below. Share rough dates now and upload final flight numbers or hotel lists later.",
+      "Select Sedans, SUVs, Commuters, and VIP Alphards below. Share dates now and upload final flight numbers or hotel lists later.",
     Icon: ClipboardCheck,
   },
   {
-    step: "02",
+    step: "2",
     title: "Itemized quote & staging plan in 4 hours",
     description:
-      "Our Bangkok events coordinator assigns a lead dispatcher, confirms backup standby vehicles, and sends one consolidated fixed-price quote (with Thai 7% VAT).",
+      "Our Bangkok events coordinator assigns a lead dispatcher, confirms standby backup cars, and sends one fixed-price quote with Thai 7% VAT.",
     Icon: Radio,
   },
   {
-    step: "03",
+    step: "3",
     title: "Live manifest tracking & on-site execution",
     description:
-      "Every driver receives Thai/English pickup cards via LINE, flight arrivals are tracked automatically, and your coordinator gets a live WhatsApp command thread.",
+      "Every driver receives Thai/English pickup cards via LINE, flight arrivals are monitored live, and your coordinator gets a WhatsApp operations thread.",
     Icon: ShieldCheck,
   },
 ];
@@ -122,11 +122,11 @@ const EVENTS_FAQ = [
   },
   {
     q: "Can we update passenger flight numbers after confirming the fleet?",
-    a: `Yes. You can lock in your vehicle counts first and send your final Excel/CSV passenger flight manifest up to ${FULL_REFUND_HOURS} hours before arrival, with last-minute name swaps handled smoothly in your dedicated WhatsApp dispatch group.`,
+    a: `Yes. You can reserve your vehicle counts first and send your final Excel/CSV passenger flight manifest up to ${FULL_REFUND_HOURS} hours before arrival, with last-minute name swaps handled directly in your WhatsApp dispatch group.`,
   },
   {
     q: "Do you provide branded Meet & Greet signs and on-site airport greeters?",
-    a: "Yes. Every airport pickup includes a custom printed or tablet sign with your summit logo, company name, or wedding crest. For 10+ concurrent BKK or DMK arrivals, we can station an on-site bilingual Waydidi coordinator inside the Arrivals Hall.",
+    a: "Yes. Every airport pickup includes a printed or tablet sign with your summit logo, company name, or wedding crest. For 10+ concurrent BKK or DMK arrivals, we can station a bilingual Waydidi coordinator inside the Arrivals Hall.",
   },
   {
     q: "Can event fleet bookings be billed under a Corporate Account with Thai VAT invoices?",
@@ -151,110 +151,119 @@ export default function EventsPage() {
   };
 
   return (
-    <main className="font-home overflow-x-clip bg-white text-plum">
+    <main className="font-home overflow-x-clip bg-white text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), faqSchema(EVENTS_FAQ), serviceSchema]} />
 
-      {/* 1. Hero */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_80%_20%,rgba(255,138,5,0.28),transparent_52%),linear-gradient(135deg,#0f294d_0%,#15161c_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1160px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
-          <Breadcrumbs crumbs={crumbs} className="text-white/80" />
+      {/* 1. Split Light/Canvas Hero with Real Bangkok Photo */}
+      <section className="border-b border-black/[0.06] bg-canvas py-10 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
+          <Breadcrumbs crumbs={crumbs} className="mb-5 text-[13px] text-[#5B616E]" />
 
-          <div className="mt-6 grid items-center gap-10 lg:grid-cols-[1.15fr_0.95fr]">
+          <div className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-[.12em] text-brand-soft">
-                <CalendarRange size={14} aria-hidden="true" />
-                Thailand Group &amp; Event Fleet Desk
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Thailand group &amp; event fleet desk
               </p>
-              <h1 className="mt-4 text-[32px] font-black leading-[1.08] tracking-[-.035em] text-white sm:text-[46px]">
-                Multi-Vehicle Fleets for Conferences, Roadshows &amp; Weddings
+              <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
+                Multi-vehicle fleets for conferences, roadshows, and weddings
               </h1>
-              <p className="mt-4 max-w-xl text-[15.5px] leading-7 text-white/85 sm:text-[17.5px]">
-                Coordinated convoys of Executive Sedans, SUVs, Toyota Commuters, and VIP Alphards with
-                flight-tracked airport arrivals and dedicated dispatch leads across QSNCC, BITEC, IMPACT,
-                and Thailand&apos;s premier resort destinations.
+              <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
+                Coordinated convoys of Sedans, SUVs, Toyota Commuters, and Toyota Alphards with
+                flight-tracked airport arrivals and dedicated dispatch leads across QSNCC, BITEC,
+                IMPACT, and resort destinations across Thailand.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <a
                   href="#fleet-builder"
-                  className="inline-flex min-h-[52px] items-center gap-2 rounded-full bg-brand px-7 text-[15.5px] font-black text-ink shadow-[0_8px_24px_rgba(255,138,5,0.3)] transition hover:bg-brand-hover"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
-                  Build Your Event Fleet
-                  <ArrowRight size={17} aria-hidden="true" />
+                  Build your event fleet
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <Link
                   href="/corporate"
-                  className="inline-flex min-h-[52px] items-center rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center rounded-full border border-black/15 bg-white px-6 py-3 text-[15px] font-semibold text-[#15161C] transition hover:bg-white/80"
                 >
-                  Corporate VAT Accounts
+                  Corporate VAT accounts
                 </Link>
               </div>
             </div>
 
-            {/* Venue & Corridor Readiness Card */}
-            <div className="grid gap-3 rounded-[26px] border border-white/15 bg-white/10 p-5 backdrop-blur-md">
-              <div className="flex items-center justify-between border-b border-white/15 pb-3">
-                <span className="text-[11.5px] font-black uppercase tracking-[.16em] text-brand-soft">
-                  Major Thailand Event Venues Covered
-                </span>
-                <span className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-black text-ink">
-                  1 – 200 Vehicles
-                </span>
+            <div className="overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-[0_2px_12px_rgba(21,22,28,0.06)]">
+              <div className="relative aspect-[16/10] w-full">
+                <Image
+                  src="/destinations/bangkok.webp"
+                  alt="Bangkok skyline and expressway corridor serving QSNCC, BITEC, and IMPACT"
+                  fill
+                  priority
+                  unoptimized
+                  sizes="(max-width: 1024px) 100vw, 42vw"
+                  className="object-cover"
+                />
               </div>
-              {VENUE_HIGHLIGHTS.map((venue) => (
-                <div
-                  key={venue.code}
-                  className="flex items-start gap-3 rounded-2xl bg-[#0B1E38]/75 p-3.5"
-                >
-                  <span className="mt-0.5 inline-flex shrink-0 items-center gap-1 rounded-lg bg-brand/20 px-2.5 py-1 font-mono text-[11px] font-black text-brand-soft">
-                    <MapPin size={12} aria-hidden="true" />
-                    {venue.code}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[14px] font-bold text-white">{venue.title}</p>
-                    <p className="mt-0.5 text-[12.5px] leading-5 text-white/75">{venue.detail}</p>
-                  </div>
+              <div className="grid grid-cols-2 divide-x divide-black/[0.08] border-t border-black/[0.08] p-4">
+                <div className="pr-3">
+                  <p className="text-[12px] font-medium text-[#5B616E]">Fleet scale</p>
+                  <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">1–200 vehicles</p>
                 </div>
-              ))}
+                <div className="pl-4">
+                  <p className="text-[12px] font-medium text-[#5B616E]">Staging response</p>
+                  <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">
+                    Itemized quote in 4h
+                  </p>
+                </div>
+              </div>
             </div>
+          </div>
+
+          {/* Major Venues Strip */}
+          <div className="mt-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {VENUE_HIGHLIGHTS.map((venue) => (
+              <div
+                key={venue.code}
+                className="rounded-xl border border-black/[0.08] bg-white p-4"
+              >
+                <span className="inline-flex items-center gap-1 font-mono text-[11.5px] font-semibold text-brand-deep">
+                  <MapPin className="size-3.5" aria-hidden="true" />
+                  {venue.code}
+                </span>
+                <p className="mt-1.5 text-[14.5px] font-semibold text-[#15161C]">{venue.title}</p>
+                <p className="mt-1 text-[13px] leading-[1.5] text-[#4A4F5A]">{venue.detail}</p>
+              </div>
+            ))}
           </div>
         </div>
       </section>
 
       {/* 2. Event Playbooks */}
-      <section className="bg-canvas py-14 sm:py-20">
-        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+      <section className="py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Tailored Ground Logistics
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Ground logistics
             </p>
-            <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[36px]">
-              Four event mobility playbooks, one operations command desk
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+              Four event mobility playbooks, one dispatch desk
             </h2>
           </div>
 
-          <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:gap-5">
+          <div className="mt-7 grid gap-4 sm:grid-cols-2">
             {EVENT_PLAYBOOKS.map(({ title, subtitle, description, Icon }) => (
               <article
                 key={title}
-                className="flex flex-col rounded-[24px] border border-[#E6E4DF] bg-white p-6 shadow-[0_2px_12px_rgba(33,23,38,.04)]"
+                className="rounded-2xl border border-black/[0.08] bg-canvas p-6"
               >
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <p className="text-[11.5px] font-black uppercase tracking-[.12em] text-brand-deep">
+                    <p className="text-[12px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
                       {subtitle}
                     </p>
-                    <h3 className="mt-1 text-[20px] font-black text-plum">{title}</h3>
+                    <h3 className="mt-1.5 text-[19px] font-semibold text-[#15161C]">{title}</h3>
                   </div>
-                  <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-soft text-brand-deep">
-                    <Icon size={22} aria-hidden="true" />
-                  </span>
+                  <Icon className="mt-1 size-5 shrink-0 text-brand-deep" aria-hidden="true" />
                 </div>
-                <p className="mt-3 text-[14.5px] leading-6 text-slate-600">{description}</p>
+                <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[#4A4F5A]">{description}</p>
               </article>
             ))}
           </div>
@@ -262,64 +271,65 @@ export default function EventsPage() {
       </section>
 
       {/* 3. Interactive Multi-Vehicle Fleet Builder Form */}
-      <section id="fleet-builder" className="scroll-mt-24 py-14 sm:py-20">
-        <div className="mx-auto max-w-[1040px] px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Interactive Fleet Mix Builder
+      <section id="fleet-builder" className="scroll-mt-24 border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
+        <div className="mx-auto max-w-[1040px] px-5 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Fleet mix builder
             </p>
-            <h2 className="mt-2 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[36px]">
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
               Configure your Thailand event fleet
             </h2>
-            <p className="mx-auto mt-3 max-w-2xl text-[15px] leading-6 text-slate-600">
-              Choose your event type and vehicle counts below. You&apos;ll receive a written staging plan,
-              fixed THB pricing, and optional on-site coordinator quote within 4 business hours.
+            <p className="mt-2.5 text-[15px] leading-[1.6] text-[#4A4F5A]">
+              Choose your event type and vehicle counts below. You will receive a written staging
+              plan, fixed THB pricing, and optional on-site coordinator quote within 4 business
+              hours.
             </p>
           </div>
 
-          <div className="mt-8">
+          <div className="mt-7">
             <EventsFleetForm />
           </div>
         </div>
       </section>
 
       {/* 4. 3-Step Dispatch Execution */}
-      <section className="bg-canvas py-14 sm:py-18">
-        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+      <section className="py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Zero-Stress Execution
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Dispatch workflow
             </p>
-            <h2 className="mt-2 text-[26px] font-black tracking-[-.03em] text-plum sm:text-[34px]">
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
               How Waydidi runs multi-vehicle dispatch
             </h2>
           </div>
 
-          <ol className="mt-8 grid gap-4 md:grid-cols-3">
+          <ol className="mt-7 grid gap-4 md:grid-cols-3">
             {DISPATCH_STEPS.map(({ step, title, description, Icon }) => (
               <li
                 key={step}
-                className="rounded-[24px] border border-[#E6E4DF] bg-white p-6 shadow-[0_2px_10px_rgba(33,23,38,.03)]"
+                className="rounded-2xl border border-black/[0.08] bg-canvas p-6"
               >
                 <div className="flex items-center justify-between">
-                  <span className="inline-flex rounded-full bg-brand px-3 py-1 font-mono text-[13px] font-black text-ink">
-                    Step {step}
+                  <span className="inline-flex size-7 items-center justify-center rounded-full bg-brand-soft text-[13px] font-semibold text-brand-deep">
+                    {step}
                   </span>
-                  <Icon size={20} className="text-brand-deep" aria-hidden="true" />
+                  <Icon className="size-4 text-brand-deep" aria-hidden="true" />
                 </div>
-                <h3 className="mt-4 text-[18px] font-black text-plum">{title}</h3>
-                <p className="mt-2 text-[14px] leading-6 text-slate-600">{description}</p>
+                <h3 className="mt-4 text-[18px] font-semibold text-[#15161C]">{title}</h3>
+                <p className="mt-2 text-[14px] leading-[1.6] text-[#4A4F5A]">{description}</p>
               </li>
             ))}
           </ol>
 
-          <div className="mt-6 flex flex-wrap gap-6 text-[14px] font-semibold text-plum">
+          <div className="mt-6 flex flex-wrap gap-6 text-[14px] font-medium text-[#15161C]">
             <span className="inline-flex items-center gap-2">
-              <BadgeCheck size={17} className="text-success" aria-hidden="true" />
+              <BadgeCheck className="size-4 text-success" aria-hidden="true" />
               Standby backup vehicles included for 10+ car convoys
             </span>
             <span className="inline-flex items-center gap-2">
-              <BadgeCheck size={17} className="text-success" aria-hidden="true" />
+              <BadgeCheck className="size-4 text-success" aria-hidden="true" />
               Consolidated 7% Thai VAT invoice available
             </span>
           </div>
@@ -327,26 +337,27 @@ export default function EventsPage() {
       </section>
 
       {/* 5. FAQ */}
-      <section className="py-14 sm:py-16">
-        <div className="mx-auto max-w-[880px] px-4 sm:px-6 lg:px-8">
-          <h2 className="text-center text-[26px] font-black tracking-[-.03em] text-plum sm:text-[32px]">
-            Event &amp; group fleet FAQ
+      <section className="border-t border-black/[0.06] bg-canvas py-12 sm:py-16">
+        <div className="mx-auto max-w-[880px] px-5 lg:px-8">
+          <h2 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
+            Event and group fleet FAQ
           </h2>
-          <div className="mt-7 space-y-3">
+          <div className="mt-6 space-y-3">
             {EVENTS_FAQ.map((item) => (
               <details
                 key={item.q}
-                className="group rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-[0_1px_4px_rgba(33,23,38,.03)]"
+                className="group rounded-2xl border border-black/[0.08] bg-white px-5 py-1"
               >
-                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 text-[15.5px] font-bold text-plum">
+                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15.5px] font-semibold text-[#15161C] [&::-webkit-details-marker]:hidden">
                   <span>{item.q}</span>
                   <ChevronDown
-                    size={19}
-                    className="shrink-0 text-slate-400 transition group-open:rotate-180 group-open:text-brand-deep"
+                    className="size-4 shrink-0 text-[#5B616E] transition-transform duration-200 group-open:rotate-180 group-open:text-brand-deep"
                     aria-hidden="true"
                   />
                 </summary>
-                <p className="mt-2.5 text-[14.5px] leading-7 text-slate-600">{item.a}</p>
+                <p className="border-t border-black/[0.06] pb-4 pt-3 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                  {item.a}
+                </p>
               </details>
             ))}
           </div>

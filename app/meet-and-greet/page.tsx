@@ -10,7 +10,6 @@ import {
   Mail,
   MapPin,
   MessageCircle,
-  PlaneLanding,
   ShieldCheck,
   UserCheck,
 } from "lucide-react";
@@ -20,6 +19,7 @@ import {
 } from "@/components/meet-and-greet/airport-meeting-guide";
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
+import { TrustHighlightsStrip } from "@/components/seo-landings/landing-blocks";
 import { SUPPORT_EMAIL, WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
 import { MEET_AND_GREET_FAQ } from "@/lib/meet-and-greet";
 import { SITE_URL } from "@/lib/public-content";
@@ -28,12 +28,12 @@ import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 const URL_PATH = "/meet-and-greet";
 
 export const metadata: Metadata = {
-  title: "Airport Meet & Greet Meeting Points (BKK & DMK) | Waydidi",
+  title: "Bangkok Airport Meet & Greet (BKK & DMK Gates) | Waydidi",
   description:
-    "Find your Waydidi Meet & Greet driver at Suvarnabhumi Airport (BKK Level 2, Gate 3) and Don Mueang Airport (DMK Terminal 1 Gate 5 & Terminal 2 Gate 11). Included free with 60 minutes waiting.",
+    "Find your Waydidi driver at Suvarnabhumi (BKK Level 2 Gate 3) and Don Mueang (DMK T1 Gate 5 & T2 Gate 11), included free with 60-min flight wait.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Airport Meet & Greet Meeting Points (BKK & DMK) | Waydidi",
+    title: "Bangkok Airport Meet & Greet (BKK & DMK Gates) | Waydidi",
     description:
       "Clear arrival meeting points for Waydidi private transfers at Suvarnabhumi (BKK) and Don Mueang (DMK) with name-sign Meet & Greet included.",
     url: `${SITE_URL}${URL_PATH}`,
@@ -44,7 +44,7 @@ export const metadata: Metadata = {
 
 const SERVICE_FACTS = [
   { value: "Included", label: "Name-sign Meet & Greet on every airport pickup" },
-  { value: `${AIRPORT_FREE_WAIT_MINUTES} min`, label: "Free waiting from actual flight landing time" },
+  { value: `${AIRPORT_FREE_WAIT_MINUTES} min`, label: "Free waiting from actual flight landing" },
   { value: "BKK · DMK", label: "Indoor air-conditioned arrival hall meeting points" },
   { value: "Live help", label: "Direct WhatsApp operations support if delayed" },
 ];
@@ -70,90 +70,84 @@ export default function MeetAndGreetPage() {
   };
 
   return (
-    <main className="font-home bg-white text-plum">
+    <main className="font-home bg-white text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), faqSchema([...MEET_AND_GREET_FAQ]), serviceSchema]} />
 
-      {/* 1. Hero with at-a-glance BKK & DMK gate cards */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_22%,rgba(255,138,5,0.28),transparent_54%),linear-gradient(135deg,#0f294d_0%,#15161c_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1160px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
-          <Breadcrumbs crumbs={crumbs} className="text-white/80" />
+      {/* 1. Light/Canvas Split Hero with At-a-Glance BKK & DMK Gate Cards */}
+      <section className="border-b border-black/[0.06] bg-canvas py-10 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+          <Breadcrumbs crumbs={crumbs} className="mb-5 text-[13px] text-[#5B616E]" />
 
-          <div className="mt-5 grid items-center gap-8 lg:grid-cols-[1.2fr_1fr]">
+          <div className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.95fr] lg:gap-12">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-wider text-brand-soft">
-                <PlaneLanding size={14} aria-hidden="true" />
-                Included with Airport Transfers
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Included with Bangkok airport transfers
               </p>
-              <h1 className="mt-4 text-[34px] font-black leading-[1.08] tracking-[-.035em] text-white sm:text-[46px]">
-                Meet &amp; Greet at Bangkok Airports (BKK &amp; DMK)
+              <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
+                Meet &amp; Greet at Bangkok airports (BKK &amp; DMK)
               </h1>
-              <p className="mt-4 max-w-xl text-[16px] leading-7 text-white/85 sm:text-[18px]">
-                Skip the taxi queue. Your Waydidi driver waits inside the Arrivals Hall holding your name sign
-                and helps with your luggage directly to your private car.
+              <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
+                Skip the taxi rank queue. Your Waydidi driver waits inside the Arrivals Hall holding
+                your name sign and walks with you to your air-conditioned private vehicle.
               </p>
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <a
                   href="#meeting-points"
-                  className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-bold text-ink transition hover:bg-brand-hover"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
                   Find my meeting point
-                  <ArrowRight size={17} aria-hidden="true" />
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <Link
                   href="/airport-transfer"
-                  className="inline-flex min-h-[50px] items-center rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center rounded-full border border-black/15 bg-white px-6 py-3 text-[15px] font-semibold text-[#15161C] transition hover:bg-white/80"
                 >
                   Book airport transfer
                 </Link>
               </div>
             </div>
 
-            {/* Quick at-a-glance BKK & DMK summary cards */}
             <div className="grid gap-3.5">
               <a
                 href="#bkk"
-                className="group rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-sm transition hover:border-brand/70 hover:bg-white/14"
+                className="group rounded-2xl border border-black/[0.08] bg-white p-5 transition hover:border-brand"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-black uppercase tracking-[.16em] text-brand-soft">
+                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
                       Suvarnabhumi Airport · BKK
                     </p>
-                    <p className="mt-1 text-[22px] font-black tracking-[-.02em] text-white">
+                    <p className="mt-1 text-[21px] font-semibold tracking-[-0.02em] text-[#15161C]">
                       Level 2 · Gate 3
                     </p>
-                    <p className="mt-1 text-[13.5px] text-white/80">
+                    <p className="mt-1 text-[13.5px] text-[#4A4F5A]">
                       Arrivals Hall inside terminal (between Gate 3 &amp; Gate 4)
                     </p>
                   </div>
                   <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-ink transition group-hover:translate-x-0.5">
-                    <ArrowRight size={17} aria-hidden="true" />
+                    <ArrowRight className="size-4" aria-hidden="true" />
                   </span>
                 </div>
               </a>
 
               <a
                 href="#dmk"
-                className="group rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-sm transition hover:border-brand/70 hover:bg-white/14"
+                className="group rounded-2xl border border-black/[0.08] bg-white p-5 transition hover:border-brand"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-[11px] font-black uppercase tracking-[.16em] text-brand-soft">
+                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
                       Don Mueang Airport · DMK
                     </p>
-                    <p className="mt-1 text-[22px] font-black tracking-[-.02em] text-white">
+                    <p className="mt-1 text-[21px] font-semibold tracking-[-0.02em] text-[#15161C]">
                       T1 Gate 5 · T2 Gate 11
                     </p>
-                    <p className="mt-1 text-[13.5px] text-white/80">
+                    <p className="mt-1 text-[13.5px] text-[#4A4F5A]">
                       Level 1 Arrivals Hall · Terminal 1 (Intl) &amp; Terminal 2 (Domestic)
                     </p>
                   </div>
                   <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand text-ink transition group-hover:translate-x-0.5">
-                    <ArrowRight size={17} aria-hidden="true" />
+                    <ArrowRight className="size-4" aria-hidden="true" />
                   </span>
                 </div>
               </a>
@@ -162,69 +156,58 @@ export default function MeetAndGreetPage() {
         </div>
       </section>
 
-      {/* 2. Key Meet & Greet Facts Strip */}
-      <section aria-label="Meet and Greet highlights" className="border-b border-slate-200/70 bg-canvas">
-        <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-4 px-4 py-7 sm:px-6 lg:grid-cols-4 lg:px-8">
-          {SERVICE_FACTS.map((fact) => (
-            <div
-              key={fact.label}
-              className="rounded-2xl bg-white px-4 py-3.5 shadow-[0_1px_4px_rgba(33,23,38,.04)]"
-            >
-              <p className="text-[22px] font-black tracking-[-.02em] text-plum sm:text-[26px]">
-                {fact.value}
-              </p>
-              <p className="mt-0.5 text-[13px] leading-5 text-slate-600">{fact.label}</p>
-            </div>
-          ))}
-        </div>
-      </section>
+      {/* 2. Compact Facts Strip */}
+      <TrustHighlightsStrip label="Meet and Greet highlights" items={SERVICE_FACTS} />
 
       {/* 3. Interactive BKK & DMK Meeting Point Guide */}
       <AirportMeetingGuide />
 
       {/* 4. Name Sign Meet & Greet Showcase */}
-      <section id="name-sign" className="bg-canvas py-14 sm:py-20">
+      <section id="name-sign" className="border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
         <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="grid items-center gap-8 rounded-[28px] bg-white p-6 shadow-[0_6px_24px_rgba(33,23,38,.06)] sm:p-10 lg:grid-cols-[1.1fr_1fr]">
+          <div className="grid items-center gap-8 rounded-2xl border border-black/[0.08] bg-white p-6 sm:p-9 lg:grid-cols-[1.1fr_1fr]">
             <div>
-              <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-                How Name-Sign Pickup Works
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                How name-sign pickup works
               </p>
-              <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[34px]">
+              <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
                 Spot your name the moment you exit arrivals
               </h2>
-              <p className="mt-3 text-[15px] leading-7 text-slate-600">
-                Every Waydidi airport transfer includes complimentary Meet &amp; Greet service. Your driver
-                monitors your flight number, adjusts pickup time if your plane lands early or late, and waits
-                inside the terminal with a clear sign.
+              <p className="mt-3 text-[15px] leading-[1.65] text-[#4A4F5A]">
+                Every Waydidi airport transfer includes complimentary Meet &amp; Greet service. Your
+                driver monitors your flight number, adjusts pickup time if your plane lands early or
+                late, and waits inside the terminal with a clear sign.
               </p>
-              <ul className="mt-6 grid gap-3.5 text-[14.5px] text-plum">
-                <li className="flex items-start gap-3">
-                  <UserCheck size={19} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+              <ul className="mt-5 grid gap-3 text-[14.5px] text-[#15161C]">
+                <li className="flex items-start gap-2.5">
+                  <UserCheck className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
                   <span>
-                    <strong>Custom sign name:</strong> Choose your personal name, family name, or company name
-                    under <em>Special requests</em> when booking.
+                    <strong>Custom sign name:</strong> Set your personal name, family name, or
+                    company name under <em>Special requests</em> when booking.
                   </span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <Clock3 size={19} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+                <li className="flex items-start gap-2.5">
+                  <Clock3 className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
                   <span>
-                    <strong>{AIRPORT_FREE_WAIT_MINUTES} minutes free waiting:</strong> Starts when your flight
-                    actually lands, covering immigration and baggage claim.
+                    <strong>{AIRPORT_FREE_WAIT_MINUTES} minutes free waiting:</strong> Starts when
+                    your flight lands, covering immigration and baggage claim.
                   </span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <BadgeCheck size={19} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+                <li className="flex items-start gap-2.5">
+                  <BadgeCheck className="mt-0.5 size-4 shrink-0 text-brand-deep" aria-hidden="true" />
                   <span>
-                    <strong>Verified driver details:</strong> Match your booking reference and confirmed driver
-                    before heading to the car.
+                    <strong>Verified driver details:</strong> Match your booking reference and
+                    confirmed driver before walking to the vehicle.
                   </span>
                 </li>
-                <li className="flex items-start gap-3">
-                  <ShieldCheck size={19} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
+                <li className="flex items-start gap-2.5">
+                  <ShieldCheck
+                    className="mt-0.5 size-4 shrink-0 text-brand-deep"
+                    aria-hidden="true"
+                  />
                   <span>
-                    <strong>Luggage assistance:</strong> Your driver guides you straight from the gate to your
-                    air-conditioned private vehicle.
+                    <strong>Luggage assistance:</strong> Your driver guides you directly from the
+                    gate to your air-conditioned private car.
                   </span>
                 </li>
               </ul>
@@ -236,22 +219,22 @@ export default function MeetAndGreetPage() {
       </section>
 
       {/* 5. Need Help at the Airport? */}
-      <section id="help" className="py-14 sm:py-16">
+      <section id="help" className="py-12 sm:py-16">
         <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="rounded-[26px] border border-slate-200/90 bg-white p-6 shadow-[0_4px_20px_rgba(33,23,38,.05)] sm:p-9">
+          <div className="rounded-2xl border border-black/[0.08] bg-white p-6 sm:p-8">
             <div className="grid items-center gap-6 lg:grid-cols-[1.2fr_1fr]">
               <div>
-                <p className="inline-flex items-center gap-2 text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-                  <Headphones size={15} aria-hidden="true" />
-                  Live Arrival Support
+                <p className="inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                  <Headphones className="size-4" aria-hidden="true" />
+                  Live arrival support
                 </p>
-                <h2 className="mt-2 text-[26px] font-black leading-[1.15] tracking-[-.025em] text-plum sm:text-[32px]">
+                <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
                   Cannot spot your driver right away?
                 </h2>
-                <p className="mt-2.5 text-[15px] leading-7 text-slate-600">
-                  Stay right at the designated meeting gate (<strong>Gate 3 at BKK</strong>;{" "}
-                  <strong>Gate 5 or Gate 11 at DMK</strong>) and message our operations team with your booking
-                  reference. We will connect you with your driver within minutes.
+                <p className="mt-2.5 text-[15px] leading-[1.6] text-[#4A4F5A]">
+                  Stay at the designated meeting gate (<strong>Gate 3 at BKK</strong>;{" "}
+                  <strong>Gate 5 or Gate 11 at DMK</strong>) and message our operations team with
+                  your booking reference. We connect you with your driver promptly.
                 </p>
               </div>
 
@@ -260,27 +243,27 @@ export default function MeetAndGreetPage() {
                   href={WHATSAPP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex min-h-[52px] items-center justify-between gap-3 rounded-2xl bg-[#16A34A] px-5 text-[15px] font-bold text-white transition hover:bg-[#15803D]"
+                  className="flex min-h-tap items-center justify-between gap-3 rounded-xl bg-[#15803D] px-5 py-3 text-[15px] font-semibold text-white transition hover:bg-[#166534]"
                 >
-                  <span className="inline-flex items-center gap-2.5">
-                    <MessageCircle size={19} aria-hidden="true" />
+                  <span className="inline-flex items-center gap-2">
+                    <MessageCircle className="size-4" aria-hidden="true" />
                     WhatsApp Support ({WHATSAPP})
                   </span>
-                  <ArrowRight size={17} aria-hidden="true" />
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Link
                     href="/booking/manage"
-                    className="flex min-h-tap items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-[14px] font-bold text-plum transition hover:border-brand hover:bg-brand-wash"
+                    className="flex min-h-tap items-center justify-center gap-2 rounded-xl border border-black/15 bg-canvas px-4 text-[14px] font-semibold text-[#15161C] transition hover:border-brand"
                   >
-                    <CarFront size={16} className="text-brand-deep" aria-hidden="true" />
+                    <CarFront className="size-4 text-brand-deep" aria-hidden="true" />
                     Check my booking
                   </Link>
                   <a
                     href={`mailto:${SUPPORT_EMAIL}`}
-                    className="flex min-h-tap items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-[14px] font-bold text-plum transition hover:border-brand hover:bg-brand-wash"
+                    className="flex min-h-tap items-center justify-center gap-2 rounded-xl border border-black/15 bg-canvas px-4 text-[14px] font-semibold text-[#15161C] transition hover:border-brand"
                   >
-                    <Mail size={16} className="text-brand-deep" aria-hidden="true" />
+                    <Mail className="size-4 text-brand-deep" aria-hidden="true" />
                     Email support
                   </a>
                 </div>
@@ -291,65 +274,66 @@ export default function MeetAndGreetPage() {
       </section>
 
       {/* 6. FAQ */}
-      <section id="faq" className="bg-canvas py-14 sm:py-20">
+      <section id="faq" className="border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
         <div className="mx-auto max-w-[900px] px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">FAQ</p>
-            <h2 className="mt-2 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[36px]">
-              Meet &amp; Greet questions
-            </h2>
-          </div>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+            FAQ
+          </p>
+          <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+            Meet &amp; Greet questions
+          </h2>
 
-          <div className="mt-8 space-y-3">
+          <div className="mt-6 space-y-3">
             {MEET_AND_GREET_FAQ.map((item) => (
               <details
                 key={item.q}
-                className="group rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-[0_1px_4px_rgba(33,23,38,.03)]"
+                className="group rounded-2xl border border-black/[0.08] bg-white px-5 py-1"
               >
-                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[16px] font-bold text-plum">
+                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15.5px] font-semibold text-[#15161C] [&::-webkit-details-marker]:hidden">
                   <span>{item.q}</span>
                   <ChevronDown
-                    size={19}
-                    className="shrink-0 text-slate-400 transition group-open:rotate-180 group-open:text-brand-deep"
+                    className="size-4 shrink-0 text-[#5B616E] transition-transform duration-200 group-open:rotate-180 group-open:text-brand-deep"
                     aria-hidden="true"
                   />
                 </summary>
-                <p className="mt-3 text-[14.5px] leading-7 text-slate-600">{item.a}</p>
+                <p className="border-t border-black/[0.06] pb-4 pt-3 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                  {item.a}
+                </p>
               </details>
             ))}
           </div>
         </div>
       </section>
 
-      {/* 7. Bottom CTA */}
-      <section className="py-14 sm:py-16">
+      {/* 7. Bottom CTA (WCAG AAA bg-brand text-ink, zero white-on-orange!) */}
+      <section className="py-12 sm:py-14">
         <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="grid items-center gap-6 rounded-[28px] bg-brand p-7 text-white sm:p-11 md:grid-cols-[1fr_auto]">
-            <div>
-              <p className="text-[12px] font-black uppercase tracking-[.16em] text-white/80">
+          <div className="flex flex-col items-start justify-between gap-6 rounded-2xl border border-brand/25 bg-brand-wash p-7 sm:flex-row sm:items-center sm:p-9">
+            <div className="max-w-xl">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
                 Suvarnabhumi (BKK) &amp; Don Mueang (DMK)
               </p>
-              <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] sm:text-[36px]">
+              <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
                 Book your Bangkok airport transfer with Meet &amp; Greet included.
               </h2>
-              <p className="mt-2.5 max-w-2xl text-[16px] leading-7 text-white/90">
-                Fixed upfront fares, confirmed vehicle size, and a driver waiting inside arrivals with your
-                name sign.
+              <p className="mt-2 text-[15px] leading-[1.6] text-[#4A4F5A]">
+                Fixed upfront fares, confirmed vehicle capacity, and a driver waiting inside
+                arrivals with your name sign.
               </p>
             </div>
             <div className="flex flex-wrap gap-3">
               <Link
                 href="/airport-transfer"
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-white px-7 text-[15px] font-black text-brand-darker transition hover:bg-brand-wash"
+                className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
               >
                 Book airport transfer
-                <ArrowRight size={17} aria-hidden="true" />
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               <Link
                 href="/airport-pickup-instructions"
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-white/15 px-6 text-[14px] font-bold text-white ring-1 ring-white/30 transition hover:bg-white/25"
+                className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-black/15 bg-white px-5 py-3 text-[14.5px] font-semibold text-[#15161C] transition hover:bg-canvas"
               >
-                <MapPin size={16} aria-hidden="true" />
+                <MapPin className="size-4 text-brand-deep" aria-hidden="true" />
                 Pickup checklist
               </Link>
             </div>

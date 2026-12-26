@@ -279,7 +279,15 @@ export function EmbedQuoteWidget({
           <p className={`text-[11px] font-bold uppercase tracking-[0.08em] ${isDark ? "text-brand" : "text-brand-deep"}`}>
             {copy.eyebrow}
           </p>
-          <h1 className="mt-0.5 text-[18px] font-bold leading-tight tracking-[-.02em]">{copy.heading}</h1>
+          {standalone ? (
+            <h1 className="mt-0.5 text-[18px] font-bold leading-tight tracking-[-.02em]">
+              {copy.heading}
+            </h1>
+          ) : (
+            <p className="mt-0.5 text-[18px] font-bold leading-tight tracking-[-.02em]">
+              {copy.heading}
+            </p>
+          )}
         </div>
         {safePartner ? (
           <span

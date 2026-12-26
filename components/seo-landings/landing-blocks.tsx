@@ -24,17 +24,14 @@ export function TrustHighlightsStrip({
   items: readonly HighlightMetric[];
 }) {
   return (
-    <section aria-label={label} className="border-b border-slate-200/80 bg-canvas">
-      <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-3.5 px-4 py-7 sm:px-6 lg:grid-cols-4 lg:gap-4 lg:px-8">
-        {items.map((item) => (
-          <div
-            key={item.label}
-            className="rounded-2xl border border-slate-200/60 bg-white px-4 py-4 shadow-[0_1px_4px_rgba(33,23,38,.04)]"
-          >
-            <p className="text-[21px] font-black tracking-[-.025em] text-plum sm:text-[25px]">
+    <section aria-label={label} className="border-b border-black/[0.06] bg-white">
+      <div className="mx-auto grid max-w-[1160px] grid-cols-2 gap-x-6 gap-y-4 px-4 py-5 sm:px-6 lg:grid-cols-4 lg:divide-x lg:divide-black/[0.08] lg:px-8">
+        {items.map((item, idx) => (
+          <div key={item.label} className={idx > 0 ? "lg:pl-6" : undefined}>
+            <p className="text-[18px] font-semibold leading-[1.2] tracking-[-0.015em] text-[#15161C] sm:text-[20px]">
               {item.value}
             </p>
-            <p className="mt-1 text-[13px] leading-5 text-slate-600">{item.label}</p>
+            <p className="mt-1 text-[13px] leading-[1.45] text-[#4A4F5A]">{item.label}</p>
           </div>
         ))}
       </div>
@@ -54,33 +51,34 @@ export function FaqAccordion({
   id?: string;
 }) {
   return (
-    <section id={id} className="bg-canvas py-14 sm:py-20">
+    <section id={id} className="border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
       <div className="mx-auto max-w-[900px] px-4 sm:px-6 lg:px-8">
-        <div className="text-center">
-          <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
+        <div>
+          <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
             {eyebrow}
           </p>
-          <h2 className="mt-2 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[36px]">
+          <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
             {heading}
           </h2>
         </div>
 
-        <div className="mt-8 space-y-3">
+        <div className="mt-7 space-y-3">
           {items.map((item, idx) => (
             <details
               key={item.q}
               open={idx === 0}
-              className="group rounded-2xl border border-slate-200/90 bg-white px-5 py-4 shadow-[0_1px_4px_rgba(33,23,38,.03)]"
+              className="group rounded-2xl border border-black/[0.08] bg-white px-5 py-1 shadow-[0_1px_2px_rgba(21,22,28,0.03)]"
             >
-              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-[15.5px] font-bold text-plum sm:text-[16px]">
+              <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15.5px] font-semibold leading-[1.4] text-[#15161C] sm:text-[16px] [&::-webkit-details-marker]:hidden">
                 <span>{item.q}</span>
                 <ChevronDown
-                  size={19}
-                  className="shrink-0 text-slate-400 transition group-open:rotate-180 group-open:text-brand-deep"
+                  className="size-4 shrink-0 text-[#5B616E] transition-transform duration-200 group-open:rotate-180 group-open:text-brand-deep"
                   aria-hidden="true"
                 />
               </summary>
-              <p className="mt-3 text-[14.5px] leading-7 text-slate-600">{item.a}</p>
+              <p className="border-t border-black/[0.06] pb-4 pt-3 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                {item.a}
+              </p>
             </details>
           ))}
         </div>
@@ -109,22 +107,18 @@ export function BookingCtaBanner({
   showWhatsApp?: boolean;
 }) {
   return (
-    <section className="py-14 sm:py-16">
+    <section className="py-12 sm:py-14">
       <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-[28px] bg-navy p-7 text-white shadow-[0_14px_40px_rgba(15,41,77,.18)] sm:p-11">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_88%_18%,rgba(255,138,5,0.28),transparent_50%)]"
-          />
-          <div className="relative grid items-center gap-6 md:grid-cols-[1fr_auto]">
+        <div className="rounded-2xl bg-[#15161C] p-7 text-white sm:p-10">
+          <div className="grid items-center gap-6 md:grid-cols-[1fr_auto]">
             <div>
-              <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-soft">
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-[#FFB55A]">
                 {eyebrow}
               </p>
-              <h2 className="mt-2 text-[26px] font-black leading-[1.12] tracking-[-.03em] text-white sm:text-[35px]">
+              <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-white sm:text-[30px]">
                 {heading}
               </h2>
-              <p className="mt-2.5 max-w-2xl text-[15.5px] leading-7 text-white/85">
+              <p className="mt-2.5 max-w-2xl text-[15px] leading-[1.6] text-white/80">
                 {description}
               </p>
             </div>
@@ -132,15 +126,15 @@ export function BookingCtaBanner({
             <div className="flex flex-wrap gap-3">
               <Link
                 href={primaryHref}
-                className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-brand px-7 text-[15px] font-black text-ink transition hover:bg-brand-hover"
+                className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
               >
                 {primaryLabel}
-                <ArrowRight size={17} aria-hidden="true" />
+                <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
               {secondaryHref && secondaryLabel ? (
                 <Link
                   href={secondaryHref}
-                  className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-white/12 px-6 text-[14.5px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-white/25 px-6 py-3 text-[14.5px] font-semibold text-white transition hover:bg-white/10"
                 >
                   {secondaryLabel}
                 </Link>
@@ -150,9 +144,9 @@ export function BookingCtaBanner({
                   href={WHATSAPP_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-[#16A34A] px-6 text-[14.5px] font-bold text-white transition hover:bg-[#15803D]"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-[#15803D] px-6 py-3 text-[14.5px] font-semibold text-white transition hover:bg-[#166534]"
                 >
-                  <MessageCircle size={17} aria-hidden="true" />
+                  <MessageCircle className="size-4" aria-hidden="true" />
                   WhatsApp {WHATSAPP}
                 </a>
               ) : null}
@@ -168,31 +162,31 @@ const RELATED_HUBS = [
   {
     path: "/fleet",
     title: "Fleet & Luggage Matrix",
-    description: "Compare all 6 classes—Sedans, SUV, Commuter Van & Alphard.",
+    description: "Compare all 6 vehicle classes: Sedans, SUV, Commuter Van, and Alphard.",
     icon: CarFront,
   },
   {
     path: "/airports",
     title: "7 Thailand Airport Guides",
-    description: "Gate pickup maps & Taxi vs. Grab comparisons for BKK, DMK, HKT, CNX, KBV, USM & UTP.",
+    description: "Gate pickup maps and Taxi vs. Grab comparisons for BKK, DMK, HKT, CNX, KBV, USM, and UTP.",
     icon: PlaneLanding,
   },
   {
     path: "/cruise-port-transfers",
     title: "Laem Chabang Cruise Port",
-    description: "Terminals A1 & C0 ship-tracked transfers to Bangkok, Pattaya & BKK.",
+    description: "Terminals A1 and C0 ship-tracked transfers to Bangkok, Pattaya, and BKK.",
     icon: Anchor,
   },
   {
     path: "/island-ferry-transfers",
     title: "Island Ferry Pier Transfers",
-    description: "Timed mainland rides to Koh Chang, Koh Kood, Koh Samet, Samui & Koh Lanta piers.",
+    description: "Timed mainland rides to Koh Chang, Koh Kood, Koh Samet, Samui, and Koh Lanta piers.",
     icon: Ship,
   },
   {
     path: "/golf-transfers",
     title: "Thailand Golf Transfers",
-    description: "Interactive golf-bag vehicle recommender for Bangkok, Pattaya, Hua Hin & Phuket.",
+    description: "Golf-bag vehicle recommender for Bangkok, Pattaya, Hua Hin, and Phuket courses.",
     icon: Flag,
   },
 ] as const;
@@ -201,23 +195,26 @@ export function ExploreMoreTransfersStrip({ currentPath }: { currentPath: string
   const hubs = RELATED_HUBS.filter((hub) => hub.path !== currentPath);
 
   return (
-    <section aria-label="Explore more Thailand transfer guides" className="border-t border-slate-200/80 bg-white py-12 sm:py-16">
+    <section
+      aria-label="Explore more Thailand transfer guides"
+      className="border-t border-black/[0.06] bg-white py-12 sm:py-14"
+    >
       <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Plan Your Thailand Transfer
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Plan your transfer
             </p>
-            <h2 className="mt-1.5 text-[24px] font-black tracking-[-.025em] text-plum sm:text-[28px]">
-              Explore more specialist transfer guides
+            <h2 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
+              More Thailand transfer guides
             </h2>
           </div>
           <Link
             href="/meet-and-greet"
-            className="inline-flex items-center gap-1.5 text-[14px] font-bold text-brand-deep hover:underline"
+            className="inline-flex min-h-tap items-center gap-1.5 text-[14px] font-semibold text-brand-deep hover:underline"
           >
-            See BKK &amp; DMK Meet &amp; Greet Guide
-            <ArrowRight size={15} aria-hidden="true" />
+            BKK &amp; DMK Meet &amp; Greet Guide
+            <ArrowRight className="size-4" aria-hidden="true" />
           </Link>
         </div>
 
@@ -228,22 +225,23 @@ export function ExploreMoreTransfersStrip({ currentPath }: { currentPath: string
               <Link
                 key={hub.path}
                 href={hub.path}
-                className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-canvas/60 p-5 transition hover:border-brand hover:bg-brand-wash/60"
+                className="group flex flex-col justify-between rounded-2xl border border-black/[0.08] bg-canvas p-5 transition hover:border-brand hover:bg-white"
               >
                 <div>
-                  <span className="inline-flex size-10 items-center justify-center rounded-xl bg-white text-brand-deep shadow-[0_1px_3px_rgba(33,23,38,.08)]">
-                    <Icon size={19} aria-hidden="true" />
-                  </span>
-                  <h3 className="mt-3.5 text-[16px] font-extrabold text-plum group-hover:text-brand-deep">
-                    {hub.title}
-                  </h3>
-                  <p className="mt-1.5 text-[13.5px] leading-6 text-slate-600">{hub.description}</p>
+                  <div className="flex items-center gap-2 text-brand-deep">
+                    <Icon className="size-4 shrink-0" aria-hidden="true" />
+                    <h3 className="text-[16.5px] font-semibold leading-[1.3] text-[#15161C] group-hover:text-brand-deep">
+                      {hub.title}
+                    </h3>
+                  </div>
+                  <p className="mt-2 text-[13.5px] leading-[1.55] text-[#4A4F5A]">
+                    {hub.description}
+                  </p>
                 </div>
-                <span className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-bold text-brand-deep">
-                  Explore guide
+                <span className="mt-4 inline-flex items-center gap-1.5 text-[13px] font-semibold text-brand-deep">
+                  Read guide
                   <ArrowRight
-                    size={14}
-                    className="transition group-hover:translate-x-0.5"
+                    className="size-3.5 transition group-hover:translate-x-0.5"
                     aria-hidden="true"
                   />
                 </span>
