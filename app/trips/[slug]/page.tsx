@@ -5,7 +5,9 @@ import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, breadcrumbSchema, faqSchema } from "@/components/seo";
 import en from "@/messages/en.json";
 import { PackageBooking } from "@/components/packages/package-booking";
+import type { PackageAddon, PackageVariant } from "@/components/packages/package-booking-types";
 import { earliestDate, fromPrice, KIND_LABEL, packageBySlug, packageStops } from "@/lib/packages";
+import { paymentProviderFor } from "@/lib/payments/provider";
 import { destinations, SITE_URL } from "@/lib/public-content";
 import { VEHICLES } from "@/lib/vehicles";
 
@@ -26,6 +28,7 @@ export default async function PackagePage({ params }: { params: Promise<{ slug: 
   const city = destinations.find((d) => d.slug === p.city);
   const crumbs = [{ name: "Home", path: "/" }, { name: en["trips.title"], path: "/trips" }, ...(city ? [{ name: city.name, path: `/destinations/${city.slug}` }] : []), { name: p.name, path: `/trips/${p.slug}` }];
   const from = fromPrice(p);
+  const extendedPkg = p as typeof p & { variants?: PackageVariant[]; addons?: PackageAddon[] };
   const cars = Object.entries(p.prices).filter(([id, n]) => n > 0 && id in VEHICLES).map(([id, price]) => ({ id, price, name: VEHICLES[id as keyof typeof VEHICLES].name, seats: VEHICLES[id as keyof typeof VEHICLES].passengers }));
   const product = { "@context": "https://schema.org", "@type": "Product", name: p.name, description: p.summary ?? undefined, image: p.coverImage ?? undefined,
     offers: from ? { "@type": "Offer", price: from, priceCurrency: "THB", availability: "https://schema.org/InStock", url: `${SITE_URL}/trips/${p.slug}` } : undefined };
@@ -75,7 +78,16 @@ export default async function PackagePage({ params }: { params: Promise<{ slug: 
         </div>
       </div>
       <aside id="book" className="lg:sticky lg:top-24 lg:self-start">
-        <PackageBooking slug={p.slug} startTimes={p.startTimes} cars={cars} minDate={earliestDate(p)} />
+        <PackageBooking
+          slug={p.slug}
+          packageName={p.name}
+          startTimes={p.startTimes}
+          cars={cars}
+          minDate={earliestDate(p)}
+          variants={extendedPkg.variants ?? []}
+          addons={extendedPkg.addons ?? []}
+          paysoEnabled={paymentProviderFor("payso").enabled}
+        />
       </aside>
     </section>
     <PublicFooter />
