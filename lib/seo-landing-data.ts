@@ -33,9 +33,9 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     strollers: 1,
     golfBags: 0,
     startingFareThb: VEHICLES.economy_sedan.total,
-    tagline: "Crisp air-conditioned private sedan for solo travelers and couples traveling light.",
+    tagline: "Air-conditioned private sedan for solo travelers and couples with up to 2 large suitcases.",
     highlights: [
-      "Private door-to-door ride with tolls & fuel included",
+      "Private door-to-door ride at a fixed THB fare",
       "Clean cabin with chilled A/C and phone charging",
       "Fits 2× 28\" checked suitcases plus 2 cabin bags",
     ],
@@ -77,11 +77,11 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     strollers: 1,
     golfBags: 1,
     startingFareThb: VEHICLES.comfort_bmw.total,
-    tagline: "Discreet European executive saloon with uniformed chauffeur for corporate & luxury hotel arrivals.",
+    tagline: "BMW 3 Series or similar for business trips and hotel arrivals, for up to 2 passengers.",
     highlights: [
-      "Executive leather interior and smooth highway poise",
-      "Complimentary bottled water & priority Meet & Greet",
-      "Popular for 5-star riverside hotels & roadshows",
+      "Leather interior and a quiet cabin for longer highway runs",
+      "Meet & Greet at arrivals with your name sign",
+      "A-to-B transfers only (not offered for hourly bookings)",
     ],
     bestForRoutes: ["BKK → Mandarin Oriental / Capella", "Hourly Executive Chauffeur", "Sathorn Business District"],
     categories: ["couple", "business", "vip"],
@@ -101,9 +101,9 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     startingFareThb: VEHICLES.comfort_suv.total,
     tagline: "High-clearance 7-seat body configured for 4 travelers with full luggage, strollers, or 2 golf bags.",
     highlights: [
-      "Fold-flat 3rd row creates deep family luggage bay",
-      "Complimentary child seat option on request",
-      "Confident ride across Phuket hills, Krabi, and Khao Yai",
+      "Fold-flat 3rd row creates a deep family luggage bay",
+      "Child seats available at 300 THB each",
+      "High ground clearance for Phuket hills, Krabi and Khao Yai roads",
     ],
     bestForRoutes: ["HKT → Patong / Khao Lak", "BKK → Hua Hin", "KBV → Ao Nang / Koh Lanta"],
     categories: ["family", "golf"],
@@ -121,7 +121,7 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     strollers: 3,
     golfBags: 6,
     startingFareThb: VEHICLES.premium_minivan.total,
-    tagline: "Thailand's iconic high-roof VIP touring van with reclining captain seats and massive rear cargo bay.",
+    tagline: "High-roof Toyota Commuter for up to 10 passengers and 8 large suitcases, with reclining seats.",
     highlights: [
       "Seats up to 10 guests with 8× 28\" suitcases & carry-ons",
       "High roof lets passengers step in upright comfortably",
@@ -134,7 +134,7 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
   {
     id: "luxury_minivan",
     title: "Luxury Minivan (Toyota Alphard)",
-    tier: "First-Class VIP",
+    tier: "Executive VIP",
     models: "Toyota Alphard Executive Lounge or similar",
     image: "/vehicle-luxury-minivan.webp",
     passengers: VEHICLES.luxury_minivan.passengers,
@@ -143,7 +143,7 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     strollers: 2,
     golfBags: 3,
     startingFareThb: VEHICLES.luxury_minivan.total,
-    tagline: "First-class airline ottoman seats, whisper-quiet cabin, and dual sliding doors for VIP arrivals.",
+    tagline: "Toyota Alphard with reclining captain chairs and sliding doors, for up to 4 passengers and 4 large bags.",
     highlights: [
       "Power-reclining leather captain chairs with leg rests",
       "Privacy glass, ambient cabin lighting & USB power",
@@ -162,15 +162,15 @@ export const FLEET_FAQ: readonly { q: string; a: string }[] = [
   },
   {
     q: "Should 4 travelers with 4 large suitcases book a Comfort SUV or Toyota Commuter?",
-    a: "A Comfort SUV (Toyota Fortuner) fits 4 passengers with 4 large 28\" suitcases cleanly when the 3rd row is folded flat. If you also carry strollers, golf bags, or extra shopping trunks, stepping up to a Toyota Commuter VIP Van gives effortless extra aisle room.",
+    a: "A Comfort SUV (Toyota Fortuner) fits 4 passengers with 4 large 28\" suitcases when the 3rd row is folded flat. If you also carry strollers, golf bags or extra boxes, a Toyota Commuter (10 passengers, 8 large suitcases) gives you spare room.",
   },
   {
     q: "Are child seats and booster seats available across the fleet?",
-    a: "Yes. Infant seats and toddler boosters can be requested during booking on our Comfort SUV, Toyota Commuter, Toyota Alphard, and sedan classes—note that each child seat occupies one passenger seat.",
+    a: "Yes. Infant seats and toddler boosters can be added during booking for 300 THB each on sedan, Comfort SUV, Toyota Commuter and Toyota Alphard bookings. Each child seat uses one passenger seat.",
   },
   {
     q: "What is the difference between the Toyota Commuter and Toyota Alphard?",
-    a: "The Toyota Commuter is a 10-seater high-roof VIP touring van built for larger families, cruise groups, and golf foursomes (up to 8 large suitcases or 6 golf bags). The Toyota Alphard is a 4-passenger first-class executive lounge minivan with power-reclining ottoman captain chairs and whisper-quiet suspension.",
+    a: "The Toyota Commuter is a 10-seat high-roof van for larger families, cruise groups and golf groups (up to 8 large suitcases or 6 golf bags). The Toyota Alphard is a 4-passenger executive minivan with reclining captain chairs, for up to 4 large suitcases or 3 golf bags. Pick the Commuter for space and the Alphard for comfort.",
   },
 ];
 
@@ -232,7 +232,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Meet your Waydidi driver holding your name sign at Gate 3",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting calculated from your flight's actual touchdown time. We monitor live flight feeds automatically for early arrivals and late-night delays.`,
-    startingFareNote: "Fixed fares from ฿1,250 · Tolls & expressway included",
+    startingFareNote: "Fixed fares from ฿700 to central Bangkok · ฿1,200 to Pattaya with tolls included",
     comparisonIntro:
       "Suvarnabhumi offers multiple onward options. Here is how they compare honestly on total cost, waiting time, and luggage space:",
     comparisonRows: [
@@ -259,10 +259,10 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       },
       {
         mode: "Waydidi Private Transfer",
-        typicalCost: "Fixed upfront fare (tolls included)",
-        waitTime: "0 min queue · 60 min free flight-tracked wait",
-        luggageNote: "Guaranteed Sedan, SUV, Commuter Van, or Alphard matched to bags",
-        verdict: "Best for families, late flights, Pattaya/Hua Hin, and zero arrival friction.",
+        typicalCost: "From ฿700 to central Bangkok · from ฿1,200 to Pattaya (motorway tolls included)",
+        waitTime: "No queue · 60 min free waiting from actual landing",
+        luggageNote: "Sedan, SUV, Toyota Commuter (10 seats) or Alphard matched to your bags",
+        verdict: "Best for families, late arrivals and Pattaya or Hua Hin trips.",
         highlight: true,
       },
     ],
@@ -275,15 +275,19 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
     faq: [
       {
         q: "Where exactly do I meet my Waydidi driver at Suvarnabhumi (BKK)?",
-        a: "Inside the Level 2 Arrivals Hall at Gate 3 (between Gate 3 and Gate 4, near the ATTA desk). Stay on Level 2 after customs—your driver meets you indoors with a name sign.",
+        a: "Inside the Level 2 Arrivals Hall at Gate 3 (between Gate 3 and Gate 4, near the ATTA desk). Stay on Level 2 after customs; your driver meets you indoors with a name sign.",
       },
       {
-        q: "Are Bangkok expressway tolls included in the BKK transfer price?",
-        a: "Yes. Every Waydidi BKK transfer includes highway tolls, fuel, airport parking, and Meet & Greet with zero cash needed on arrival.",
+        q: "Are tolls included in the BKK transfer price?",
+        a: "It depends on the route. BKK to Pattaya fares include motorway tolls. On BKK to central Bangkok transfers, expressway tolls are not part of the fixed fare: they are paid at cost for the tollgates your driver actually uses, and your quote lists them under Excluded.",
+      },
+      {
+        q: "How much is a private transfer from BKK to central Bangkok?",
+        a: "From ฿700 in an Economy Sedan to hotels east of the Chao Phraya river (Sukhumvit, Silom, Siam, Riverside) and from ฿800 to the Thonburi side, per car.",
       },
       {
         q: "What if immigration at BKK takes more than 60 minutes?",
-        a: "Message our 24/7 WhatsApp operations team as soon as you land or while in the queue. We keep your driver informed and never leave without coordinating with you first.",
+        a: "Message Waydidi on WhatsApp as soon as you land or while you are in the queue. We keep your driver informed and do not leave without coordinating with you first.",
       },
     ],
     bookHref: "/airport-transfer",
@@ -307,7 +311,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Spot your Waydidi name sign and head directly to the curb",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes complimentary waiting from actual landing time at both Terminal 1 and Terminal 2, including late-night AirAsia, Nok Air, and Thai Lion Air arrivals.`,
-    startingFareNote: "Fixed fares from ฿1,250 · Tollway included",
+    startingFareNote: "Fixed fares from ฿700 to central Bangkok · ฿1,400 to Pattaya with tolls included",
     comparisonIntro:
       "Don Mueang sits north of central Bangkok along Vibhavadi Rangsit Road, where traffic and terminal queues swing sharply by hour:",
     comparisonRows: [
@@ -334,15 +338,15 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       },
       {
         mode: "Waydidi Private Transfer",
-        typicalCost: "Fixed upfront fare (tollway included)",
-        waitTime: "0 min queue · indoor gate Meet & Greet",
-        luggageNote: "Pre-confirmed Sedan, SUV, or Commuter Van with luggage assistance",
-        verdict: "Fastest door-to-door transfer into Bangkok, BKK airport, or Ayutthaya.",
+        typicalCost: "From ฿700 to central Bangkok · from ฿1,400 to Pattaya (motorway tolls included)",
+        waitTime: "No queue · indoor gate Meet & Greet · 60 min free waiting",
+        luggageNote: "Pre-confirmed Sedan, SUV or Toyota Commuter with luggage help",
+        verdict: "Fastest door-to-door ride into Bangkok, to BKK airport or to Ayutthaya.",
         highlight: true,
       },
     ],
     popularRoutes: [
-      { destination: "Central Bangkok (Sukhumvit / Siam / Khaosan)", duration: "35–55 min", distance: "25 km", idealFor: "Direct elevated tollway transfer", href: "/destinations/bangkok" },
+      { destination: "Central Bangkok (Sukhumvit / Siam / Khaosan)", duration: "35–55 min", distance: "25 km", idealFor: "Direct tollway ride (tolls paid at cost)", href: "/destinations/bangkok" },
       { destination: "Suvarnabhumi Airport (BKK) Connection", duration: "45–70 min", distance: "45 km", idealFor: "Reliable inter-airport luggage transfer", href: "/airport-transfer" },
       { destination: "Ayutthaya", duration: "55 min", distance: "58 km", idealFor: "Quickest airport to Thailand's ancient capital", href: "/destinations/ayutthaya" },
       { destination: "Pattaya & Chonburi", duration: "2h 05m", distance: "155 km", idealFor: "Direct door-to-resort ride", href: "/destinations/pattaya" },
@@ -350,11 +354,15 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
     faq: [
       {
         q: "How do I know whether to meet at Gate 5 or Gate 11 at DMK?",
-        a: "International flights land in Terminal 1 (meet at Gate 5, Level 1). Domestic Thailand flights land in Terminal 2 (meet at Gate 11, Level 1). Both terminals are indoors and air-conditioned.",
+        a: "International flights land in Terminal 1 (meet at Gate 5, Level 1). Domestic Thailand flights land in Terminal 2 (meet at Gate 11, Level 1). Both meeting points are indoors.",
+      },
+      {
+        q: "Is the Don Mueang Tollway included in my DMK transfer?",
+        a: "Not on rides into central Bangkok: expressway and tollway fees there are paid at cost for the tollgates actually used, and your quote lists them under Excluded. DMK to Pattaya fares (from ฿1,400) include motorway tolls.",
       },
       {
         q: "How long should I leave for a DMK to BKK airport transfer?",
-        a: "Allow at least 3.5 to 4 hours between flights. The drive takes 45–70 minutes depending on Bangkok traffic, plus baggage claim and check-in cutoff at BKK.",
+        a: "Allow at least 3.5 to 4 hours between flights. The drive takes 45–70 minutes depending on Bangkok traffic, plus baggage claim and the check-in cut-off at BKK.",
       },
     ],
     bookHref: "/airport-transfer",
@@ -378,7 +386,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Spot your Waydidi name sign at the covered pickup veranda",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting from actual landing time—essential during peak European and Australian wide-body arrival waves at HKT.`,
-    startingFareNote: "Fixed Andaman fares · Zero meter bargaining",
+    startingFareNote: "Fixed fares from ฿800 to Phuket beaches · ฿2,000 to Khao Lak",
     comparisonIntro:
       "Phuket airport sits in the far north of the island (40–75 minutes from Patong, Kata, and Karon), making transfer choice critical:",
     comparisonRows: [
@@ -408,15 +416,15 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
         typicalCost: "Fixed upfront fare · Free cancellation",
         waitTime: "0 min wait · driver waiting at Exit 3 / Exit 1",
         luggageNote: "Guaranteed Fortuner SUV, Commuter Van, or Alphard for hills & surf/golf bags",
-        verdict: "Smooth, stress-free direct ride to Phuket resorts, Khao Lak, and Krabi piers.",
+        verdict: "Direct ride to Phuket resorts, Khao Lak and Krabi with no taxi queue.",
         highlight: true,
       },
     ],
     popularRoutes: [
       { destination: "Patong Beach & Kalim", duration: "55–70 min", distance: "40 km", idealFor: "Direct hotel drop-off over Patong Hill", href: "/destinations/phuket" },
-      { destination: "Kata, Karon & Rawai", duration: "1h 10m", distance: "48 km", idealFor: "Family SUVs with child seats included", href: "/destinations/phuket" },
+      { destination: "Kata, Karon & Rawai", duration: "1h 10m", distance: "48 km", idealFor: "Family SUVs; child seats 300 THB each", href: "/destinations/phuket" },
       { destination: "Bang Tao, Laguna & Kamala", duration: "30–40 min", distance: "24 km", idealFor: "Resort & golf villa transfers", href: "/destinations/phuket" },
-      { destination: "Khao Lak & Phang Nga", duration: "1h 20m", distance: "78 km", idealFor: "Direct coastal drive north of Sarasin Bridge", href: "/destinations/phang-nga" },
+      { destination: "Khao Lak & Phang Nga", duration: "1h 20m", distance: "78 km", idealFor: "Direct coastal drive north of Sarasin Bridge", href: "/transfers/phuket-airport-to-khao-lak" },
     ],
     faq: [
       {
@@ -449,7 +457,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Step straight into your A/C car — 15 minutes to Old City or Nimman",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting after landing, including late-evening flights from Bangkok, Singapore, and East Asia.`,
-    startingFareNote: "Fixed fares for Old City, Mae Rim & Chiang Rai",
+    startingFareNote: "Fixed fares from ฿550 to the Old City · ฿2,800 to Chiang Rai",
     comparisonIntro:
       "Chiang Mai Airport is unusually close to downtown, while mountain resorts (Mae Rim, Hang Dong) and Chiang Rai require reliable highway vehicles:",
     comparisonRows: [
@@ -486,8 +494,8 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
     popularRoutes: [
       { destination: "Chiang Mai Old City & Nimmanhaemin", duration: "15–20 min", distance: "6 km", idealFor: "Instant door-to-boutique hotel arrival", href: "/destinations/chiang-mai" },
       { destination: "Mae Rim & Four Seasons / Mountain Resorts", duration: "35–45 min", distance: "24 km", idealFor: "Smooth hill climb in SUV or Alphard", href: "/destinations/chiang-mai" },
-      { destination: "Chiang Rai & White Temple (Wat Rong Khun)", duration: "3h 15m", distance: "190 km", idealFor: "Scenic private highway transfer with optional stops", href: "/destinations/chiang-rai" },
-      { destination: "Lamphun & Doi Inthanon", duration: "40–90 min", distance: "35–85 km", idealFor: "Comfortable private day charter", href: "/destinations/lamphun" },
+      { destination: "Chiang Rai & White Temple (Wat Rong Khun)", duration: "3h 15m", distance: "190 km", idealFor: "Scenic private highway transfer with optional stops", href: "/transfers/chiang-mai-airport-to-chiang-rai" },
+      { destination: "Lamphun & Doi Inthanon", duration: "40–90 min", distance: "35–85 km", idealFor: "Comfortable private day charter", href: "/hourly-driver" },
     ],
     faq: [
       {
@@ -496,7 +504,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       },
       {
         q: "Are child seats available for Chiang Mai family transfers?",
-        a: "Yes — request infant or booster seats when booking and your driver brings them pre-installed at no extra headache.",
+        a: "Yes. Request infant or booster seats when booking (300 THB each) and your driver brings them fitted. Each seat uses one passenger place.",
       },
     ],
     bookHref: "/destinations/chiang-mai",
@@ -520,7 +528,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Depart directly to Ao Nang, Railay pier, or Koh Lanta car ferry",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting from actual landing time, plus ferry-timing coordination for Koh Lanta and Phi Phi departures.`,
-    startingFareNote: "Fixed fares to Ao Nang, Klong Muang & Koh Lanta",
+    startingFareNote: "Fixed fares from ฿600 to Krabi Town · ฿700 to Ao Nang",
     comparisonIntro:
       "Krabi Airport serves Ao Nang, Railay piers, and Koh Lanta (which requires a car-ferry crossing). Here is how transfer options compare:",
     comparisonRows: [
@@ -591,7 +599,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Meet your Waydidi chauffeur and relax in cold A/C straight to your villa",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting from actual landing time on Bangkok Airways, Scoot, and all connecting flights.`,
-    startingFareNote: "Fixed island fares · Zero beach-hill surprises",
+    startingFareNote: "Fixed island fares quoted for your exact hotel",
     comparisonIntro:
       "Koh Samui has limited metered taxis and steep hillside villa roads. Here is an honest look at getting from USM to your resort:",
     comparisonRows: [
@@ -634,7 +642,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
     faq: [
       {
         q: "Can your vehicles climb steep Koh Samui hillside villa roads?",
-        a: "Yes. If you are staying in a hillside villa in Chaweng Noi, Bophut Hills, or Plai Laem, choose a Comfort SUV (Toyota Fortuner) for effortless high-clearance access.",
+        a: "Yes. If you are staying in a hillside villa in Chaweng Noi, Bophut Hills or Plai Laem, a Comfort SUV (Toyota Fortuner) gives the extra ground clearance those driveways need.",
       },
       {
         q: "Can you drop us directly at the pier for Koh Phangan or Koh Tao?",
@@ -662,7 +670,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       "Reach Pattaya, Jomtien, or Ban Phe (Koh Samet) in 35–45 minutes",
     ],
     flightDelayPolicy: `${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting from actual touchdown time across all domestic (Phuket/Samui/Chiang Mai) and international flights.`,
-    startingFareNote: "Fixed Eastern Seaboard fares · Zero meter haggling",
+    startingFareNote: "Fixed fares from ฿800 to Pattaya · ฿1,200 to Ban Phe Pier",
     comparisonIntro:
       "U-Tapao sits between Sattahip and Rayong with limited on-demand app cars compared to Bangkok:",
     comparisonRows: [
@@ -700,7 +708,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       { destination: "Pattaya & Jomtien Beach", duration: "40–50 min", distance: "42 km", idealFor: "Direct coastal drive via Highway 3 / Motorway 7", href: "/destinations/pattaya" },
       { destination: "Ban Phe Pier (for Koh Samet)", duration: "35–45 min", distance: "40 km", idealFor: "Fastest airport transfer to Koh Samet boats", href: "/island-ferry-transfers" },
       { destination: "Siam Country Club & Pattaya Golf Resorts", duration: "40 min", distance: "45 km", idealFor: "SUV or Commuter van for golf bags", href: "/golf-transfers" },
-      { destination: "Bangkok City / Suvarnabhumi (BKK)", duration: "2h 05m", distance: "155 km", idealFor: "Smooth motorway private ride", href: "/destinations/bangkok" },
+      { destination: "Bangkok City / Suvarnabhumi (BKK)", duration: "2h 05m", distance: "155 km", idealFor: "Direct motorway ride", href: "/destinations/bangkok" },
     ],
     faq: [
       {
@@ -784,15 +792,15 @@ export const CRUISE_PORT_FAQ: readonly { q: string; a: string }[] = [
   },
   {
     q: "What happens if our cruise ship docks late or disembarkation is delayed?",
-    a: "We monitor live AIS vessel arrival and port-clearance updates at Laem Chabang. Your pickup adjusts automatically to actual gangway clearance, and WhatsApp operations stays in touch throughout.",
+    a: "Share your ship name and scheduled arrival when you book. Operations checks the port schedule on the day, and your pickup follows the actual disembarkation time; WhatsApp support stays in touch if the ship is late.",
   },
   {
     q: "Do we meet inside the port fence or outside the terminal gate?",
-    a: "Authorized Waydidi drivers hold port-entry permits for Terminals A1 and C0 whenever port security permits pier-side staging; if port security restricts private entry on a busy multi-ship day, we coordinate the exact 2-minute shuttle exit gate with your name sign clearly displayed.",
+    a: "It depends on port security on the day. Where private vehicles may stage at Terminal A1 or C0, your driver meets you there; on busy multi-ship days, we confirm the exact exit gate and your driver waits with your name sign.",
   },
   {
     q: "Can a group of 6–10 cruise passengers with full cruise trunks fit in one vehicle?",
-    a: "Yes—our Toyota Commuter VIP High-Roof Minivan seats up to 10 passengers with 8 large 28\" cruise suitcases. For 4 VIP guests with 4 large trunks, the Toyota Alphard delivers first-class ottoman comfort.",
+    a: "Yes. A Toyota Commuter seats up to 10 passengers with 8 large 28\" suitcases. For 4 guests with 4 large cases who want more comfort, choose the Toyota Alphard. Laem Chabang to Bangkok starts from ฿2,000 per car.",
   },
 ];
 
@@ -822,9 +830,9 @@ export const ISLAND_FERRY_PIERS: readonly IslandFerryPierSpec[] = [
     driveFromNearestHub: "3h 30m from Pattaya · 45 min from Trat Airport",
     ferryDuration: "30–45 min car ferry",
     lastBoatWarning: "Last car ferry departs ~18:30–19:00 daily",
-    transferMode: "Mainland Pier Drop-Off",
+    transferMode: "Direct Car-Ferry Crossing Available",
     timingAdvice:
-      "Leave Bangkok or BKK no later than 12:30 PM to comfortably make the 18:30 Ao Thammachat ferry. We drop you right at the ticket lane (or coordinate vehicle-on-ferry island drop-off on request).",
+      "Leave Bangkok or BKK by about 12:30 to reach the Ao Thammachat car ferry before the last early-evening sailings. When your drop-off is a Koh Chang hotel, the car ferry ticket is included and the car crosses with you.",
     href: "/destinations/koh-chang",
   },
   {
@@ -839,7 +847,7 @@ export const ISLAND_FERRY_PIERS: readonly IslandFerryPierSpec[] = [
     lastBoatWarning: "Final speedboats usually depart 13:00–14:20!",
     transferMode: "Mainland Pier Drop-Off",
     timingAdvice:
-      "Critical timing: Koh Kood has NO late-afternoon boats. Book a 06:00–07:30 AM Bangkok departure (or overnight near BKK if landing after 08:30 AM) so you reach Laem Sok Pier 45 minutes before check-in.",
+      "Koh Kood has no late-afternoon boats. Book a 06:00–07:30 pickup from Bangkok (or stay near BKK if you land after 08:30) to reach Laem Sok Pier 45 minutes before boarding. Add the ferry and island hotel transfer for 600 THB per passenger.",
     href: "/destinations/koh-kood",
   },
   {
@@ -884,7 +892,7 @@ export const ISLAND_FERRY_PIERS: readonly IslandFerryPierSpec[] = [
     lastBoatWarning: "Car ferries run continuously 06:00–22:00",
     transferMode: "Direct Car-Ferry Crossing Available",
     timingAdvice:
-      "Unlike Koh Kood or Koh Samet, your private Waydidi SUV or Commuter Van drives straight onto the Hua Hin car ferry and delivers you directly to your Koh Lanta resort lobby with zero bag transfers.",
+      "Unlike Koh Kood or Koh Samet, Koh Lanta is reached by car ferry and bridge, so the car can take you to your resort without unloading at a pier. Ask for a quote for your exact hotel.",
     href: "/destinations/krabi",
   },
 ] as const;
@@ -892,7 +900,7 @@ export const ISLAND_FERRY_PIERS: readonly IslandFerryPierSpec[] = [
 export const ISLAND_FERRY_FAQ: readonly { q: string; a: string }[] = [
   {
     q: "Does Waydidi include the ferry or speedboat ticket?",
-    a: "Standard mainland pier transfers cover your private door-to-pier vehicle, fuel, and highway tolls so you can pair any speedboat operator (Boonsiri, Koh Kood Express, Seatran, Lomprayah). On Koh Lanta and select Koh Chang bookings, vehicle ferry crossing can be arranged directly.",
+    a: "On Koh Chang hotel drop-offs, the car ferry ticket is included. Koh Kood and Koh Mak rides end at Laem Sok pier, with a ferry and island hotel transfer add-on at 600 THB per passenger. Koh Samet rides end at Ban Phe pier, where you buy the boat ticket. Motorway tolls are included on Bangkok routes to Trat, Rayong and the islands and on any route to or from Pattaya.",
   },
   {
     q: "What if my flight into BKK is delayed and threatens my Koh Kood or Koh Chang boat?",
@@ -921,7 +929,7 @@ export const GOLF_REGIONS: readonly GolfRegionSpec[] = [
     driveSummary: "45–75 min from Sukhumvit & BKK",
     image: "/destinations/bangkok.webp",
     courses: ["Thai Country Club", "Alpine Golf Club", "Nikanti Golf Club", "Siam Country Club Bangkok"],
-    tip: "Early 05:30–06:30 AM pickups beat Bangkok outbound traffic and guarantee relaxed warm-up time at the range.",
+    tip: "A 05:30–06:30 pickup beats outbound Bangkok traffic and leaves time to warm up at the range.",
     href: "/destinations/bangkok",
   },
   {
@@ -930,7 +938,7 @@ export const GOLF_REGIONS: readonly GolfRegionSpec[] = [
     driveSummary: "1h 45m from BKK · 25 min from Pattaya",
     image: "/destinations/pattaya.webp",
     courses: ["Siam Country Club (Old, Plantation & Rolling Hills)", "Chee Chan Golf Resort", "Laem Chabang International CC"],
-    tip: "Thailand's densest championship golf hub—book a full-day Toyota Commuter so your foursome keeps bags locked safely onboard between lunch and 19th-hole stops.",
+    tip: "Several courses here are about 25 minutes from Pattaya. Book a full-day Toyota Commuter by the hour so your group's bags stay locked in the van between the round, lunch and the clubhouse.",
     href: "/destinations/pattaya",
   },
   {
@@ -939,7 +947,7 @@ export const GOLF_REGIONS: readonly GolfRegionSpec[] = [
     driveSummary: "2h 50m from BKK · 20 min from Hua Hin",
     image: "/destinations/hua-hin.webp",
     courses: ["Black Mountain Golf Club", "Pineapple Valley (formerly Banyan)", "Springfield Royal Country Club"],
-    tip: "Choose a Toyota Alphard (2–3 golfers) or VIP Commuter (4–8 golfers) for effortless 3-hour highway comfort from BKK straight to your Hua Hin resort.",
+    tip: "Choose a Toyota Alphard (2–3 golfers) or a Toyota Commuter (4–8 golfers) for the 3-hour drive from BKK, with room for every bag.",
     href: "/destinations/hua-hin",
   },
   {
@@ -948,7 +956,7 @@ export const GOLF_REGIONS: readonly GolfRegionSpec[] = [
     driveSummary: "20–45 min from HKT, Patong & Laguna",
     image: "/destinations/phuket.webp",
     courses: ["Red Mountain Golf Club", "Blue Canyon Country Club", "Laguna Golf Phuket", "Aquella Golf (Phang Nga)"],
-    tip: "High-torque SUVs and VIP Commuter vans handle Phuket's steep hill climbs smoothly—even with full hard-case flight golf travel bags.",
+    tip: "Phuket's courses sit on steep hill roads. A Comfort SUV or Toyota Commuter carries hard-case golf bags without blocking seats.",
     href: "/destinations/phuket",
   },
 ] as const;
@@ -964,7 +972,7 @@ export const GOLF_FAQ: readonly { q: string; a: string }[] = [
   },
   {
     q: "Can we transfer directly from Suvarnabhumi (BKK) to Pattaya or Hua Hin with golf bags and suitcases?",
-    a: "Yes. Use our Golf-Bag & Suitcase Recommender above to enter your exact golfers, golf bags, and suitcases—it guarantees we dispatch a vehicle where every single hard case fits cleanly inside the cabin/cargo bay.",
+    a: "Yes. Enter your golfers, golf bags and suitcases in the Golf-Bag & Suitcase Recommender above and it suggests a vehicle where every hard case fits inside the cabin or cargo bay. BKK to Pattaya starts from ฿1,200 and Bangkok to Hua Hin from ฿2,000 per car.",
   },
 ];
 
@@ -1019,7 +1027,7 @@ export function recommendGolfVehicle(input: GolfRecommenderInput): GolfVehicleRe
       primaryVehicle: alphard,
       needsTwoVehicles: false,
       headline: "Luxury Minivan (Toyota Alphard)",
-      fitExplanation: `Ideal executive comfort for ${golfers} golfers with ${golfBags} golf bags and ${suitcases} suitcases—folding the rear bench keeps full ottoman captain-chair legroom intact.`,
+      fitExplanation: `Executive comfort for ${golfers} golfers with ${golfBags} golf bags and ${suitcases} suitcases. Folding the rear bench keeps the captain chairs' legroom.`,
       cargoBreakdown: `${golfers}/4 VIP seats · ${golfBags}/3 golf bags · ${suitcases}/3 suitcases`,
       bookHref: `/?vehicle=luxury_minivan&passengers=${golfers}`,
     };

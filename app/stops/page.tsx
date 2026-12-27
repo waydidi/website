@@ -3,13 +3,13 @@ import Image from "next/image";
 import Link from "next/link";
 import {
   ArrowRight,
+  ChevronDown,
   Clock3,
   Compass,
   Luggage,
   MapPin,
   Route,
   ShieldCheck,
-  Sparkles,
 } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
@@ -26,12 +26,12 @@ const URL_PATH = "/stops";
 export const metadata: Metadata = {
   title: "Thailand En-Route Sightseeing Stops Directory | Waydidi",
   description:
-    "Turn your Bangkok, Pattaya, Hua Hin, Ayutthaya, or Phuket private transfer into a sightseeing journey. Add Maeklong Railway Market, Damnoen Saduak, Sanctuary of Truth, Ancient City, Big Buddha Phuket, or Khao Kheow Open Zoo with fixed stop fees.",
+    "Add fixed-fee sightseeing stops along Bangkok, Pattaya, Hua Hin, Ayutthaya, or Phuket private transfers with luggage kept locked in your car.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "En-Route Sightseeing Stops Along Thailand Transfer Corridors | Waydidi",
+    title: "Thailand En-Route Sightseeing Stops Directory | Waydidi",
     description:
-      "Fixed-fee sightseeing stops (1h–3h) along Thailand's top private transfer routes. Keep your luggage locked safely in your private car while your driver waits.",
+      "Fixed-fee sightseeing stops (1h–3h) along Thailand's main private transfer routes with luggage locked safely inside your private car.",
     url: `${SITE_URL}${URL_PATH}`,
     type: "website",
     images: [SHARE_IMAGE],
@@ -41,19 +41,19 @@ export const metadata: Metadata = {
 const STOPS_FAQ = [
   {
     q: "Is the extra stop fee per passenger or per vehicle?",
-    a: "Every Waydidi sightseeing stop fee is a single fixed rate per private vehicle — whether you are 2 travelers in a sedan or 7 family members in an executive minivan.",
+    a: "Every Waydidi sightseeing stop fee is a single fixed rate per private vehicle, whether you are 2 travelers in a sedan or 7 family members in a minivan.",
   },
   {
     q: "What happens to our luggage while we explore a market or temple?",
-    a: "Your suitcases and carry-ons remain locked safely inside your private air-conditioned Waydidi car. Your assigned driver stays nearby in the vehicle parking zone until you are ready to continue.",
+    a: "Your suitcases and carry-ons stay locked inside your private air-conditioned Waydidi car. Your assigned driver waits nearby in the parking zone until you are ready to continue.",
   },
   {
     q: "Are attraction entrance tickets or canal boats included in the stop fee?",
-    a: "No — the fixed stop fee covers the route detour, parking, and your driver's waiting window (typically 1 to 3 hours). Any museum admission or boat hire is paid directly on-site so you only pay for what you choose.",
+    a: "No. The fixed stop fee covers the route detour, parking, and your driver's waiting window (typically 1 to 3 hours). Any museum admission or boat hire is paid directly on-site.",
   },
   {
     q: "Can we combine two sightseeing stops on a longer transfer?",
-    a: "Yes. On routes like Bangkok → Hua Hin, many travelers pair Maeklong Railway Market (1h) with Damnoen Saduak Floating Market (1.5h) for a seamless morning adventure before beach check-in.",
+    a: "Yes. On routes like Bangkok to Hua Hin, many travelers pair Maeklong Railway Market (1h) with Damnoen Saduak Floating Market (1.5h) for a straightforward morning itinerary before hotel check-in.",
   },
 ] as const;
 
@@ -92,65 +92,68 @@ export default async function SightseeingStopsDirectoryPage({
   };
 
   return (
-    <main className="font-home bg-white text-plum">
+    <main className="font-home bg-white text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), itemListSchema, faqSchema([...STOPS_FAQ])]} />
 
-      {/* 1. Editorial Hero */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_20%,rgba(255,138,5,0.28),transparent_54%),linear-gradient(135deg,#0f294d_0%,#211726_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1180px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
-          <Breadcrumbs crumbs={crumbs} className="text-white/80" />
+      {/* 1. Light/Canvas Hero */}
+      <section className="border-b border-black/[0.06] bg-canvas py-10 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+          <Breadcrumbs crumbs={crumbs} className="mb-5 text-[13px] text-[#5B616E]" />
 
-          <div className="mt-6 grid items-end gap-8 lg:grid-cols-[1.2fr_0.8fr]">
+          <div className="grid items-end gap-8 lg:grid-cols-[1.2fr_0.8fr]">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-wider text-brand-soft ring-1 ring-white/15">
-                <Compass size={14} aria-hidden="true" />
-                Thailand En-Route Sightseeing Directory
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Thailand en-route sightseeing directory
               </p>
-              <h1 className="mt-4 text-[34px] font-black leading-[1.06] tracking-[-.035em] text-white sm:text-[48px]">
-                Turn Your Private Transfer Into a Curated Day Trip.
+              <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
+                Add a sightseeing stop along your Thailand transfer
               </h1>
-              <p className="mt-4 max-w-2xl text-[16px] leading-7 text-white/85 sm:text-[18px]">
-                Why waste a travel day on the highway? Add an iconic railway market, UNESCO temple ruin, floating
-                market, or hilltop viewpoint right along your transfer corridor — with a fixed stop fee and your luggage
-                safely locked in your private car.
+              <p className="mt-4 max-w-2xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
+                Add a railway market, historic temple park, floating market, or coastal viewpoint
+                along your transfer route for a fixed per-vehicle stop fee while your suitcases stay
+                locked inside your car.
               </p>
               <div className="mt-7 flex flex-wrap gap-3">
                 <a
                   href="#directory"
-                  className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-brand px-7 text-[15px] font-black text-ink transition hover:bg-brand-hover"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
-                  Explore {allStops.length} Thailand Stops
-                  <ArrowRight size={17} aria-hidden="true" />
+                  Browse {allStops.length} stops
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <Link
                   href="/#booking-search"
-                  className="inline-flex min-h-[50px] items-center rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center rounded-full border border-black/15 bg-white px-6 py-3 text-[15px] font-semibold text-[#15161C] transition hover:bg-white/80"
                 >
-                  Search any custom route
+                  Search any route
                 </Link>
               </div>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                <p className="text-[24px] font-black text-brand">From ฿600</p>
-                <p className="mt-1 text-[13px] leading-5 text-white/80">Fixed extra stop fee per private vehicle</p>
+              <div className="rounded-2xl border border-black/[0.08] bg-white p-4">
+                <p className="text-[20px] font-semibold text-[#15161C]">From ฿600</p>
+                <p className="mt-1 text-[13px] leading-[1.45] text-[#4A4F5A]">
+                  Fixed extra stop fee per vehicle
+                </p>
               </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                <p className="text-[24px] font-black text-white">1h – 3h</p>
-                <p className="mt-1 text-[13px] leading-5 text-white/80">Relaxed stop pace timed around traffic</p>
+              <div className="rounded-2xl border border-black/[0.08] bg-white p-4">
+                <p className="text-[20px] font-semibold text-[#15161C]">1h – 3h</p>
+                <p className="mt-1 text-[13px] leading-[1.45] text-[#4A4F5A]">
+                  Wait window built around local traffic
+                </p>
               </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                <p className="text-[24px] font-black text-white">Zero Hassle</p>
-                <p className="mt-1 text-[13px] leading-5 text-white/80">Luggage stays guarded inside your car</p>
+              <div className="rounded-2xl border border-black/[0.08] bg-white p-4">
+                <p className="text-[20px] font-semibold text-[#15161C]">Locked car</p>
+                <p className="mt-1 text-[13px] leading-[1.45] text-[#4A4F5A]">
+                  Suitcases stay guarded in your vehicle
+                </p>
               </div>
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                <p className="text-[24px] font-black text-brand">4 Corridors</p>
-                <p className="mt-1 text-[13px] leading-5 text-white/80">Hua Hin · Pattaya · Ayutthaya · Phuket</p>
+              <div className="rounded-2xl border border-black/[0.08] bg-white p-4">
+                <p className="text-[20px] font-semibold text-[#15161C]">4 corridors</p>
+                <p className="mt-1 text-[13px] leading-[1.45] text-[#4A4F5A]">
+                  Hua Hin · Pattaya · Ayutthaya · Phuket
+                </p>
               </div>
             </div>
           </div>
@@ -158,33 +161,33 @@ export default async function SightseeingStopsDirectoryPage({
       </section>
 
       {/* 2. Corridor Filter & Directory Grid */}
-      <section id="directory" className="py-12 sm:py-16">
-        <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+      <section id="directory" className="scroll-mt-24 py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
             <div>
-              <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-                Filter By Transfer Corridor
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Filter by transfer corridor
               </p>
-              <h2 className="mt-1.5 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[36px]">
-                Curated Thailand Sightseeing Stops
+              <h2 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+                Thailand en-route sightseeing stops
               </h2>
             </div>
-            <p className="text-[14px] font-semibold text-slate-600">
-              Showing <strong>{visibleStops.length}</strong> of {allStops.length} verified stops
+            <p className="text-[14px] text-[#4A4F5A]">
+              Showing <strong className="text-[#15161C]">{visibleStops.length}</strong> of{" "}
+              {allStops.length} stops
             </p>
           </div>
 
-          {/* Filter pills */}
-          <nav aria-label="Filter stops by corridor" className="mt-6 flex flex-wrap gap-2">
+          <nav aria-label="Filter stops by corridor" className="mt-5 flex flex-wrap gap-2">
             <Link
               href="/stops#directory"
-              className={`inline-flex min-h-tap items-center rounded-full px-5 py-2 text-[13.5px] font-black transition ${
+              className={`inline-flex min-h-tap items-center rounded-full px-5 py-2 text-[13.5px] font-semibold transition ${
                 activeCorridor === null
-                  ? "bg-plum text-white"
-                  : "border border-slate-200 bg-canvas text-plum hover:border-brand hover:bg-brand-wash"
+                  ? "bg-[#15161C] text-white"
+                  : "border border-black/15 bg-white text-[#15161C] hover:border-brand hover:bg-brand-wash"
               }`}
             >
-              All Corridors ({allStops.length})
+              All corridors ({allStops.length})
             </Link>
             {CORRIDOR_GROUPS.map((group) => {
               const count = allStops.filter((stop) => stop.corridorGroup === group.id).length;
@@ -193,10 +196,10 @@ export default async function SightseeingStopsDirectoryPage({
                 <Link
                   key={group.id}
                   href={`/stops?corridor=${group.id}#directory`}
-                  className={`inline-flex min-h-tap items-center rounded-full px-5 py-2 text-[13.5px] font-bold transition ${
+                  className={`inline-flex min-h-tap items-center rounded-full px-5 py-2 text-[13.5px] font-semibold transition ${
                     active
-                      ? "bg-brand text-ink font-black"
-                      : "border border-slate-200 bg-canvas text-plum hover:border-brand hover:bg-brand-wash"
+                      ? "bg-brand text-ink"
+                      : "border border-black/15 bg-white text-[#15161C] hover:border-brand hover:bg-brand-wash"
                   }`}
                 >
                   {group.label} ({count})
@@ -205,39 +208,40 @@ export default async function SightseeingStopsDirectoryPage({
             })}
           </nav>
 
-          {/* Cards Grid */}
-          <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="mt-7 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {visibleStops.map((stop) => (
               <article
                 key={stop.slug}
-                className="group flex flex-col overflow-hidden rounded-[26px] border border-slate-200/90 bg-white shadow-[0_3px_16px_rgba(33,23,38,.05)] transition hover:-translate-y-0.5 hover:border-brand/60 hover:shadow-[0_12px_28px_rgba(33,23,38,.10)]"
+                className="group flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white transition hover:border-brand/70"
               >
-                <Link href={`/stops/${stop.slug}`} className="relative block h-52 overflow-hidden bg-plum">
+                <Link
+                  href={`/stops/${stop.slug}`}
+                  className="relative block h-48 overflow-hidden bg-[#15161C]"
+                >
                   <Image
                     src={stop.heroImage}
                     alt={`${stop.name} in ${stop.province}, Thailand`}
                     fill
                     unoptimized
-                    loading="eager"
                     sizes="(max-width: 639px) 100vw, (max-width: 1023px) 50vw, 33vw"
                     className="object-cover transition duration-500 group-hover:scale-105"
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-plum/85 via-plum/25 to-transparent" />
-                  <div className="absolute left-4 top-4 flex flex-wrap gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-3 py-1 text-[12px] font-black text-plum shadow-sm">
-                      <Clock3 size={13} className="text-brand-deep" aria-hidden="true" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent" />
+                  <div className="absolute left-3.5 top-3.5 flex flex-wrap gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/95 px-2.5 py-1 text-[12px] font-semibold text-[#15161C]">
+                      <Clock3 className="size-3.5 text-brand-deep" aria-hidden="true" />
                       {stop.recommendedDurationLabel}
                     </span>
-                    <span className="rounded-full bg-brand px-3 py-1 text-[12px] font-black text-ink shadow-sm">
+                    <span className="rounded-full bg-brand px-2.5 py-1 text-[12px] font-semibold text-ink">
                       +฿{stop.extraStopFeeThb.toLocaleString()}
                     </span>
                   </div>
                   <div className="absolute bottom-3.5 left-4 right-4 text-white">
-                    <p className="inline-flex items-center gap-1 text-[12px] font-bold text-brand-soft">
-                      <MapPin size={13} aria-hidden="true" />
+                    <p className="inline-flex items-center gap-1 text-[12px] font-medium text-[#FFB55A]">
+                      <MapPin className="size-3.5" aria-hidden="true" />
                       {stop.province}
                     </p>
-                    <h3 className="mt-0.5 text-[21px] font-black leading-tight tracking-[-.02em] text-white">
+                    <h3 className="mt-0.5 text-[19px] font-semibold leading-tight text-white">
                       {stop.name}
                     </h3>
                   </div>
@@ -245,19 +249,19 @@ export default async function SightseeingStopsDirectoryPage({
 
                 <div className="flex flex-1 flex-col justify-between p-5">
                   <div>
-                    <p className="text-[14px] leading-6 text-slate-600">{stop.tagline}</p>
+                    <p className="text-[14px] leading-[1.55] text-[#4A4F5A]">{stop.tagline}</p>
 
                     <div className="mt-4">
-                      <p className="text-[11px] font-black uppercase tracking-[.14em] text-slate-400">
-                        Transfer Corridors Passing By
+                      <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-[#5B616E]">
+                        Corridors passing by
                       </p>
                       <div className="mt-2 flex flex-wrap gap-1.5">
                         {stop.corridors.slice(0, 2).map((corridor) => (
                           <span
                             key={corridor.id}
-                            className="inline-flex items-center gap-1 rounded-lg bg-canvas px-2.5 py-1 text-[12px] font-bold text-plum"
+                            className="inline-flex items-center gap-1 rounded-lg bg-canvas px-2.5 py-1 text-[12px] font-medium text-[#15161C]"
                           >
-                            <Route size={12} className="text-brand-deep" aria-hidden="true" />
+                            <Route className="size-3 text-brand-deep" aria-hidden="true" />
                             {corridor.label}
                           </span>
                         ))}
@@ -265,17 +269,17 @@ export default async function SightseeingStopsDirectoryPage({
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center gap-2.5 border-t border-slate-100 pt-4">
+                  <div className="mt-5 flex items-center gap-2.5 border-t border-black/[0.06] pt-4">
                     <Link
                       href={`/stops/${stop.slug}`}
-                      className="inline-flex min-h-tap flex-1 items-center justify-center gap-1.5 rounded-full bg-plum px-4 text-[13.5px] font-black text-white transition hover:bg-navy"
+                      className="inline-flex min-h-tap flex-1 items-center justify-center gap-1.5 rounded-full border border-black/15 bg-white px-4 text-[13.5px] font-semibold text-[#15161C] transition hover:bg-canvas"
                     >
-                      Guide &amp; timing tips
-                      <ArrowRight size={15} aria-hidden="true" />
+                      Guide &amp; tips
+                      <ArrowRight className="size-4" aria-hidden="true" />
                     </Link>
                     <Link
                       href={buildStopBookingHref(stop)}
-                      className="inline-flex min-h-tap items-center justify-center rounded-full bg-brand px-4 text-[13.5px] font-black text-ink transition hover:bg-brand-hover"
+                      className="inline-flex min-h-tap items-center justify-center rounded-full bg-brand px-4 text-[13.5px] font-semibold text-ink transition hover:bg-brand-hover"
                     >
                       Book
                     </Link>
@@ -287,46 +291,48 @@ export default async function SightseeingStopsDirectoryPage({
         </div>
       </section>
 
-      {/* 3. How En-Route Sightseeing Stops Work */}
-      <section className="bg-canvas py-14 sm:py-16">
-        <div className="mx-auto max-w-[1180px] px-4 sm:px-6 lg:px-8">
+      {/* 3. How En-Route Stops Work */}
+      <section className="border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
+        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Smart Thailand Travel
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Practical transfer days
             </p>
-            <h2 className="mt-2 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[34px]">
-              Why travelers add a sightseeing stop between cities
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+              Why travelers add a stop between cities
             </h2>
           </div>
-          <div className="mt-8 grid gap-5 md:grid-cols-3">
-            <article className="rounded-[24px] bg-white p-6 shadow-[0_2px_10px_rgba(33,23,38,.04)]">
-              <span className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-brand-deep">
-                <Luggage size={21} aria-hidden="true" />
-              </span>
-              <h3 className="mt-4 text-[19px] font-black text-plum">Zero luggage stress</h3>
-              <p className="mt-2 text-[14px] leading-6 text-slate-600">
-                Check out of Bangkok at 10:00, explore Maeklong or Sanctuary of Truth hands-free with bags locked in
-                your private car, and arrive right at hotel check-in time.
+          <div className="mt-7 grid gap-4 md:grid-cols-3">
+            <article className="rounded-2xl border border-black/[0.08] bg-white p-6">
+              <div className="flex items-center gap-2.5">
+                <Luggage className="size-4 text-brand-deep" aria-hidden="true" />
+                <h3 className="text-[18px] font-semibold text-[#15161C]">Hands-free luggage</h3>
+              </div>
+              <p className="mt-2.5 text-[14px] leading-[1.6] text-[#4A4F5A]">
+                Check out of Bangkok at 10:00, visit Maeklong or Sanctuary of Truth with bags locked
+                in your private car, and arrive in time for afternoon check-in.
               </p>
             </article>
-            <article className="rounded-[24px] bg-white p-6 shadow-[0_2px_10px_rgba(33,23,38,.04)]">
-              <span className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-brand-deep">
-                <Sparkles size={21} aria-hidden="true" />
-              </span>
-              <h3 className="mt-4 text-[19px] font-black text-plum">Skip a separate full-day tour</h3>
-              <p className="mt-2 text-[14px] leading-6 text-slate-600">
-                Save hours of highway backtracking. Because these stops sit right beside your transfer corridor, you
-                pay a small fixed detour fee instead of booking an extra day tour.
+            <article className="rounded-2xl border border-black/[0.08] bg-white p-6">
+              <div className="flex items-center gap-2.5">
+                <Compass className="size-4 text-brand-deep" aria-hidden="true" />
+                <h3 className="text-[18px] font-semibold text-[#15161C]">
+                  Skip a separate day tour
+                </h3>
+              </div>
+              <p className="mt-2.5 text-[14px] leading-[1.6] text-[#4A4F5A]">
+                Avoid backtracking along the same highway. Because these stops sit along your
+                transfer corridor, you pay a fixed detour fee instead of a separate tour.
               </p>
             </article>
-            <article className="rounded-[24px] bg-white p-6 shadow-[0_2px_10px_rgba(33,23,38,.04)]">
-              <span className="grid size-11 place-items-center rounded-2xl bg-brand-soft text-brand-deep">
-                <ShieldCheck size={21} aria-hidden="true" />
-              </span>
-              <h3 className="mt-4 text-[19px] font-black text-plum">Fixed upfront stop fee</h3>
-              <p className="mt-2 text-[14px] leading-6 text-slate-600">
-                Every stop fee is agreed upfront per vehicle, recorded on your Waydidi booking confirmation, and backed
-                by 24/7 WhatsApp operations support.
+            <article className="rounded-2xl border border-black/[0.08] bg-white p-6">
+              <div className="flex items-center gap-2.5">
+                <ShieldCheck className="size-4 text-brand-deep" aria-hidden="true" />
+                <h3 className="text-[18px] font-semibold text-[#15161C]">Upfront stop fee</h3>
+              </div>
+              <p className="mt-2.5 text-[14px] leading-[1.6] text-[#4A4F5A]">
+                Every stop fee is agreed upfront per vehicle, listed on your Waydidi confirmation,
+                and supported by our 24/7 WhatsApp desk.
               </p>
             </article>
           </div>
@@ -334,21 +340,27 @@ export default async function SightseeingStopsDirectoryPage({
       </section>
 
       {/* 4. FAQ */}
-      <section className="py-14 sm:py-16">
+      <section className="py-12 sm:py-16">
         <div className="mx-auto max-w-[900px] px-4 sm:px-6 lg:px-8">
-          <h2 className="text-center text-[28px] font-black tracking-[-.03em] text-plum sm:text-[34px]">
-            Sightseeing Stop FAQ
+          <h2 className="text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[28px]">
+            Sightseeing stop FAQ
           </h2>
-          <div className="mt-8 space-y-3">
+          <div className="mt-6 space-y-3">
             {STOPS_FAQ.map((item) => (
               <details
                 key={item.q}
-                className="rounded-2xl border border-slate-200/90 bg-canvas px-5 py-4"
+                className="group rounded-2xl border border-black/[0.08] bg-canvas px-5 py-1"
               >
-                <summary className="cursor-pointer list-none text-[16px] font-black text-plum">
-                  {item.q}
+                <summary className="flex min-h-tap cursor-pointer list-none items-center justify-between gap-4 py-3 text-[15.5px] font-semibold text-[#15161C] [&::-webkit-details-marker]:hidden">
+                  <span>{item.q}</span>
+                  <ChevronDown
+                    className="size-4 shrink-0 text-[#5B616E] transition-transform duration-200 group-open:rotate-180 group-open:text-brand-deep"
+                    aria-hidden="true"
+                  />
                 </summary>
-                <p className="mt-3 text-[14.5px] leading-7 text-slate-600">{item.a}</p>
+                <p className="border-t border-black/[0.06] pb-4 pt-3 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
+                  {item.a}
+                </p>
               </details>
             ))}
           </div>

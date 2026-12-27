@@ -1,15 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight,
-  CheckCircle2,
-  Clock3,
-  Flag,
-  MapPin,
-  ShieldCheck,
-  Trophy,
-} from "lucide-react";
+import { ArrowRight, CheckCircle2, Clock3, MapPin, ShieldCheck, Trophy } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
 import { GolfVehicleRecommender } from "@/components/seo-landings/golf-vehicle-recommender";
@@ -25,14 +17,14 @@ import { GOLF_FAQ, GOLF_REGIONS } from "@/lib/seo-landing-data";
 const URL_PATH = "/golf-transfers";
 
 export const metadata: Metadata = {
-  title: "Thailand Golf Course Private Transfers & Golf-Bag Vehicle Calculator | Waydidi",
+  title: "Thailand Golf Transfers & Club-Bag Calculator | Waydidi",
   description:
-    "Private chauffeur transfers for golfers across Bangkok, Pattaya (Siam Country Club), Hua Hin (Black Mountain), and Phuket (Red Mountain). Use our interactive Golf-Bag & Suitcase Vehicle Recommender to fit 1–8 golfers with hard travel cases in an SUV, Toyota Alphard, or Toyota Commuter VIP Van.",
+    "Private transfers for golfers in Bangkok, Pattaya, Hua Hin, and Phuket with an interactive vehicle calculator sized for hard golf travel cases.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Thailand Golf Transfers — Interactive Golf-Bag Vehicle Recommender | Waydidi",
+    title: "Thailand Golf Transfers & Club-Bag Calculator | Waydidi",
     description:
-      "Guaranteed golf-bag space across Bangkok, Pattaya, Hua Hin & Phuket championship courses. Calculate the exact Fortuner SUV, Alphard, or Commuter Van for your foursome.",
+      "Guaranteed golf-bag space across Bangkok, Pattaya, Hua Hin, and Phuket courses. Calculate the right SUV, Alphard, or Commuter Van for your group.",
     url: `${SITE_URL}${URL_PATH}`,
     type: "website",
     images: [
@@ -40,7 +32,7 @@ export const metadata: Metadata = {
         url: `${SITE_URL}/destinations/hua-hin.webp`,
         width: 1200,
         height: 630,
-        alt: "Thailand golf course private chauffeur transfers",
+        alt: "Thailand golf course private transfers",
       },
       SHARE_IMAGE,
     ],
@@ -48,27 +40,27 @@ export const metadata: Metadata = {
 };
 
 const GOLF_METRICS = [
-  { value: "1–8 Golfers", label: "Interactive recommender matched to hard flight golf cases" },
+  { value: "1–8 Golfers", label: "Recommender sized for hard flight golf travel cases" },
   { value: "4 Golf Hubs", label: "Bangkok, Pattaya, Hua Hin & Phuket championship courses" },
-  { value: "05:30 AM", label: "Punctual early-morning hotel pickups for prime tee times" },
-  { value: "Standby Van", label: "Keep extra gear locked onboard while you play 18 holes" },
+  { value: "05:30 AM", label: "Early-morning hotel pickups for first tee times" },
+  { value: "Standby Van", label: "Keep suitcases locked onboard while you play 18 holes" },
 ] as const;
 
 const GOLF_INCLUSIONS = [
   {
     icon: Clock3,
     title: "Early tee-time reliability",
-    body: "Chauffeurs arrive 15 minutes early at your hotel lobby—crucial for 05:30 AM Bangkok and Pattaya championship course departures.",
+    body: "Drivers arrive 15 minutes early at your hotel lobby for 05:30 AM Bangkok, Pattaya, and Hua Hin course departures.",
   },
   {
     icon: ShieldCheck,
-    title: "Real cargo space for hard flight cases",
-    body: "Never squeeze carbon drivers across passenger laps. Our SUVs, Alphards, and high-roof Commuters are verified on full flight travel covers.",
+    title: "Verified cargo room for hard cases",
+    body: "No squeezing clubs across passenger seats. Our SUVs, Alphards, and high-roof Commuters are sized around full flight travel covers.",
   },
   {
     icon: Trophy,
-    title: "Flexible 19th-hole & airport combos",
-    body: "Play a final round before flying out of BKK or HKT—your suitcases stay safely locked in your private van with your driver at the clubhouse.",
+    title: "Play-and-fly airport combos",
+    body: "Play a final round before departing BKK or HKT while your suitcases stay locked inside your private van with your driver at the clubhouse.",
   },
 ] as const;
 
@@ -94,70 +86,66 @@ export default function GolfTransfersPage() {
   };
 
   return (
-    <main className="font-home bg-white text-plum">
+    <main className="font-home bg-white text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), faqSchema([...GOLF_FAQ]), golfSchema]} />
 
-      {/* 1. Golf Hero */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_82%_20%,rgba(255,138,5,0.28),transparent_52%),linear-gradient(135deg,#0f294d_0%,#15161c_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1160px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
-          <Breadcrumbs crumbs={crumbs} className="text-white/80" />
+      {/* 1. Light/Canvas Split Hero */}
+      <section className="border-b border-black/[0.06] bg-canvas py-10 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+          <Breadcrumbs crumbs={crumbs} className="mb-5 text-[13px] text-[#5B616E]" />
 
-          <div className="mt-5 grid items-center gap-8 lg:grid-cols-[1.2fr_1fr]">
+          <div className="grid items-center gap-8 lg:grid-cols-[1.15fr_0.9fr] lg:gap-12">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-wider text-brand-soft">
-                <Flag size={14} aria-hidden="true" />
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
                 Bangkok · Pattaya · Hua Hin · Phuket
               </p>
-              <h1 className="mt-4 text-[33px] font-black leading-[1.07] tracking-[-.035em] text-white sm:text-[47px]">
-                Thailand Golf Course Private Transfers—Sized for Every Club Bag.
+              <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
+                Thailand golf transfers sized for every club bag
               </h1>
-              <p className="mt-4 max-w-xl text-[16px] leading-7 text-white/85 sm:text-[18px]">
+              <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
                 From early tee times at Siam Country Club and Black Mountain to direct BKK airport
-                transfers with hard golf travel cases—calculate the exact SUV, Alphard, or Toyota
-                Commuter VIP Van for your group below.
+                pickups with hard travel cases, calculate the exact SUV, Alphard, or Toyota Commuter
+                van for your group below.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <a
                   href="#vehicle-recommender"
-                  className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-black text-ink transition hover:bg-brand-hover"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
-                  Calculate My Golf Vehicle
-                  <ArrowRight size={17} aria-hidden="true" />
+                  Calculate my golf vehicle
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <a
                   href="#golf-regions"
-                  className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-black/15 bg-white px-6 py-3 text-[15px] font-semibold text-[#15161C] transition hover:bg-white/80"
                 >
-                  <MapPin size={16} aria-hidden="true" />
+                  <MapPin className="size-4 text-brand-deep" aria-hidden="true" />
                   Explore 4 golf hubs
                 </a>
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-[24px] border border-white/15 bg-white/10 p-5 backdrop-blur-sm">
-              <p className="text-[11px] font-black uppercase tracking-[.16em] text-brand-soft">
-                Foursome Favorite · High-Roof VIP Bay
+            <div className="rounded-2xl border border-black/[0.08] bg-white p-5 shadow-[0_2px_12px_rgba(21,22,28,0.06)]">
+              <p className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
+                Foursome choice · High-roof van
               </p>
-              <p className="mt-0.5 text-[20px] font-black text-white">
-                Toyota Commuter Golf Cruiser
+              <p className="mt-1 text-[19px] font-semibold text-[#15161C]">
+                Toyota Commuter (10-Seater)
               </p>
-              <p className="mt-1 text-[13.5px] text-white/80">
-                Seats 4–8 golfers with dedicated rear floor space for up to 6 hard golf cases &amp;
+              <p className="mt-1 text-[13.5px] leading-[1.55] text-[#4A4F5A]">
+                Seats 4–8 golfers with rear floor space for up to 6 hard golf travel cases and
                 suitcases.
               </p>
-              <div className="mt-4 flex h-[145px] items-center justify-center rounded-2xl bg-white/10 p-3">
+              <div className="mt-4 flex h-36 items-center justify-center rounded-xl bg-surface p-3">
                 <Image
                   src="/vehicle-premium-minivan.webp"
-                  alt="Toyota Commuter VIP high-roof van for Thailand golf groups"
-                  width={320}
-                  height={180}
+                  alt="Toyota Commuter high-roof van for Thailand golf groups"
+                  width={300}
+                  height={165}
+                  priority
                   unoptimized
-                  className="h-auto max-h-[130px] w-auto object-contain drop-shadow-[0_12px_18px_rgba(0,0,0,.35)]"
+                  className="h-auto max-h-32 w-auto object-contain"
                 />
               </div>
             </div>
@@ -171,58 +159,60 @@ export default function GolfTransfersPage() {
       {/* 3. Interactive Golf-Bag & Suitcase Vehicle Recommender */}
       <GolfVehicleRecommender />
 
-      {/* 4. Four Flagship Thailand Golf Regions */}
-      <section id="golf-regions" className="bg-canvas py-14 sm:py-20">
+      {/* 4. Four Thailand Golf Regions */}
+      <section id="golf-regions" className="scroll-mt-24 border-y border-black/[0.06] bg-canvas py-12 sm:py-16">
         <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
           <div className="max-w-2xl">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              Championship Corridors
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Championship corridors
             </p>
-            <h2 className="mt-2 text-[28px] font-black leading-[1.12] tracking-[-.03em] text-plum sm:text-[36px]">
-              Thailand&apos;s four premier golf regions
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
+              Thailand&apos;s four main golf regions
             </h2>
-            <p className="mt-2.5 text-[15px] leading-7 text-slate-600">
+            <p className="mt-2.5 text-[15px] leading-[1.6] text-[#4A4F5A]">
               Door-to-clubhouse private transfers and multi-day golf charters covering Thailand&apos;s
-              top Asian Tour and LPGA championship layouts.
+              Asian Tour and LPGA championship layouts.
             </p>
           </div>
 
-          <div className="mt-9 grid gap-6 md:grid-cols-2">
+          <div className="mt-8 grid gap-5 md:grid-cols-2">
             {GOLF_REGIONS.map((hub) => (
               <article
                 key={hub.id}
-                className="group flex flex-col overflow-hidden rounded-[24px] border border-slate-200/90 bg-white shadow-[0_6px_24px_rgba(33,23,38,.05)] transition hover:border-brand/70"
+                className="group flex flex-col overflow-hidden rounded-2xl border border-black/[0.08] bg-white transition hover:border-brand/70"
               >
-                <div className="relative h-[190px] overflow-hidden bg-navy">
+                <div className="relative h-48 overflow-hidden bg-[#15161C]">
                   <Image
                     src={hub.image}
                     alt={`${hub.region} private golf transfers`}
                     fill
                     unoptimized
+                    sizes="(max-width: 767px) 100vw, 50vw"
                     className="object-cover transition duration-500 group-hover:scale-105"
                   />
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-navy/85 via-navy/25 to-transparent"
+                    className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-transparent"
                   />
-                  <span className="absolute left-4 top-4 rounded-full bg-brand px-3 py-1 text-[12px] font-black text-ink">
+                  <span className="absolute left-4 top-4 rounded-full bg-brand px-3 py-0.5 text-[12px] font-semibold text-ink">
                     {hub.driveSummary}
                   </span>
                   <div className="absolute bottom-3.5 left-4 right-4">
-                    <h3 className="text-[22px] font-black leading-tight text-white">{hub.region}</h3>
+                    <h3 className="text-[20px] font-semibold leading-tight text-white">
+                      {hub.region}
+                    </h3>
                   </div>
                 </div>
 
                 <div className="flex flex-1 flex-col p-6">
-                  <p className="text-[11.5px] font-black uppercase tracking-wider text-slate-500">
-                    Popular Courses Served
+                  <p className="text-[11.5px] font-semibold uppercase tracking-wider text-[#5B616E]">
+                    Popular courses served
                   </p>
-                  <ul className="mt-2.5 grid gap-2 text-[14px] font-bold text-plum">
+                  <ul className="mt-2.5 grid gap-2 text-[14px] font-medium text-[#15161C]">
                     {hub.courses.map((course) => (
                       <li key={course} className="flex items-start gap-2">
                         <CheckCircle2
-                          size={16}
-                          className="mt-0.5 shrink-0 text-brand-deep"
+                          className="mt-0.5 size-4 shrink-0 text-brand-deep"
                           aria-hidden="true"
                         />
                         <span>{course}</span>
@@ -230,7 +220,7 @@ export default function GolfTransfersPage() {
                     ))}
                   </ul>
 
-                  <p className="mt-4 rounded-2xl bg-brand-wash px-4 py-3 text-[13.5px] leading-6 text-slate-700">
+                  <p className="mt-4 rounded-xl border border-brand/20 bg-brand-wash px-4 py-3 text-[13.5px] leading-[1.55] text-[#4A4F5A]">
                     <strong className="text-brand-deep">Local caddie-day tip: </strong>
                     {hub.tip}
                   </p>
@@ -238,10 +228,11 @@ export default function GolfTransfersPage() {
                   <div className="mt-auto pt-5">
                     <Link
                       href={hub.href}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-brand px-6 text-[14px] font-black text-ink transition hover:bg-brand-hover"
+                      className="inline-flex min-h-tap items-center gap-2 rounded-full bg-brand px-6 text-[14px] font-semibold text-ink transition hover:bg-brand-hover"
                     >
-                      Book {hub.id === "hua-hin-golf" ? "Hua Hin" : hub.region.split(" ")[0]} Golf Ride
-                      <ArrowRight size={15} aria-hidden="true" />
+                      Book {hub.id === "hua-hin-golf" ? "Hua Hin" : hub.region.split(" ")[0]} golf
+                      ride
+                      <ArrowRight className="size-4" aria-hidden="true" />
                     </Link>
                   </div>
                 </div>
@@ -252,21 +243,21 @@ export default function GolfTransfersPage() {
       </section>
 
       {/* 5. Why Golf Groups Choose Waydidi */}
-      <section className="py-14 sm:py-16">
+      <section className="py-12 sm:py-16">
         <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="grid gap-5 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-3">
             {GOLF_INCLUSIONS.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-xs"
+                  className="rounded-2xl border border-black/[0.08] bg-canvas p-6"
                 >
-                  <span className="inline-flex size-11 items-center justify-center rounded-2xl bg-brand-wash text-brand-deep">
-                    <Icon size={21} aria-hidden="true" />
-                  </span>
-                  <h3 className="mt-4 text-[18px] font-extrabold text-plum">{item.title}</h3>
-                  <p className="mt-2 text-[14.5px] leading-6 text-slate-600">{item.body}</p>
+                  <div className="flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    <h3 className="text-[17.5px] font-semibold text-[#15161C]">{item.title}</h3>
+                  </div>
+                  <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[#4A4F5A]">{item.body}</p>
                 </div>
               );
             })}
@@ -277,13 +268,13 @@ export default function GolfTransfersPage() {
       <FaqAccordion heading="Thailand golf transfer questions" items={GOLF_FAQ} />
 
       <BookingCtaBanner
-        eyebrow="Airport-to-Fairway Private Chauffeurs"
-        heading="Lock in your golf van before tee times fill up."
-        description="Reserve point-to-point airport & clubhouse transfers or full-day standby Toyota Commuter & Alphard chauffeurs across Bangkok, Pattaya, Hua Hin, and Phuket."
+        eyebrow="Airport-to-fairway transfers"
+        heading="Reserve your golf van before tee times fill up."
+        description="Book point-to-point airport and clubhouse transfers or full-day standby Toyota Commuter and Alphard drivers across Bangkok, Pattaya, Hua Hin, and Phuket."
         primaryHref="/?vehicle=premium_minivan"
-        primaryLabel="Book Golf Transfer"
+        primaryLabel="Book golf transfer"
         secondaryHref="/hourly-driver"
-        secondaryLabel="By-the-Hour Standby Van"
+        secondaryLabel="By-the-hour standby van"
         showWhatsApp
       />
 

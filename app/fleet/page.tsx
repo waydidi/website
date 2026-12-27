@@ -1,14 +1,7 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
-import {
-  ArrowRight,
-  BadgeCheck,
-  CarFront,
-  ShieldCheck,
-  Sparkles,
-  UserCheck,
-} from "lucide-react";
+import { ArrowRight, BadgeCheck, Flag, ShieldCheck, UserCheck } from "lucide-react";
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
 import { FleetCapacityMatrix } from "@/components/seo-landings/fleet-capacity-matrix";
@@ -24,12 +17,12 @@ import { FLEET_CLASSES, FLEET_FAQ } from "@/lib/seo-landing-data";
 const URL_PATH = "/fleet";
 
 export const metadata: Metadata = {
-  title: "Thailand Private Chauffeur Fleet & Luggage Matrix | Waydidi",
+  title: "Thailand Private Transfer Fleet & Luggage Matrix | Waydidi",
   description:
-    "Compare all 6 Waydidi vehicle classes across Thailand—Economy & Comfort Sedans, BMW Executive, Fortuner SUV, Toyota Commuter 10-seater VIP Van, and Toyota Alphard—with exact 28-inch suitcase, stroller, and golf-bag capacities.",
+    "Compare all 6 Waydidi Thailand vehicle classes, from sedans and SUVs to 10-seater Commuter vans and Alphards, with 28-inch bag and golf-bag limits.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
-    title: "Thailand Private Chauffeur Fleet & Luggage Matrix | Waydidi",
+    title: "Thailand Private Transfer Fleet & Luggage Matrix | Waydidi",
     description:
       "Exact passenger, 28-inch suitcase, carry-on, stroller, and golf-bag capacities across Waydidi's 6 private vehicle classes in Thailand.",
     url: `${SITE_URL}${URL_PATH}`,
@@ -39,27 +32,27 @@ export const metadata: Metadata = {
 };
 
 const FLEET_METRICS = [
-  { value: "6 Classes", label: "From smart private sedans to Toyota Alphard VIP Lounge" },
-  { value: "28\" Tested", label: "Real luggage ratings for full-size checked suitcases" },
-  { value: "All-In Fare", label: "Highway tolls, fuel, airport parking & Meet & Greet included" },
-  { value: "Up to 10 Pax", label: "High-roof Toyota Commuter vans for groups & golf foursomes" },
+  { value: "6 Classes", label: "From private sedans to Toyota Alphard executive vans" },
+  { value: '28" Tested', label: "Luggage ratings based on full-size checked suitcases" },
+  { value: "Fixed Fare", label: "Upfront vehicle pricing with stated toll rules" },
+  { value: "Up to 10 Pax", label: "High-roof Toyota Commuter vans for groups & golf bags" },
 ] as const;
 
 const CHAUFFEUR_STANDARDS = [
   {
     icon: ShieldCheck,
     title: "Late-model, licensed tourist vehicles",
-    body: "Every sedan, SUV, Commuter van, and Alphard is commercially insured, regularly inspected, and chilled before your arrival.",
+    body: "Every sedan, SUV, Commuter van, and Alphard is commercially insured, regularly inspected, and air-conditioned before pickup.",
   },
   {
     icon: UserCheck,
-    title: "Vetted professional chauffeurs",
-    body: "English-assisted dispatch, uniformed drivers, and luggage loading from airport arrivals or hotel lobby straight to the trunk.",
+    title: "Vetted local drivers",
+    body: "English-assisted dispatch, clear pickup signs, and luggage loading from airport arrivals or your hotel lobby.",
   },
   {
     icon: BadgeCheck,
-    title: "Guaranteed vehicle class—zero downgrades",
-    body: "Book a Fortuner SUV, Commuter VIP van, or Toyota Alphard and that exact class arrives—never a cramped compact taxi.",
+    title: "Confirmed vehicle class",
+    body: "Book a Fortuner SUV, Commuter van, or Toyota Alphard and that confirmed class arrives with the stated trunk capacity.",
   },
 ] as const;
 
@@ -95,111 +88,106 @@ export default function FleetPage() {
   };
 
   return (
-    <main className="font-home bg-white text-plum">
+    <main className="font-home bg-white text-[#15161C]">
       <JsonLd data={[breadcrumbSchema(crumbs), faqSchema([...FLEET_FAQ]), fleetSchema]} />
 
-      {/* 1. Flagship Fleet Hero */}
-      <section className="relative overflow-hidden bg-navy text-white">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_80%_20%,rgba(255,138,5,0.28),transparent_52%),linear-gradient(135deg,#0f294d_0%,#15161c_100%)]"
-        />
-        <div className="relative mx-auto max-w-[1160px] px-4 py-12 sm:px-6 sm:py-16 lg:px-8 lg:py-20">
-          <Breadcrumbs crumbs={crumbs} className="text-white/80" />
+      {/* 1. Light/Canvas Split Hero */}
+      <section className="border-b border-black/[0.06] bg-canvas py-10 sm:py-14">
+        <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
+          <Breadcrumbs crumbs={crumbs} className="mb-5 text-[13px] text-[#5B616E]" />
 
-          <div className="mt-5 grid items-center gap-8 lg:grid-cols-[1.15fr_1fr]">
+          <div className="grid items-center gap-8 lg:grid-cols-[1.1fr_1fr] lg:gap-12">
             <div>
-              <p className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-bold uppercase tracking-wider text-brand-soft">
-                <CarFront size={14} aria-hidden="true" />
-                Thailand Private Chauffeur Fleet
+              <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+                Thailand private transfer fleet
               </p>
-              <h1 className="mt-4 text-[34px] font-black leading-[1.07] tracking-[-.035em] text-white sm:text-[48px]">
-                Six private vehicle classes, built for real Thailand luggage.
+              <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
+                Six private vehicle classes sized for real Thailand luggage
               </h1>
-              <p className="mt-4 max-w-xl text-[16px] leading-7 text-white/85 sm:text-[18px]">
-                From smart Bangkok airport sedans to 10-seater Toyota Commuter VIP vans and
-                first-class Toyota Alphards—compare exact 28-inch suitcase, stroller, and golf-bag
-                capacity before you book.
+              <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
+                Compare Bangkok airport sedans, Fortuner SUVs, 10-seater Toyota Commuter vans, and
+                Toyota Alphards by exact 28-inch suitcase, stroller, and golf-bag capacity before
+                you book.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
                 <a
                   href="#capacity-matrix"
-                  className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-brand px-6 text-[15px] font-black text-ink transition hover:bg-brand-hover"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
-                  Compare Luggage Matrix
-                  <ArrowRight size={17} aria-hidden="true" />
+                  Compare luggage matrix
+                  <ArrowRight className="size-4" aria-hidden="true" />
                 </a>
                 <Link
                   href="/golf-transfers"
-                  className="inline-flex min-h-[50px] items-center gap-2 rounded-full bg-white/12 px-6 text-[15px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
+                  className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-black/15 bg-white px-6 py-3 text-[15px] font-semibold text-[#15161C] transition hover:bg-white/80"
                 >
-                  <Sparkles size={16} aria-hidden="true" />
+                  <Flag className="size-4 text-brand-deep" aria-hidden="true" />
                   Golf-bag calculator
                 </Link>
               </div>
             </div>
 
-            {/* Right visual preview triad */}
             <div className="grid grid-cols-2 gap-3.5">
-              <div className="col-span-2 rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-sm">
+              <div className="col-span-2 rounded-2xl border border-black/[0.08] bg-white p-5">
                 <div className="flex items-center justify-between gap-2">
                   <div>
-                    <p className="text-[11px] font-black uppercase tracking-[.16em] text-brand-soft">
-                      Flagship VIP Class
+                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.14em] text-brand-deep">
+                      Executive van
                     </p>
-                    <p className="mt-0.5 text-[19px] font-black text-white">
-                      Toyota Alphard Executive Lounge
+                    <p className="mt-0.5 text-[17px] font-semibold text-[#15161C]">
+                      Toyota Alphard (Luxury Minivan)
                     </p>
                   </div>
-                  <span className="rounded-full bg-brand px-3 py-1 text-[12px] font-black text-ink">
-                    4 VIP · 4 Bags
+                  <span className="rounded-full bg-brand-soft px-3 py-1 text-[12px] font-semibold text-brand-deep">
+                    4 pax · 4 bags
                   </span>
                 </div>
-                <div className="mt-3 flex h-[120px] items-center justify-center">
+                <div className="mt-3 flex h-28 items-center justify-center rounded-xl bg-surface p-3">
                   <Image
                     src="/vehicle-luxury-minivan.webp"
-                    alt="Toyota Alphard Executive Lounge private transfer vehicle"
-                    width={320}
-                    height={180}
+                    alt="Toyota Alphard private transfer vehicle"
+                    width={300}
+                    height={160}
+                    priority
                     unoptimized
-                    className="h-auto max-h-[114px] w-auto object-contain drop-shadow-[0_10px_18px_rgba(0,0,0,.35)]"
+                    className="h-auto max-h-24 w-auto object-contain"
                   />
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                <p className="text-[11px] font-black uppercase tracking-[.14em] text-brand-soft">
-                  Groups &amp; Golf
+              <div className="rounded-2xl border border-black/[0.08] bg-white p-4">
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-brand-deep">
+                  Groups &amp; golf
                 </p>
-                <p className="mt-0.5 text-[15px] font-black text-white">Toyota Commuter</p>
-                <p className="text-[12px] text-white/75">10 pax · 8× 28&quot; bags</p>
-                <div className="mt-2 flex h-[74px] items-center justify-center">
+                <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">Toyota Commuter</p>
+                <p className="text-[12.5px] text-[#5B616E]">10 pax · 8× 28&quot; bags</p>
+                <div className="mt-2.5 flex h-16 items-center justify-center rounded-lg bg-surface p-2">
                   <Image
                     src="/vehicle-premium-minivan.webp"
-                    alt="Toyota Commuter 10-seater VIP high-roof van"
-                    width={220}
-                    height={120}
+                    alt="Toyota Commuter 10-seater high-roof van"
+                    width={200}
+                    height={110}
                     unoptimized
-                    className="h-auto max-h-[70px] w-auto object-contain"
+                    className="h-auto max-h-14 w-auto object-contain"
                   />
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm">
-                <p className="text-[11px] font-black uppercase tracking-[.14em] text-brand-soft">
-                  Family All-Rounder
+              <div className="rounded-2xl border border-black/[0.08] bg-white p-4">
+                <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-brand-deep">
+                  Family SUV
                 </p>
-                <p className="mt-0.5 text-[15px] font-black text-white">Fortuner SUV</p>
-                <p className="text-[12px] text-white/75">4 pax · 4× 28&quot; bags</p>
-                <div className="mt-2 flex h-[74px] items-center justify-center">
+                <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">Fortuner SUV</p>
+                <p className="text-[12.5px] text-[#5B616E]">4 pax · 4× 28&quot; bags</p>
+                <div className="mt-2.5 flex h-16 items-center justify-center rounded-lg bg-surface p-2">
                   <Image
                     src="/vehicle-comfort-suv.webp"
                     alt="Comfort SUV Toyota Fortuner private transfer"
-                    width={220}
-                    height={120}
+                    width={200}
+                    height={110}
                     unoptimized
-                    className="h-auto max-h-[70px] w-auto object-contain"
+                    className="h-auto max-h-14 w-auto object-contain"
                   />
                 </div>
               </div>
@@ -214,31 +202,31 @@ export default function FleetPage() {
       {/* 3. Interactive Vehicle Showcase + Full Capacity Matrix */}
       <FleetCapacityMatrix />
 
-      {/* 4. Every Vehicle Includes — Service Standards */}
-      <section className="py-14 sm:py-16">
+      {/* 4. Service Standards */}
+      <section className="py-12 sm:py-16">
         <div className="mx-auto max-w-[1160px] px-4 sm:px-6 lg:px-8">
-          <div className="text-center">
-            <p className="text-[12px] font-black uppercase tracking-[.16em] text-brand-deep">
-              The Waydidi Standard
+          <div className="max-w-2xl">
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em] text-brand-deep">
+              Operating standards
             </p>
-            <h2 className="mt-2 text-[28px] font-black tracking-[-.03em] text-plum sm:text-[35px]">
+            <h2 className="mt-2 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]">
               Included across every vehicle class
             </h2>
           </div>
 
-          <div className="mt-8 grid gap-5 md:grid-cols-3">
+          <div className="mt-7 grid gap-4 md:grid-cols-3">
             {CHAUFFEUR_STANDARDS.map((item) => {
               const Icon = item.icon;
               return (
                 <div
                   key={item.title}
-                  className="rounded-2xl border border-slate-200/90 bg-white p-6 shadow-[0_4px_18px_rgba(33,23,38,.04)]"
+                  className="rounded-2xl border border-black/[0.08] bg-canvas p-6"
                 >
-                  <span className="inline-flex size-11 items-center justify-center rounded-2xl bg-brand-wash text-brand-deep">
-                    <Icon size={21} aria-hidden="true" />
-                  </span>
-                  <h3 className="mt-4 text-[18px] font-extrabold text-plum">{item.title}</h3>
-                  <p className="mt-2 text-[14.5px] leading-6 text-slate-600">{item.body}</p>
+                  <div className="flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0 text-brand-deep" aria-hidden="true" />
+                    <h3 className="text-[17.5px] font-semibold text-[#15161C]">{item.title}</h3>
+                  </div>
+                  <p className="mt-2.5 text-[14.5px] leading-[1.6] text-[#4A4F5A]">{item.body}</p>
                 </div>
               );
             })}
@@ -251,9 +239,9 @@ export default function FleetPage() {
 
       {/* 6. CTA */}
       <BookingCtaBanner
-        eyebrow="Fixed Upfront Pricing"
-        heading="Ready to lock in your exact Thailand vehicle?"
-        description="Reserve a Sedan, Fortuner SUV, Toyota Commuter VIP Van, or Toyota Alphard with tolls, fuel, and 60-minute flight-tracked airport Meet & Greet included."
+        eyebrow="Fixed upfront pricing"
+        heading="Ready to reserve your Thailand vehicle?"
+        description="Book a Sedan, Fortuner SUV, Toyota Commuter Van, or Toyota Alphard with confirmed capacity and 60-minute flight-tracked airport Meet & Greet."
         primaryHref="/"
         primaryLabel="Book your transfer"
         secondaryHref="/airports"
