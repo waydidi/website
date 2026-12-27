@@ -165,7 +165,7 @@ export default async function SightseeingStopDetailPage({
                   href={primaryBookingHref}
                   className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 py-3 text-[15px] font-semibold text-ink transition hover:bg-brand-hover"
                 >
-                  Book transfer with this stop
+                  Book Transfer with This Stop
                   <ArrowRight className="size-4" aria-hidden="true" />
                 </Link>
                 <Link
