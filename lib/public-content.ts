@@ -117,7 +117,7 @@ export const publicPages: PublicPage[] = [
       ] },
     ],
     faq:[
-      { q:"Do you stop on long journeys?", a:"Yes. A short comfort break is included on longer routes. Sightseeing stops are added only when they are listed on your confirmation." },
+      { q:"Do you stop on long journeys?", a:"Yes. A short comfort break is always included at no extra charge on longer routes. Sightseeing stops are added only when they are listed on your confirmation." },
       { q:"Does the Bangkok to Koh Chang fare include the ferry?", a:"Yes, when your drop-off is on Koh Chang. Motorway tolls from Bangkok and the car ferry ticket are both included, and the car stays with you on the crossing." },
       { q:"Which car is best for a long ride with luggage?", a:"Match both passengers and bags. Two travelers with 2 large suitcases fit an Economy or Comfort Sedan; a family of four with 4 suitcases needs a Comfort SUV; groups of up to 10 with up to 8 suitcases fit a Toyota Commuter minivan." },
       { q:"What time should I leave Bangkok for Koh Kood?", a:"Early. Most Koh Kood boats leave Laem Sok pier by early afternoon, so a pickup between 06:00 and 07:30 is usual. If you land late, stay a night near Bangkok or in Trat." },
