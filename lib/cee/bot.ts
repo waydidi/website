@@ -179,7 +179,7 @@ export const TOOLS: BetaTool[] = [
       vehicle: { ...str, description: "Vehicle id (e.g. comfort_suv), or empty string" },
       return_trip: { ...bool, description: "True if transfer includes a return journey" },
       code: { ...str, description: "Specific promo code to check, or empty string" } } } },
-  { name: "check_member_perks", strict: true, description: "Check the signed-in customer's live Waydidi member tier, loyalty progress toward every 5th ride reward, available coupons, and gifts. When signed out or on non-web channels, returns public sign-up perks and the sign-in link.",
+  { name: "check_member_perks", strict: true, description: "Check the signed-in customer's live Waydidi member tier, loyalty progress toward the next ride reward, available coupons, and gifts. When signed out or on non-web channels, returns public sign-up perks and the sign-in link.",
     input_schema: { type: "object", additionalProperties: false, required: [], properties: {} } },
   { name: "handover", strict: true, description: "Pass this chat to the Waydidi team. After this you stop replying in this chat.",
     input_schema: { type: "object", additionalProperties: false, required: ["reason", "summary"], properties: { reason: str, summary: { ...str, description: "One or two lines for staff: what the customer wants and details collected so far" } } } },
