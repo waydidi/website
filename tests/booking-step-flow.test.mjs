@@ -422,3 +422,14 @@ test("GoogleRoutePicker renders sibling From/To circular clear buttons that rese
   assert.match(pickerSrc, /if \(!isCompactViewport\(\)\) \{\s*dropoffRef\.current\?\.focus\(\);\s*\}/);
   assert.match(pickerSrc, /aria-label="Clear search"/);
 });
+
+test("booking step removes Someone arrived here banner and /api/arrived fetch and uses bolder 2.5px vehicle card borders", async () => {
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+  assert.doesNotMatch(resultsSrc, /\/api\/arrived/);
+  assert.doesNotMatch(resultsSrc, /\barrived(?:For|Point|Key)?\b/);
+  assert.doesNotMatch(resultsSrc, /bg-success-soft/);
+  assert.match(
+    resultsSrc,
+    /props\.vehicles\.map\([\s\S]*?className=\{`w-full rounded-xl border-\[2\.5px\] px-3\.5 py-2\.5 text-left/,
+  );
+});
