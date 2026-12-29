@@ -15,9 +15,10 @@ type FunnelCounts = {
 
 type Readiness = {
   emailConfigured: boolean;
-  reviewSecretConfigured: boolean;
-  googleReviewConfigured: boolean;
-  telegramConfigured: boolean;
+  tripadvisorConfigured?: boolean;
+  reviewSecretConfigured?: boolean;
+  googleReviewConfigured?: boolean;
+  telegramConfigured?: boolean;
 };
 
 type RecentFollowup = {
@@ -143,7 +144,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
     if (
       nextOn &&
       !window.confirm(
-        "Auto-send review & referral emails 2 hours after completed rides (last 72h lookback max)?",
+        "Auto-send TripAdvisor review & referral emails 2 hours after completed trips (last 72h lookback max)?",
       )
     ) {
       return;
@@ -171,7 +172,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
       setFeedback({
         tone: "success",
         text: nextOn
-          ? "Auto post-trip review & referral loop is ON. Eligible completed rides will email 2 hours after completion."
+          ? "Auto post-trip review & referral loop is ON. Eligible completed trips will email a TripAdvisor review link 2 hours after trip end."
           : "Auto post-trip review & referral loop is OFF. No automated emails will be sent.",
       });
       await refresh();
@@ -233,7 +234,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
       setFeedback({ tone: "error", text: "Enter a booking reference to send." });
       return;
     }
-    if (!window.confirm(`Send the post-trip review & referral email for ${cleanRef} now?`)) {
+    if (!window.confirm(`Send the TripAdvisor review & referral email for ${cleanRef} now?`)) {
       return;
     }
     setBusyRef(`send:${cleanRef}`);
@@ -258,7 +259,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
       }
       setFeedback({
         tone: "success",
-        text: json.message ?? `Post-trip review email sent for ${cleanRef}.`,
+        text: json.message ?? `TripAdvisor review email sent for ${cleanRef}.`,
       });
       setManualRef("");
       await refresh();
@@ -276,9 +277,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
   const totalRedemptions = counts
     ? counts.guestCodeRedemptions + counts.memberReferralRedemptions
     : 0;
-  const missingRequired = Boolean(
-    state && (!state.readiness.emailConfigured || !state.readiness.reviewSecretConfigured),
-  );
+  const missingRequired = Boolean(state && !state.readiness.emailConfigured);
 
   return (
     <section
@@ -306,7 +305,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
             )}
           </div>
           <p className="mt-1 text-[14px] text-slate-600">
-            Emails riders 2 hours after a completed trip with a signed review link and personal ฿100 share/repeat code (max 72h lookback). 4–5★ riders see Google/TripAdvisor + code; 1–3★ riders route to WhatsApp recovery + Telegram alert.
+            Emails riders 2 hours after their trip ends directing them to leave a review on TripAdvisor along with their personal ฿100 share/repeat code (max 72h lookback).
           </p>
           {state?.updatedAt && (
             <p className="mt-1 text-[12px] text-slate-500">
@@ -382,9 +381,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
               {(
                 [
                   ["Email (Resend)", state.readiness.emailConfigured, true],
-                  ["Review secret", state.readiness.reviewSecretConfigured, true],
-                  ["Google Review URL", state.readiness.googleReviewConfigured, false],
-                  ["Telegram alerts", state.readiness.telegramConfigured, false],
+                  ["TripAdvisor link", state.readiness.tripadvisorConfigured ?? true, true],
                 ] as const
               ).map(([label, ok, required]) => (
                 <span
@@ -412,7 +409,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
               <p className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[12.5px] font-medium text-amber-900">
                 <AlertTriangle size={15} className="shrink-0 text-amber-700" aria-hidden="true" />
                 <span>
-                  Automated sending stays safely paused until both Resend email and a review signing secret are configured.
+                  Automated sending stays safely paused until Resend email is configured.
                 </span>
               </p>
             )}
@@ -677,7 +674,7 @@ export function PostTripLoopCard({ id = "post-trip-loop" }: { id?: string }) {
                 </p>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-slate-500">
                   {preview.reviewPath && (
-                    <span className="truncate font-mono">Link: {preview.reviewPath}</span>
+                    <span className="truncate font-mono">TripAdvisor: {preview.reviewPath}</span>
                   )}
                   {preview.referralCodePreview && (
                     <span className="font-mono font-semibold text-brand-darker">

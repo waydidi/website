@@ -5,7 +5,7 @@ import {
   WAYDIDI_TRIPADVISOR_URL,
   type PostReviewRewardPayload,
 } from "@/lib/modules/reviews/shared";
-import { hasConfiguredReviewSecret, signReviewToken } from "@/lib/modules/reviews";
+import { hasConfiguredReviewSecret } from "@/lib/modules/reviews";
 import { normalizeCode } from "@/lib/promo";
 import { FRIEND_DISCOUNT, MIN_FARE, referralCode } from "@/lib/referrals";
 import { sha256 } from "@/lib/security";
@@ -152,6 +152,29 @@ export function resolveGoogleReviewUrl(
   return /^https:\/\//.test(url) ? url : null;
 }
 
+export function resolveTripadvisorReviewUrl(
+  vars: Record<string, string | undefined> = defaultVars(),
+): string {
+  const url = String(vars.TRIPADVISOR_REVIEW_URL || "").trim();
+  if (/^https:\/\//.test(url)) {
+    try {
+      const parsed = new URL(url);
+      if (parsed.protocol === "https:" && parsed.hostname) return url;
+    } catch {
+      // Fall back to the verified Waydidi TripAdvisor URL below.
+    }
+  }
+  return WAYDIDI_TRIPADVISOR_URL;
+}
+
+function parseUtcTimestampMs(raw: string): number {
+  const trimmed = raw.trim();
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)) {
+    return Date.parse(`${trimmed.replace(" ", "T")}Z`);
+  }
+  return Date.parse(trimmed);
+}
+
 function siteOrigin(vars: Record<string, string | undefined> = defaultVars()): string {
   return publicSiteUrl(vars.WAYDIDI_PUBLIC_URL);
 }
@@ -248,7 +271,7 @@ export async function enqueuePostTripFollowup(
   const ref = bookingReference.trim();
   if (!ref) return;
   await ensurePostTripFollowupSchema(database);
-  const completedMs = Date.parse(completedAtIso);
+  const completedMs = parseUtcTimestampMs(completedAtIso);
   const safeCompletedIso = Number.isFinite(completedMs)
     ? new Date(completedMs).toISOString()
     : new Date().toISOString();
@@ -668,7 +691,7 @@ export async function buildPostReviewPayload(
     minFareThb: referral?.minFareThb ?? GUEST_MIN_FARE_THB,
     expiresAt: referral?.expiresAt ?? null,
     googleReviewUrl: resolveGoogleReviewUrl(vars),
-    tripadvisorUrl: WAYDIDI_TRIPADVISOR_URL,
+    tripadvisorUrl: resolveTripadvisorReviewUrl(vars),
     whatsappSupportUrl: WHATSAPP_URL,
   };
 }
@@ -955,7 +978,7 @@ async function checkBookingEligibility(
   }
 
   if (!opts.manualOverride) {
-    const completedMs = Date.parse(completedAtIso);
+    const completedMs = parseUtcTimestampMs(completedAtIso);
     if (!Number.isFinite(completedMs)) {
       return { ok: false, reason: "invalid_completed_at", status: "skipped_ineligible" };
     }
@@ -995,10 +1018,10 @@ function buildEmailContent(input: {
   htmlPreview: string;
 } {
   const firstName = input.booking.customer_name.trim().split(/\s+/)[0] || "";
-  const kicker = "How was your ride?";
+  const kicker = "Share your experience on TripAdvisor";
   const title = firstName
-    ? `Thanks for riding with Waydidi, ${firstName}`
-    : "Thanks for riding with Waydidi";
+    ? `Thanks for traveling with Waydidi, ${firstName}`
+    : "Thanks for traveling with Waydidi";
   const route = shortRouteSummary(input.booking.pickup, input.booking.dropoff);
   const vehicle = vehicleDisplayName(input.booking.vehicle);
   const offerTerms =
@@ -1006,7 +1029,7 @@ function buildEmailContent(input: {
       ? `฿${input.discountThb} off a friend's first ride (min ฿${input.minFareThb}) + ฿${input.discountThb} thank-you coupon for you`
       : `฿${input.discountThb} off your next ride or share with friends (min ฿${input.minFareThb})`;
   const intro =
-    "We hope you arrived smoothly. Could you spare 30 seconds to rate your driver and vehicle? Your feedback goes straight to our team—and we included a personal Waydidi discount code below.";
+    "We hope you had a smooth and comfortable journey. If you enjoyed your trip, we'd love for you to leave a quick review on TripAdvisor—it helps fellow travelers in Thailand find us. We also included a personal ฿100 Waydidi discount code below for your next ride or friends.";
   const rows: [string, string][] = [
     ["Booking", input.booking.reference],
     ["Route", route],
@@ -1014,7 +1037,7 @@ function buildEmailContent(input: {
     [input.referralKind === "member_friend" ? "Friend invite code" : "Your share code", input.referralCode],
     ["Discount", offerTerms],
   ];
-  const cta = "Rate your ride (30 seconds)";
+  const cta = "Review us on TripAdvisor";
   const footer = `Need help with anything from your trip? Message us anytime on WhatsApp: ${WHATSAPP}`;
   const tag = `post-trip-followup-${input.booking.reference.toUpperCase()}`;
 
@@ -1195,8 +1218,7 @@ async function claimAndSendOne(
   const attempts = Number(currentRow?.attempts ?? 1);
 
   const referral = await resolveOrMintCodeForBooking(booking, opts.nowIso, database);
-  const token = await signReviewToken(booking.reference, { envVars: opts.vars });
-  const reviewUrl = `${siteOrigin(opts.vars)}/reviews/submit/${encodeURIComponent(booking.reference)}?token=${token}`;
+  const reviewUrl = resolveTripadvisorReviewUrl(opts.vars);
   const emailContent = buildEmailContent({
     booking,
     reviewUrl,
@@ -1320,10 +1342,6 @@ export async function sendPostTripFollowups(
     return { sent: 0, skipped: 0, failed: 0, reason: "disabled" };
   }
 
-  if (!hasConfiguredReviewSecret(vars)) {
-    return { sent: 0, skipped: 0, failed: 0, reason: "review_secret_unconfigured" };
-  }
-
   const tables = await listExistingTables(database);
   await discoverMissingCompletedBookings(nowMs, tables, database);
 
@@ -1445,13 +1463,11 @@ export async function previewFollowupEmail(
     }
   }
 
-  const reviewPath = hasConfiguredReviewSecret(vars)
-    ? `/reviews/submit/${encodeURIComponent(booking.reference)}?token=${await signReviewToken(booking.reference, { envVars: vars })}`
-    : `/reviews/submit/${encodeURIComponent(booking.reference)}?token=<review-secret-required>`;
+  const reviewPath = resolveTripadvisorReviewUrl(vars);
 
   const content = buildEmailContent({
     booking,
-    reviewUrl: `${siteOrigin(vars)}${reviewPath}`,
+    reviewUrl: reviewPath,
     referralCode: referralCodePreview,
     referralKind,
     discountThb:
@@ -1490,14 +1506,6 @@ export async function sendManualFollowupNow(
 
   if (!ref || ref.length < 4 || ref.length > 64) {
     return { ok: false, status: 400, code: "INVALID_REFERENCE", error: "Enter a valid booking reference." };
-  }
-  if (!hasConfiguredReviewSecret(vars)) {
-    return {
-      ok: false,
-      status: 503,
-      code: "REVIEW_SECRET_UNCONFIGURED",
-      error: "Configure REVIEW_TOKEN_SECRET (or admin session secret) before sending review links.",
-    };
   }
   if (!deps.sendEmailImpl && (!vars.RESEND_API_KEY || !vars.BOOKING_FROM_EMAIL)) {
     return {
@@ -1643,6 +1651,7 @@ export type PostTripFollowupDashboard = {
   updatedAt: string | null;
   readiness: {
     emailConfigured: boolean;
+    tripadvisorConfigured: boolean;
     reviewSecretConfigured: boolean;
     googleReviewConfigured: boolean;
     telegramConfigured: boolean;
@@ -1853,6 +1862,7 @@ export async function getPostTripFollowupStats(
     updatedAt: setting.updatedAt,
     readiness: {
       emailConfigured: Boolean(vars.RESEND_API_KEY && vars.BOOKING_FROM_EMAIL),
+      tripadvisorConfigured: Boolean(resolveTripadvisorReviewUrl(vars)),
       reviewSecretConfigured: hasConfiguredReviewSecret(vars),
       googleReviewConfigured: Boolean(resolveGoogleReviewUrl(vars)),
       telegramConfigured: Boolean(vars.TELEGRAM_BOT_TOKEN && vars.TELEGRAM_CHAT_ID),

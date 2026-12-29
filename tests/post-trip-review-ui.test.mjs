@@ -209,11 +209,15 @@ test("3. 1-3 star post-review view renders apology + WhatsApp support recovery C
   }
 });
 
-test("4. PostTripLoopCard mounts on /admin/settings, never returns null, and enforces owner/error/sandboxed-preview contracts", async () => {
+test("4. PostTripLoopCard mounts on /admin/settings, reflects TripAdvisor-direct flow, never returns null, and enforces owner/error/sandboxed-preview contracts", async () => {
   const html = renderToStaticMarkup(React.createElement(PostTripLoopCard, { id: "post-trip-loop" }));
   assert.ok(html.length > 0, "PostTripLoopCard SSR output must be non-empty");
   assert.match(html, /id="post-trip-loop"/);
   assert.match(html, /Auto post-trip review &amp; referral loop/);
+  assert.match(html, /2 hours after their trip ends/);
+  assert.match(html, /leave a review on TripAdvisor/);
+  assert.doesNotMatch(html, /signed review link/);
+  assert.doesNotMatch(html, /4–5★ riders see Google\/TripAdvisor/);
   assert.match(html, /Loading…/);
 
   const settingsSrc = await readFile(`${root}/app/admin/settings/page.tsx`, "utf8");
@@ -231,21 +235,32 @@ test("4. PostTripLoopCard mounts on /admin/settings, never returns null, and enf
   assert.match(settingsSrc, /Google Review URL/);
   assert.match(settingsSrc, /GOOGLE_BUSINESS_REVIEW_URL/);
 
-  // Card never disappears; handles owner_only, failed retry, confirm ON, readiness, KPIs, and sandboxed preview
+  // Card never disappears; handles owner_only, failed retry, TripAdvisor-direct confirm ON, email-only readiness, KPIs, and sandboxed preview
   assert.doesNotMatch(cardSrc, /return null/);
   assert.doesNotMatch(cardSrc, /dangerouslySetInnerHTML/);
   assert.match(cardSrc, /<iframe[\s\S]*sandbox=""[\s\S]*srcDoc=\{preview\.htmlPreview\}/);
+  assert.match(cardSrc, /TripAdvisor: \{preview\.reviewPath\}/);
   assert.match(
     cardSrc,
-    /Auto-send review & referral emails 2 hours after completed rides \(last 72h lookback max\)\?/,
+    /Auto-send TripAdvisor review & referral emails 2 hours after completed trips \(last 72h lookback max\)\?/,
   );
+  assert.doesNotMatch(cardSrc, /signed review link/);
+  assert.doesNotMatch(cardSrc, /4–5★ riders see Google\/TripAdvisor/);
+  assert.doesNotMatch(cardSrc, /"Review secret"/);
+  assert.match(
+    cardSrc,
+    /const missingRequired = Boolean\(state && !state\.readiness\.emailConfigured\);/,
+  );
+  assert.match(
+    cardSrc,
+    /Automated sending stays safely paused until Resend email is configured\./,
+  );
+  assert.match(cardSrc, /"Email \(Resend\)"/);
+  assert.match(cardSrc, /"TripAdvisor link"/);
+  assert.match(cardSrc, /state\.readiness\.tripadvisorConfigured \?\? true/);
   assert.match(cardSrc, /Only the owner can view or change the post-trip review &amp; referral loop\./);
   assert.match(cardSrc, /Couldn&apos;t load the post-trip review &amp; referral loop\./);
   assert.match(cardSrc, /Try again/);
-  assert.match(cardSrc, /emailConfigured/);
-  assert.match(cardSrc, /reviewSecretConfigured/);
-  assert.match(cardSrc, /googleReviewConfigured/);
-  assert.match(cardSrc, /telegramConfigured/);
   assert.match(cardSrc, /\/api\/admin\/settings\/post-trip-followup/);
   assert.match(cardSrc, /action:\s*"toggle"/);
   assert.match(cardSrc, /action:\s*"preview"/);
