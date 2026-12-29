@@ -175,6 +175,36 @@ ON CONFLICT(id) DO UPDATE SET
   reason=excluded.reason,
   active=excluded.active,
   updated_at=datetime('now');
+
+INSERT INTO price_seasons(id,name,starts_on,ends_on,repeats_yearly,adjustment_type,adjustment,service,area_ids,vehicle_ids,reason,active,created_at,updated_at) VALUES
+('peak-sk-trat-econ','Apr 10 – Apr 18 Songkran Peak: Trat Economy (+400)','04-10','04-18',1,'fixed',400,'transfer','["bangkok-trat-koh-chang-kood"]','["economy_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-trat-comfort','Apr 10 – Apr 18 Songkran Peak: Trat Comfort Sedan (+600)','04-10','04-18',1,'fixed',600,'transfer','["bangkok-trat-koh-chang-kood"]','["comfort_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-trat-suv','Apr 10 – Apr 18 Songkran Peak: Trat Comfort SUV (+1000)','04-10','04-18',1,'fixed',1000,'transfer','["bangkok-trat-koh-chang-kood"]','["comfort_suv"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-trat-van','Apr 10 – Apr 18 Songkran Peak: Trat Premium Minivan (+2500)','04-10','04-18',1,'fixed',2500,'transfer','["bangkok-trat-koh-chang-kood"]','["premium_minivan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-bkk-east-100','Apr 10 – Apr 18 Songkran Peak: BKK/DMK East Econ/SUV/Van (+100)','04-10','04-18',1,'fixed',100,'transfer','["bkk-dmk-bangkok-rattanakosin"]','["economy_sedan","comfort_suv","premium_minivan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-bkk-east-comfort','Apr 10 – Apr 18 Songkran Peak: BKK/DMK East Comfort Sedan (+200)','04-10','04-18',1,'fixed',200,'transfer','["bkk-dmk-bangkok-rattanakosin"]','["comfort_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-bkk-west-comfort','Apr 10 – Apr 18 Songkran Peak: BKK/DMK Thonburi Comfort Sedan (+100)','04-10','04-18',1,'fixed',100,'transfer','["bkk-dmk-bangkok-thonburi"]','["comfort_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-bkk-pattaya-econ','Apr 10 – Apr 18 Songkran Peak: BKK-Pattaya Economy (+400)','04-10','04-18',1,'fixed',400,'transfer','["bkk-airport-pattaya"]','["economy_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-bkk-pattaya-500','Apr 10 – Apr 18 Songkran Peak: BKK-Pattaya Comfort/SUV (+500)','04-10','04-18',1,'fixed',500,'transfer','["bkk-airport-pattaya"]','["comfort_sedan","comfort_suv"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-bkk-pattaya-van','Apr 10 – Apr 18 Songkran Peak: BKK-Pattaya Minivan (+300)','04-10','04-18',1,'fixed',300,'transfer','["bkk-airport-pattaya"]','["premium_minivan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-epattaya-sriracha-econ','Apr 10 – Apr 18 Songkran Peak: East Pattaya & Sri Racha Econ (+200)','04-10','04-18',1,'fixed',200,'transfer','["bangkok-east-pattaya","bangkok-sri-racha"]','["economy_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-epattaya-sriracha-300','Apr 10 – Apr 18 Songkran Peak: East Pattaya & Sri Racha Comfort/SUV (+300)','04-10','04-18',1,'fixed',300,'transfer','["bangkok-east-pattaya","bangkok-sri-racha"]','["comfort_sedan","comfort_suv"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-epattaya-sriracha-van','Apr 10 – Apr 18 Songkran Peak: East Pattaya & Sri Racha Minivan (+100)','04-10','04-18',1,'fixed',100,'transfer','["bangkok-east-pattaya","bangkok-sri-racha"]','["premium_minivan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-wpattaya-econ','Apr 10 – Apr 18 Songkran Peak: West Pattaya Economy (+100)','04-10','04-18',1,'fixed',100,'transfer','["bangkok-west-pattaya"]','["economy_sedan"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now')),
+('peak-sk-wpattaya-200','Apr 10 – Apr 18 Songkran Peak: West Pattaya Comfort/SUV (+200)','04-10','04-18',1,'fixed',200,'transfer','["bangkok-west-pattaya"]','["comfort_sedan","comfort_suv"]','Songkran peak pricing (Apr 10 – Apr 18)',1,datetime('now'),datetime('now'))
+ON CONFLICT(id) DO UPDATE SET
+  name=excluded.name,
+  starts_on=excluded.starts_on,
+  ends_on=excluded.ends_on,
+  repeats_yearly=excluded.repeats_yearly,
+  adjustment_type=excluded.adjustment_type,
+  adjustment=excluded.adjustment,
+  service=excluded.service,
+  area_ids=excluded.area_ids,
+  vehicle_ids=excluded.vehicle_ids,
+  reason=excluded.reason,
+  active=excluded.active,
+  updated_at=datetime('now');
 `;
 
 async function execSqlScript(sqlText) {
@@ -326,7 +356,21 @@ const EXPECTED_PEAK = {
   "bangkok-west-pattaya": { economy_sedan: 1600, comfort_sedan: 1900, comfort_suv: 2000, premium_minivan: 2500, luxury_minivan: 4600 },
 };
 
-test("1. Double-run idempotency creates bangkok-sri-racha (v2, 5 rules) and 15 yearly peak seasons with zero duplicates", async () => {
+test("1. Double-run idempotency creates bangkok-sri-racha (v2, 5 rules) and 30 yearly peak seasons (15 NY + 15 Songkran) with zero duplicates", async () => {
+  if (existsSync(SHARED_PEAK_SQL_PATH)) {
+    const normalizeSql = (s) =>
+      s
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith("--"))
+        .join("\n");
+    assert.equal(
+      normalizeSql(sqlText),
+      normalizeSql(INLINE_PEAK_SQL),
+      "INLINE_PEAK_SQL mirror must match shared publish SQL statements exactly",
+    );
+  }
+
   const sriArea = await d1
     .prepare(
       "SELECT id, name, code, pricing_type, priority, status, version, published_geometry_json FROM pricing_areas WHERE id = 'bangkok-sri-racha'",
@@ -353,13 +397,18 @@ test("1. Double-run idempotency creates bangkok-sri-racha (v2, 5 rules) and 15 y
     assert.equal(r.active, 1);
   }
 
-  const peakSeasons = await d1
+  const allActivePeak = await d1
+    .prepare("SELECT id FROM price_seasons WHERE active = 1 AND (id LIKE 'peak-ny-%' OR id LIKE 'peak-sk-%')")
+    .all();
+  assert.equal(allActivePeak.results.length, 30, "must have exactly 30 active peak rows (15 NY + 15 Songkran)");
+
+  const nyPeakSeasons = await d1
     .prepare(
       "SELECT id, starts_on, ends_on, repeats_yearly, adjustment_type, service, active FROM price_seasons WHERE id LIKE 'peak-ny-%'",
     )
     .all();
-  assert.equal(peakSeasons.results.length, 15);
-  for (const row of peakSeasons.results) {
+  assert.equal(nyPeakSeasons.results.length, 15);
+  for (const row of nyPeakSeasons.results) {
     assert.equal(row.starts_on, "12-24");
     assert.equal(row.ends_on, "01-15");
     assert.equal(row.repeats_yearly, 1);
@@ -367,10 +416,39 @@ test("1. Double-run idempotency creates bangkok-sri-racha (v2, 5 rules) and 15 y
     assert.equal(row.service, "transfer");
     assert.equal(row.active, 1);
   }
+
+  const skPeakSeasons = await d1
+    .prepare(
+      "SELECT id, starts_on, ends_on, repeats_yearly, adjustment_type, service, reason, active FROM price_seasons WHERE id LIKE 'peak-sk-%'",
+    )
+    .all();
+  assert.equal(skPeakSeasons.results.length, 15);
+  for (const row of skPeakSeasons.results) {
+    assert.equal(row.starts_on, "04-10");
+    assert.equal(row.ends_on, "04-18");
+    assert.equal(row.repeats_yearly, 1);
+    assert.equal(row.adjustment_type, "fixed");
+    assert.equal(row.service, "transfer");
+    assert.equal(row.reason, "Songkran peak pricing (Apr 10 – Apr 18)");
+    assert.equal(row.active, 1);
+  }
 });
 
-test("2. Dec 24 – Jan 15 peak dates return exact target fares for all 7 areas and leave Alphard untouched", async () => {
-  const peakDates = ["2026-12-24", "2026-12-29", "2027-01-01", "2027-01-15", "2027-12-24", "2028-01-15"];
+test("2. Dec 24 – Jan 15 and Songkran Apr 10 – Apr 18 peak dates return exact target fares for all 7 areas and leave Alphard and hourly untouched", async () => {
+  const peakDates = [
+    "2026-12-24",
+    "2026-12-29",
+    "2027-01-01",
+    "2027-01-15",
+    "2027-12-24",
+    "2028-01-15",
+    "2027-04-10",
+    "2027-04-13",
+    "2027-04-15",
+    "2027-04-18",
+    "2028-04-10",
+    "2028-04-18",
+  ];
   for (const date of peakDates) {
     for (const [areaId, expected] of Object.entries(EXPECTED_PEAK)) {
       const basePrices = await pricesForArea(areaId, 120_000);
@@ -397,8 +475,8 @@ test("2. Dec 24 – Jan 15 peak dates return exact target fares for all 7 areas 
   }
 });
 
-test("3. Dec 23 and Jan 16 automatically revert every route to regular base fares", async () => {
-  for (const offPeakDate of ["2026-12-23", "2027-01-16", "2027-06-15"]) {
+test("3. Off-peak boundary dates (Dec 23, Jan 16, Apr 9, Apr 19) automatically revert every route to regular base fares", async () => {
+  for (const offPeakDate of ["2026-12-23", "2027-01-16", "2027-04-09", "2027-04-19", "2027-06-15"]) {
     for (const [areaId, expected] of Object.entries(EXPECTED_REGULAR)) {
       const basePrices = await pricesForArea(areaId, 120_000);
       const adjusted = await withSeason(basePrices, offPeakDate, { service: "transfer", areaId });
@@ -542,8 +620,8 @@ test("5. /api/admin/seasons preserves existing vehicleIds when omitted on update
       },
       body: JSON.stringify({
         name: "Custom SUV Peak Test",
-        startsOn: "2027-04-12",
-        endsOn: "2027-04-16",
+        startsOn: "2027-07-12",
+        endsOn: "2027-07-16",
         repeatsYearly: false,
         adjustmentType: "fixed",
         adjustment: 300,
