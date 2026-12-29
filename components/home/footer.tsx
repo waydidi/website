@@ -17,6 +17,14 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
     { label: t("footer.sitemap"), href: "/sitemap" },
   ];
 
+  const policyLinks = [
+    { label: t("footer.terms"), href: "/terms" },
+    { label: t("footer.privacy"), href: "/privacy" },
+    { label: t("footer.cancellationPolicy"), href: "/refund-policy" },
+    { label: t("footer.safetyStandards"), href: "/safety-driver-standards" },
+    { label: t("footer.luggagePolicy"), href: "/luggage-policy" },
+  ];
+
   return (
     <footer id="support" className="no-print mt-14 bg-brand text-white">
       <div className="mx-auto max-w-[1200px] px-5 pt-12 sm:px-3 sm:pt-16 lg:pt-20">
@@ -58,25 +66,8 @@ export function WaydidiFooter({ locale = "en" }: { locale?: Locale }) {
         data-footer-legal-band="true"
         className="border-t border-white/15 bg-black/[0.12]"
       >
-        <div className="mx-auto max-w-[1200px] px-5 pb-10 pt-8 sm:px-3">
-          <div className="flex flex-wrap gap-x-5 gap-y-3 text-sm leading-relaxed text-white/90">
-            <Link href="/terms" className="transition hover:text-white hover:underline">
-              {t("footer.terms")}
-            </Link>
-            <Link href="/privacy" className="transition hover:text-white hover:underline">
-              {t("footer.privacy")}
-            </Link>
-            <Link href="/refund-policy" className="transition hover:text-white hover:underline">
-              {t("footer.cancellationPolicy")}
-            </Link>
-            <Link href="/safety-driver-standards" className="transition hover:text-white hover:underline">
-              {t("footer.safetyStandards")}
-            </Link>
-            <Link href="/luggage-policy" className="transition hover:text-white hover:underline">
-              {t("footer.luggagePolicy")}
-            </Link>
-          </div>
-          <FooterLegal locale={locale} />
+        <div className="mx-auto max-w-[1200px] px-5 pb-8 pt-8 sm:px-3">
+          <FooterLegal locale={locale} policyLinks={policyLinks} />
         </div>
       </div>
     </footer>

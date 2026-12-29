@@ -1,10 +1,25 @@
 import Image from "next/image";
+import Link from "next/link";
 import type { Locale } from "@/lib/i18n";
 import { PrivacyChoices } from "@/components/privacy-choices";
+import { FooterScrollTop } from "@/components/footer-scroll-top";
 
 // Add the Thai company registration / TAT licence numbers here once issued;
 // each non-empty entry is appended to the copyright line.
 const LEGAL_IDS: string[] = [];
+
+export type FooterPolicyLink = {
+  label: string;
+  href: string;
+};
+
+const DEFAULT_POLICY_LINKS: FooterPolicyLink[] = [
+  { label: "Terms of Use", href: "/terms" },
+  { label: "Privacy Policy", href: "/privacy" },
+  { label: "Refund & Cancellation Policy", href: "/refund-policy" },
+  { label: "Safety & Driver Standards", href: "/safety-driver-standards" },
+  { label: "Luggage policy", href: "/luggage-policy" },
+];
 
 const PAYMENT_LOGOS: {
   name: string;
@@ -64,18 +79,19 @@ const PAYMENT_LOGOS: {
   },
 ];
 
-export function FooterLegal(props: { locale?: Locale }) {
+export function FooterLegal(props: {
+  locale?: Locale;
+  policyLinks?: FooterPolicyLink[];
+}) {
   void props.locale;
   const legalLine = [
     "© Copyright 2026 Waydidi Travel, all rights reserved",
     ...LEGAL_IDS,
   ].join(" · ");
+  const links = props.policyLinks ?? DEFAULT_POLICY_LINKS;
 
   return (
-    <div
-      data-end-footer="true"
-      className="mt-7 border-t border-white/15 pt-6 text-center text-white"
-    >
+    <div data-end-footer="true" className="text-center text-white">
       {/* Mobile wraps cleanly into 4 card badges + 2 transfer badges (Wise left of Revolut); sm+ centers all 6 in one balanced row. */}
       <ul
         aria-label="Accepted payment methods"
@@ -104,14 +120,35 @@ export function FooterLegal(props: { locale?: Locale }) {
 
       <div
         data-footer-copyright="true"
-        className="mt-6 border-t border-white/15 pt-5 text-center"
+        className="mt-7 flex flex-col items-center gap-3.5 border-t border-white/15 pt-5 text-center lg:flex-row lg:items-center lg:justify-between lg:gap-6 lg:text-left"
       >
-        <p className="text-[14px] leading-6 text-white/95 sm:text-[15px]">
+        <p className="shrink-0 text-[13.5px] leading-6 text-white/90 sm:text-[14px]">
           {legalLine}
         </p>
-        <p className="mt-1 text-[13px] leading-5 text-white/80 sm:text-[14px]">
-          DBD Registration No.: 16912020130
-        </p>
+
+        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-[13px] leading-6 text-white/90 sm:text-[13.5px] lg:justify-end">
+          <nav
+            aria-label="Legal policies"
+            className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 lg:justify-end"
+          >
+            {links.map((item, idx) => (
+              <span key={item.href} className="inline-flex items-center gap-3">
+                {idx > 0 && (
+                  <span aria-hidden="true" className="select-none text-white/35">
+                    |
+                  </span>
+                )}
+                <Link
+                  href={item.href}
+                  className="whitespace-nowrap transition hover:text-white hover:underline"
+                >
+                  {item.label}
+                </Link>
+              </span>
+            ))}
+          </nav>
+          <FooterScrollTop />
+        </div>
       </div>
     </div>
   );

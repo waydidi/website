@@ -1,6 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-test("footer shows Your Privacy Choices below 6 payment badges balanced across mobile and desktop", async ({ page }) => {
+const EXPECTED_POLICY_LINKS = [
+  { name: "Terms of Use", href: "/terms" },
+  { name: "Privacy Policy", href: "/privacy" },
+  { name: "Refund & Cancellation Policy", href: "/refund-policy" },
+  { name: "Safety & Driver Standards", href: "/safety-driver-standards" },
+  { name: "Luggage policy", href: "/luggage-policy" },
+];
+
+test("footer shows payment badges, Your Privacy Choices, and bottom bar with copyright left and 5 policy links right without DBD line", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -8,42 +16,45 @@ test("footer shows Your Privacy Choices below 6 payment badges balanced across m
   const footer = page.locator("footer#support");
   await footer.scrollIntoViewIfNeeded();
 
-  const terms = footer.getByRole("link", { name: "Terms of Use" });
+  const paymentList = footer.getByRole("list", { name: "Accepted payment methods" });
   const privacyChoices = footer.getByRole("button", { name: "Your Privacy Choices" });
   const copyrightSection = footer.locator('[data-footer-copyright="true"]');
-  const copyright = footer.getByText(/^© Copyright 2026 Waydidi Travel, all rights reserved$/);
-  const dbd = footer.getByText(/^DBD Registration No\.: 16912020130$/);
-  const paymentList = footer.getByRole("list", { name: "Accepted payment methods" });
+  const copyright = copyrightSection.getByText(/^© Copyright 2026 Waydidi Travel, all rights reserved$/);
+  const scrollTopBtn = copyrightSection.getByRole("button", { name: "Back to top" });
 
-  await expect(terms).toBeVisible();
+  await expect(paymentList).toBeVisible();
   await expect(privacyChoices).toBeVisible();
   await expect(copyrightSection).toBeVisible();
   await expect(copyright).toBeVisible();
-  await expect(dbd).toBeVisible();
-  await expect(paymentList).toBeVisible();
+  await expect(scrollTopBtn).toBeVisible();
+  await expect(footer.getByText(/DBD Registration No\.:?\s*16912020130/i)).toHaveCount(0);
 
-  const termsBox = await terms.boundingBox();
+  for (const item of EXPECTED_POLICY_LINKS) {
+    const link = copyrightSection.getByRole("link", { name: item.name, exact: true });
+    await expect(link, `${item.name} is visible inside bottom bar`).toBeVisible();
+    await expect(link).toHaveAttribute("href", item.href);
+    await expect(footer.getByRole("link", { name: item.name, exact: true })).toHaveCount(1);
+  }
+
   const paymentBox = await paymentList.boundingBox();
   const choicesBox = await privacyChoices.boundingBox();
   const copyrightSectionBox = await copyrightSection.boundingBox();
-  const copyrightBox = await copyright.boundingBox();
-  const dbdBox = await dbd.boundingBox();
 
-  expect(paymentBox!.y, "Payment badges sit under Terms of Use").toBeGreaterThan(termsBox!.y);
   expect(
     choicesBox!.y,
     "Your Privacy Choices sits below the payment logos",
   ).toBeGreaterThan(paymentBox!.y + paymentBox!.height - 2);
   expect(
     copyrightSectionBox!.y,
-    "Bottom copyright section sits below Your Privacy Choices",
+    "Bottom legal bar sits below Your Privacy Choices",
   ).toBeGreaterThan(choicesBox!.y + choicesBox!.height - 2);
   const dividerWidth = await copyrightSection.evaluate((el) => getComputedStyle(el).borderTopWidth);
-  expect(dividerWidth, "Bottom copyright section has a top divider line").toBe("1px");
-  expect(
-    dbdBox!.y,
-    "DBD Registration No. sits directly below the copyright row",
-  ).toBeGreaterThan(copyrightBox!.y + copyrightBox!.height - 2);
+  expect(dividerWidth, "Bottom legal bar has a top divider line").toBe("1px");
+
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth,
+  );
+  expect(mobileOverflow, "No horizontal overflow on 390px mobile").toBe(false);
 
   const logos = await paymentList.locator("li").evaluateAll((items) =>
     items.map((li) => {
@@ -80,7 +91,7 @@ test("footer shows Your Privacy Choices below 6 payment badges balanced across m
   expect(Math.abs(wise.y - revolut.y), "Wise and Revolut share Row 2 on mobile").toBeLessThanOrEqual(4);
   expect(wise.x, "Wise sits on the left side of Revolut").toBeLessThan(revolut.x);
 
-  // Desktop balances all 6 badges cleanly on one centered row with Wise left of Revolut
+  // Desktop balances all 6 badges cleanly on one row and places copyright left + 5 policy links & scroll-top right
   await page.setViewportSize({ width: 1440, height: 900 });
   await footer.scrollIntoViewIfNeeded();
   const desktopLogos = await paymentList.locator("li").evaluateAll((items) =>
@@ -101,4 +112,13 @@ test("footer shows Your Privacy Choices below 6 payment badges balanced across m
     expect(Math.abs(logo.y - dVisa.y), `${logo.alt} shares one balanced row on desktop`).toBeLessThanOrEqual(4);
   }
   expect(dWise.x, "Wise sits on the left side of Revolut on desktop").toBeLessThan(dRevolut.x);
+
+  const dCopyrightBox = await copyright.boundingBox();
+  const dTermsBox = await copyrightSection.getByRole("link", { name: "Terms of Use", exact: true }).boundingBox();
+  const dScrollTopBox = await scrollTopBtn.boundingBox();
+  expect(dTermsBox!.x, "Policy links sit on the right of copyright on desktop").toBeGreaterThan(
+    dCopyrightBox!.x + dCopyrightBox!.width,
+  );
+  expect(Math.abs(dTermsBox!.y - dCopyrightBox!.y), "Copyright and policy links share one desktop row").toBeLessThanOrEqual(8);
+  expect(dScrollTopBox!.x, "Scroll-to-top button sits on the far right on desktop").toBeGreaterThan(dTermsBox!.x);
 });
