@@ -1,15 +1,13 @@
 "use client";
 
 import {
-  ArrowRightLeft,
+  ArrowLeft,
   Briefcase,
   CarFront,
   Check,
-  ChevronRight,
   CircleHelp,
   Luggage,
   Minus,
-  Pencil,
   Plus,
   Users,
   X,
@@ -148,13 +146,28 @@ const VEHICLE_HIGHLIGHTS: Record<string, { subtitle: string; chips: [string, str
   },
 };
 
-function clockLabel(date: string, time: string, addMinutes = 0) {
-  const value = new Date(new Date(`${date}T${time}:00+07:00`).getTime() + addMinutes * 60_000);
-  return value.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Bangkok" });
+const SHORT_DAY_FMT = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "Asia/Bangkok",
+});
+
+const SHORT_CLOCK_FMT = new Intl.DateTimeFormat("en-US", {
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Asia/Bangkok",
+});
+
+function formatShortDay(date: string) {
+  if (!date) return "";
+  return SHORT_DAY_FMT.format(new Date(`${date}T12:00:00+07:00`));
 }
 
-function longDate(date: string) {
-  return new Date(`${date}T12:00:00+07:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Bangkok" });
+function clockLabel(date: string, time: string, addMinutes = 0) {
+  if (!date || !time) return time || "";
+  const value = new Date(new Date(`${date}T${time}:00+07:00`).getTime() + addMinutes * 60_000);
+  return SHORT_CLOCK_FMT.format(value);
 }
 
 function placeParts(value: string) {
@@ -256,121 +269,184 @@ export function BookingResultsMap(props: Props) {
     ? "Select a vehicle"
     : props.quoteRequest
       ? "Request a quote"
-      : props.nextStepLabel
-        ? `Next: ${props.nextStepLabel}`
-        : "Continue";
+      : `Next: ${nextStepSubtitle}`;
 
-  const bookingSummary = (
-    <>
-      <div className="flex items-center justify-between">
-        <strong className="text-[17px] font-bold text-ink">
-          {props.hourly ? `${props.hourly.hours}-hour private driver` : props.returnTrip ? "Return" : "One way"}
-        </strong>
-        <span className="flex items-center gap-2 rounded-full border border-[#E5E7EB] px-3.5 py-1 text-[14px] font-medium text-ink">
-          <Users size={16} aria-hidden="true" />
-          {passengers} Passenger{passengers === 1 ? "" : "s"}
-        </span>
+  const pickupPlace = placeParts(props.pickup);
+  const dropoffPlace = placeParts(props.dropoff);
+  const quoteMinutes = props.quote
+    ? props.quote.averageDurationMinutes ?? props.quote.durationSeconds / 60
+    : 0;
+
+  const itineraryCard = (
+    <div className="overflow-hidden rounded-[20px] border border-[#E6E4DF] bg-white text-ink shadow-sm">
+      {/* Row 1: Header */}
+      <div className="flex items-center justify-between gap-3 border-b border-[#ECEAE4] px-5 py-4">
+        <h2 className="text-[17px] font-bold tracking-[-.015em] text-ink sm:text-[18px]">Itinerary</h2>
+        <button
+          type="button"
+          onClick={() => setDetailsOpen(true)}
+          className="rounded text-[14px] font-semibold text-[#A64F00] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+        >
+          Details
+        </button>
       </div>
 
-      <Leg
-        title="Travel Date"
-        date={props.date}
-        time={props.time}
-        from={props.pickup}
-        to={props.dropoff}
-        quote={props.quote}
-        onEdit={() => {
-          setDetailsOpen(false);
-          (props.onEditRoute ?? props.onEdit)();
-        }}
-      />
-      {props.returnTrip && props.returnDate && props.returnTime ? (
-        <Leg
-          title="Return"
-          date={props.returnDate}
-          time={props.returnTime}
-          from={props.dropoff}
-          to={props.pickup}
-          quote={props.returnQuote ?? null}
-          onEdit={() => {
-            setDetailsOpen(false);
-            (props.onEditRoute ?? props.onEdit)();
-          }}
-        />
-      ) : (
-        !props.hourly && (
+      {/* Row 2: Date & Vertical Route Timeline */}
+      <div className="border-b border-[#ECEAE4] px-5 py-4">
+        <div className="flex items-center justify-between gap-3">
+          <p className="min-w-0 truncate text-[14px] font-medium text-slate-500">
+            {formatShortDay(props.date)}
+            {props.returnTrip && props.returnDate ? ` · Return ${formatShortDay(props.returnDate)}` : ""}
+          </p>
           <button
             type="button"
-            onClick={() => {
-              setDetailsOpen(false);
-              (props.onAddReturn ?? props.onEditRoute ?? props.onEdit)();
-            }}
-            className="mt-6 flex h-12 w-full items-center justify-center gap-2.5 rounded-xl border border-dashed border-[#D1D5DB] text-[15px] font-semibold text-ink transition hover:border-brand hover:bg-brand-wash/40"
+            onClick={props.onEditDate ?? props.onEditRoute ?? props.onEdit}
+            className="shrink-0 rounded text-[14px] font-semibold text-[#A64F00] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
           >
-            <ArrowRightLeft size={18} className="text-brand-deep" aria-hidden="true" />
-            Add return
+            Change
           </button>
-        )
-      )}
+        </div>
 
-      <div className="mt-6 border-t border-[#ECEAE4] pt-5">
-        <h3 className="text-[17px] font-bold text-ink">Includes</h3>
-        {props.returnTrip && selected && props.priceBreakdown?.[selected.id] && (
-          <>
-            <p className="mt-4 flex justify-between text-[15px] text-slate-600">
-              <span>Outward</span>
-              <span>{money(props.priceBreakdown[selected.id].outbound)}</span>
-            </p>
-            <p className="mt-2 flex justify-between text-[15px] text-slate-600">
-              <span>Return</span>
-              <span>{money(props.priceBreakdown[selected.id].return)}</span>
-            </p>
-          </>
-        )}
-        {!props.quoteRequest && (
-          <p className="mt-3 flex items-center gap-2 text-[14px] text-slate-600">
-            <Check size={16} className="shrink-0 text-success" aria-hidden="true" />
-            All prices are fixed totals for your private ride
+        <div data-testid="booking-itinerary-timeline" className="relative mt-3.5 space-y-3.5 pl-6">
+          <span
+            className="absolute bottom-2.5 left-[6.5px] top-2.5 w-[1.5px] bg-[#D1D5DB]"
+            aria-hidden="true"
+          />
+
+          <div className="relative flex items-baseline justify-between gap-3">
+            <span
+              className="absolute -left-6 top-[3px] grid size-[14px] place-items-center rounded-full border-[2px] border-ink bg-white"
+              aria-hidden="true"
+            >
+              <span className="size-[5px] rounded-full bg-ink" />
+            </span>
+            <span className="min-w-0 truncate text-[15px] font-semibold text-ink">{pickupPlace.name}</span>
+            <span className="shrink-0 text-[14px] font-medium tabular-nums text-slate-500">
+              {clockLabel(props.date, props.time)}
+            </span>
+          </div>
+
+          {selected && exchange && (
+            <div className="relative flex items-baseline justify-between gap-3">
+              <span
+                className="absolute -left-6 top-[3px] size-[14px] rounded-full border-[2px] border-slate-400 bg-white"
+                aria-hidden="true"
+              />
+              <span className="min-w-0 truncate text-[14px] text-slate-500">Currency exchange stop</span>
+            </div>
+          )}
+
+          <div className="relative flex items-baseline justify-between gap-3">
+            <span
+              className="absolute -left-6 top-[3px] size-[14px] rounded-full bg-ink"
+              aria-hidden="true"
+            />
+            <span className="min-w-0 truncate text-[15px] font-semibold text-ink">{dropoffPlace.name}</span>
+            {props.quote && quoteMinutes > 0 && (
+              <span className="shrink-0 text-[14px] font-medium tabular-nums text-slate-500">
+                {clockLabel(props.date, props.time, quoteMinutes)}
+              </span>
+            )}
+          </div>
+        </div>
+
+        {props.returnTrip && props.returnDate && props.returnTime && (
+          <p className="mt-3 rounded-lg bg-brand-wash/70 px-3 py-2 text-[12.5px] leading-snug text-ink">
+            <strong className="font-semibold">Return:</strong> {dropoffPlace.name} → {pickupPlace.name} ·{" "}
+            {formatShortDay(props.returnDate)}, {clockLabel(props.returnDate, props.returnTime)}
           </p>
         )}
-        {lines.included.map((line) => (
-          <p key={line} className="mt-2 flex items-center gap-2 text-[14px] text-slate-600">
-            <Check size={16} className="shrink-0 text-success" aria-hidden="true" />
-            {line}
-          </p>
-        ))}
-        {selected && seats > 0 && (
-          <p className="mt-3 flex justify-between text-[15px] text-slate-600">
-            <span>Child seat × {seats}</span>
-            <span>{addonPrice(Math.max(0, seats - freeNow.childSeats) * CHILD_SEAT_THB)}</span>
-          </p>
-        )}
+      </div>
+
+      {/* Row 3: Passengers, Bags & Vehicle */}
+      <div className="space-y-2.5 border-b border-[#ECEAE4] px-5 py-4 text-[14.5px] text-ink">
+        <div className="flex items-center justify-between gap-3">
+          <span className="flex min-w-0 items-center gap-2.5 font-medium text-ink">
+            <Users size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
+            <span className="truncate">
+              {passengers} {passengers === 1 ? "adult" : "adults"} · {luggage} {luggage === 1 ? "bag" : "bags"}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={props.onEditTrip ?? props.onEdit}
+            className="shrink-0 rounded text-[14px] font-semibold text-[#A64F00] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+          >
+            Change
+          </button>
+        </div>
+        <div className="flex items-center gap-2.5">
+          <CarFront size={16} className="shrink-0 text-slate-500" aria-hidden="true" />
+          <span className={selected ? "truncate font-medium text-ink" : "truncate text-slate-500"}>
+            {selected ? selected.name : "Select a vehicle"}
+          </span>
+        </div>
+      </div>
+
+      {/* Row 4: Price Line Items */}
+      <div className="space-y-2 border-b border-[#ECEAE4] px-5 py-4 text-[14.5px]">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-ink">Transport</span>
+          <span className="shrink-0 font-medium tabular-nums text-ink">
+            {!selected ? "—" : fareText(transportTotal)}
+          </span>
+        </div>
         {selected && ferryAvailable && ferry > 0 && (
-          <p className="mt-2 flex justify-between text-[15px] text-slate-600">
-            <span>Ferry &amp; hotel transfer × {ferry}</span>
-            <span>{addonPrice(FERRY_HOTEL_THB * ferry)}</span>
-          </p>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate text-ink">Ferry &amp; hotel transfer × {ferry}</span>
+            <span className="shrink-0 font-medium tabular-nums text-ink">
+              {addonPrice(FERRY_HOTEL_THB * ferry)}
+            </span>
+          </div>
+        )}
+        {selected && seats > 0 && (
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate text-ink">Child seat × {seats}</span>
+            <span className="shrink-0 font-medium tabular-nums text-ink">
+              {addonPrice(Math.max(0, seats - freeNow.childSeats) * CHILD_SEAT_THB)}
+            </span>
+          </div>
         )}
         {selected && exchange && (
-          <p className="mt-2 flex justify-between text-[15px] text-slate-600">
-            <span>Currency exchange stop</span>
-            <span>{addonPrice(freeNow.exchangeStop ? 0 : EXCHANGE_STOP_THB)}</span>
-          </p>
+          <div className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate text-ink">Currency exchange stop</span>
+            <span className="shrink-0 font-medium tabular-nums text-ink">
+              {addonPrice(freeNow.exchangeStop ? 0 : EXCHANGE_STOP_THB)}
+            </span>
+          </div>
         )}
-        <p className="mt-4 flex items-center justify-between border-t border-[#ECEAE4] pt-4">
-          <span className="text-[16px] font-semibold text-ink">Total</span>
-          <strong className="text-[22px] font-black text-ink">{summaryTotalText}</strong>
-        </p>
-        <p className="mt-1 text-right text-[13px] text-slate-500">
-          {!selected ? "Select a vehicle" : !props.quoteRequest && priceReady && currency !== "THB" ? `~${thb(total)} · charged in THB` : selected.name}
-        </p>
       </div>
-    </>
+
+      {/* Row 5: Total & Price breakdown */}
+      <div className="flex items-start justify-between gap-3 px-5 py-4">
+        <div className="min-w-0">
+          <p className="text-[16px] leading-snug">
+            <strong className="font-bold text-ink">Total</strong>{" "}
+            <span className="text-[13px] font-normal text-slate-500">incl. VAT</span>
+          </p>
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(true)}
+            className="mt-1 rounded text-[13.5px] font-semibold text-brand-deep transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+          >
+            Price breakdown
+          </button>
+        </div>
+        <div className="shrink-0 text-right">
+          <strong className="block whitespace-nowrap text-[22px] font-black leading-tight tabular-nums text-ink">
+            {summaryTotalText}
+          </strong>
+          {selected && !props.quoteRequest && priceReady && currency !== "THB" && (
+            <span className="mt-0.5 block text-[11.5px] text-slate-500">~{thb(total)}</span>
+          )}
+        </div>
+      </div>
+    </div>
   );
 
   return (
-    <section className="min-h-[calc(100svh-50px)] bg-white pb-28 lg:bg-[#F2F3F5]" aria-live="polite">
-      {/* Step 1 header + Expandable Itinerary (with clean A → B map, no traffic colors) */}
+    <section className="min-h-[calc(100svh-50px)] bg-white pb-24 lg:bg-[#F2F3F5]" aria-live="polite">
+      {/* Step 1 header (itinerary accordion hidden here; shown as dedicated card above map) */}
       <BookingStepHeader
         title="Select your ride"
         nextLabel={props.quoteRequest ? "Booking details" : nextStepSubtitle}
@@ -394,13 +470,15 @@ export function BookingResultsMap(props: Props) {
         onEditTrip={props.onEditTrip ?? props.onEdit}
         onVehicleDetails={selected ? () => setInfoId(selected.id) : undefined}
         showMapInItinerary={false}
+        hideItineraryBar={true}
       />
 
-      <div className="mx-auto grid max-w-[1140px] items-start gap-5 bg-white px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_390px] lg:bg-transparent lg:px-6 lg:pt-3">
-        {/* Main column: Mobile A → B map above vehicle cards + compact white vehicle cards */}
+      <div className="mx-auto grid max-w-[1140px] items-start gap-5 bg-white px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_390px] lg:bg-transparent lg:px-6 lg:pt-4">
+        {/* Main column: Mobile Itinerary + A → B map above vehicle cards + compact white vehicle cards */}
         <div className="min-w-0">
-          {(props.quote?.pickup || props.quote?.encodedPolyline || props.area) && (
-            <div className="mb-2.5 lg:hidden">
+          <div className="mb-3 space-y-3 lg:hidden">
+            {itineraryCard}
+            {(props.quote?.pickup || props.quote?.encodedPolyline || props.area) && (
               <RouteMapPanel
                 pickup={props.pickup}
                 dropoff={props.dropoff}
@@ -408,8 +486,8 @@ export function BookingResultsMap(props: Props) {
                 area={props.area}
                 className="h-[185px] w-full rounded-xl border border-[#E3E5E8] sm:h-[210px]"
               />
-            </div>
-          )}
+            )}
+          </div>
           {props.error ? (
             <div className="mb-3 rounded-xl border border-orange-200 bg-brand-soft/80 p-3.5 text-xs text-ink">
               <strong className="block font-bold">We couldn&apos;t calculate this route.</strong>
@@ -875,8 +953,9 @@ export function BookingResultsMap(props: Props) {
           )}
         </div>
 
-        {/* Desktop right column: clean A → B map (no traffic colors) + Your Booking */}
-        <aside className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex" aria-label="Your Booking">
+        {/* Desktop right column: Itinerary card ABOVE clean A → B map */}
+        <aside className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex" aria-label="Itinerary and route map">
+          {itineraryCard}
           <div className="overflow-hidden rounded-[20px] border border-[#E6E4DF] bg-white p-3 shadow-sm">
             <RouteMapPanel
               pickup={props.pickup}
@@ -886,51 +965,26 @@ export function BookingResultsMap(props: Props) {
               className="h-[240px] w-full"
             />
           </div>
-          <div className="rounded-[20px] border border-[#E6E4DF] bg-white p-5 text-ink shadow-sm">
-            <h2 className="text-[18px] font-black tracking-[-.02em]">Your Booking</h2>
-            <div className="mt-3">{bookingSummary}</div>
-          </div>
         </aside>
       </div>
 
-      {/* Compact Sticky Bottom CTA Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EAECEF] bg-white px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_18px_rgba(33,20,10,0.06)]">
-        <div className="mx-auto max-w-[640px] lg:max-w-[1140px]">
+      {/* Horizontal Sticky Bottom Navigation Bar (Back + Next) */}
+      <div className="fixed inset-x-0 bottom-0 z-40 rounded-t-[20px] border-t border-[#EAECEF] bg-white px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_22px_rgba(33,20,10,0.08)]">
+        <div className="mx-auto flex max-w-[1140px] items-center justify-between gap-3 sm:px-2">
           <button
             type="button"
-            onClick={() => setDetailsOpen(true)}
-            aria-label="Open price details"
-            className="flex w-full items-center justify-between gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+            onClick={props.onEdit}
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#FFF3E6] px-5 text-[15px] font-bold text-[#A64F00] transition hover:bg-[#FFE6CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
           >
-            <span className="min-w-0">
-              <span className="flex items-baseline gap-1">
-                <strong className="whitespace-nowrap text-[15px] font-black text-ink">{summaryTotalText}</strong>
-                {selected && !props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
-              </span>
-              <span className="block text-[11px] leading-tight text-slate-500">
-                {!selected
-                  ? "Select a vehicle"
-                  : !props.quoteRequest && priceReady && currency !== "THB"
-                    ? `~${thb(total)} · Incl. VAT`
-                    : "Incl. VAT"}
-              </span>
-            </span>
-
-            <span className="flex shrink-0 items-center gap-2">
-              {selected && extrasCount > 0 && (
-                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-bold text-brand-deep">
-                  +{extrasCount} add-on{extrasCount === 1 ? "" : "s"}
-                </span>
-              )}
-              <ChevronRight size={20} className="shrink-0 text-slate-600" aria-hidden="true" />
-            </span>
+            <ArrowLeft size={17} aria-hidden="true" />
+            <span>Back</span>
           </button>
 
           <button
             type="button"
             disabled={disabled}
             onClick={props.onContinue}
-            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex min-h-[44px] items-center justify-center rounded-full bg-brand px-6 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {ctaLabel}
           </button>
@@ -1077,7 +1131,7 @@ export function BookingResultsMap(props: Props) {
               </DialogPrimitive.Close>
             </div>
 
-            <div className="mt-5 space-y-4">
+            <div className="mt-5 space-y-4 overflow-y-auto">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
                   <p className="text-[15.5px] font-bold leading-snug text-ink">Transport</p>
@@ -1089,6 +1143,12 @@ export function BookingResultsMap(props: Props) {
                   ) : (
                     <p className="mt-0.5 text-[13.5px] text-slate-500">Select a vehicle</p>
                   )}
+                  {props.returnTrip && selected && props.priceBreakdown?.[selected.id] && (
+                    <div className="mt-1.5 space-y-0.5 text-[12.5px] text-slate-500">
+                      <p>Outward: {money(props.priceBreakdown[selected.id].outbound)}</p>
+                      <p>Return: {money(props.priceBreakdown[selected.id].return)}</p>
+                    </div>
+                  )}
                 </div>
                 <strong className="shrink-0 whitespace-nowrap text-[15.5px] font-bold tabular-nums text-ink">
                   {!selected ? "—" : fareText(transportTotal)}
@@ -1097,7 +1157,14 @@ export function BookingResultsMap(props: Props) {
 
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                  <p className="text-[15.5px] font-bold leading-snug text-ink">Additional services</p>
+                  <p className="flex items-center gap-2 text-[15.5px] font-bold leading-snug text-ink">
+                    <span>Additional services</span>
+                    {selected && extrasCount > 0 && (
+                      <span className="rounded-full bg-brand-soft px-2 py-0.5 text-[11px] font-bold text-brand-deep">
+                        +{extrasCount} add-on{extrasCount === 1 ? "" : "s"}
+                      </span>
+                    )}
+                  </p>
                   {selectedAddonLabels.length > 0 && (
                     <p className="mt-0.5 text-[13px] text-slate-600">{selectedAddonLabels.join(" · ")}</p>
                   )}
@@ -1106,6 +1173,23 @@ export function BookingResultsMap(props: Props) {
                   {!selected || props.quoteRequest ? "—" : money(extrasTotal)}
                 </strong>
               </div>
+
+              {(!props.quoteRequest || lines.included.length > 0) && (
+                <div className="space-y-1.5 border-t border-[#ECEAE4] pt-3.5 text-[13px] text-slate-600">
+                  {!props.quoteRequest && (
+                    <p className="flex items-center gap-2">
+                      <Check size={15} className="shrink-0 text-success" aria-hidden="true" />
+                      All prices are fixed totals for your private ride
+                    </p>
+                  )}
+                  {lines.included.map((line) => (
+                    <p key={line} className="flex items-center gap-2">
+                      <Check size={15} className="shrink-0 text-success" aria-hidden="true" />
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              )}
 
               <div className="border-t border-[#ECEAE4] pt-4">
                 <div className="flex items-baseline justify-between gap-4">
@@ -1129,67 +1213,6 @@ export function BookingResultsMap(props: Props) {
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
     </section>
-  );
-}
-
-function Leg({
-  title,
-  date,
-  time,
-  from,
-  to,
-  quote,
-  onEdit,
-}: {
-  title: string;
-  date: string;
-  time: string;
-  from: string;
-  to: string;
-  quote: MapQuote | null;
-  onEdit: () => void;
-}) {
-  const minutes = quote ? quote.averageDurationMinutes ?? quote.durationSeconds / 60 : 0;
-  const km = quote ? quote.distanceMeters / 1000 : 0;
-  const start = placeParts(from);
-  const end = placeParts(to);
-  return (
-    <div className="mt-6">
-      <div className="flex items-center justify-between">
-        <p className="text-[14px] text-slate-500">
-          <strong className="font-semibold text-ink">{title}</strong> · {longDate(date)}
-        </p>
-        <button type="button" onClick={onEdit} className="flex items-center gap-1.5 text-[14px] font-bold text-brand-deep hover:underline">
-          <Pencil size={15} aria-hidden="true" />
-          Edit
-        </button>
-      </div>
-      <div className="relative mt-4 pl-7">
-        <span className="absolute bottom-2.5 left-[6px] top-2 w-[2px] bg-brand" aria-hidden="true" />
-        <span className="absolute left-0 top-1.5 size-3.5 rounded-full border-[3px] border-ink bg-white" aria-hidden="true" />
-        <span className="absolute bottom-1 left-0 size-3.5 rounded-full bg-brand" aria-hidden="true" />
-        <div className="flex justify-between gap-3">
-          <p className="min-w-0 truncate text-[15px] font-bold text-ink">{start.name}</p>
-          <p className="shrink-0 text-[14px] text-slate-500">{clockLabel(date, time)}</p>
-        </div>
-        {start.detail && <p className="truncate text-[13px] text-slate-500">{start.detail}</p>}
-        {quote && (
-          <div className="my-3 flex gap-2 text-[12px] font-semibold text-slate-600">
-            <span className="rounded-full bg-brand-soft/70 px-2.5 py-0.5 text-brand-deep">
-              ~{minutes >= 60 ? `${Math.floor(minutes / 60)} hr ${Math.round(minutes % 60)} min` : `${Math.round(minutes)} min`}
-            </span>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5">
-              ~{Math.round(km)} km
-            </span>
-          </div>
-        )}
-        <div className="flex justify-between gap-3">
-          <p className="min-w-0 truncate text-[15px] font-bold text-ink">{end.name}</p>
-          {quote && <p className="shrink-0 text-[14px] text-slate-500">{clockLabel(date, time, minutes)}</p>}
-        </div>
-        {end.detail && <p className="truncate text-[13px] text-slate-500">{end.detail}</p>}
-      </div>
-    </div>
   );
 }
 

@@ -433,3 +433,84 @@ test("booking step removes Someone arrived here banner and /api/arrived fetch an
     /props\.vehicles\.map\([\s\S]*?className=\{`w-full rounded-xl border-\[2\.5px\] px-3\.5 py-2\.5 text-left/,
   );
 });
+
+test("Step 1 hides top itinerary accordion, places Itinerary card above RouteMapPanel, and renders Back + Next sticky bar", async () => {
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+  const headerSrc = await readFile(`${root}/components/home/booking-step-header.tsx`, "utf8");
+
+  assert.match(headerSrc, /hideItineraryBar\?: boolean;/);
+  assert.match(headerSrc, /\{!hideItineraryBar && \(/);
+
+  assert.match(resultsSrc, /<BookingStepHeader[\s\S]*?hideItineraryBar=\{true\}/);
+  assert.doesNotMatch(resultsSrc, /Your Booking/);
+  assert.match(resultsSrc, /data-testid="booking-itinerary-timeline"/);
+  assert.match(resultsSrc, />\s*Itinerary\s*</);
+  assert.match(resultsSrc, />\s*Details\s*</);
+  assert.match(resultsSrc, />\s*Change\s*</);
+  assert.match(resultsSrc, />\s*Transport\s*</);
+  assert.match(resultsSrc, /<strong[^>]*>Total<\/strong>[\s\S]*?incl\. VAT/);
+  assert.match(resultsSrc, />\s*Price breakdown\s*</);
+
+  // Itinerary card sits before RouteMapPanel in both mobile and desktop aside
+  assert.match(resultsSrc, /<div className="mb-3 space-y-3 lg:hidden">\s*\{itineraryCard\}[\s\S]*?<RouteMapPanel/);
+  assert.match(resultsSrc, /<aside[^>]*>\s*\{itineraryCard\}[\s\S]*?<RouteMapPanel/);
+
+  // Bottom sticky bar renders Back (props.onEdit) and Next: Passenger details (props.onContinue)
+  assert.match(resultsSrc, /onClick=\{props\.onEdit\}[\s\S]*?<span>Back<\/span>/);
+  assert.match(resultsSrc, /onClick=\{props\.onContinue\}[\s\S]*?\{ctaLabel\}/);
+  assert.match(resultsSrc, /const nextStepSubtitle = props\.nextStepLabel \?\? "Passenger details";/);
+  assert.match(resultsSrc, /`Next: \$\{nextStepSubtitle\}`/);
+
+  // SSR render verifies BookingStepHeader hideItineraryBar and rendered BookingResultsMap order
+  const { BookingStepHeader } = await vite.ssrLoadModule("/components/home/booking-step-header.tsx");
+  const hiddenHeaderHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, {
+      title: "Select your ride",
+      nextLabel: "Passenger details",
+      stepNumber: 1,
+      totalSteps: 3,
+      onBack: () => {},
+      pickup: "Bangkok city centre",
+      dropoff: "Pattaya",
+      date: "2026-12-30",
+      time: "09:00",
+      passengers: 2,
+      luggage: 2,
+      hideItineraryBar: true,
+    }),
+  );
+  assert.match(hiddenHeaderHtml, /Select your ride/);
+  assert.doesNotMatch(hiddenHeaderHtml, /aria-expanded=/);
+
+  const { BookingResultsMap } = await vite.ssrLoadModule("/components/booking-results-map.tsx");
+  const resultsHtml = renderToStaticMarkup(
+    createElement(BookingResultsMap, {
+      pickup: "Bangkok city centre, Bangkok",
+      dropoff: "Pattaya, Chon Buri",
+      date: "2026-12-30",
+      time: "09:00",
+      passengers: 2,
+      luggage: 2,
+      vehicles: [{ id: "economy_sedan", name: "Economy sedan", tagline: "Private sedan", price: 1800, passengers: 3, bags: 2, fits: true }],
+      selectedVehicle: "economy_sedan",
+      quote: { distanceMeters: 147000, durationSeconds: 6300, pickup: { latitude: 13.75, longitude: 100.5 }, dropoff: { latitude: 12.92, longitude: 100.88 } },
+      loading: false,
+      error: "",
+      checkoutReady: true,
+      onSelectVehicle: () => {},
+      onEdit: () => {},
+      onContinue: () => {},
+      onRetry: () => {},
+    }),
+  );
+  const itineraryIdx = resultsHtml.indexOf(">Itinerary<");
+  const mapIdx = resultsHtml.indexOf("Route map from");
+  assert.ok(itineraryIdx > 0 && mapIdx > itineraryIdx, "Itinerary card must render before RouteMapPanel");
+  assert.match(resultsHtml, />Details</);
+  assert.match(resultsHtml, />Change</);
+  assert.match(resultsHtml, />Transport</);
+  assert.match(resultsHtml, /incl\. VAT/);
+  assert.match(resultsHtml, />Price breakdown</);
+  assert.match(resultsHtml, />Back</);
+  assert.match(resultsHtml, />Next: Passenger details</);
+});
