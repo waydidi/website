@@ -13,7 +13,6 @@ import {
 import { DevelopersPortal } from "@/components/ecosystem/developers-portal";
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, breadcrumbSchema } from "@/components/seo";
-import { SITE_URL } from "@/lib/public-content";
 
 const URL_PATH = "/developers";
 
@@ -21,7 +20,7 @@ export const metadata: Metadata = {
   title: "B2B Transfer API, Webhooks & Embed Widget Docs | Waydidi",
   description:
     "Integrate Waydidi private Thailand transfers into your hotel PMS or booking site with REST quotes, HMAC-SHA256 webhooks, and our embed quote widget.",
-  alternates: { canonical: `${SITE_URL}${URL_PATH}` },
+  robots: { index: false, follow: true },
 };
 
 const ARCHITECTURE_ITEMS = [

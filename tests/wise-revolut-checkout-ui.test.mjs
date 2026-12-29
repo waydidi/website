@@ -94,11 +94,11 @@ test("detectPreferredBankRail and validatePaymentSlipFile enforce rail matching 
 });
 
 test("whatsapp-checkout formats Wise one-way transfer with human-readable vehicle, flight, and WHATSAPP_URL", () => {
-  assert.equal(formatWhatsAppVehicleName("economy_sedan"), "Economy sedan");
-  assert.equal(formatWhatsAppVehicleName("comfort_sedan"), "Comfort");
-  assert.equal(formatWhatsAppVehicleName("comfort_suv"), "SUV");
-  assert.equal(formatWhatsAppVehicleName("premium_minivan"), "Minivan");
-  assert.equal(formatWhatsAppVehicleName("luxury_minivan"), "Premium Minivan");
+  assert.equal(formatWhatsAppVehicleName("economy_sedan"), "Economy Sedan");
+  assert.equal(formatWhatsAppVehicleName("comfort_sedan"), "Comfort Sedan");
+  assert.equal(formatWhatsAppVehicleName("comfort_suv"), "Comfort SUV");
+  assert.equal(formatWhatsAppVehicleName("premium_minivan"), "Premium Minivan");
+  assert.equal(formatWhatsAppVehicleName("luxury_minivan"), "Luxury Minivan");
 
   const details = {
     reference: "WD-784512",
@@ -125,7 +125,7 @@ test("whatsapp-checkout formats Wise one-way transfer with human-readable vehicl
   assert.match(msg, /Service: Private transfer/);
   assert.match(msg, /Route: Suvarnabhumi Airport \(BKK\) → Hilton Pattaya/);
   assert.match(msg, /Pickup date & time: 2026-12-22 at 10:30/);
-  assert.match(msg, /Vehicle: SUV/);
+  assert.match(msg, /Vehicle: Comfort SUV/);
   assert.doesNotMatch(msg, /comfort_suv/);
   assert.match(msg, /Passengers & luggage: 3 passengers, 3 bags/);
   assert.match(msg, /Flight number: TG921/);
@@ -187,7 +187,8 @@ test("whatsapp-checkout formats Revolut return trip with add-ons, route stops, a
   assert.match(msg, /Payment method: Revolut/);
   assert.match(msg, /Return route: Mandarin Oriental Bangkok → Suvarnabhumi Airport \(BKK\)/);
   assert.match(msg, /Return date & time: 2026-12-29 at 08:00/);
-  assert.match(msg, /Vehicle: Minivan/);
+  assert.match(msg, /Vehicle: Premium Minivan/);
+  assert.doesNotMatch(msg, /comfort_suv|premium_minivan/);
   assert.match(msg, /Add-ons: 2 child seats · Currency exchange stop · Ferry & hotel transfer \(4 people\) · Oversized luggage · Route stops: Sanctuary of Truth/);
   assert.match(msg, /Pickup sign: SATO FAMILY/);
   assert.match(msg, /Pickup instructions: Meet at Gate 4/);
@@ -219,7 +220,7 @@ test("whatsapp-checkout formats hourly private driver and omits empty optional l
 
   assert.match(msg, /Service: 6-hour private driver/);
   assert.match(msg, /Pickup: Siam Kempinski Hotel Bangkok/);
-  assert.match(msg, /Vehicle: Premium Minivan/);
+  assert.match(msg, /Vehicle: Luxury Minivan/);
   assert.match(msg, /Passengers & luggage: 1 passenger, 1 bag/);
   assert.doesNotMatch(msg, /Drop-off:/);
   assert.doesNotMatch(msg, /Return route:/);

@@ -237,6 +237,25 @@ test('payment rejects stale outbound or return quotes independently',async()=>{
  await db.update(schema.fareQuotes).set({expiresAt:row.expiresAt}).where(eq(schema.fareQuotes.id,backId));await db.update(schema.fareQuotes).set({createdAt:new Date(Date.now()-31*60000).toISOString(),expiresAt:'9999-12-31T23:59:59.999Z'}).where(eq(schema.fareQuotes.id,outId));assert.equal(await check.validBookingQuotes(b),false);
 });
 
+test('legacy "Premium Minivan" rows (the 4-seat Alphard) still pass the quote check, and class names resolve to their ids',async()=>{
+ const check=await vite.ssrLoadModule('/lib/booking-quote-check.ts');const now=new Date().toISOString(),date='2026-11-01';
+ const {DEMO_PRICES}=await vite.ssrLoadModule('/lib/demo-route.ts');const {withSeason}=await vite.ssrLoadModule("/lib/seasons.ts");
+ const seasoned=await withSeason(Object.fromEntries(Object.entries(DEMO_PRICES).map(([id,total])=>[id,{total,basePrice:total,distanceSurcharge:0}])),date,{service:"transfer",areaId:"sample-pattaya"});
+ const quote=async(prices)=>{const id=crypto.randomUUID();await db.insert(schema.fareQuotes).values({id,areaId:'sample-pattaya',areaName:'Pattaya',distanceMeters:125000,durationSeconds:6000,vehiclePricesJson:JSON.stringify(prices),pricingVersion:1,timezone:'Asia/Bangkok',expiresAt:new Date(Date.now()+30*60000).toISOString(),createdAt:now,pickupPlaceId:'bkk',dropoffPlaceId:'pattaya',pickupText:'Suvarnabhumi Airport',dropoffText:'Pattaya',departureDate:date,departureTime:'09:00'});return id;};
+ const withoutCommuter=Object.fromEntries(Object.entries(seasoned).filter(([id])=>id!=='premium_minivan'));
+ const alphardOnly=await quote(withoutCommuter),full=await quote(seasoned);
+ const valid=async(fareQuoteId,vehicle,passengers)=>check.validBookingQuotes(await seed({fareQuoteId,vehicle,passengers,pickupDate:date,pickupTime:'09:00'}));
+ // Old rows stored "Premium Minivan" for the Alphard; its price lives under luxury_minivan.
+ assert.equal(await valid(alphardOnly,'Premium Minivan',3),true);
+ assert.equal(await valid(alphardOnly,'Premium Minivan',6),false,'more than 4 guests cannot be the Alphard');
+ assert.equal(await valid(full,'Premium Minivan',6),true);
+ assert.equal(await valid(full,'Minivan',6),true);
+ assert.equal(await valid(alphardOnly,'Luxury Minivan',3),true);
+ assert.equal(await valid(full,'luxury_minivan',3),true);
+ assert.equal(await valid(full,'Comfort',2),true);
+ assert.equal(await valid(full,'Not a car',2),false);
+});
+
 test('cash refund entitlement uses received satang and records the return separately',async()=>{
  const b=await seed({paymentMethod:'cash',paymentStatus:'cash_due',amountPaid:0});await accepted.saveAcceptedPolicy(b.reference,new Date().toISOString());await db.insert(schema.cashReceipts).values({id:crypto.randomUUID(),bookingReference:b.reference,amountMinor:100000,collectedBy:'staff-test',createdAt:new Date().toISOString()});
  const requestedAt=new Date(Date.parse(`${b.pickupDate}T${b.pickupTime}:00+07:00`)-30*3600000).toISOString();const q=await refundFlow.quoteRefund(b.reference,'customer_cancellation',requestedAt);assert.equal(q.paidMinor,100000);assert.equal(q.amountMinor,50000);

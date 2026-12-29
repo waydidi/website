@@ -15,7 +15,6 @@ import {
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, breadcrumbSchema } from "@/components/seo";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { SITE_URL } from "@/lib/public-content";
 
 const URL_PATH = "/careers";
 
@@ -23,7 +22,7 @@ export const metadata: Metadata = {
   title: "Careers in Thailand: Operations & Engineering | Waydidi",
   description:
     "Join Waydidi in Thailand across airport dispatch, bilingual guest support, hotel partnerships, software engineering, and our vetted driver network.",
-  alternates: { canonical: `${SITE_URL}${URL_PATH}` },
+  robots: { index: false, follow: true },
 };
 
 const TEAMS = [

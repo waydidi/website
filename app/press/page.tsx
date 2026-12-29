@@ -14,7 +14,6 @@ import { CopyTextButton } from "@/components/ecosystem/copy-text-button";
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, breadcrumbSchema } from "@/components/seo";
 import { SUPPORT_EMAIL, WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
-import { SITE_URL } from "@/lib/public-content";
 import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
 
 const URL_PATH = "/press";
@@ -23,7 +22,7 @@ export const metadata: Metadata = {
   title: "Newsroom, Brand Facts & Media Press Resources | Waydidi",
   description:
     "Official Waydidi Travel newsroom with verified Thailand coverage facts, copyable editorial boilerplate, brand color standards, and press desk contacts.",
-  alternates: { canonical: `${SITE_URL}${URL_PATH}` },
+  robots: { index: false, follow: true },
 };
 
 const BRAND_BOILERPLATE = `About Waydidi Travel (waydidi.com)

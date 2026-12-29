@@ -16,7 +16,7 @@ import {
 import { PublicFooter } from "@/components/public-footer";
 import { AgencyForm } from "@/components/agencies/agency-form";
 import { NewsletterForm } from "@/components/agencies/newsletter-form";
-import { Breadcrumbs, JsonLd, breadcrumbSchema } from "@/components/seo";
+import { Breadcrumbs, JsonLd, agenciesServiceSchema, breadcrumbSchema } from "@/components/seo";
 import { VEHICLES } from "@/lib/vehicles";
 import { SITE_URL } from "@/lib/public-content";
 import { SUPPORT_EMAIL } from "@/lib/contact";
@@ -104,13 +104,13 @@ const FLEET = [
   },
   {
     id: "premium_minivan",
-    title: "Minivan (Commuter)",
+    title: "Premium Minivan (Toyota Commuter)",
     models: "High-roof van for up to 10 passengers",
     image: "/vehicle-premium-minivan.webp",
   },
   {
     id: "luxury_minivan",
-    title: "Luxury Minivan (Alphard)",
+    title: "Luxury Minivan (Toyota Alphard)",
     models: "Toyota Alphard captain-chair executive van",
     image: "/vehicle-luxury-minivan.webp",
   },
@@ -129,7 +129,7 @@ export default async function AgenciesPage({
 
   return (
     <main className="font-home bg-white text-[#15161C]">
-      <JsonLd data={breadcrumbSchema(crumbs)} />
+      <JsonLd data={[breadcrumbSchema(crumbs), agenciesServiceSchema()]} />
 
       {/* 1. Split Light/Canvas Hero with Real Photo */}
       <section className="border-b border-black/[0.06] bg-canvas py-8 sm:py-11">

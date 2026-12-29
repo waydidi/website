@@ -14,7 +14,6 @@ import {
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, breadcrumbSchema } from "@/components/seo";
 import { SUPPORT_EMAIL } from "@/lib/contact";
-import { SITE_URL } from "@/lib/public-content";
 
 const URL_PATH = "/sustainability";
 
@@ -22,7 +21,7 @@ export const metadata: Metadata = {
   title: "Sustainability & EV / Hybrid Fleet Thailand | Waydidi",
   description:
     "See how Waydidi lowers transport emissions in Thailand with BYD EV and Toyota Hybrid options in Bangkok and Phuket, route pairing, and ESG trip logs.",
-  alternates: { canonical: `${SITE_URL}${URL_PATH}` },
+  robots: { index: false, follow: true },
 };
 
 const GREEN_PILLARS = [

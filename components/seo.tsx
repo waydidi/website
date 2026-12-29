@@ -335,6 +335,69 @@ export function reviewsHubServiceSchema(stats: {
   };
 }
 
+/** `ItemList` of the route pages on `/transfers`, so the index states which pages it links to. */
+export function transferIndexSchema(routes: { slug: string; from: { name: string }; to: { name: string } }[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: "Waydidi private transfer routes in Thailand",
+    url: `${SITE_URL}/transfers`,
+    numberOfItems: routes.length,
+    itemListElement: routes.map((route, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: `${route.from.name} to ${route.to.name}`,
+      url: `${SITE_URL}/transfers/${route.slug}`,
+    })),
+  };
+}
+
+/** `/blog` index: `BreadcrumbList`, `Blog` and an `ItemList` of the posts. Never a `Service` (the blog does not sell). */
+export function blogIndexSchemas(posts: { slug: string; title: string; excerpt?: string; date?: string }[]): object[] {
+  const blogUrl = `${SITE_URL}/blog`;
+  return [
+    breadcrumbSchema([
+      { name: "Home", path: "/" },
+      { name: "Blog", path: "/blog" },
+    ]),
+    {
+      "@context": "https://schema.org",
+      "@type": "Blog",
+      "@id": `${blogUrl}#blog`,
+      name: "Waydidi Thailand travel guides",
+      url: blogUrl,
+      publisher: { "@id": ORGANIZATION_ID },
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "ItemList",
+      name: "Waydidi Thailand travel guides",
+      url: blogUrl,
+      numberOfItems: posts.length,
+      itemListElement: posts.map((post, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: post.title,
+        url: `${blogUrl}/${post.slug}`,
+      })),
+    },
+  ];
+}
+
+/** `Service` for `/agencies`: the transfer service offered to travel agencies, linked to `ORGANIZATION_ID`. */
+export function agenciesServiceSchema() {
+  return {
+    "@context": "https://schema.org",
+    "@type": "Service",
+    name: "Waydidi Private Transfers for Travel Agencies",
+    serviceType: "Private passenger transfer for travel agencies",
+    provider: { "@id": ORGANIZATION_ID },
+    areaServed: { "@type": "Country", name: "Thailand" },
+    audience: { "@type": "BusinessAudience", audienceType: "Travel agencies and tour operators" },
+    url: `${SITE_URL}/agencies`,
+  };
+}
+
 /** Schema.org `Service` JSON-LD for a curated transfer route page. */
 export function transferRouteSchema(input: TransferRouteSchemaInput) {
   const url = `${SITE_URL}/transfers/${input.slug}`;

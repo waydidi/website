@@ -283,7 +283,7 @@ test('approve creates one CRM quote valid 3 hours, sends one message with its li
   assert.ok(Math.abs(validFor - 3 * 3600_000) < 60_000, `valid for ${validFor} ms`);
   const msgs = await botBodies(id);
   assert.equal(msgs.length, 1);
-  assert.match(msgs[0].body, /฿1,800 per car/); assert.match(msgs[0].body, /\/quote\/[a-f0-9]{48,}/); assert.match(msgs[0].body, /Economy sedan/);
+  assert.match(msgs[0].body, /฿1,800 per car/); assert.match(msgs[0].body, /\/quote\/[a-f0-9]{48,}/); assert.match(msgs[0].body, /Economy Sedan/);
   assert.equal(calls.filter((c) => c.url.includes('graph.facebook.com') && c.body?.type === 'text').length, 1);
   assert.match((await tap(cb(d, 'ok'))).text, /already sent|card changed/);
   assert.equal((await botBodies(id)).length, 1);

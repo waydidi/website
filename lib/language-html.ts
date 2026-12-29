@@ -33,7 +33,7 @@ const attrs = ['placeholder','aria-label','title','alt'];
 const core = (s: string) => { const t=usableText(s); return t && approvedTranslationText(t) ? t : null; };
 
 /** Cache reads only: a crawler request never calls a model or claims translation budget. */
-export async function localizePublicHtml(response: Response, page: {lang: SiteLang; path: string; origin: string; activeLangs?: readonly SiteLang[]}, cached: (lang: SiteLang, texts: string[]) => Promise<Map<string,string>>) {
+export async function localizePublicHtml(response: Response, page: {lang: SiteLang; path: string; origin: string; activeLangs?: readonly SiteLang[]; emitAlternates?: boolean}, cached: (lang: SiteLang, texts: string[]) => Promise<Map<string,string>>) {
   if (response.status !== 200 || !response.headers.get('content-type')?.includes('text/html')) return response;
   const html = await response.text();
   const texts = new Set<string>();
@@ -90,17 +90,24 @@ export async function localizePublicHtml(response: Response, page: {lang: SiteLa
     if (declared && declared.origin !== page.origin) { target = null; canonical = declared.toString(); }
     else if (declared) target = parseLanguagePath(declared.pathname).path;
   } catch { /* unparseable: fall back to self */ }
-  if (target !== null) canonical = page.origin + languagePath(target,page.lang);
+  // Alternates are opt-in. A prefixed page with no translation coverage (or while alternates are off) only
+  // duplicates the English page, so it stays English, noindex+follow, and canonicalises to the English URL.
+  const emit = page.emitAlternates === true;
+  const coverage = texts.size > 0 ? translations.size / texts.size : 0;
+  const thin = page.lang !== 'en' && !noindex && (!emit || texts.size === 0 || coverage < 0.5);
+  if (target !== null) canonical = page.origin + languagePath(target, thin ? 'en' : page.lang);
   const resolvedLangCodes = resolveActiveLanguageCodes(page.activeLangs);
-  const tags = noindex || !canonical ? '' : `<link rel="canonical" href="${escape(canonical)}">` + (target === null ? '' : Object.entries(languageAlternates(target,page.origin,resolvedLangCodes)).map(([lang,url])=>`<link rel="alternate" hreflang="${lang}" href="${escape(url)}">`).join(''));
+  const robotsMeta = thin ? '<meta name="robots" content="noindex, follow">' : '';
+  const tags = robotsMeta + (noindex || !canonical ? '' : `<link rel="canonical" href="${escape(canonical)}">` + (target === null || !emit || thin ? '' : Object.entries(languageAlternates(target,page.origin,resolvedLangCodes)).map(([lang,url])=>`<link rel="alternate" hreflang="${lang}" href="${escape(url)}">`).join('')));
   const seed = JSON.stringify(Object.fromEntries(translations)).replaceAll('<','\\u003c');
   const rewriter = scan(translations)
-    .on('html',{element(el){el.setAttribute('lang',SITE_LANGS.find(l=>l.code===page.lang)!.htmlLang);el.setAttribute('data-url-language',page.lang);el.setAttribute('data-url-languages',resolvedLangCodes.join(','));}})
+    .on('html',{element(el){el.setAttribute('lang',SITE_LANGS.find(l=>l.code===(thin?'en':page.lang))!.htmlLang);el.setAttribute('data-url-language',page.lang);el.setAttribute('data-url-languages',resolvedLangCodes.join(','));}})
+    .on('meta[name="robots"],meta[name="googlebot"]',{element(el){if(thin)el.remove();}})
     .on('link[rel="canonical"],link[hreflang]',{element(el){el.remove();}})
     .on('meta[property="og:url"]',{element(el){if(!noindex && canonical) el.setAttribute('content',canonical);}})
     .on('meta[name="description"],meta[property="og:title"],meta[property="og:description"]',{element(el){const raw=el.getAttribute('content'),v=raw && decodeText(raw),t=v && core(v);if(t && translations.has(t)) el.setAttribute('content',escape(v!.replace(t,()=>translations.get(t)!)));}})
     .on('a[href]',{element(el){const href=el.getAttribute('href')!;if(href.startsWith('/')&&!href.startsWith('//'))el.setAttribute('href',languagePath(href,page.lang));}})
     .on('head',{element(el){el.append(tags+`<script type="application/json" id="wd-url-translations">${seed}</script>`,{html:true});}});
-  const headers=new Headers(response.headers);headers.delete('content-length');headers.delete('etag');headers.set('Content-Language',page.lang);
+  const headers=new Headers(response.headers);headers.delete('content-length');headers.delete('etag');headers.set('Content-Language',thin?'en':page.lang);if(thin)headers.set('X-Robots-Tag','noindex, follow');
   return rewriter.transform(new Response(html,{status:response.status,headers}));
 }

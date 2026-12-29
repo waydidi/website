@@ -1,8 +1,23 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import test from "node:test";
+import path from "node:path";
+import test, { after } from "node:test";
+import { fileURLToPath } from "node:url";
+import { createServer } from "vite";
 
-const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
+const root = fileURLToPath(new URL("..", import.meta.url));
+const vite = await createServer({
+  appType: "custom",
+  configFile: false,
+  root,
+  cacheDir: path.join(root, ".wrangler", "vite-test-cache"),
+  optimizeDeps: { noDiscovery: true },
+  resolve: { alias: { "@": root } },
+  server: { middlewareMode: true },
+});
+after(async () => vite.close());
+
+const { CLIENT_VEHICLE_CAPACITY } = await vite.ssrLoadModule("/lib/vehicle-catalog.ts");
 
 test("FleetSection is client-safe and imports CLIENT_VEHICLE_CAPACITY instead of VEHICLES", async () => {
   const src = await readFile(`${root}/components/home/fleet-section.tsx`, "utf8");
@@ -25,18 +40,29 @@ test("FleetSection uses the clean 'Our fleets' header only and removes old heade
   assert.doesNotMatch(src, /activeId|pillsRef|pillRefs|centerPillInBar|lockSyncUntilRef/);
 });
 
-test("FleetSection renders all 6 vehicles with 3:4 portrait sizing scaled +10% (200/227/249px)", async () => {
+test("FleetSection renders all 6 vehicles with canonical catalog names and 3:4 portrait sizing scaled +10% (200/227/249px)", async () => {
   const src = await readFile(`${root}/components/home/fleet-section.tsx`, "utf8");
-  for (const expected of [
-    'id: "economy_sedan", name: "Economy", models: "Toyota Corolla Altis or similar"',
-    'id: "comfort_sedan", name: "Comfort", models: "Toyota Camry or similar"',
-    'id: "comfort_bmw", name: "Comfort BMW", models: "BMW 3 Series or similar"',
-    'id: "comfort_suv", name: "SUV", models: "Toyota Fortuner or similar"',
-    'id: "premium_minivan", name: "Minivan", models: "Toyota Commuter or similar"',
-    'id: "luxury_minivan", name: "Premium Minivan", models: "Toyota Alphard or similar"',
+  for (const [id, canonicalName, models] of [
+    ["economy_sedan", "Economy Sedan", "Toyota Corolla Altis or similar"],
+    ["comfort_sedan", "Comfort Sedan", "Toyota Camry or similar"],
+    ["comfort_bmw", "Comfort BMW", "BMW 3 Series or similar"],
+    ["comfort_suv", "Comfort SUV", "Toyota Fortuner or similar"],
+    ["premium_minivan", "Premium Minivan", "Toyota Commuter or similar"],
+    ["luxury_minivan", "Luxury Minivan", "Toyota Alphard or similar"],
   ]) {
-    assert.ok(src.includes(expected), `Missing vehicle entry: ${expected}`);
+    assert.ok(
+      src.includes(`id: "${id}", models: "${models}"`),
+      `Missing vehicle entry: ${id}`,
+    );
+    assert.equal(
+      CLIENT_VEHICLE_CAPACITY[id].name,
+      canonicalName,
+      `Expected canonical vehicle name for ${id}`,
+    );
   }
+  assert.match(src, /const v = CLIENT_VEHICLE_CAPACITY\[car\.id\];/);
+  assert.match(src, /alt=\{v\.name\}/);
+  assert.match(src, /\{v\.name\}/);
   assert.match(src, /max-w-\[1180px\]/);
   assert.match(src, /aspect-\[3\/4\] w-\[200px\][\s\S]*sm:w-\[227px\] lg:w-\[249px\]/);
   assert.doesNotMatch(src, /w-\[78%\] max-w-\[330px\]/);

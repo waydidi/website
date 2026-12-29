@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { BookingDeleteButton } from "@/components/booking-delete-button";
 import { Modal, ModalTitle } from "@/components/ui/modal";
+import { resolveClientVehicleId } from "@/lib/vehicle-catalog";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import { DateField } from "@/components/booking-form/date-field";
 import { PassengerField } from "@/components/booking-form/passenger-field";
@@ -28,8 +29,8 @@ export function BookingEditButton({ booking }: { booking: EditableBooking }) {
 
 function EditSheet({ booking, onClose }: { booking: EditableBooking; onClose: () => void }) {
   const router = useRouter();
-  // Older bookings may store the class's name ("Economy sedan") instead of its id.
-  const vehicle = booking.vehicle in VEHICLES ? booking.vehicle : (Object.keys(VEHICLES) as VehicleId[]).find((id) => VEHICLES[id].name.toLowerCase() === booking.vehicle.toLowerCase()) ?? booking.vehicle;
+  // Older bookings may store legacy class names ("Economy sedan", "Minivan", "Premium Minivan") instead of an id.
+  const vehicle = resolveClientVehicleId(booking.vehicle) ?? booking.vehicle;
   const [form, setForm] = useState({ ...booking, vehicle, returnDate: booking.returnDate ?? "", returnTime: booking.returnTime ?? "", payment: booking.payment });
   const onReturn = booking.leg === "return" && Boolean(booking.returnDate);
   const [busy, setBusy] = useState(false);

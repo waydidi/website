@@ -8,11 +8,11 @@ import HourlyCityPairs from "./city-pairs";
 import type { PricingVehicleId } from "@/lib/pricing";
 
 const CARS: [PricingVehicleId, string][] = [
-  ["economy_sedan", "Economy sedan"],
-  ["comfort_sedan", "Comfort (Camry)"],
-  ["comfort_suv", "SUV"],
-  ["premium_minivan", "Minivan (Commuter)"],
-  ["luxury_minivan", "Premium Minivan (Alphard)"],
+  ["economy_sedan", "Economy Sedan"],
+  ["comfort_sedan", "Comfort Sedan (Camry)"],
+  ["comfort_suv", "Comfort SUV"],
+  ["premium_minivan", "Premium Minivan (Commuter)"],
+  ["luxury_minivan", "Luxury Minivan (Alphard)"],
 ];
 const COLS: [keyof AreaRate, string][] = [["hourlyRate", "Per hour"]];
 

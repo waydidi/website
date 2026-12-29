@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { CLIENT_VEHICLE_CAPACITY, type ClientVehicleId } from "@/lib/vehicle-catalog";
 
-const FLEET: readonly { id: ClientVehicleId; name: string; models: string }[] = [
-  { id: "economy_sedan", name: "Economy", models: "Toyota Corolla Altis or similar" },
-  { id: "comfort_sedan", name: "Comfort", models: "Toyota Camry or similar" },
-  { id: "comfort_bmw", name: "Comfort BMW", models: "BMW 3 Series or similar" },
-  { id: "comfort_suv", name: "SUV", models: "Toyota Fortuner or similar" },
-  { id: "premium_minivan", name: "Minivan", models: "Toyota Commuter or similar" },
-  { id: "luxury_minivan", name: "Premium Minivan", models: "Toyota Alphard or similar" },
+const FLEET: readonly { id: ClientVehicleId; models: string }[] = [
+  { id: "economy_sedan", models: "Toyota Corolla Altis or similar" },
+  { id: "comfort_sedan", models: "Toyota Camry or similar" },
+  { id: "comfort_bmw", models: "BMW 3 Series or similar" },
+  { id: "comfort_suv", models: "Toyota Fortuner or similar" },
+  { id: "premium_minivan", models: "Toyota Commuter or similar" },
+  { id: "luxury_minivan", models: "Toyota Alphard or similar" },
 ];
 
 function PersonIcon() {
@@ -190,7 +190,7 @@ export function FleetSection() {
                   <div className="absolute inset-x-3 bottom-1.5 top-3.5 flex items-center justify-center sm:inset-x-3.5 sm:top-4 lg:inset-x-4 lg:top-4.5">
                     <Image
                       src={`/vehicle-${car.id.replace(/_/g, "-")}.webp`}
-                      alt={car.name}
+                      alt={v.name}
                       width={420}
                       height={220}
                       unoptimized
@@ -202,7 +202,7 @@ export function FleetSection() {
 
                 <div className="flex shrink-0 flex-col px-4 pb-4 pt-1 sm:px-4.5 sm:pb-4.5 lg:px-5 lg:pb-5">
                   <h3 className="truncate text-[16px] font-bold leading-[1.2] tracking-[-.015em] text-plum sm:text-[17px] lg:text-[18.5px]">
-                    {car.name}
+                    {v.name}
                   </h3>
 
                   <div className="mt-2 flex items-center gap-3.5 text-[13.5px] font-medium tabular-nums text-plum sm:text-[14px] lg:text-[15px]">

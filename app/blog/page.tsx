@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { SHARE_IMAGE } from "@/components/seo";
+import { JsonLd, SHARE_IMAGE, blogIndexSchemas } from "@/components/seo";
 import { PublicFooter } from "@/components/public-footer";
 import { BlogHeader } from "@/components/blog/blog-header";
 import { LatestList } from "@/components/blog/latest-list";
@@ -53,6 +53,7 @@ export default async function BlogHome({
 
   return (
     <main className="font-home min-h-screen bg-white text-[#111827]">
+      <JsonLd data={blogIndexSchemas(byDate)} />
       <BlogHeader isIndex />
 
       <LatestList posts={byDate} initial={6} filters initialQuery={initialQuery} />

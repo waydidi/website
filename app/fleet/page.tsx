@@ -52,7 +52,7 @@ const CHAUFFEUR_STANDARDS = [
   {
     icon: BadgeCheck,
     title: "Confirmed vehicle class",
-    body: "Book a Fortuner SUV, Commuter van, or Toyota Alphard and that confirmed class arrives with the stated trunk capacity.",
+    body: "Book a Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Luxury Minivan (Toyota Alphard) and that confirmed class arrives with the stated trunk capacity.",
   },
 ] as const;
 
@@ -105,9 +105,9 @@ export default function FleetPage() {
                 Six private vehicle classes sized for real Thailand luggage
               </h1>
               <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
-                Compare Bangkok airport sedans, Fortuner SUVs, 10-seater Toyota Commuter vans, and
-                Toyota Alphards by exact 28-inch suitcase, stroller, and golf-bag capacity before
-                you book.
+                Compare Economy Sedan, Comfort Sedan, Comfort BMW, Comfort SUV (Toyota Fortuner),
+                Premium Minivan (Toyota Commuter), and Luxury Minivan (Toyota Alphard) by exact
+                28-inch suitcase, stroller, and golf-bag capacity before you book.
               </p>
 
               <div className="mt-7 flex flex-wrap items-center gap-3">
@@ -136,7 +136,7 @@ export default function FleetPage() {
                       Executive van
                     </p>
                     <p className="mt-0.5 text-[17px] font-semibold text-[#15161C]">
-                      Toyota Alphard (Luxury Minivan)
+                      Luxury Minivan (Toyota Alphard)
                     </p>
                   </div>
                   <span className="rounded-full bg-brand-soft px-3 py-1 text-[12px] font-semibold text-brand-deep">
@@ -146,7 +146,7 @@ export default function FleetPage() {
                 <div className="mt-3 flex h-28 items-center justify-center rounded-xl bg-surface p-3">
                   <Image
                     src="/vehicle-luxury-minivan.webp"
-                    alt="Toyota Alphard private transfer vehicle"
+                    alt="Luxury Minivan (Toyota Alphard) private transfer vehicle"
                     width={300}
                     height={160}
                     priority
@@ -160,12 +160,14 @@ export default function FleetPage() {
                 <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-brand-deep">
                   Groups &amp; golf
                 </p>
-                <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">Toyota Commuter</p>
+                <p className="mt-0.5 text-[15px] font-semibold leading-[1.3] text-[#15161C]">
+                  Premium Minivan (Toyota Commuter)
+                </p>
                 <p className="text-[12.5px] text-[#5B616E]">10 pax · 8× 28&quot; bags</p>
                 <div className="mt-2.5 flex h-16 items-center justify-center rounded-lg bg-surface p-2">
                   <Image
                     src="/vehicle-premium-minivan.webp"
-                    alt="Toyota Commuter 10-seater high-roof van"
+                    alt="Premium Minivan (Toyota Commuter) 10-seater high-roof van"
                     width={200}
                     height={110}
                     unoptimized
@@ -178,12 +180,14 @@ export default function FleetPage() {
                 <p className="text-[11.5px] font-semibold uppercase tracking-[0.12em] text-brand-deep">
                   Family SUV
                 </p>
-                <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">Fortuner SUV</p>
+                <p className="mt-0.5 text-[15px] font-semibold leading-[1.3] text-[#15161C]">
+                  Comfort SUV (Toyota Fortuner)
+                </p>
                 <p className="text-[12.5px] text-[#5B616E]">4 pax · 4× 28&quot; bags</p>
                 <div className="mt-2.5 flex h-16 items-center justify-center rounded-lg bg-surface p-2">
                   <Image
                     src="/vehicle-comfort-suv.webp"
-                    alt="Comfort SUV Toyota Fortuner private transfer"
+                    alt="Comfort SUV (Toyota Fortuner) private transfer"
                     width={200}
                     height={110}
                     unoptimized
@@ -241,7 +245,7 @@ export default function FleetPage() {
       <BookingCtaBanner
         eyebrow="Fixed upfront pricing"
         heading="Ready to reserve your Thailand vehicle?"
-        description="Book a Sedan, Fortuner SUV, Toyota Commuter Van, or Toyota Alphard with confirmed capacity and 60-minute flight-tracked airport Meet & Greet."
+        description="Book an Economy Sedan, Comfort Sedan, Comfort BMW, Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Luxury Minivan (Toyota Alphard) with confirmed capacity and 60-minute flight-tracked airport Meet & Greet."
         primaryHref="/"
         primaryLabel="Book your transfer"
         secondaryHref="/airports"

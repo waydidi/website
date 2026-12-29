@@ -3,18 +3,19 @@
 import { CheckCircle2, Clock, Luggage, MapPin, Star, Users } from "lucide-react";
 import { useState } from "react";
 import type { ChatCard } from "@/lib/chat-cards";
+import { CLIENT_VEHICLE_CAPACITY } from "@/lib/vehicle-catalog";
 
 // LINE-style cards inside the website chat: car options with Book buttons, a booking summary with
 // a Pay button, and the confirmation after payment.
 
 // Same photos and class names as the homepage fleet.
 const FLEET: Record<string, { label: string; models: string; image: string }> = {
-  economy_sedan: { label: "Economy", models: "Toyota Corolla Altis or similar", image: "/vehicle-economy-sedan.webp" },
-  comfort_sedan: { label: "Comfort", models: "Toyota Camry or similar", image: "/vehicle-comfort-sedan.webp" },
-  comfort_bmw: { label: "Comfort BMW", models: "BMW 3 Series or similar", image: "/vehicle-comfort-bmw.webp" },
-  comfort_suv: { label: "SUV", models: "Toyota Fortuner or similar", image: "/vehicle-comfort-suv.webp" },
-  premium_minivan: { label: "Minivan", models: "Toyota Commuter or similar", image: "/vehicle-premium-minivan.webp" },
-  luxury_minivan: { label: "Premium Minivan", models: "Toyota Alphard or similar", image: "/vehicle-luxury-minivan.webp" },
+  economy_sedan: { label: CLIENT_VEHICLE_CAPACITY.economy_sedan.name, models: "Toyota Corolla Altis or similar", image: "/vehicle-economy-sedan.webp" },
+  comfort_sedan: { label: CLIENT_VEHICLE_CAPACITY.comfort_sedan.name, models: "Toyota Camry or similar", image: "/vehicle-comfort-sedan.webp" },
+  comfort_bmw: { label: CLIENT_VEHICLE_CAPACITY.comfort_bmw.name, models: "BMW 3 Series or similar", image: "/vehicle-comfort-bmw.webp" },
+  comfort_suv: { label: CLIENT_VEHICLE_CAPACITY.comfort_suv.name, models: "Toyota Fortuner or similar", image: "/vehicle-comfort-suv.webp" },
+  premium_minivan: { label: CLIENT_VEHICLE_CAPACITY.premium_minivan.name, models: "Toyota Commuter or similar", image: "/vehicle-premium-minivan.webp" },
+  luxury_minivan: { label: CLIENT_VEHICLE_CAPACITY.luxury_minivan.name, models: "Toyota Alphard or similar", image: "/vehicle-luxury-minivan.webp" },
 };
 const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
 const shell = "w-[94%] max-w-[350px] overflow-hidden rounded-[18px] border border-slate-200 bg-white text-night shadow-sm";

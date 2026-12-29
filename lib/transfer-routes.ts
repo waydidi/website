@@ -75,6 +75,40 @@ export function transferHubs(routes:TransferRoute[]){
  return TRANSFER_CITIES.filter(c=>routes.some(r=>r.from.destination===c.slug||r.to.destination===c.slug));
 }
 
+export type TransferRegionId = 'bangkok-central' | 'east-gulf' | 'south' | 'north' | 'other';
+export type TransferRegionGroup<T extends TransferRoute = TransferRoute> = { id: TransferRegionId; title: string; routes: T[] };
+const REGION_TITLES: Record<TransferRegionId, string> = {
+ 'bangkok-central': 'Bangkok & Central',
+ 'east-gulf': 'East Coast & Gulf Islands',
+ south: 'Phuket, Krabi & South',
+ north: 'Chiang Mai & North',
+ other: 'More Thailand transfers',
+};
+/** Place `destination` slug to region. Anything not listed lands in the `other` bucket, never dropped. */
+const DESTINATION_REGION: Record<string, Exclude<TransferRegionId, 'other'>> = {
+ bangkok: 'bangkok-central', ayutthaya: 'bangkok-central', kanchanaburi: 'bangkok-central', 'sai-yok': 'bangkok-central', 'khao-yai': 'bangkok-central', 'hua-hin': 'bangkok-central',
+ pattaya: 'east-gulf', rayong: 'east-gulf', chonburi: 'east-gulf', 'laem-chabang': 'east-gulf', 'koh-chang': 'east-gulf', 'koh-kood': 'east-gulf',
+ phuket: 'south', 'khao-lak': 'south', krabi: 'south',
+ 'chiang-mai': 'north', 'chiang-rai': 'north', pai: 'north', sukhothai: 'north',
+};
+/**
+ * Pure grouping for the /transfers index: the four regions in a fixed order, then `other` only when a route
+ * fits none. A route sits in the non-central region of its two ends, so both directions share a group
+ * (Pattaya to Hua Hin is East Coast either way). Regional groups can be empty; callers hide those.
+ */
+export function groupTransferRoutesByRegion<T extends TransferRoute>(routes: readonly T[]): TransferRegionGroup<T>[] {
+ const order: TransferRegionId[] = ['bangkok-central', 'east-gulf', 'south', 'north', 'other'];
+ const groups = new Map<TransferRegionId, T[]>(order.map(id => [id, []]));
+ for (const route of routes) {
+  const ends = [route.from.destination, route.to.destination].map(slug => DESTINATION_REGION[slug]).filter(Boolean);
+  const id: TransferRegionId = ends.find(region => region !== 'bangkok-central') ?? ends[0] ?? 'other';
+  groups.get(id)!.push(route);
+ }
+ return order
+  .filter(id => id !== 'other' || groups.get(id)!.length > 0)
+  .map(id => ({ id, title: REGION_TITLES[id], routes: groups.get(id)! }));
+}
+
 type PricingDeps = {
  matchArea:(destination:Point,origin?:Point)=>Promise<{id:string;pricingType:string;updatedAt?:string|null;publishedAt?:string|null}|null>;
  prices:(areaId:string,distanceMeters:number)=>Promise<Record<string,{total:number}>>;
