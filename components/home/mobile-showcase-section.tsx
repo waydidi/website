@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 
 const HANDWRITTEN_STYLE = {
@@ -11,7 +14,7 @@ const SCRIPT_ACCENT_STYLE = {
 } as const;
 
 const COASTAL_RIBBON_PATH =
-  "M -24 96 C 56 16, 148 16, 224 114 S 376 184, 468 106 S 628 18, 728 112 S 886 184, 986 98 S 1148 22, 1252 120 S 1388 170, 1464 56";
+  "M -24 102 C 34 62, 108 56, 152 84 C 196 112, 210 176, 286 174 C 386 172, 536 96, 622 114 C 672 124, 650 154, 624 176 C 596 200, 608 218, 706 214 C 864 208, 1054 148, 1184 106 C 1252 84, 1266 44, 1198 42 C 1126 40, 1098 112, 1152 146 C 1198 174, 1272 152, 1344 104 C 1388 74, 1428 54, 1464 40";
 
 function PhoneStatusBar({ darkText = false }: { darkText?: boolean }) {
   const color = darkText ? "text-[#15161C]" : "text-white";
@@ -120,6 +123,36 @@ function IPhoneFrame({
 }
 
 export function MobileShowcaseSection() {
+  const coastalRef = useRef<HTMLDivElement | null>(null);
+  const [ribbonState, setRibbonState] = useState<"idle" | "playing" | "done">(
+    "idle",
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const el = coastalRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      const frame = window.requestAnimationFrame(() =>
+        setRibbonState("playing"),
+      );
+      return () => window.cancelAnimationFrame(frame);
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setRibbonState("playing");
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.15 },
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section
       aria-labelledby="home-mobile-showcase-heading"
@@ -347,6 +380,7 @@ export function MobileShowcaseSection() {
 
       {/* Full-width edge-to-edge Krabi coastal strip + sweeping animated neon-lime ribbon flush with the section bottom */}
       <div
+        ref={coastalRef}
         aria-hidden="true"
         data-mobile-showcase-coastal=""
         className="pointer-events-none relative mt-2 h-[156px] w-full overflow-hidden select-none sm:mt-4 sm:h-[196px] lg:absolute lg:inset-x-0 lg:bottom-0 lg:z-0 lg:mt-0 lg:h-[260px] xl:h-[282px]"
@@ -371,47 +405,25 @@ export function MobileShowcaseSection() {
           />
         </div>
 
-        {/* Edge-to-edge curvier multi-crest neon-lime ribbon with continuous start-to-end flow animation */}
+        {/* Edge-to-edge curvy loop-de-loop neon-lime ribbon that draws smoothly over 1.75s and settles static */}
         <svg
-          viewBox="0 0 1440 190"
+          viewBox="0 0 1440 240"
           preserveAspectRatio="none"
           fill="none"
           data-mobile-showcase-ribbon=""
-          className="absolute inset-x-0 bottom-0 h-[116px] w-full sm:h-[144px] lg:h-[188px]"
+          className="absolute inset-x-0 bottom-0 h-[136px] w-full sm:h-[172px] lg:h-[228px] xl:h-[240px]"
         >
-          {/* Soft continuous guide track so the full curvy wave remains grounded across every frame */}
-          <path
-            d={COASTAL_RIBBON_PATH}
-            pathLength={100}
-            stroke="#C9FF34"
-            strokeOpacity="0.34"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-            className="[stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:13px]"
-          />
-          {/* Primary vibrant neon-lime ribbon drawing and sweeping continuously from start (left) to end (right) */}
           <path
             d={COASTAL_RIBBON_PATH}
             pathLength={100}
             data-mobile-showcase-ribbon-draw=""
+            data-ribbon-state={ribbonState}
             stroke="#C9FF34"
             strokeLinecap="round"
             strokeLinejoin="round"
             vectorEffect="non-scaling-stroke"
-            className="mobile-showcase-ribbon-draw [stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:13px]"
-          />
-          {/* Bright luminous highlight streak gliding start-to-end along the curvy path */}
-          <path
-            d={COASTAL_RIBBON_PATH}
-            pathLength={100}
-            data-mobile-showcase-ribbon-flow=""
-            stroke="#F5FFB8"
-            strokeOpacity="0.92"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-            className="mobile-showcase-ribbon-flow [stroke-width:5px] sm:[stroke-width:6px] lg:[stroke-width:7px]"
+            onAnimationEnd={() => setRibbonState("done")}
+            className={`mobile-showcase-ribbon-draw${ribbonState === "playing" ? " is-playing" : ""}${ribbonState === "done" ? " is-done" : ""} [stroke-width:9px] sm:[stroke-width:11px] lg:[stroke-width:14px]`}
           />
         </svg>
 
