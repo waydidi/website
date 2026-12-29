@@ -158,6 +158,7 @@ after(async () => {
 
 const followupMod = await vite.ssrLoadModule("/lib/post-trip-followup.ts");
 const journeyLegsMod = await vite.ssrLoadModule("/lib/journey-legs.ts");
+const reviewsSharedMod = await vite.ssrLoadModule("/lib/modules/reviews/shared.ts");
 const reviewsMod = await vite.ssrLoadModule("/lib/modules/reviews/index.ts");
 const reviewsRoute = await vite.ssrLoadModule("/app/api/reviews/route.ts");
 const adminRoute = await vite.ssrLoadModule("/app/api/admin/settings/post-trip-followup/route.ts");
@@ -180,6 +181,7 @@ async function resetDb() {
   globalThis.__ptEnv.RESEND_API_KEY = "re_test_key";
   globalThis.__ptEnv.BOOKING_FROM_EMAIL = "Waydidi <bookings@waydidi.com>";
   globalThis.__ptEnv.GOOGLE_BUSINESS_REVIEW_URL = "https://g.page/r/waydidi-test/review";
+  delete globalThis.__ptEnv.TRIPADVISOR_REVIEW_URL;
   globalThis.__ptEnv.TELEGRAM_BOT_TOKEN = "tg-test-token";
   globalThis.__ptEnv.TELEGRAM_CHAT_ID = "-1001234567890";
   globalThis.__ptAdmin = { email: "owner@waydidi.com", displayName: "Founder", role: "owner" };
@@ -268,7 +270,7 @@ test("1. Fresh DB bootstrap works without pre-running migrations 0160 or 0091", 
   const sentEmails = [];
   const res = await followupMod.sendPostTripFollowups(NOW, {
     db: freshDb,
-    envVars: { REVIEW_TOKEN_SECRET: TEST_SECRET, WAYDIDI_PUBLIC_URL: "https://waydidi.com" },
+    envVars: { WAYDIDI_PUBLIC_URL: "https://waydidi.com" },
     sendEmailImpl: async (input) => {
       sentEmails.push(input);
       return { status: "sent", retryable: false, outcomeUnknown: false };
@@ -277,6 +279,9 @@ test("1. Fresh DB bootstrap works without pre-running migrations 0160 or 0091", 
   assert.equal(res.sent, 1);
   assert.equal(sentEmails.length, 1);
   assert.equal(sentEmails[0].tag, "post-trip-followup-FRESH1");
+  assert.equal(sentEmails[0].cta, "Review us on TripAdvisor");
+  assert.equal(sentEmails[0].link, reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL);
+  assert.doesNotMatch(sentEmails[0].intro, /rate your driver|rate your ride/i);
 });
 
 test("2. Default-OFF kill switch sends 0 emails when unset or off", async () => {
@@ -318,6 +323,14 @@ test("3. Timing windows: 2h wait, 72h backfill cap, and 7-day pickup guard", asy
   assert.equal(earlyRow.status, "pending");
   const oldRow = await db.prepare("SELECT status FROM post_trip_followups WHERE booking_reference = 'OLD30D'").first();
   assert.equal(oldRow, null, "30-day-old booking should not even be discovered by fallback query");
+
+  // Once 2h have elapsed since WIN90M's admin completion timestamp (+35m -> 2h05m), it sends straight to TripAdvisor.
+  const resAfter2h = await followupMod.sendPostTripFollowups(new Date(NOW.getTime() + 35 * 60_000));
+  assert.equal(resAfter2h.sent, 1);
+  assert.equal(resendRequests.length, 2);
+  assert.equal(resendRequests[1].idempotencyKey, "post-trip-followup-WIN90M");
+  assert.ok(resendRequests[1].body.html.includes(reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL));
+  assert.doesNotMatch(resendRequests[1].body.html, /\/reviews\/submit/i);
 });
 
 test("4. Round-trip final-leg guarantee via completeJourney()", async () => {
@@ -370,12 +383,20 @@ test("4. Round-trip final-leg guarantee via completeJourney()", async () => {
   const fC = await db.prepare("SELECT status, completed_at, eligible_at FROM post_trip_followups WHERE booking_reference = 'RTDONE'").first();
   assert.equal(fC.status, "pending");
 
-  // Advance clock 2h+1m past fC.completed_at and run cron.
+  // Before 2h elapse past return-leg completion (+90m), cron must NOT send.
+  const tooEarly = new Date(Date.parse(fC.completed_at) + 90 * 60_000);
+  const resEarly = await followupMod.sendPostTripFollowups(tooEarly);
+  assert.equal(resEarly.sent, 0);
+  assert.equal(resendRequests.length, 0);
+
+  // Advance clock 2h+5m past fC.completed_at and run cron.
   const later = new Date(Date.parse(fC.completed_at) + 125 * 60_000);
   const res = await followupMod.sendPostTripFollowups(later);
   assert.equal(res.sent, 1);
   assert.equal(resendRequests.length, 1);
   assert.equal(resendRequests[0].idempotencyKey, "post-trip-followup-RTDONE");
+  assert.ok(resendRequests[0].body.html.includes(reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL));
+  assert.doesNotMatch(resendRequests[0].body.html, /\/reviews\/submit/i);
 });
 
 test("5. Exclusions skip cancelled, no_show, binned, test, refunded, invalid email, reviewed, and accepted smart_trips", async () => {
@@ -431,7 +452,7 @@ test("5. Exclusions skip cancelled, no_show, binned, test, refunded, invalid ema
   assert.equal(resendRequests[0].idempotencyKey, "post-trip-followup-GOOD01");
 });
 
-test("6. Concurrent atomic claim sends exactly 1 email with deterministic Resend Idempotency-Key and HMAC review link", async () => {
+test("6. Concurrent atomic claim sends exactly 1 email with deterministic Resend Idempotency-Key and direct TripAdvisor CTA", async () => {
   await resetDb();
   await followupMod.setPostTripFollowupEnabled(true, "Founder", db, NOW_ISO);
   await seedBooking({ reference: "RACE01", accessToken: "SUPER_SECRET_RAW_ACCESS_TOKEN", updatedAt: hoursAgo(3) });
@@ -443,9 +464,14 @@ test("6. Concurrent atomic claim sends exactly 1 email with deterministic Resend
   assert.equal(a.sent + b.sent, 1);
   assert.equal(resendRequests.length, 1);
   assert.equal(resendRequests[0].idempotencyKey, "post-trip-followup-RACE01");
-  const expectedToken = await reviewsMod.signReviewToken("RACE01", { envVars: globalThis.__ptEnv });
-  assert.match(resendRequests[0].body.html, new RegExp(`/reviews/submit/RACE01\\?token=${expectedToken}`));
-  assert.doesNotMatch(resendRequests[0].body.html, /SUPER_SECRET_RAW_ACCESS_TOKEN/);
+  const html = resendRequests[0].body.html;
+  assert.ok(html.includes(reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL));
+  assert.match(html, /Review us on TripAdvisor/);
+  assert.match(html, /Share your experience on TripAdvisor/);
+  assert.match(html, /Thanks for traveling with Waydidi, Sarah/);
+  assert.doesNotMatch(html, /\/reviews\/submit/i);
+  assert.doesNotMatch(html, /rate your driver|rate your ride/i);
+  assert.doesNotMatch(html, /SUPER_SECRET_RAW_ACCESS_TOKEN/);
 });
 
 test("7. EmailDelivery state machine: pending_configuration, outcomeUnknown (never auto-retried), and retryable max 3 attempts", async () => {
@@ -504,19 +530,48 @@ test("7. EmailDelivery state machine: pending_configuration, outcomeUnknown (nev
   assert.equal(resendRequests.length, countAt3, "failed after 3 attempts must not retry");
 });
 
-test("8. Fail-closed review secret refuses automated send when no secret is configured", async () => {
+test("8. Unset REVIEW_TOKEN_SECRET does not block TripAdvisor sends, and TRIPADVISOR_REVIEW_URL override validates https://", async () => {
   await resetDb();
   await followupMod.setPostTripFollowupEnabled(true, "Founder", db, NOW_ISO);
   await seedBooking({ reference: "SEC001", updatedAt: hoursAgo(3) });
+  await seedBooking({ reference: "SEC002", updatedAt: hoursAgo(0.5), pickupDate: daysAgoDate(0) });
   globalThis.__ptEnv.REVIEW_TOKEN_SECRET = "";
   globalThis.__ptEnv.WAYDIDI_ADMIN_SESSION_SECRET = "";
   globalThis.__ptEnv.RATE_LIMIT_SALT = "";
 
   assert.equal(reviewsMod.hasConfiguredReviewSecret(globalThis.__ptEnv), false);
+
+  // Invalid non-https override falls back to verified WAYDIDI_TRIPADVISOR_URL.
+  globalThis.__ptEnv.TRIPADVISOR_REVIEW_URL = "http://insecure.example/review";
+  assert.equal(
+    followupMod.resolveTripadvisorReviewUrl(globalThis.__ptEnv),
+    reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL,
+  );
+
+  // Valid https:// override is honored for both automated cron sends and previews.
+  const customTaUrl = "https://www.tripadvisor.com/UserReviewEdit-g293916-d34547135-Waydidi.html";
+  globalThis.__ptEnv.TRIPADVISOR_REVIEW_URL = `  ${customTaUrl}  `;
+  assert.equal(followupMod.resolveTripadvisorReviewUrl(globalThis.__ptEnv), customTaUrl);
+
+  const preview = await followupMod.previewFollowupEmail("SEC001");
+  assert.equal(preview.ok, true);
+  assert.equal(preview.reviewPath, customTaUrl);
+  assert.ok(preview.htmlPreview.includes(customTaUrl));
+  assert.doesNotMatch(preview.htmlPreview, /\/reviews\/submit/i);
+
   const res = await followupMod.sendPostTripFollowups(NOW);
-  assert.equal(res.sent, 0);
-  assert.equal(res.reason, "review_secret_unconfigured");
-  assert.equal(resendRequests.length, 0);
+  assert.equal(res.sent, 1);
+  assert.equal(resendRequests.length, 1);
+  assert.ok(resendRequests[0].body.html.includes(customTaUrl));
+  assert.doesNotMatch(resendRequests[0].body.html, /\/reviews\/submit/i);
+
+  // Manual send_now also succeeds without REVIEW_TOKEN_SECRET.
+  delete globalThis.__ptEnv.TRIPADVISOR_REVIEW_URL;
+  const manual = await followupMod.sendManualFollowupNow("SEC002", "owner@waydidi.com");
+  assert.equal(manual.ok, true);
+  assert.equal(resendRequests.length, 2);
+  assert.ok(resendRequests[1].body.html.includes(reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL));
+  assert.doesNotMatch(resendRequests[1].body.html, /\/reviews\/submit/i);
 });
 
 test("9. Member vs Guest code isolation, caps, atomic redemption guard, AI chat validation, and passive affiliate drop", async () => {
@@ -892,6 +947,7 @@ test("11. Owner-only Admin API RBAC, origin/JSON guards, toggle, preview (no-op)
   assert.equal(initialData.enabled, false);
   assert.deepEqual(initialData.readiness, {
     emailConfigured: true,
+    tripadvisorConfigured: true,
     reviewSecretConfigured: true,
     googleReviewConfigured: true,
     telegramConfigured: true,
@@ -899,7 +955,7 @@ test("11. Owner-only Admin API RBAC, origin/JSON guards, toggle, preview (no-op)
   assert.equal(initialData.stats.last30d.sent, 0);
   assert.equal(initialData.stats.allTime.sent, 0);
 
-  // Preview is strictly read-only (0 emails sent, 0 rows written).
+  // Preview is strictly read-only (0 emails sent, 0 rows written) and shows live TripAdvisor destination.
   const prevRes = await adminRoute.POST(
     new Request("https://waydidi.com/api/admin/settings/post-trip-followup", {
       method: "POST",
@@ -910,13 +966,15 @@ test("11. Owner-only Admin API RBAC, origin/JSON guards, toggle, preview (no-op)
   assert.equal(prevRes.status, 200);
   const prevData = await prevRes.json();
   assert.equal(prevData.bookingReference, "ADM001");
-  assert.match(prevData.reviewPath, /^\/reviews\/submit\/ADM001\?token=/);
-  assert.match(prevData.htmlPreview, /Rate your ride/);
+  assert.equal(prevData.reviewPath, reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL);
+  assert.match(prevData.htmlPreview, /Review us on TripAdvisor/);
+  assert.ok(prevData.htmlPreview.includes(reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL));
+  assert.doesNotMatch(prevData.htmlPreview, /Rate your ride|rate your driver|\/reviews\/submit/i);
   assert.equal(resendRequests.length, 0);
   const countAfterPreview = await db.prepare("SELECT COUNT(*) AS cnt FROM post_trip_followups").first();
   assert.equal(countAfterPreview.cnt, 0);
 
-  // send_now works even while cron toggle is OFF (overrides 2h wait), then returns 409 on 2nd call.
+  // send_now works even while cron toggle is OFF (overrides 2h wait), links to TripAdvisor, then returns 409 on 2nd call.
   const send1 = await adminRoute.POST(
     new Request("https://waydidi.com/api/admin/settings/post-trip-followup", {
       method: "POST",
@@ -929,6 +987,9 @@ test("11. Owner-only Admin API RBAC, origin/JSON guards, toggle, preview (no-op)
   assert.equal(send1Data.ok, true);
   assert.match(send1Data.referralCode, /^RIDE[A-HJ-NP-Z2-9]{8}$/);
   assert.equal(resendRequests.length, 1);
+  assert.ok(resendRequests[0].body.html.includes(reviewsSharedMod.WAYDIDI_TRIPADVISOR_URL));
+  assert.match(resendRequests[0].body.html, /Review us on TripAdvisor/);
+  assert.doesNotMatch(resendRequests[0].body.html, /\/reviews\/submit|rate your driver|rate your ride/i);
 
   const send2 = await adminRoute.POST(
     new Request("https://waydidi.com/api/admin/settings/post-trip-followup", {
