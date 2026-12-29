@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ChevronDown, ChevronRight, Menu, UserRound, X } from "lucide-react";
+import { CarFront, ChevronDown, ChevronRight, Menu, UserRound, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -107,9 +107,11 @@ function useActiveStorefront(
  */
 export function SiteHeader({
   overlay = false,
+  surface = "brand",
   storefront,
 }: {
   overlay?: boolean;
+  surface?: "brand" | "light";
   storefront?: PublicStorefrontBranding | null;
 }) {
   const [scrolled, setScrolled] = useState(false);
@@ -161,13 +163,15 @@ export function SiteHeader({
     };
   }, [menuOpen]);
 
+  const isLightSurface = surface === "light";
   const solid = !overlay || scrolled || menuOpen;
-  // Once the page scrolls, the bar turns translucent white with AA-compliant brand-deep text.
-  const light = scrolled && !menuOpen;
+  // Once the page scrolls (or on the light transfer header), paint a white bar with AA-compliant contrast.
+  const light = isLightSurface || (scrolled && !menuOpen);
 
   return (
     <header
-      className={`z-40 w-full transition-[background-color,color,box-shadow] duration-300 ${overlay ? "fixed inset-x-0 top-0 h-[63px] sm:h-[69px]" : "sticky top-0 h-[70px] sm:h-[76px]"} ${light ? "bg-white/95 text-brand-deep backdrop-blur-md shadow-[0_1px_0_rgba(21,22,28,0.06),0_4px_16px_rgba(21,22,28,0.06)]" : solid ? "bg-brand text-ink" : "bg-transparent text-white"}`}
+      data-header-surface={surface}
+      className={`z-40 w-full transition-[background-color,color,box-shadow] duration-300 ${overlay ? "fixed inset-x-0 top-0 h-[63px] sm:h-[69px]" : "sticky top-0 h-[70px] sm:h-[76px]"} ${isLightSurface ? `border-b border-[#DDE1E6] bg-white text-[#171D21]${scrolled && !menuOpen ? " shadow-[0_4px_16px_rgba(21,22,28,0.06)]" : ""}` : light ? "bg-white/95 text-brand-deep backdrop-blur-md shadow-[0_1px_0_rgba(21,22,28,0.06),0_4px_16px_rgba(21,22,28,0.06)]" : solid ? "bg-brand text-ink" : "bg-transparent text-white"}`}
     >
       {/* Content sits in a 1160px column (1200px with its side padding), like the hero below it. */}
       <div className="mx-auto flex h-full w-full max-w-[1200px] items-center justify-between gap-2 px-5">
@@ -177,26 +181,46 @@ export function SiteHeader({
         homeHref={activeStorefront ? `/s/${activeStorefront.slug}` : "/"}
         ariaLabel={t("nav.home")}
       />
-      <nav className="hidden items-center gap-6 text-[14px] font-medium xl:flex">
+      <nav className={`hidden items-center text-[14px] font-medium xl:flex ${isLightSurface ? "gap-7 text-[#171D21]" : "gap-6"}`}>
         {navItems.map((item) => item.type === "menu" ? (
-          <NavDropdown key={item.labelKey} label={t(item.labelKey)} links={item.links.map((link) => ({ href: link.href, label: t(link.labelKey) }))} />
+          <NavDropdown
+            key={item.labelKey}
+            label={t(item.labelKey)}
+            links={item.links.map((link) => ({ href: link.href, label: t(link.labelKey) }))}
+            light={isLightSurface}
+          />
         ) : (
           <Link
             key={item.href}
             href={item.href}
-            className="rounded-full px-1 py-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+            className={
+              isLightSurface
+                ? "rounded-full px-1 py-1 text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+                : "rounded-full px-1 py-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current"
+            }
           >
             {t(item.labelKey)}
           </Link>
         ))}
-        <LocalePicker className="text-[14px]" />
-        <Link
-          href={accountHref}
-          className={`flex items-center gap-2 rounded-full px-1 py-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current ${account ? "" : "invisible"}`}
-        >
-          <UserRound size={16} />
-          <span className="max-w-[110px] truncate">{accountLabel}</span>
-        </Link>
+        <LocalePicker variant={isLightSurface ? "split" : "compact"} className="text-[14px]" />
+        {isLightSurface ? (
+          <Link
+            href={accountHref}
+            data-header-signin="pill"
+            className={`flex items-center gap-2 rounded-full bg-[#FFF3E6] px-4 py-2 text-[14px] font-semibold text-[#A64F00] transition hover:bg-[#FFE6CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${account ? "" : "invisible"}`}
+          >
+            <CarFront size={16} aria-hidden="true" />
+            <span className="max-w-[110px] truncate">{accountLabel}</span>
+          </Link>
+        ) : (
+          <Link
+            href={accountHref}
+            className={`flex items-center gap-2 rounded-full px-1 py-1 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current ${account ? "" : "invisible"}`}
+          >
+            <UserRound size={16} />
+            <span className="max-w-[110px] truncate">{accountLabel}</span>
+          </Link>
+        )}
       </nav>
       <div className="flex shrink-0 items-center xl:hidden">
         {/* Phones and tablets: a "Menu" button; Sign in / My account is inside the menu. */}
@@ -206,7 +230,7 @@ export function SiteHeader({
           aria-expanded={menuOpen}
           aria-controls="mobile-menu"
           aria-label={menuOpen ? t("nav.closeMenu") : t("nav.openMenu")}
-          className={`relative flex h-10 cursor-pointer items-center gap-2 rounded-full px-1 text-[16px] font-medium transition-colors duration-300 before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current ${light ? "text-ink" : solid ? "text-ink" : "text-white"}`}
+          className={`relative flex h-10 cursor-pointer items-center gap-2 rounded-full px-1 text-[16px] font-medium transition-colors duration-300 before:absolute before:-inset-1 before:content-[''] focus-visible:outline-none focus-visible:ring-2 ${isLightSurface ? "text-[#171D21] focus-visible:ring-brand-deep" : `focus-visible:ring-current ${light ? "text-ink" : solid ? "text-ink" : "text-white"}`}`}
         >
           <span>{t("nav.menu")}</span>
           {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
