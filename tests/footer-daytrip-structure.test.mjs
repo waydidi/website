@@ -13,6 +13,7 @@ const FOOTER_FILES = [
   "components/footer-support-row.tsx",
   "components/footer-link-group.tsx",
   "components/footer-legal.tsx",
+  "components/footer-scroll-top.tsx",
 ];
 
 test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy consistently", () => {
@@ -29,10 +30,12 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
     assert.doesNotMatch(src, /FooterLanguageBar|data-footer-language-bar/, `${name} does not render FooterLanguageBar`);
     assert.match(src, /data-footer-legal-band="true"/, `${name} marks darker legal band`);
     assert.match(src, /bg-black\/\[0\.12\]/, `${name} uses darker bottom legal band`);
-
-    const termsIdx = src.indexOf('href="/terms"');
-    const legalIdx = src.indexOf("<FooterLegal");
-    assert.ok(termsIdx > -1 && legalIdx > termsIdx, `${name} orders Terms -> FooterLegal`);
+    assert.match(src, /<FooterLegal\b/, `${name} delegates payment badges, privacy choices, and bottom legal bar to FooterLegal`);
+    assert.doesNotMatch(
+      src,
+      /<Link\s+href="\/terms"/,
+      `${name} does not duplicate policy links above FooterLegal`,
+    );
     assert.doesNotMatch(
       src,
       /<PrivacyChoices/,
@@ -44,6 +47,7 @@ test("WaydidiFooter and PublicFooter apply Daytrip two-tone orange hierarchy con
   assert.match(homeFooter, /t\("footer\.companyName"\)/);
   assert.match(homeFooter, /t\("footer\.companyLocation"\)/);
   assert.match(homeFooter, /t\("footer\.companySubtitle"\)/);
+  assert.match(homeFooter, /policyLinks=\{policyLinks\}/, "WaydidiFooter passes localized policy links into FooterLegal");
   assert.match(publicFooter, /WAYDIDI TRAVEL/);
   assert.match(publicFooter, /Bangkok, Thailand/);
   assert.match(publicFooter, /Private transfers across Thailand/);
@@ -108,16 +112,40 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   assert.match(legal, /data-end-footer="true"/);
   assert.doesNotMatch(legal, /bg-brand/, "FooterLegal stays transparent inside the darker bottom legal band");
   assert.match(legal, /© Copyright 2026 Waydidi Travel, all rights reserved/);
-  assert.match(legal, /DBD Registration No\.: 16912020130/);
+  assert.doesNotMatch(legal, /DBD Registration No\.|16912020130/, "FooterLegal removes DBD Registration No. from footer");
   assert.match(legal, /data-footer-copyright="true"[\s\S]*border-t border-white\/15/);
+  assert.match(legal, /lg:flex-row[\s\S]*lg:justify-between/, "Bottom bar places copyright left and policy links right on desktop");
+  assert.match(legal, /<FooterScrollTop\s*\/>/, "Bottom bar renders accessible scroll-to-top control on far right");
+
+  const defaultPolicyBlock = legal.match(/const DEFAULT_POLICY_LINKS[\s\S]*?=\s*\[([\s\S]*?)\];/);
+  assert.ok(defaultPolicyBlock, "FooterLegal defines DEFAULT_POLICY_LINKS");
+  const expectedPolicyHrefs = [
+    "/terms",
+    "/privacy",
+    "/refund-policy",
+    "/safety-driver-standards",
+    "/luggage-policy",
+  ];
+  const foundPolicyHrefs = [...defaultPolicyBlock[1].matchAll(/href:\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(foundPolicyHrefs, expectedPolicyHrefs, "FooterLegal keeps exact 5 policy links in order");
+
   const paymentIdx = legal.indexOf('aria-label="Accepted payment methods"');
   const choicesIdx = legal.indexOf("<PrivacyChoices");
   const copyrightIdx = legal.indexOf('data-footer-copyright="true"');
-  const dbdIdx = legal.indexOf("DBD Registration No.: 16912020130");
+  const policyNavIdx = legal.indexOf('aria-label="Legal policies"');
+  const scrollTopIdx = legal.indexOf("<FooterScrollTop");
   assert.ok(
-    paymentIdx > -1 && choicesIdx > paymentIdx && copyrightIdx > choicesIdx && dbdIdx > copyrightIdx,
-    "FooterLegal orders Accepted payment methods -> PrivacyChoices -> bottom Copyright section -> DBD Registration No.",
+    paymentIdx > -1 &&
+      choicesIdx > paymentIdx &&
+      copyrightIdx > choicesIdx &&
+      policyNavIdx > copyrightIdx &&
+      scrollTopIdx > policyNavIdx,
+    "FooterLegal orders Accepted payment methods -> PrivacyChoices -> bottom bar (copyright -> 5 policy links -> scroll-to-top)",
   );
+
+  for (const rel of FOOTER_FILES) {
+    assert.doesNotMatch(read(rel), /DBD Registration No\.|16912020130/, `${rel} omits DBD Registration No.`);
+  }
 });
 
 test("footer components contain no placeholder social circles or fake App Store / Google Play links", () => {
