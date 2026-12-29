@@ -40,12 +40,12 @@ test("FleetSection uses the clean 'Our fleets' header only and removes old heade
   assert.doesNotMatch(src, /activeId|pillsRef|pillRefs|centerPillInBar|lockSyncUntilRef/);
 });
 
-test("FleetSection renders all 6 vehicles with canonical catalog names and 3:4 portrait sizing scaled +10% (200/227/249px)", async () => {
+test("FleetSection renders all 5 vehicles with canonical catalog names and 3:4 portrait sizing scaled +10% (200/227/249px)", async () => {
   const src = await readFile(`${root}/components/home/fleet-section.tsx`, "utf8");
+  assert.doesNotMatch(src, /comfort_bmw|Comfort BMW/i);
   for (const [id, canonicalName, models] of [
     ["economy_sedan", "Economy Sedan", "Toyota Corolla Altis or similar"],
     ["comfort_sedan", "Comfort Sedan", "Toyota Camry or similar"],
-    ["comfort_bmw", "Comfort BMW", "BMW 3 Series or similar"],
     ["comfort_suv", "Comfort SUV", "Toyota Fortuner or similar"],
     ["premium_minivan", "Premium Minivan", "Toyota Commuter or similar"],
     ["luxury_minivan", "Luxury Minivan", "Toyota Alphard or similar"],

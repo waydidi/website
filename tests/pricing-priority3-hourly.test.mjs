@@ -379,16 +379,15 @@ function totalsOf(body) {
   return Object.fromEntries(Object.entries(body.prices).map(([k, v]) => [k, v.total]));
 }
 
-test("Sedan passenger capacity is 3 (bags 2) and Hourly policy v4 enforces 4h minimum and fixed HOURLY_RATES", () => {
-  assert.equal(VEHICLES.economy_sedan.passengers, 3);
+test("Economy Sedan carries 1-2 passengers, Comfort Sedan 3 (bags 2), and Hourly policy v4 enforces 4h minimum and fixed HOURLY_RATES", () => {
+  assert.equal(VEHICLES.economy_sedan.passengers, 2);
   assert.equal(VEHICLES.economy_sedan.bags, 2);
   assert.equal(VEHICLES.comfort_sedan.passengers, 3);
   assert.equal(VEHICLES.comfort_sedan.bags, 2);
-  assert.equal(VEHICLES.comfort_bmw.passengers, 2);
-  assert.equal(VEHICLES.comfort_bmw.bags, 2);
-  assert.equal(CLIENT_VEHICLE_CAPACITY.economy_sedan.passengers, 3);
+  assert.equal("comfort_bmw" in VEHICLES, false);
+  assert.equal(CLIENT_VEHICLE_CAPACITY.economy_sedan.passengers, 2);
   assert.equal(CLIENT_VEHICLE_CAPACITY.comfort_sedan.passengers, 3);
-  assert.equal(CLIENT_VEHICLE_CAPACITY.comfort_bmw.passengers, 2);
+  assert.equal("comfort_bmw" in CLIENT_VEHICLE_CAPACITY, false);
 
   assert.equal(hourlyPolicy.HOURLY_MIN_HOURS, 4);
   assert.equal(hourlyAreaPricing.HOURLY_MIN_HOURS, 4);
@@ -552,7 +551,7 @@ test("Priority 3 + Hourly 6-city idempotent D1 publish SQL quotes exact transfer
   const bkkCity = await quoteTransfer("bkk", "sukhumvit");
   assert.equal(bkkCity.status, 200);
   assert.equal(bkkCity.body.prices.economy_sedan.total, 700);
-  assert.equal(bkkCity.body.prices.comfort_bmw.total, 1300);
+  assert.equal("comfort_bmw" in bkkCity.body.prices, false);
 
   const bkkHuaHin = await quoteTransfer("bkk", "huaHin");
   assert.equal(bkkHuaHin.status, 200);

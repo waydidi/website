@@ -5,7 +5,7 @@ import { bookingAssignments, bookings } from "@/db/schema";
 import { getWaydidiAdmin, verifyAdminKey } from "@/lib/admin";
 import { ensureReliabilityTables, reliabilityDb } from "@/lib/telegram/reliability-db";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
-import { VEHICLES, vehicleFits, type VehicleId } from "@/lib/vehicles";
+import { RETIRED_VEHICLE_NAMES, VEHICLES, resolveStoredVehicleId, vehicleFitsForEdit, type VehicleId } from "@/lib/vehicles";
 import { detailsChanged, parseDetails, storedReturnRoute } from "@/lib/booking-edit";
 
 export async function DELETE(request: Request, context: { params: Promise<{ reference: string }> }) {
@@ -73,11 +73,17 @@ export async function PATCH(request: Request, context: { params: Promise<{ refer
   const pickup = input.pickup === undefined ? booking.pickup : String(input.pickup).trim();
   const dropoff = input.dropoff === undefined || booking.serviceType === "hourly" ? booking.dropoff : String(input.dropoff).trim();
   if (pickup.length < 2 || pickup.length > 200 || dropoff.length > 200 || (booking.serviceType !== "hourly" && dropoff.length < 2)) return NextResponse.json({ error: "Enter where the trip starts and ends." }, { status: 400 });
-  const vehicle = String(input.vehicle ?? "") as VehicleId;
-  if (!(vehicle in VEHICLES)) return NextResponse.json({ error: "Choose a car class." }, { status: 400 });
+  const vehicle = String(input.vehicle ?? "");
+  // A retired class (Comfort BMW) can only be kept as-is on a booking that already has it (id or display name).
+  const storedVehicleId = resolveStoredVehicleId(booking.vehicle) ?? booking.vehicle;
+  const retiredKept = vehicle === storedVehicleId && Object.hasOwn(RETIRED_VEHICLE_NAMES, vehicle);
+  if (!Object.hasOwn(VEHICLES, vehicle) && !retiredKept) return NextResponse.json({ error: "Choose a car class." }, { status: 400 });
   const passengers = Number(input.passengers), luggage = Number(input.luggage);
   if (!Number.isInteger(passengers) || passengers < 1 || passengers > 30 || !Number.isInteger(luggage) || luggage < 0 || luggage > 40) return NextResponse.json({ error: "Enter the number of passengers and bags." }, { status: 400 });
-  if (!vehicleFits(vehicle, passengers, luggage)) return NextResponse.json({ error: `The ${VEHICLES[vehicle].name} carries up to ${VEHICLES[vehicle].passengers} passengers and ${VEHICLES[vehicle].bags} bags.` }, { status: 400 });
+  if (!vehicleFitsForEdit(vehicle, passengers, luggage, booking)) {
+    const limit = Object.hasOwn(VEHICLES, vehicle) ? VEHICLES[vehicle as VehicleId] : null;
+    return NextResponse.json({ error: limit ? `The ${limit.name} carries up to ${limit.passengers} passengers and ${limit.bags} bags.` : `The ${RETIRED_VEHICLE_NAMES[vehicle]} can't carry more than the original booking.` }, { status: 400 });
+  }
   let returnDate = booking.returnDate, returnTime = booking.returnTime;
   if (booking.returnDate) {
     returnDate = String(input.returnDate ?? ""); returnTime = String(input.returnTime ?? "");

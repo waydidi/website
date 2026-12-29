@@ -1,4 +1,5 @@
 import { bangkokDepartureTimestamp } from "@/lib/booking-time";
+import { AIRPORT_FREE_WAIT_MINUTES, STANDARD_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 // Pure trip-status rules shared by the driver API, the driver page and tests.
 // Keep this file free of database or Worker imports.
@@ -77,8 +78,8 @@ export function distanceMetres(a: { latitude: number; longitude: number }, b: { 
 
 // ---- Passenger no-show ----
 
-export const AIRPORT_FREE_WAIT_MINUTES = 90;
-export const STANDARD_FREE_WAIT_MINUTES = 30;
+// Same free waiting as the customer promise (lib/waiting-policy.ts), so a no-show can never be reported early.
+export { AIRPORT_FREE_WAIT_MINUTES, STANDARD_FREE_WAIT_MINUTES };
 export const NO_SHOW_MAX_DISTANCE_METRES = 2_000;
 export const TRIP_START_WARNING_METRES = 2_000;
 export const NO_SHOW_MIN_NOTE_LENGTH = 3;
@@ -106,7 +107,7 @@ function parseTime(value: string | null | undefined) {
 
 /**
  * When the driver may report a no-show (epoch ms), or null if the pickup
- * time cannot be read. Airports: 90 minutes after the flight lands (latest
+ * time cannot be read. Airports: 120 minutes after the flight lands (latest
  * estimate, else schedule, else booked pickup time). Elsewhere: 30 minutes
  * after the booked pickup time. Never earlier than the booked pickup time.
  */

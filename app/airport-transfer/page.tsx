@@ -19,11 +19,12 @@ import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE } from "@/components/seo";
 import { SITE_URL } from "@/lib/public-content";
 import { VEHICLES } from "@/lib/vehicles";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 export const metadata: Metadata = {
   title: "Suvarnabhumi Airport (BKK) Private Transfers | Waydidi",
   description:
-    "Pre-book a fixed-price private transfer from Suvarnabhumi Airport (BKK) to Bangkok, Pattaya, Ayutthaya, and Hua Hin with 60-minute flight wait.",
+    `Pre-book a fixed-price private transfer from Suvarnabhumi Airport (BKK) to Bangkok, Pattaya, Ayutthaya, and Hua Hin with ${AIRPORT_FREE_WAIT_MINUTES}-minute flight wait.`,
   alternates: { canonical: `${SITE_URL}/airport-transfer` },
   openGraph: {
     title: "Suvarnabhumi Airport (BKK) Private Transfers | Waydidi",
@@ -227,7 +228,7 @@ export default function SuvarnabhumiAirportPage() {
             {(
               [
                 [ShieldCheck, "Licensed local driver"],
-                [Clock3, "60-min free airport wait"],
+                [Clock3, `${AIRPORT_FREE_WAIT_MINUTES}-min free airport wait`],
                 [BadgeCheck, "Fixed upfront fare"],
                 [Headphones, "24/7 WhatsApp support"],
               ] as const
@@ -335,7 +336,7 @@ export default function SuvarnabhumiAirportPage() {
                 href="/fleet"
                 className="inline-flex min-h-tap items-center gap-1.5 text-[14px] font-semibold text-brand-deep hover:underline"
               >
-                Compare all 6 classes
+                Compare all 5 classes
                 <ArrowRight className="size-4" aria-hidden="true" />
               </Link>
             </div>

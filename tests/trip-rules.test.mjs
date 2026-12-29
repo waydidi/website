@@ -54,19 +54,19 @@ test("no-show opens 30 minutes after pickup time away from airports", () => {
   assert.equal(rules.noShowEligibleAt(booking), at("2026-10-01T10:30:00+07:00"));
 });
 
-test("airport no-show opens 90 minutes after landing, using the latest flight estimate", () => {
+test("airport no-show opens 120 minutes after landing, using the latest flight estimate", () => {
   const booking = {
     pickup: "Suvarnabhumi Airport (BKK)", pickupDate: "2026-10-01", pickupTime: "10:00", flightNumber: "TG 661",
     flightScheduledArrival: "2026-10-01T03:00:00Z", flightEstimatedArrival: "2026-10-01T04:15:00Z",
   };
   assert.ok(rules.isAirportPickup(booking));
-  assert.equal(rules.noShowEligibleAt(booking), at("2026-10-01T04:15:00Z") + 90 * MINUTE);
-  assert.equal(rules.noShowEligibleAt({ ...booking, flightEstimatedArrival: null }), at("2026-10-01T03:00:00Z") + 90 * MINUTE);
+  assert.equal(rules.noShowEligibleAt(booking), at("2026-10-01T04:15:00Z") + 120 * MINUTE);
+  assert.equal(rules.noShowEligibleAt({ ...booking, flightEstimatedArrival: null }), at("2026-10-01T03:00:00Z") + 120 * MINUTE);
 });
 
 test("airport no-show falls back to pickup time without flight data and never opens before pickup", () => {
   const noFlight = { pickup: "Don Mueang International Airport", pickupDate: "2026-10-01", pickupTime: "10:00" };
-  assert.equal(rules.noShowEligibleAt(noFlight), at("2026-10-01T10:00:00+07:00") + 90 * MINUTE);
+  assert.equal(rules.noShowEligibleAt(noFlight), at("2026-10-01T10:00:00+07:00") + 120 * MINUTE);
   const earlyLanding = { ...noFlight, flightNumber: "FD 3101", flightScheduledArrival: "2026-10-01T00:00:00Z" };
   assert.equal(rules.noShowEligibleAt(earlyLanding), at("2026-10-01T10:00:00+07:00"));
 });

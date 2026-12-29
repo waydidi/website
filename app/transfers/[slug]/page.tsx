@@ -57,7 +57,7 @@ import {
   transferRouteGallery,
 } from "@/lib/transfer-routes";
 import { resolveTransferRoutePage, transferPagesEnabled } from "@/lib/transfer-routes-server";
-import { ALL_VEHICLES, bmwAllowed } from "@/lib/vehicle-routes";
+import { ALL_VEHICLES } from "@/lib/vehicle-routes";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import {
   AIRPORT_FREE_WAIT_MINUTES,
@@ -70,7 +70,6 @@ import en from "@/messages/en.json";
 const VEHICLE_MODELS: Record<VehicleId, string> = {
   economy_sedan: "Toyota Corolla Altis or similar",
   comfort_sedan: "Toyota Camry or similar",
-  comfort_bmw: "BMW 3 Series or similar",
   comfort_suv: "Toyota Fortuner or similar",
   premium_minivan: "Toyota Commuter or similar",
   luxury_minivan: "Toyota Alphard or similar",
@@ -144,12 +143,10 @@ export default async function TransferPage({
     ? Math.round(minPriceMinor / 100)
     : null;
 
-  const fromPoint = { latitude: route.from.lat, longitude: route.from.lng };
-  const toPoint = { latitude: route.to.lat, longitude: route.to.lng };
   const allowedVehicleIds = (
     pricesMinor
       ? ALL_VEHICLES.filter((id) => Object.hasOwn(pricesMinor, id))
-      : ALL_VEHICLES.filter((id) => id !== "comfort_bmw" || bmwAllowed(fromPoint, toPoint))
+      : ALL_VEHICLES
   ) as VehicleId[];
 
   const vehicleCards: TransferVehicleCardItem[] = allowedVehicleIds.map((id) => {

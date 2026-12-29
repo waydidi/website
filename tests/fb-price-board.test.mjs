@@ -84,24 +84,35 @@ test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor uni
     matchArea: async () => ({ id: 'area-pattaya', pricingType: 'distance' }),
     prices: async () => ({
       economy_sedan: { total: 1500 },
-      comfort_bmw: { total: 2400 },
+      comfort_sedan: { total: 1800 },
       comfort_suv: { total: 2100 },
       premium_minivan: { total: 2700 },
     }),
   };
 
-  // 3 adults, 2 bags -> sedan fits (THB 1,500 -> ~500 THB each).
+  // 2 adults, 2 bags -> Economy Sedan fits (THB 1,500 -> 750 THB each).
   const sedan = await pb.quoteFromPriceBoard(
     null,
-    'How much is a taxi from BKK to Pattaya for 3 adults with 2 bags?',
+    'How much is a taxi from BKK to Pattaya for 2 adults with 2 bags?',
     fakeDeps,
   );
   assert.equal(sedan.ok, true);
   assert.equal(sedan.matchedRoute.slug, 'bkk-airport-to-pattaya');
   assert.equal(sedan.cars[0].vehicle, 'economy_sedan');
   assert.equal(sedan.cars[0].price, 1500);
-  assert.equal(sedan.perPersonThb, 500);
-  assert.ok(sedan.notes.some((n) => n.includes('500 per person')));
+  assert.equal(sedan.perPersonThb, 750);
+  assert.ok(sedan.notes.some((n) => n.includes('750 per person')));
+
+  // 3 adults, 2 bags -> Economy Sedan carries 1-2, so the Comfort Sedan is the first fit (THB 1,800 -> 600 THB each).
+  const comfort = await pb.quoteFromPriceBoard(
+    null,
+    'How much is a taxi from BKK to Pattaya for 3 adults with 2 bags?',
+    fakeDeps,
+  );
+  assert.equal(comfort.ok, true);
+  assert.equal(comfort.cars[0].vehicle, 'comfort_sedan');
+  assert.equal(comfort.cars[0].price, 1800);
+  assert.equal(comfort.perPersonThb, 600);
 
   // 4 adults, 4 large suitcases -> sedan excluded, SUV (2100) fits first (~525 THB each).
   const suv = await pb.quoteFromPriceBoard(

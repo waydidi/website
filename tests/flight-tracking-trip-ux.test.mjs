@@ -161,7 +161,7 @@ test("fetchAeroDataBoxFlight fails closed cleanly when AERODATABOX_KEY is unset"
   assert.deepEqual(result, { ok: false, reason: "not_configured" });
 });
 
-test("fetchAeroDataBoxFlight queries RapidAPI with redirect manual, picks Thailand leg, and shifts 60-min free wait", async () => {
+test("fetchAeroDataBoxFlight queries RapidAPI with redirect manual, picks Thailand leg, and shifts 120-min free wait", async () => {
   const sampleLegs = [
     {
       status: "Scheduled",
@@ -205,8 +205,8 @@ test("fetchAeroDataBoxFlight queries RapidAPI with redirect manual, picks Thaila
   assert.equal(result.flight.arrivalAirport, "BKK");
   assert.equal(result.flight.delayMinutes, 22);
   assert.equal(result.flight.status, "delayed");
-  assert.equal(result.flight.freeWaitingMinutes, 60);
-  assert.equal(result.flight.freeWaitingUntil, "2026-12-15T08:42:00.000Z");
+  assert.equal(result.flight.freeWaitingMinutes, 120);
+  assert.equal(result.flight.freeWaitingUntil, "2026-12-15T09:42:00.000Z");
 });
 
 test("sweepUpcomingFlights fails closed when key unset, throttles 12h/15m/max10, and deduplicates flights", async () => {

@@ -33,7 +33,7 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     strollers: 1,
     golfBags: 0,
     startingFareThb: VEHICLES.economy_sedan.total,
-    tagline: "Air-conditioned private sedan for solo travelers and couples with up to 2 large suitcases.",
+    tagline: "Air-conditioned private sedan for 1–2 passengers with up to 2 large suitcases.",
     highlights: [
       "Private door-to-door ride at a fixed THB fare",
       "Clean cabin with chilled A/C and phone charging",
@@ -55,7 +55,7 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     strollers: 1,
     golfBags: 1,
     startingFareThb: VEHICLES.comfort_sedan.total,
-    tagline: "Longer wheelbase legroom and quieter suspension for 2–3 hour highway journeys.",
+    tagline: "Longer wheelbase legroom and quieter suspension for up to 3 passengers and 2 large 28\" suitcases on highway journeys.",
     highlights: [
       "Generous rear legroom and quiet cabin insulation",
       "Deep trunk fits 2× 28\" suitcases or 1 golf travel bag",
@@ -64,28 +64,6 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
     bestForRoutes: ["BKK → Pattaya", "Bangkok → Ayutthaya", "BKK → Hua Hin"],
     categories: ["couple", "business"],
     bookHref: "/?vehicle=comfort_sedan",
-  },
-  {
-    id: "comfort_bmw",
-    title: "Comfort BMW",
-    tier: "Business Class",
-    models: "BMW 3 Series, Mercedes-Benz C-Class or similar",
-    image: "/vehicle-comfort-bmw.webp",
-    passengers: VEHICLES.comfort_bmw.passengers,
-    largeSuitcases28: VEHICLES.comfort_bmw.bags,
-    carryOns: 2,
-    strollers: 1,
-    golfBags: 1,
-    startingFareThb: VEHICLES.comfort_bmw.total,
-    tagline: "BMW 3 Series or similar for business trips and hotel arrivals, for up to 2 passengers.",
-    highlights: [
-      "Leather interior and a quiet cabin for longer highway runs",
-      "Meet & Greet at arrivals with your name sign",
-      "A-to-B transfers only (not offered for hourly bookings)",
-    ],
-    bestForRoutes: ["BKK → Mandarin Oriental / Capella", "Hourly Executive Chauffeur", "Sathorn Business District"],
-    categories: ["couple", "business", "vip"],
-    bookHref: "/?vehicle=comfort_bmw",
   },
   {
     id: "comfort_suv",
@@ -260,7 +238,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       {
         mode: "Waydidi Private Transfer",
         typicalCost: "From ฿700 to central Bangkok · from ฿1,200 to Pattaya (motorway tolls included)",
-        waitTime: "No queue · 60 min free waiting from actual landing",
+        waitTime: `No queue · ${AIRPORT_FREE_WAIT_MINUTES} min free waiting from actual landing`,
         luggageNote: "Sedan, SUV, Toyota Commuter (10 seats) or Alphard matched to your bags",
         verdict: "Best for families, late arrivals and Pattaya or Hua Hin trips.",
         highlight: true,
@@ -286,7 +264,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
         a: "From ฿700 in an Economy Sedan to hotels east of the Chao Phraya river (Sukhumvit, Silom, Siam, Riverside) and from ฿800 to the Thonburi side, per car.",
       },
       {
-        q: "What if immigration at BKK takes more than 60 minutes?",
+        q: "What if immigration at BKK takes more than 120 minutes?",
         a: "Message Waydidi on WhatsApp as soon as you land or while you are in the queue. We keep your driver informed and do not leave without coordinating with you first.",
       },
     ],
@@ -339,7 +317,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       {
         mode: "Waydidi Private Transfer",
         typicalCost: "From ฿700 to central Bangkok · from ฿1,400 to Pattaya (motorway tolls included)",
-        waitTime: "No queue · indoor gate Meet & Greet · 60 min free waiting",
+        waitTime: `No queue · indoor gate Meet & Greet · ${AIRPORT_FREE_WAIT_MINUTES} min free waiting`,
         luggageNote: "Pre-confirmed Sedan, SUV or Toyota Commuter with luggage help",
         verdict: "Fastest door-to-door ride into Bangkok, to BKK airport or to Ayutthaya.",
         highlight: true,

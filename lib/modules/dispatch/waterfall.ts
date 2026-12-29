@@ -90,7 +90,7 @@ export function normalizeThaiPhoneE164(raw: string): string | null {
   return null;
 }
 
-/** Maps canonical IDs or driver vehicle labels into one of Waydidi's 6 vehicle classes. */
+/** Maps canonical IDs or driver vehicle labels into one of Waydidi's 5 vehicle classes. comfort_bmw is retired but still recognised so old upcoming bookings can dispatch. */
 export function normalizeVehicleClass(raw: string | null | undefined): string {
   const value = (raw ?? "").trim().toLowerCase();
   if (!value) return "";

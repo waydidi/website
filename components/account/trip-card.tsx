@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowRight, CalendarDays, CarFront, MapPin, UserRoundCheck } from "lucide-react";
 import { formatTripDate } from "@/components/account/account-shell";
 import { driverStatusLabel, type TripBucket } from "@/lib/customer-account";
-import { VEHICLES, type VehicleId } from "@/lib/vehicles";
+import { RETIRED_VEHICLE_NAMES, VEHICLES, type VehicleId } from "@/lib/vehicles";
 
 export type TripSummary = {
   reference: string; status: string; pickup: string; dropoff: string; pickupDate: string; pickupTime: string;
@@ -10,7 +10,7 @@ export type TripSummary = {
 };
 
 export function vehicleName(id: string) {
-  return VEHICLES[id as VehicleId]?.name ?? id.replace(/_/g, " ");
+  return VEHICLES[id as VehicleId]?.name ?? RETIRED_VEHICLE_NAMES[id] ?? id.replace(/_/g, " ");
 }
 
 const badge: Record<TripBucket, string> = {

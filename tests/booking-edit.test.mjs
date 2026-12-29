@@ -145,3 +145,28 @@ test('Edit from the second trip changes the second trip\'s From / To only; the f
   const sheet = rules.editableFrom({ ...row, returnDate: '2099-01-05', returnTime: '10:00', returnPickup: null, returnDropoff: null }, 'return');
   assert.deepEqual([sheet.leg, sheet.returnPickup, sheet.returnDropoff], ['return', 'Pattaya', 'BKK']);
 });
+
+test('Edit preserves unchanged historic comfort_bmw and 3-pax economy_sedan bookings while rejecting new ones', async () => {
+  const patch = (ref, body) => bookingRoute.PATCH(new Request(`https://waydidi.com/api/admin/bookings/${ref}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', origin: 'https://waydidi.com' },
+    body: JSON.stringify({ pickup: 'BKK', dropoff: 'Pattaya', pickupDate: '2099-01-01', pickupTime: '09:00', ...body }),
+  }), { params: Promise.resolve({ reference: ref }) });
+
+  // Historic Comfort BMW booking (both id and display name) can update flight number when vehicle/pax stay within historic 2/2.
+  const bmwRef = await seed('cash', 'cash_due', 1500);
+  await d1.prepare("UPDATE bookings SET vehicle='Comfort BMW', passengers=2, luggage=2 WHERE reference=?").bind(bmwRef).run();
+  assert.equal((await patch(bmwRef, { vehicle: 'comfort_bmw', passengers: 2, luggage: 2, flightNumber: 'TG911' })).status, 200);
+  assert.equal((await patch(bmwRef, { vehicle: 'comfort_bmw', passengers: 3, luggage: 2 })).status, 400);
+
+  // Historic 3-pax Economy Sedan booking can update flight number when unchanged, but cannot grow to 4 pax.
+  const eco3Ref = await seed('cash', 'cash_due', 1200);
+  await d1.prepare("UPDATE bookings SET vehicle='economy_sedan', passengers=3, luggage=2 WHERE reference=?").bind(eco3Ref).run();
+  assert.equal((await patch(eco3Ref, { vehicle: 'economy_sedan', passengers: 3, luggage: 2, flightNumber: 'SQ706' })).status, 200);
+  assert.equal((await patch(eco3Ref, { vehicle: 'economy_sedan', passengers: 4, luggage: 2 })).status, 400);
+
+  // Regular booking cannot be switched to comfort_bmw or grown to 3-pax economy_sedan.
+  const regRef = await seed('cash', 'cash_due', 1200);
+  assert.equal((await patch(regRef, { vehicle: 'comfort_bmw', passengers: 2, luggage: 1 })).status, 400);
+  assert.equal((await patch(regRef, { vehicle: 'economy_sedan', passengers: 3, luggage: 1 })).status, 400);
+});

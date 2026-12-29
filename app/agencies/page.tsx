@@ -21,6 +21,7 @@ import { VEHICLES } from "@/lib/vehicles";
 import { SITE_URL } from "@/lib/public-content";
 import { SUPPORT_EMAIL } from "@/lib/contact";
 import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 export const metadata: Metadata = {
   title: "Travel Agency Transfers & Partner Rates Thailand | Waydidi",
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
 const FACTS = [
   { value: "Fixed", label: "Price agreed before booking" },
   { value: `${FULL_REFUND_HOURS}h`, label: "Free cancellation window" },
-  { value: "60 min", label: "Free waiting at airports" },
+  { value: `${AIRPORT_FREE_WAIT_MINUTES} min`, label: "Free waiting at airports" },
   { value: "Meet & Greet", label: "Name sign at arrivals" },
 ];
 
@@ -89,12 +90,6 @@ const FLEET = [
     title: "Comfort Sedan",
     models: "Toyota Camry or similar mid-size sedan",
     image: "/vehicle-comfort-sedan.webp",
-  },
-  {
-    id: "comfort_bmw",
-    title: "Comfort BMW",
-    models: "BMW executive sedan or similar",
-    image: "/vehicle-comfort-bmw.webp",
   },
   {
     id: "comfort_suv",
@@ -277,7 +272,7 @@ export default async function AgenciesPage({
         </div>
       </section>
 
-      {/* 3. Compact 6-Class Fleet Grid */}
+      {/* 3. Compact 5-Class Fleet Grid */}
       <section className="border-y border-black/[0.06] bg-canvas py-10 sm:py-12" aria-labelledby="fleet-heading">
         <div className="mx-auto max-w-[1160px] px-5 lg:px-8">
           <div className="flex flex-wrap items-end justify-between gap-4">
@@ -289,7 +284,7 @@ export default async function AgenciesPage({
                 id="fleet-heading"
                 className="mt-1.5 text-[24px] font-semibold leading-[1.2] tracking-[-0.02em] text-[#15161C] sm:text-[30px]"
               >
-                Six vehicle classes for individuals and groups
+                Five vehicle classes for individuals and groups
               </h2>
             </div>
             <Link

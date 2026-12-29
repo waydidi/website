@@ -94,7 +94,7 @@ export function assembleLivePricingCatalog(
   for (const row of hourlyRows) {
     if (row.vehicleId === "_area" || !row.active) continue;
     if (inactiveHourlyAreas.has(row.areaSlug)) continue;
-    if (row.vehicleId === "comfort_bmw") continue;
+    // Retired classes (e.g. comfort_bmw) are not in VEHICLE_IDS, so their old D1 rows are ignored here.
     if (!VEHICLE_IDS.includes(row.vehicleId as PricingVehicleId)) continue;
     if (!Number.isFinite(row.hourlyRate) || row.hourlyRate <= 0) continue;
     const bucket = hourlyByArea.get(row.areaSlug) ?? {};

@@ -162,7 +162,7 @@ const RELATED_HUBS = [
   {
     path: "/fleet",
     title: "Fleet & Luggage Matrix",
-    description: "Compare all 6 vehicle classes: Sedans, SUV, Commuter Van, and Alphard.",
+    description: "Compare all 5 vehicle classes: Sedans, SUV, Commuter Van, and Alphard.",
     icon: CarFront,
   },
   {

@@ -13,18 +13,19 @@ import {
 } from "@/components/seo-landings/landing-blocks";
 import { SITE_URL } from "@/lib/public-content";
 import { FLEET_CLASSES, FLEET_FAQ } from "@/lib/seo-landing-data";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 const URL_PATH = "/fleet";
 
 export const metadata: Metadata = {
   title: "Thailand Private Transfer Fleet & Luggage Matrix | Waydidi",
   description:
-    "Compare all 6 Waydidi Thailand vehicle classes, from sedans and SUVs to 10-seater Commuter vans and Alphards, with 28-inch bag and golf-bag limits.",
+    "Compare all 5 Waydidi Thailand vehicle classes, from sedans and SUVs to 10-seater Commuter vans and Alphards, with 28-inch bag and golf-bag limits.",
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
     title: "Thailand Private Transfer Fleet & Luggage Matrix | Waydidi",
     description:
-      "Exact passenger, 28-inch suitcase, carry-on, stroller, and golf-bag capacities across Waydidi's 6 private vehicle classes in Thailand.",
+      "Exact passenger, 28-inch suitcase, carry-on, stroller, and golf-bag capacities across Waydidi's 5 private vehicle classes in Thailand.",
     url: `${SITE_URL}${URL_PATH}`,
     type: "website",
     images: [SHARE_IMAGE],
@@ -32,7 +33,7 @@ export const metadata: Metadata = {
 };
 
 const FLEET_METRICS = [
-  { value: "6 Classes", label: "From private sedans to Toyota Alphard executive vans" },
+  { value: "5 Classes", label: "From private sedans to Toyota Alphard executive vans" },
   { value: '28" Tested', label: "Luggage ratings based on full-size checked suitcases" },
   { value: "Fixed Fare", label: "Upfront vehicle pricing with stated toll rules" },
   { value: "Up to 10 Pax", label: "High-roof Toyota Commuter vans for groups & golf bags" },
@@ -102,10 +103,10 @@ export default function FleetPage() {
                 Thailand private transfer fleet
               </p>
               <h1 className="mt-3 text-[28px] font-semibold leading-[1.15] tracking-[-0.02em] text-[#15161C] sm:text-[36px] lg:text-[38px]">
-                Six private vehicle classes sized for real Thailand luggage
+                Five private vehicle classes sized for real Thailand luggage
               </h1>
               <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
-                Compare Economy Sedan, Comfort Sedan, Comfort BMW, Comfort SUV (Toyota Fortuner),
+                Compare Economy Sedan, Comfort Sedan, Comfort SUV (Toyota Fortuner),
                 Premium Minivan (Toyota Commuter), and Luxury Minivan (Toyota Alphard) by exact
                 28-inch suitcase, stroller, and golf-bag capacity before you book.
               </p>
@@ -245,7 +246,7 @@ export default function FleetPage() {
       <BookingCtaBanner
         eyebrow="Fixed upfront pricing"
         heading="Ready to reserve your Thailand vehicle?"
-        description="Book an Economy Sedan, Comfort Sedan, Comfort BMW, Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Luxury Minivan (Toyota Alphard) with confirmed capacity and 60-minute flight-tracked airport Meet & Greet."
+        description={`Book an Economy Sedan, Comfort Sedan, Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Luxury Minivan (Toyota Alphard) with confirmed capacity and ${AIRPORT_FREE_WAIT_MINUTES}-minute flight-tracked airport Meet & Greet.`}
         primaryHref="/"
         primaryLabel="Book your transfer"
         secondaryHref="/airports"

@@ -4,6 +4,7 @@ import type { FlightTrackingSnapshot } from "@/lib/modules/flight-tracking/aerod
 import { evaluateExpressSla, type ExpressSlaEvaluation } from "@/lib/express-dispatch";
 import type { TripChatMessage } from "@/lib/modules/trip-chat";
 import { pickupTimestamp } from "@/lib/operations-calendar";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 export const DEMO_TRIP_REFERENCE = "DEMO26";
 
@@ -378,8 +379,8 @@ export function getDemoTripPassData(): TripPassData {
     estimatedArrival,
     lastCheckedAt: "2026-12-15T06:55:00.000Z",
     delayMinutes: 22,
-    freeWaitingMinutes: 60,
-    freeWaitingUntil: "2026-12-15T08:42:00.000Z",
+    freeWaitingMinutes: AIRPORT_FREE_WAIT_MINUTES,
+    freeWaitingUntil: "2026-12-15T09:42:00.000Z",
     windowAdjusted: true,
     isAirportPickup: true,
   };

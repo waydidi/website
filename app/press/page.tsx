@@ -15,6 +15,7 @@ import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, breadcrumbSchema } from "@/components/seo";
 import { SUPPORT_EMAIL, WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
 import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 const URL_PATH = "/press";
 
@@ -39,11 +40,11 @@ const BRAND_FACTS = [
   {
     label: "Fleet classes",
     value:
-      "Economy Sedan, Comfort Sedan, Comfort BMW, Family SUV, 10-Seat VIP Minivan & Toyota Alphard",
+      "Economy Sedan, Comfort Sedan, Comfort SUV, Premium Minivan (Toyota Commuter) & Luxury Minivan (Toyota Alphard)",
   },
   {
     label: "Customer policy",
-    value: `Upfront fixed THB fares · 60 min free airport waiting · Free cancellation >${FULL_REFUND_HOURS}h before pickup`,
+    value: `Upfront fixed THB fares · ${AIRPORT_FREE_WAIT_MINUTES} min free airport waiting · Free cancellation >${FULL_REFUND_HOURS}h before pickup`,
   },
 ] as const;
 

@@ -17,6 +17,7 @@ import {
 import { PublicFooter } from "@/components/public-footer";
 import { Breadcrumbs, JsonLd, SHARE_IMAGE, breadcrumbSchema, faqSchema } from "@/components/seo";
 import { SITE_URL } from "@/lib/public-content";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 import { CorporatePortalForm } from "./corporate-portal-form";
 
 const URL_PATH = "/corporate";
@@ -39,7 +40,7 @@ export const metadata: Metadata = {
 const CORPORATE_STATS = [
   { value: "7% VAT", label: "Consolidated monthly Thai Tax Invoices (ภ.พ. 20)" },
   { value: "Net 30", label: "Approved corporate credit terms in THB" },
-  { value: "60 min", label: "Flight-tracked BKK & DMK arrival wait included" },
+  { value: `${AIRPORT_FREE_WAIT_MINUTES} min`, label: "Flight-tracked BKK & DMK arrival wait included" },
   { value: "EV / Hybrid", label: "Priority low-emission fleet & ESG reporting" },
 ];
 
@@ -119,11 +120,11 @@ const SAMPLE_STATEMENT_ROWS = [
     ref: "WD-89412",
     passenger: "Dr. Ananya S. (EA Booked)",
     costCenter: "CC-BKK-EXEC",
-    route: "BKK Airport → Park Hyatt Wireless Rd (Comfort BMW)",
+    route: "BKK Airport → Park Hyatt Wireless Rd (Comfort Sedan)",
     ev: true,
-    preVat: "1,214.95",
-    vat7: "85.05",
-    total: "1,300.00",
+    preVat: "747.66",
+    vat7: "52.34",
+    total: "800.00",
   },
   {
     date: "2026-12-07",
@@ -156,7 +157,7 @@ const CORPORATE_FAQ = [
   },
   {
     q: "Can our Executive Assistants book rides without showing prices to guests?",
-    a: "Yes. Enable 'Booking for someone else' during booking, enter the passenger's name and WhatsApp number, and check 'Hide fare price on passenger tracking link'. The passenger sees live driver ETA, plate number, and airport gate, while fare totals and tax invoices stay with the booker and finance team.",
+    a: "Yes. Book through your Corporate Account or our WhatsApp concierge (or include guest contact details in the booking Notes box), and our dispatch team can hide fare totals on the guest tracking link. The passenger sees live driver ETA, plate number, and airport gate, while fare totals and tax invoices stay with your booker and finance team.",
   },
   {
     q: "Can we prioritize EV and Hybrid vehicles for corporate ESG goals?",
@@ -255,7 +256,7 @@ export default function CorporatePage() {
                 <div className="pr-3">
                   <p className="text-[12px] font-medium text-[#5B616E]">Executive fleet</p>
                   <p className="mt-0.5 text-[15px] font-semibold text-[#15161C]">
-                    Comfort BMW &amp; Alphard
+                    Comfort Sedan &amp; Alphard
                   </p>
                 </div>
                 <div className="pl-4">
@@ -369,18 +370,18 @@ export default function CorporatePage() {
           <div className="mt-6 grid gap-4 md:grid-cols-2">
             <div className="flex items-center gap-5 rounded-2xl border border-black/[0.08] bg-white p-5">
               <Image
-                src="/vehicle-comfort-bmw.webp"
-                alt="Waydidi Comfort BMW executive sedan"
+                src="/vehicle-comfort-sedan.webp"
+                alt="Waydidi Comfort Sedan executive sedan"
                 width={180}
                 height={100}
                 unoptimized
                 className="h-20 w-32 shrink-0 object-contain"
               />
               <div>
-                <h3 className="text-[17px] font-semibold text-[#15161C]">Comfort BMW</h3>
+                <h3 className="text-[17px] font-semibold text-[#15161C]">Comfort Sedan</h3>
                 <p className="mt-1 text-[13.5px] leading-[1.5] text-[#4A4F5A]">
-                  Up to 2 passengers and 2 large suitcases. BKK Airport to central Bangkok from
-                  ฿1,300 fixed.
+                  Up to 3 passengers and 2 large suitcases. BKK Airport to central Bangkok from
+                  ฿800 fixed.
                 </p>
               </div>
             </div>
@@ -420,8 +421,8 @@ export default function CorporatePage() {
                   Example consolidated Thai VAT statement
                 </h2>
                 <p className="mt-2 max-w-2xl text-[14.5px] leading-[1.6] text-[#4A4F5A]">
-                  Illustrative example using live Thailand reference fares (Comfort BMW BKK→Wireless
-                  Rd ฿1,300; Comfort SUV Bangkok→Laem Chabang ฿2,400; 6h Alphard charter at
+                  Illustrative example using live Thailand reference fares (Comfort Sedan BKK→Wireless
+                  Rd ฿800; Comfort SUV Bangkok→Laem Chabang ฿2,400; 6h Alphard charter at
                   ฿900/hr). Includes Cost Center / PO reference, ESG tag, and exact 7% Thai VAT
                   split.
                 </p>

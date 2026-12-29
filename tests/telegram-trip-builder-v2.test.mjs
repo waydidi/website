@@ -281,7 +281,7 @@ test("1-tap quick-edits: <=49B callbacks, capacity check, CAS version bump, cano
   sent = [];
   await tb.handleTripDraftCallbackRaw(`tpd_c:${draftId}:1`, anna, { id: "cb-1", from: { id: 77 }, message: { message_id: summaryCall.id, chat: { id: Number(ADMIN) } } }, deps);
   const pickerMarkup = sent.find((s) => s.method === "editMessageReplyMarkup")?.body.reply_markup.inline_keyboard.flat();
-  assert.equal(pickerMarkup.filter((b) => b.callback_data.startsWith("tpd_cs:")).length, 6);
+  assert.equal(pickerMarkup.filter((b) => b.callback_data.startsWith("tpd_cs:")).length, 5);
   for (const b of pickerMarkup) assert.ok(Buffer.byteLength(b.callback_data, "utf8") <= 49);
 
   // 2. Server-side capacity check rejects Economy sedan (idx 0, 2 pax) for 4 adults
@@ -291,9 +291,9 @@ test("1-tap quick-edits: <=49B callbacks, capacity check, CAS version bump, cano
   let row = await d1.prepare("SELECT version FROM telegram_trip_drafts WHERE id=?").bind(draftId).first();
   assert.equal(row.version, 1, "version unchanged on rejected vehicle");
 
-  // 3. Pick Minivan (idx 4, 10 pax) -> version 2, rate recomputed (8 * 500 = 4000), canonical line appended, edited in place
+  // 3. Pick Minivan (idx 3, 10 pax) -> version 2, rate recomputed (8 * 500 = 4000), canonical line appended, edited in place
   sent = [];
-  await tb.handleTripDraftCallbackRaw(`tpd_cs:${draftId}:1.4`, anna, { id: "cb-3", from: { id: 77 }, message: { message_id: summaryCall.id, chat: { id: Number(ADMIN) } } }, deps);
+  await tb.handleTripDraftCallbackRaw(`tpd_cs:${draftId}:1.3`, anna, { id: "cb-3", from: { id: 77 }, message: { message_id: summaryCall.id, chat: { id: Number(ADMIN) } } }, deps);
   const edit1 = sent.find((s) => s.method === "editMessageText");
   assert.ok(edit1);
   assert.match(edit1.body.text, /Price: THB 4,000/);

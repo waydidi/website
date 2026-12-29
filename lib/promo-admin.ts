@@ -40,7 +40,7 @@ export const promoInputSchema = z.object({
   perCustomerLimit: z.number().int().min(1).max(100),
   firstBookingOnly: z.boolean(),
   service: z.enum(["any", "transfer", "hourly", "return"]),
-  vehicles: z.array(z.enum(["economy_sedan", "comfort_sedan", "comfort_bmw", "comfort_suv", "premium_minivan", "luxury_minivan"])).max(6),
+  vehicles: z.array(z.enum(["economy_sedan", "comfort_sedan", "comfort_suv", "premium_minivan", "luxury_minivan"])).max(5),
   offerTerms: z.array(z.string().trim().max(240)).max(8),
   showOnHomepage: z.boolean(),
   status: z.enum(["draft", "active", "paused"]),
@@ -56,6 +56,13 @@ export const promoInputSchema = z.object({
   if (value.startsAt && value.endsAt && new Date(value.endsAt) <= new Date(value.startsAt)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["endsAt"], message: "End must be after start." });
 });
 export type PromoInput = z.infer<typeof promoInputSchema>;
+
+/** Drops retired classes (Comfort BMW) from a saved promotion's car list so old promos still open in the editor. */
+export function stripRetiredPromoVehicles(raw: unknown): { vehicles: string[]; strippedRetired: boolean; emptiedByStrip: boolean } {
+  const list = Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string") : [];
+  const vehicles = list.filter((v) => v !== "comfort_bmw");
+  return { vehicles, strippedRetired: vehicles.length !== list.length, emptiedByStrip: list.length > 0 && vehicles.length === 0 };
+}
 
 export async function savePromotion(input: PromoInput) {
   const now = new Date().toISOString();

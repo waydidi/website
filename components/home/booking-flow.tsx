@@ -72,17 +72,17 @@ import { hourlyCityAt, HOURLY_VEHICLES } from "@/lib/hourly-policy";
 import { cityOfText } from "@/lib/hourly-area-match";
 import { decodePolyline } from "@/lib/polyline";
 import { BookingStepHeader } from "./booking-step-header";
-import { DelegatedBookingFields } from "./delegated-booking-fields";
 import { BankTransferPanel } from "@/components/booking/bank-transfer-panel";
 import { buildWhatsAppCheckoutUrl } from "@/lib/whatsapp-checkout";
-import {
-  DEFAULT_CHAUFFEUR_PREFERENCES,
-  DEFAULT_DELEGATED_BOOKING,
-  composeSpecialRequestsWithMeta,
-  validateDelegatedBooking,
-  type DelegatedBookingDetails,
-  type DelegatedFieldErrors,
-} from "@/lib/chauffeur-preferences";
+import { sanitizeSingleLine } from "@/lib/chauffeur-preferences";
+
+function joinSpecialRequests(notes: string[], maxLength = 500): string {
+  return notes
+    .map((note) => sanitizeSingleLine(note, maxLength))
+    .filter(Boolean)
+    .join(" | ")
+    .slice(0, maxLength);
+}
 
 // Lazy-load post-search and secondary workflow bundles so the homepage hero hydrates faster.
 const BookingResultsMap = dynamic(
@@ -284,7 +284,6 @@ type BookingRecoveryDraft = {
   ride?: { id: string; key: string } | null;
   quoteRequest?: boolean;
   demoRoute?: boolean;
-  delegatedBooking?: DelegatedBookingDetails;
 };
 
 const RECOVERY_DRAFT_KEY = "waydidi-booking-recovery-v1";
@@ -312,12 +311,6 @@ const vehicles = [
     name: VEHICLES.comfort_sedan.name,
     tagline: "Spacious executive sedan",
     image: "/vehicle-comfort-sedan.webp",
-  },
-  {
-    id: "comfort_bmw",
-    name: VEHICLES.comfort_bmw.name,
-    tagline: "Premium sedan comfort",
-    image: "/vehicle-comfort-bmw.webp",
   },
   {
     id: "comfort_suv",
@@ -414,10 +407,6 @@ export function BookingFlow({
     termsAccepted: false,
     bookedHours: 4,
   });
-  const [delegatedBooking, setDelegatedBooking] = useState<DelegatedBookingDetails>(
-    DEFAULT_DELEGATED_BOOKING,
-  );
-  const [delegatedErrors, setDelegatedErrors] = useState<DelegatedFieldErrors>({});
   const [vehicle, setVehicle] = useState("economy_sedan");
   const [searchCycle, setSearchCycle] = useState(0);
   const { currency, money, thb } = useCurrency();
@@ -571,7 +560,7 @@ export function BookingFlow({
       return;
     }
     checkoutAttemptRef.current = "";
-  }, [booking, delegatedBooking, vehicle, paymentChoice, serviceType, fareQuote?.quoteId, returnFareQuote?.quoteId, hourlyQuote?.quoteId, promo?.code, exchangeStop, ferryHotelPick, stopSelection]);
+  }, [booking, vehicle, paymentChoice, serviceType, fareQuote?.quoteId, returnFareQuote?.quoteId, hourlyQuote?.quoteId, promo?.code, exchangeStop, ferryHotelPick, stopSelection]);
 
   useEffect(() => {
     // Browser connectivity is only available after hydration.
@@ -633,7 +622,7 @@ export function BookingFlow({
         window.history.replaceState({ waydidiStage: restoredStage }, "");
         setServiceType(draft.serviceType);
         setBooking({ ...draft.booking, surname: draft.booking.surname ?? "", bookedHours: Math.max(4, draft.booking.bookedHours ?? 4) });
-        setVehicle(draft.vehicle);
+        setVehicle(draft.vehicle in VEHICLES ? draft.vehicle : "economy_sedan");
         setPaymentChoice(parseCheckoutPaymentChoice(draft.payment));
         setRouteInfo(draft.routeInfo);
         if (draft.serviceType === "transfer") {
@@ -654,7 +643,6 @@ export function BookingFlow({
         setExtraBagSets(draft.extraBagSets);
         setQuoteRequest(Boolean(draft.quoteRequest));
         setDemoRoute(Boolean(draft.demoRoute));
-        if (draft.delegatedBooking) setDelegatedBooking({ ...DEFAULT_DELEGATED_BOOKING, ...draft.delegatedBooking });
         checkoutAttemptRef.current = draft.checkoutAttemptId;
         rideRef.current = draft.ride ?? null;
       } else if (raw) {
@@ -696,7 +684,7 @@ export function BookingFlow({
     setChildPassengers(0);
     setExtraBagSets(Math.max(0, mcp.bags - mcp.passengers));
     setDepartureSelected(true);
-    setVehicle(mcp.vehicle);
+    setVehicle(mcp.vehicle in VEHICLES ? mcp.vehicle : "economy_sedan");
     setBooking(current => ({ ...current, pickup: mcp.pickup, dropoff: mcp.dropoff,
       date: mcp.date, time: mcp.time, passengers: mcp.passengers, luggage: mcp.bags,
       bookedHours: mcp.hours != null ? Math.max(4, mcp.hours) : current.bookedHours }));
@@ -919,7 +907,6 @@ export function BookingFlow({
       ride: rideRef.current,
       quoteRequest,
       demoRoute,
-      delegatedBooking,
     };
     try {
       sessionStorage.setItem(RECOVERY_DRAFT_KEY, JSON.stringify(draft));
@@ -931,7 +918,6 @@ export function BookingFlow({
     stage,
     serviceType,
     booking,
-    delegatedBooking,
     vehicle,
     paymentChoice,
     routeInfo,
@@ -955,7 +941,6 @@ export function BookingFlow({
     () =>
       vehicles.filter((item) => serviceType === "hourly"
         ? HOURLY_VEHICLES.includes(item.id as typeof HOURLY_VEHICLES[number]) && (!hourlyQuote || Object.hasOwn(hourlyQuote.prices, item.id))
-        // Comfort BMW only on Bangkok ↔ airport: the quote leaves it out elsewhere.
         : transferVehicleListed(item.id, fareQuote?.prices)).map((item) => ({
         ...item,
         passengers: VEHICLES[item.id as VehicleId].passengers,
@@ -1137,7 +1122,6 @@ export function BookingFlow({
     setError("");
     setPricingMessage("");
     setFieldErrors({});
-    setDelegatedErrors({});
     setRouteEditOpen(false);
     setDateOpen(false);
     setPeopleOpen(false);
@@ -1154,10 +1138,8 @@ export function BookingFlow({
   function validateDetailsStep() {
     const { termsAccepted: _terms, ...errors } = validateBookingReview({ ...booking, termsAccepted: true });
     void _terms;
-    const delegatedCheck = validateDelegatedBooking(delegatedBooking);
     setFieldErrors(errors);
-    setDelegatedErrors(delegatedCheck);
-    const firstField = Object.keys(errors)[0] ?? Object.keys(delegatedCheck)[0];
+    const firstField = Object.keys(errors)[0];
     if (firstField) {
       window.setTimeout(() => document.querySelector<HTMLElement>(`[data-booking-field="${firstField}"]`)?.focus(), 0);
       return false;
@@ -1174,16 +1156,13 @@ export function BookingFlow({
   function continueToReview() {
     if (routeStopsPending || routeStopsError) { setError(t("routeStops.error")); return; }
     const errors = validateBookingReview(booking);
-    const delegatedCheck = validateDelegatedBooking(delegatedBooking);
     // Passenger fields live on step 1: send the customer back there to fix them.
-    if (Object.keys(errors).some((key) => key !== "termsAccepted") || Object.keys(delegatedCheck).length > 0) {
+    if (Object.keys(errors).some((key) => key !== "termsAccepted")) {
       setFieldErrors(errors);
-      setDelegatedErrors(delegatedCheck);
       goToStage("details");
       return;
     }
     setFieldErrors(errors);
-    setDelegatedErrors({});
     const firstField = Object.keys(errors)[0];
     if (firstField) {
       window.setTimeout(() => {
@@ -1288,22 +1267,15 @@ export function BookingFlow({
   async function submitHourlyRequest() {
     if (loading || hourlyRequestSubmitted) return;
     const validation = validateBookingReview(booking);
-    const delegatedCheck = validateDelegatedBooking(delegatedBooking);
-    if (Object.keys(validation).length || Object.keys(delegatedCheck).length) {
+    if (Object.keys(validation).length) {
       setFieldErrors(validation);
-      setDelegatedErrors(delegatedCheck);
       goToStage("details");
       return;
     }
     setLoading(true); setError("");
     if (!hourlyRequestId.current) hourlyRequestId.current = crypto.randomUUID();
     try {
-      const mergedHourlyNote = composeSpecialRequestsWithMeta({
-        baseNotes: [hourlyRequestNote, booking.specialRequests],
-        delegated: delegatedBooking,
-        preferences: DEFAULT_CHAUFFEUR_PREFERENCES,
-        maxLength: 500,
-      });
+      const mergedHourlyNote = joinSpecialRequests([hourlyRequestNote, booking.specialRequests]);
       const response = await fetch("/api/hourly-requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requestId: hourlyRequestId.current, areaSlug: hourlyArea, note: mergedHourlyNote, answers: {
         name: fullName(booking.name, booking.surname), phone: booking.phone, email: booking.email, pickup: booking.pickup.slice(0, 300), dropoff: booking.dropoff.slice(0, 300), hours: booking.bookedHours,
         date: booking.date, time: booking.time, vehicle, passengers: booking.passengers, luggage: booking.luggage, flightNumber: booking.flightNumber, childSeats: booking.childSeats, exchangeStop, ferryPeople: 0,
@@ -1651,18 +1623,6 @@ export function BookingFlow({
       return;
     }
     const reviewErrors = validateBookingReview(booking);
-    const delegatedCheck = validateDelegatedBooking(delegatedBooking);
-    const firstDelegatedError = Object.keys(delegatedCheck)[0];
-    if (firstDelegatedError) {
-      setFieldErrors(reviewErrors);
-      setDelegatedErrors(delegatedCheck);
-      setError("");
-      goToStage("details", { scroll: false });
-      window.setTimeout(() => {
-        document.querySelector<HTMLElement>(`[data-booking-field="${firstDelegatedError}"]`)?.focus();
-      }, 0);
-      return;
-    }
     const firstInvalidField = Object.keys(reviewErrors)[0];
     if (firstInvalidField) {
       setFieldErrors(reviewErrors);
@@ -1727,19 +1687,14 @@ export function BookingFlow({
           saveBilling: Boolean(booking.taxInvoice && saveBilling && signedIn),
           taxInvoice: booking.taxInvoice ? { name: (booking.taxName ?? "").trim(), taxId: (booking.taxId ?? "").replace(/[\s-]/g, ""), branch: (booking.taxBranch ?? "").trim() || "Head office", address: (booking.taxAddress ?? "").trim() } : undefined,
           oversizedLuggage: booking.oversizedLuggage,
-          specialRequests: composeSpecialRequestsWithMeta({
-            baseNotes: [
-              apiPaymentMethod === "transfer" && selectedPaymentOption.railNote
-                ? selectedPaymentOption.railNote
-                : "",
-              exchangeStop ? "Currency exchange stop requested." : "",
-              ferryHotel > 0 ? `Ferry & hotel transfer requested for ${ferryHotel}.` : "",
-              booking.specialRequests,
-            ],
-            delegated: delegatedBooking,
-            preferences: DEFAULT_CHAUFFEUR_PREFERENCES,
-            maxLength: 500,
-          }),
+          specialRequests: joinSpecialRequests([
+            apiPaymentMethod === "transfer" && selectedPaymentOption.railNote
+              ? selectedPaymentOption.railNote
+              : "",
+            exchangeStop ? "Currency exchange stop requested." : "",
+            ferryHotel > 0 ? `Ferry & hotel transfer requested for ${ferryHotel}.` : "",
+            booking.specialRequests,
+          ]),
           termsAccepted: booking.termsAccepted,
           pickup: booking.pickup,
           dropoff: booking.dropoff,
@@ -1838,12 +1793,7 @@ export function BookingFlow({
           pickupSign: booking.pickupSign,
           pickupInstructions: booking.pickupInstructions,
           routeStopNames: selectedStopNames,
-          specialRequests: composeSpecialRequestsWithMeta({
-            baseNotes: [booking.specialRequests],
-            delegated: delegatedBooking,
-            preferences: DEFAULT_CHAUFFEUR_PREFERENCES,
-            maxLength: 500,
-          }),
+          specialRequests: joinSpecialRequests([booking.specialRequests]),
           totalThb: payable,
         });
         if (whatsappPopup && !whatsappPopup.closed) {
@@ -2943,26 +2893,16 @@ export function BookingFlow({
           upgradeDelta={upgradeCandidate?.delta ?? 0}
           onUpgradeVehicle={(id) => setVehicle(id)}
           routeStopsSlot={
-            <>
-              <DelegatedBookingFields
-                value={delegatedBooking}
-                errors={delegatedErrors}
-                onChange={(next) => {
-                  setDelegatedBooking(next);
-                  setDelegatedErrors({});
-                }}
+            !quoteRequest ? (
+              <RouteStopChoice
+                offers={routeStopOffers}
+                selected={routeStopIds}
+                onToggle={id => setStopSelection(current => toggleRouteStop(current, routeStopKey, id))}
+                totalMinor={routeStopsTotalMinor}
+                pending={routeStopsPending}
+                error={routeStopsError}
               />
-              {!quoteRequest ? (
-                <RouteStopChoice
-                  offers={routeStopOffers}
-                  selected={routeStopIds}
-                  onToggle={id => setStopSelection(current => toggleRouteStop(current, routeStopKey, id))}
-                  totalMinor={routeStopsTotalMinor}
-                  pending={routeStopsPending}
-                  error={routeStopsError}
-                />
-              ) : null}
-            </>
+            ) : null
           }
           onBack={() => goToStage("vehicle")}
           onValidateDetails={validateDetailsStep}
@@ -3271,15 +3211,6 @@ export function BookingFlow({
                 {booking.flightNumber && <ReviewDetail label="Flight" value={booking.flightNumber.toUpperCase()} />}
                 {booking.pickupSign && (
                   <ReviewDetail label="Pickup sign" value={booking.pickupSign} />
-                )}
-                {delegatedBooking.bookedForOther && (
-                  <ReviewDetail
-                    label="Riding passenger"
-                    value={`${delegatedBooking.passengerName} · ${delegatedBooking.passengerPhone}${delegatedBooking.hidePriceFromPassenger ? " (fare hidden on tracking link)" : ""}`}
-                  />
-                )}
-                {delegatedBooking.costCenterCode && (
-                  <ReviewDetail label="Cost Center / PO" value={delegatedBooking.costCenterCode} />
                 )}
                 {booking.oversizedLuggage && <ReviewDetail label="Oversized luggage" value="Declared" />}
                 {exchangeStop && <ReviewDetail label="Currency exchange stop" value="Requested" />}

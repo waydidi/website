@@ -18,6 +18,7 @@ import {
   type WidgetTheme,
   type WidgetVehicleTier,
 } from "@/components/ecosystem/widget-config";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 type LiveQuoteRoute = WidgetRouteEstimate & { source?: "live" | "estimate" };
 
@@ -70,7 +71,7 @@ const COPY: Record<WidgetLang, WidgetCopy> = {
     liveFixedFare: "Live fixed fare",
     estimatedFare: "Estimated fare",
     minDrive: (m) => `~${m} min drive`,
-    freeWait: "60 min free airport wait",
+    freeWait: `${AIRPORT_FREE_WAIT_MINUTES} min free airport wait`,
     cta: "Book private transfer on Waydidi",
     trustLine: "Flight tracking & Meet & Greet included",
     poweredBy: "Powered by Waydidi",
@@ -94,7 +95,7 @@ const COPY: Record<WidgetLang, WidgetCopy> = {
     liveFixedFare: "ราคาคงที่ล่าสุด",
     estimatedFare: "ราคาประมาณการ",
     minDrive: (m) => `เดินทาง ~${m} นาที`,
-    freeWait: "รอรับที่สนามบินฟรี 60 นาที",
+    freeWait: `รอรับที่สนามบินฟรี ${AIRPORT_FREE_WAIT_MINUTES} นาที`,
     cta: "จองรถส่วนตัวกับ Waydidi",
     trustLine: "ติดตามไฟลต์บินและป้ายต้อนรับฟรี",
     poweredBy: "ให้บริการโดย Waydidi",
@@ -118,7 +119,7 @@ const COPY: Record<WidgetLang, WidgetCopy> = {
     liveFixedFare: "实时一口价",
     estimatedFare: "参考报价",
     minDrive: (m) => `约 ${m} 分钟车程`,
-    freeWait: "机场免费等待 60 分钟",
+    freeWait: `机场免费等待 ${AIRPORT_FREE_WAIT_MINUTES} 分钟`,
     cta: "前往 Waydidi 预订专车",
     trustLine: "含航班实时追踪与举牌接机",
     poweredBy: "由 Waydidi 提供支持",

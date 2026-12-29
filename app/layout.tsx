@@ -18,12 +18,12 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: "Waydidi | Private Transfers & Airport Taxi in Thailand",
   description:
-    "Book fixed-price private transfers, airport taxis, and hourly drivers across Thailand with 60-min free airport wait and 24/7 local support.",
+    "Book fixed-price private transfers, airport taxis, and hourly drivers across Thailand with 120-min free airport wait and 24/7 local support.",
   applicationName: "Waydidi Travel",
   openGraph: {
     title: "Waydidi | Private Transfers & Airport Taxi in Thailand",
     description:
-      "Book fixed-price private transfers, airport taxis, and hourly drivers across Thailand with 60-min free airport wait and 24/7 local support.",
+      "Book fixed-price private transfers, airport taxis, and hourly drivers across Thailand with 120-min free airport wait and 24/7 local support.",
     type: "website",
     locale: "en_TH",
     images: [SHARE_IMAGE],

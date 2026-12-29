@@ -15,11 +15,10 @@ export type AreaRate = { hourlyRate: number };
 // Re-export single-source duration bounds from lib/hourly-policy.ts.
 export { CITY_TO_CITY_MIN_HOURS, HOURLY_MAX_HOURS, HOURLY_MIN_HOURS };
 
-// Starting prices for every city (BMW is not offered by the hour).
+// Starting prices for every city.
 export const DEFAULT_AREA_RATES: Record<PricingVehicleId, AreaRate> = {
   economy_sedan: { hourlyRate: HOURLY_RATES.economy_sedan },
   comfort_sedan: { hourlyRate: HOURLY_RATES.comfort_sedan },
-  comfort_bmw: { hourlyRate: HOURLY_RATES.premium_minivan },
   comfort_suv: { hourlyRate: HOURLY_RATES.comfort_suv },
   premium_minivan: { hourlyRate: HOURLY_RATES.premium_minivan },
   luxury_minivan: { hourlyRate: HOURLY_RATES.luxury_minivan },
@@ -38,8 +37,8 @@ export async function hourlyAreaSettings(): Promise<AreaSetting[]> {
     const rates = Object.fromEntries(VEHICLE_IDS.map((v) => {
       const row = mine.find((r) => r.vehicleId === v);
       const d = DEFAULT_AREA_RATES[v];
-      const defaultActive = v !== "comfort_bmw" && !OPTIONAL_PRICING_VEHICLES.has(v);
-      return [v, row ? { hourlyRate: row.hourlyRate, active: v !== "comfort_bmw" && row.active } : { ...d, active: defaultActive }];
+      const defaultActive = !OPTIONAL_PRICING_VEHICLES.has(v);
+      return [v, row ? { hourlyRate: row.hourlyRate, active: row.active } : { ...d, active: defaultActive }];
     })) as AreaSetting["rates"];
     return { slug: area.slug, active: meta ? meta.active : true, sortOrder: meta?.sortOrder ?? index, rates };
   }).sort((a, b) => a.sortOrder - b.sortOrder);

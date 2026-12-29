@@ -18,7 +18,7 @@ const URL_PATH = "/airports";
 export const metadata: Metadata = {
   title: "Thailand Airport Transfers: 7 Airport Guides | Waydidi",
   description:
-    "Private transfers across 7 Thailand airports (BKK, DMK, HKT, CNX, KBV, USM, UTP) with exact gate maps, Taxi vs. Grab tables, and 60-min free wait.",
+    `Private transfers across 7 Thailand airports (BKK, DMK, HKT, CNX, KBV, USM, UTP) with exact gate maps, Taxi vs. Grab tables, and ${AIRPORT_FREE_WAIT_MINUTES}-min free wait.`,
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
     title: "Thailand Airport Transfers: 7 Airport Guides | Waydidi",

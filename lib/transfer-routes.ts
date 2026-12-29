@@ -129,7 +129,7 @@ export async function quoteTransferRoute(route:TransferRoute, deps:PricingDeps):
   const from={latitude:route.from.lat,longitude:route.from.lng},to={latitude:route.to.lat,longitude:route.to.lng};
   const prices=limitVehicles(await deps.prices(area.id,route.distanceMeters),from,to);
   const entries=Object.entries(prices);
-  // Match fare-quote's fail-closed guard AFTER applying its BMW restriction.
+  // Match fare-quote's fail-closed guard AFTER stripping retired classes.
   if(!routeHasAllPrices(prices,from,to) || entries.some(([,p])=>!Number.isSafeInteger(p.total*100)||p.total<=0))return null;
   const updatedAt = validIsoTimestamp(area.updatedAt) ?? validIsoTimestamp(area.publishedAt);
   return {...route,pricesMinor:Object.fromEntries(entries.map(([id,p])=>[id,p.total*100])),...(updatedAt?{updatedAt}:{})};

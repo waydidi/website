@@ -261,7 +261,7 @@ test('riskReversalForMood returns one factual Waydidi guarantee per mood with no
     assert.ok(line.length >= 25, String(mood));
     assert.doesNotMatch(line, /—/);
   }
-  assert.match(r.riskReversalForMood('stressed'), /60 mins free/);
+  assert.match(r.riskReversalForMood('stressed'), /120 mins free/);
   assert.match(r.riskReversalForMood('family'), /child seats|suitcases/i);
   assert.match(r.riskReversalForMood('price'), /tolls included/i);
   const fullRefundRe = new RegExp(`more than ${refund.FULL_REFUND_HOURS} hours before pickup`, 'i');

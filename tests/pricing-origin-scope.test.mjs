@@ -125,6 +125,9 @@ async function quote(pickupPlaceId, dropoffPlaceId) {
   return { status: response.status, body: await response.json() };
 }
 
+// Retired classes (Comfort BMW) may still sit in D1 but are never quoted.
+const withoutRetired = (prices) => Object.fromEntries(Object.entries(prices).filter(([k]) => k !== 'comfort_bmw'));
+
 const BANGKOK_AIRPORT_PRICES = {
   economy_sedan: 700,
   comfort_sedan: 900,
@@ -192,7 +195,7 @@ test('pure origin scope matching handles BKK, DMK, bidirectional, ANY, and fails
   assert.equal(matchesOriginScope('ANY', sukhumvit, bangkokPolygons), true);
 });
 
-test('BKK/DMK <-> Bangkok province quotes exact 6 vehicle prices both ways and blocks intercity/intra-city leaks', async () => {
+test('BKK/DMK <-> Bangkok province quotes exact 5 vehicle prices both ways (stale Comfort BMW rule ignored) and blocks intercity/intra-city leaks', async () => {
   await seedArea({ id: 'bkk-dmk-bangkok', code: 'BKK_DMK_BANGKOK', priority: 80, originCode: 'BKK_DMK_BIDIR' });
 
   for (const [pickup, dropoff] of [
@@ -205,8 +208,7 @@ test('BKK/DMK <-> Bangkok province quotes exact 6 vehicle prices both ways and b
     assert.equal(status, 200, `${pickup} -> ${dropoff}: ${JSON.stringify(body)}`);
     assert.deepEqual(
       Object.fromEntries(Object.entries(body.prices).map(([k, v]) => [k, v.total])),
-      BANGKOK_AIRPORT_PRICES,
-      `${pickup} -> ${dropoff}`,
+      withoutRetired(BANGKOK_AIRPORT_PRICES),
     );
     const savedQuote = await d1.prepare('SELECT * FROM fare_quotes WHERE id=?').bind(body.quoteId).first();
     assert.equal(
@@ -234,7 +236,7 @@ test('BKK/DMK <-> Bangkok province quotes exact 6 vehicle prices both ways and b
           expiresAt: savedQuote.expires_at,
           createdAt: savedQuote.created_at,
         },
-        'comfort_bmw',
+        'comfort_sedan',
       ),
       true,
       `validTransferPrice failed for ${pickup} -> ${dropoff}`,
@@ -291,7 +293,7 @@ test('curated transfer route pages respect origin scope (price BKK/DMK <-> Bangk
     const pattayaToBkk = await publishedTransferRoute('pattaya-to-bangkok');
 
     assert.equal(bkkToBkkCity?.pricesMinor.economy_sedan, 70000);
-    assert.equal(bkkToBkkCity?.pricesMinor.comfort_bmw, 130000);
+    assert.equal(bkkToBkkCity?.pricesMinor.comfort_bmw, undefined);
     assert.equal(bkkCityToBkk?.pricesMinor.economy_sedan, 70000);
     assert.equal(dmkToBkkCity?.pricesMinor.luxury_minivan, 250000);
     assert.equal(pattayaToBkk, null);
@@ -352,16 +354,16 @@ test('Bangkok Rattanakosin vs Thonburi (+100 THB), Pattaya, Ayutthaya, and Phuke
 
   const totalsOf = (body) => Object.fromEntries(Object.entries(body.prices).map(([k, v]) => [k, v.total]));
 
-  // Set 2: BKK & DMK <-> Rattanakosin vs Thonburi (+100 THB, BMW kept)
+  // Set 2: BKK & DMK <-> Rattanakosin vs Thonburi (+100 THB, stale BMW rules ignored)
   for (const [a, b] of [['bkk', 'sukhumvit'], ['sukhumvit', 'bkk'], ['dmk', 'sukhumvit'], ['sukhumvit', 'dmk']]) {
     const res = await quote(a, b);
     assert.equal(res.status, 200, `${a} -> ${b}`);
-    assert.deepEqual(totalsOf(res.body), BKK_EAST, `${a} -> ${b}`);
+    assert.deepEqual(totalsOf(res.body), withoutRetired(BKK_EAST), `${a} -> ${b}`);
   }
   for (const [a, b] of [['bkk', 'iconsiam'], ['iconsiam', 'bkk'], ['dmk', 'iconsiam'], ['iconsiam', 'dmk'], ['bkk', 'bangbon']]) {
     const res = await quote(a, b);
     assert.equal(res.status, 200, `${a} -> ${b}`);
-    assert.deepEqual(totalsOf(res.body), BKK_WEST, `${a} -> ${b}`);
+    assert.deepEqual(totalsOf(res.body), withoutRetired(BKK_WEST), `${a} -> ${b}`);
   }
 
   // Set 1 & Set 3: Bangkok <-> Pattaya (incl. Grande Centre Point Voyage Pattaya) & Ayutthaya
@@ -427,7 +429,7 @@ test('Bangkok Rattanakosin vs Thonburi (+100 THB), Pattaya, Ayutthaya, and Phuke
       const page = await resolveTransferRoutePage(slug);
       assert.equal(page?.pricesMinor?.economy_sedan, 70000, slug);
       assert.equal(page?.pricesMinor?.comfort_sedan, 80000, slug);
-      assert.equal(page?.pricesMinor?.comfort_bmw, 130000, slug);
+      assert.equal('comfort_bmw' in (page?.pricesMinor ?? {}), false, slug);
       assert.equal(page?.pricesMinor?.luxury_minivan, 260000, slug);
       assert.equal(page?.indexable, true, slug);
     }

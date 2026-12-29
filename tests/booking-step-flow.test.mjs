@@ -45,13 +45,15 @@ test("isAirportPickup detects every Thai and international airport origin and ex
   }
 });
 
-test("route map and booking results remove traffic color overlays, omit driving time/distance badge, use #0FC964 green route & Best for you badge, and preserve A-to-B pins", async () => {
+test("route map and booking results remove traffic color overlays, omit driving time/distance badge, use #0FC964 green route & icon-free Best for you / velvet-red Most popular pills, and preserve A-to-B pins", async () => {
   const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
   const mapSrc = await readFile(`${root}/components/home/route-map-panel.tsx`, "utf8");
   assert.doesNotMatch(resultsSrc, /TRAFFIC_COLORS|\/api\/route-traffic/);
+  assert.doesNotMatch(resultsSrc, /\bThumbsUp\b|\bFlame\b/);
   assert.doesNotMatch(mapSrc, /TRAFFIC_COLORS|\/api\/route-traffic|routeMidpoint|results\.hoursMinutes|results\.km/);
   assert.match(mapSrc, /#0FC964/);
-  assert.match(resultsSrc, /#0FC964/);
+  assert.match(resultsSrc, /bg-\[#0FC964\] text-white/);
+  assert.match(resultsSrc, /bg-\[#8B1A2B\] text-white font-semibold/);
   assert.match(mapSrc, /ensureMapEngine/);
   assert.match(mapSrc, /invalidateSize\(\)/);
   assert.match(mapSrc, /waydidiPickupPin/);

@@ -135,7 +135,7 @@ export async function POST(request: Request) {
     const durationSeconds = Math.round(
       Number.parseFloat(route.duration.replace("s", "")),
     );
-    // Comfort BMW is only sold between Bangkok and its airports.
+    // Retired classes (Comfort BMW) are stripped from the quote.
     const prices = limitVehicles(await withSeason(await pricesForArea(area.id, route.distanceMeters), input.pickupDate, { service: "transfer", areaId: area.id }), pickup.location, dropoff.location);
     const inclusions = await loadInclusions(
       { lat: pickup.location.latitude, lng: pickup.location.longitude },

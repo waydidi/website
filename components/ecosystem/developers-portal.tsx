@@ -3,6 +3,7 @@
 import { Check, CheckCircle2, Code2, Copy, KeyRound, LoaderCircle, ShieldCheck, Terminal, Webhook } from "lucide-react";
 import { useState } from "react";
 import { useTurnstile } from "@/components/use-turnstile";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 type EndpointDoc = {
   id: string;
@@ -87,7 +88,7 @@ const ENDPOINTS: readonly EndpointDoc[] = [
           premium_minivan: 3150,
           luxury_minivan: 5200,
         },
-        inclusions: ["Expressway tolls included", "60 min free airport waiting", "Meet & Greet name sign"],
+        inclusions: ["Expressway tolls included", `${AIRPORT_FREE_WAIT_MINUTES} min free airport waiting`, "Meet & Greet name sign"],
         expiresAt: "2026-12-20T08:00:00.000Z",
       },
       null,

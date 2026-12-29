@@ -296,7 +296,7 @@ export function GolfVehicleRecommender() {
                     href="/fleet"
                     className="inline-flex min-h-[50px] items-center justify-center rounded-full bg-white/12 px-5 text-[14px] font-bold text-white ring-1 ring-white/25 transition hover:bg-white/20"
                   >
-                    Compare all 6 classes
+                    Compare all 5 classes
                   </Link>
                 )}
               </div>

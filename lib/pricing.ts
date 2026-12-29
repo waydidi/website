@@ -29,7 +29,6 @@ export {
 export const VEHICLE_IDS = [
   "economy_sedan",
   "comfort_sedan",
-  "comfort_bmw",
   "comfort_suv",
   "premium_minivan",
   "luxury_minivan",

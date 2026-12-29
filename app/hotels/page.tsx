@@ -25,6 +25,7 @@ import {
 } from "@/lib/partner-hub-rules";
 import { SITE_URL } from "@/lib/public-content";
 import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 const URL_PATH = "/hotels";
 
@@ -82,7 +83,7 @@ const WORKFLOW_STEPS = [
   {
     step: "3",
     title: "Waydidi tracks flights & dispatches",
-    body: "Our Thailand ops team monitors live landing times, sends driver plate and photo details ahead of arrival, and includes 60 minutes free airport waiting.",
+    body: `Our Thailand ops team monitors live landing times, sends driver plate and photo details ahead of arrival, and includes ${AIRPORT_FREE_WAIT_MINUTES} minutes free airport waiting.`,
     Icon: BellRing,
   },
   {
@@ -104,7 +105,7 @@ const HOTEL_FAQ = [
   },
   {
     q: "How does Waydidi handle delayed flights or late-night landings?",
-    a: "Airport pickups include 60 minutes of complimentary waiting from actual landing time. Our Thailand operations desk monitors flight status and coordinates directly with your guest and assigned chauffeur.",
+    a: `Airport pickups include ${AIRPORT_FREE_WAIT_MINUTES} minutes of complimentary waiting from actual landing time. Our Thailand operations desk monitors flight status and coordinates directly with your guest and assigned chauffeur.`,
   },
   {
     q: "What are the commission and cancellation terms for hotel partners?",
@@ -163,7 +164,7 @@ export default function HotelsPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Clock3 className="size-4 text-brand-deep" aria-hidden="true" />
-                  60 min free airport wait
+                  {AIRPORT_FREE_WAIT_MINUTES} min free airport wait
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="size-4 text-brand-deep" aria-hidden="true" />

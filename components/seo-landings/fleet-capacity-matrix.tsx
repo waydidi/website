@@ -21,7 +21,7 @@ import { FLEET_CLASSES, type FleetClassSpec } from "@/lib/seo-landing-data";
 type CategoryFilter = "all" | FleetClassSpec["categories"][number];
 
 const FILTER_PILLS: readonly { id: CategoryFilter; label: string }[] = [
-  { id: "all", label: "All 6 classes" },
+  { id: "all", label: "All 5 classes" },
   { id: "couple", label: "Couples & Solo" },
   { id: "family", label: "Families" },
   { id: "business", label: "Business & VIP" },
@@ -96,7 +96,7 @@ export function FleetCapacityMatrix() {
               <span className="inline-flex items-center gap-2 rounded-full bg-brand-wash px-3.5 py-1.5 text-[13px] font-bold text-brand-deep ring-1 ring-brand/25">
                 <CheckCircle2 size={15} aria-hidden="true" />
                 {matchingCount > 0
-                  ? `${matchingCount} of 6 classes fit your group`
+                  ? `${matchingCount} of ${FLEET_CLASSES.length} classes fit your group`
                   : "Needs 2 vehicles — contact WhatsApp"}
               </span>
             </div>

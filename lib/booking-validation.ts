@@ -5,7 +5,6 @@ import { HOURLY_MAX_HOURS, HOURLY_MIN_HOURS } from "@/lib/hourly-policy";
 export const vehicleIdSchema = z.enum([
   "economy_sedan",
   "comfort_sedan",
-  "comfort_bmw",
   "comfort_suv",
   "premium_minivan",
   "luxury_minivan",
@@ -131,9 +130,6 @@ export const checkoutInputSchema = z.object({
   }
   if (input.serviceType === "hourly" && input.routeStopIds.length) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["routeStopIds"], message: "Sightseeing stops are available on transfers only." });
-  }
-  if (input.serviceType === "hourly" && input.vehicle === "comfort_bmw") {
-    context.addIssue({ code: z.ZodIssueCode.custom, path: ["vehicle"], message: "BMW is not offered for By the Hour." });
   }
   if (input.serviceType === "hourly" && (!input.hourlyQuoteId || !input.bookedHours)) {
     context.addIssue({ code: z.ZodIssueCode.custom, path: ["hourlyQuoteId"], message: "Calculate your hourly price before checkout." });

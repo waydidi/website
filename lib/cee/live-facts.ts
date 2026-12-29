@@ -47,7 +47,6 @@ const thb = (n: number) => `THB ${n.toLocaleString("en-US")}`;
 const VEHICLE_EXAMPLES: Record<VehicleId, string> = {
   economy_sedan: "Toyota Altis / Corolla or similar 4-door sedan",
   comfort_sedan: "Toyota Camry or similar executive sedan",
-  comfort_bmw: "BMW sedan or similar",
   comfort_suv: "Toyota Fortuner / Innova or similar spacious SUV",
   premium_minivan: "Toyota Commuter or similar 10-seater van",
   luxury_minivan: "Toyota Alphard VIP luxury van",

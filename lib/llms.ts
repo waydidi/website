@@ -78,8 +78,7 @@ function renderOverviewBlock(): string[] {
     "## Fleet Capacities",
     ...VEHICLE_ORDER.map((id) => {
       const v = VEHICLES[id];
-      const suffix = id === "comfort_bmw" ? " (private transfers only; not offered for hourly bookings)" : "";
-      return `- ${v.name}: up to ${v.passengers} passengers, ${v.bags} large suitcases plus carry-on${suffix}`;
+      return `- ${v.name}: up to ${v.passengers} passengers, ${v.bags} large suitcases plus carry-on`;
     }),
     "",
     "## Payment Methods",

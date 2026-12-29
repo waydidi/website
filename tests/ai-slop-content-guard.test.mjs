@@ -21,6 +21,7 @@ const publicContent = await vite.ssrLoadModule("/lib/public-content.ts");
 const landing = await vite.ssrLoadModule("/lib/seo-landing-data.ts");
 const stops = await vite.ssrLoadModule("/lib/sightseeing-stops-public.ts");
 const blog = await vite.ssrLoadModule("/lib/blog-posts.ts");
+const { AIRPORT_FREE_WAIT_MINUTES } = await vite.ssrLoadModule("/lib/waiting-policy.ts");
 const { seoChecks, seoScore } = await vite.ssrLoadModule("/lib/blog-seo.ts");
 
 // Keys whose values are code identifiers or asset paths, not customer-facing copy.
@@ -154,6 +155,6 @@ test("airport guides use live Bangkok fares and do not claim city expressway tol
     assert.ok(!text.includes("฿1,250"), `${slug} must not hardcode ฿1,250`);
     assert.ok(!/(?:expressway|tollway)(?: tolls?)? included|tolls? (?:&|and) (?:expressway|tollway) included/i.test(text), `${slug} must not claim city expressway tolls are included`);
     assert.ok(/paid at cost/i.test(text), `${slug} must say central Bangkok expressway tolls are paid at cost`);
-    assert.match(guide.flightDelayPolicy, /^60 minutes/);
+    assert.match(guide.flightDelayPolicy, new RegExp(`^${AIRPORT_FREE_WAIT_MINUTES} minutes`));
   }
 });
