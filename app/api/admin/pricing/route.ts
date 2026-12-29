@@ -12,6 +12,7 @@ import {
   type OriginScope,
   type Point,
 } from "@/lib/pricing";
+import { isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
 
 type RuleInput = {
   vehicleId: string;
@@ -199,26 +200,31 @@ export async function POST(request: Request) {
       .values(values)
       .onConflictDoUpdate({ target: pricingAreas.id, set: values });
     await getDb().delete(pricingRules).where(eq(pricingRules.areaId, id));
-    await getDb()
-      .insert(pricingRules)
-      .values(
-        input.rules.map((rule) => ({
-          id: crypto.randomUUID(),
-          areaId: id,
-          originCode,
-          vehicleId: rule.vehicleId,
-          basePrice: rule.basePrice,
-          includedDistanceKm: rule.includedDistanceKm,
-          extraPricePerKm: rule.extraPricePerKm,
-          fixedPrice:
-            input.pricingType === "fixed"
-              ? (rule.fixedPrice ?? rule.basePrice)
-              : null,
-          active: true,
-          version,
-          updatedAt: now,
-        })),
-      );
+    const allowedRules = input.rules.filter((rule) =>
+      isVehicleAllowedOnRoute(rule.vehicleId, { areaId: id }),
+    );
+    if (allowedRules.length > 0) {
+      await getDb()
+        .insert(pricingRules)
+        .values(
+          allowedRules.map((rule) => ({
+            id: crypto.randomUUID(),
+            areaId: id,
+            originCode,
+            vehicleId: rule.vehicleId,
+            basePrice: rule.basePrice,
+            includedDistanceKm: rule.includedDistanceKm,
+            extraPricePerKm: rule.extraPricePerKm,
+            fixedPrice:
+              input.pricingType === "fixed"
+                ? (rule.fixedPrice ?? rule.basePrice)
+                : null,
+            active: true,
+            version,
+            updatedAt: now,
+          })),
+        );
+    }
   }
   await getDb()
     .insert(pricingAudit)

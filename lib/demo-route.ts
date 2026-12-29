@@ -32,7 +32,6 @@ const KOOD_PRICES: Record<string, number> = {
   comfort_sedan: 5800,
   comfort_suv: 6200,
   premium_minivan: 8400,
-  luxury_minivan: 13500,
 };
 
 export type DemoTrip = { id: "pattaya" | "koh-kood"; dropoff: { latitude: number; longitude: number }; driveTo: { latitude: number; longitude: number }; prices: Record<string, number>; fallback: [number, number][]; fallbackMeters: number; fallbackSeconds: number };

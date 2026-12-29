@@ -3,6 +3,7 @@ import type { FormAnswers, FormService } from "@/lib/booking-form";
 import { cityOfText } from "@/lib/hourly-area-match";
 import { areaHourlyPrices } from "@/lib/hourly-area-pricing";
 import { matchPublishedArea, pricesForArea, type Point } from "@/lib/pricing";
+import { limitVehicles } from "@/lib/vehicle-routes";
 import { loadSeasons, seasonalPrice } from "@/lib/seasons";
 import { VEHICLES } from "@/lib/vehicles";
 import { SUPPORT_EMAIL } from "@/lib/contact";
@@ -64,7 +65,7 @@ export async function suggestFormPrice(service: FormService, a: FormAnswers): Pr
   if (!from || !to) return null;
   const area = await matchPublishedArea(to, from) ?? await matchPublishedArea(from, to);
   if (!area) return null;
-  const prices = await pricesForArea(area.id, await drivingMeters(from, to));
+  const prices = limitVehicles(await pricesForArea(area.id, await drivingMeters(from, to)), from, to, area.id);
   const base = prices[a.vehicle]?.total;
   const areaId = area.id;
   const areaName = area.name;

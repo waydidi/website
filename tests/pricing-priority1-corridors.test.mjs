@@ -66,7 +66,7 @@ const {
   matchesOriginScope,
 } = await vite.ssrLoadModule("/lib/pricing-origin.ts");
 const { matchPublishedArea, pricesForArea } = await vite.ssrLoadModule("/lib/pricing.ts");
-const { pointInPolygon, validPolygon } = await vite.ssrLoadModule("/lib/geo.ts");
+const { validPolygon } = await vite.ssrLoadModule("/lib/geo.ts");
 const { transferVehicleListed } = await vite.ssrLoadModule("/lib/vehicle-routes.ts");
 const fareRoute = await vite.ssrLoadModule("/app/api/fare-quote/route.ts");
 const { resolveTransferRoutePage } = await vite.ssrLoadModule("/lib/transfer-routes-server.ts");
@@ -427,8 +427,8 @@ test("Priority 1 D1 SQL is idempotent, validates all polygons, quotes all 6 corr
     }
   }
 
-  // 2) Trat piers/airport/town + Koh Chang + Koh Kood + Koh Mak <-> All Bangkok & BKK/DMK
-  const expectedTrat = { economy_sedan: 3800, comfort_sedan: 4000, comfort_suv: 4000, premium_minivan: 4500, luxury_minivan: 8500 };
+  // 2) Trat piers/airport/town + Koh Chang + Koh Kood + Koh Mak <-> All Bangkok & BKK/DMK (Alphard permanently excluded)
+  const expectedTrat = { economy_sedan: 3800, comfort_sedan: 4000, comfort_suv: 4000, premium_minivan: 4500 };
   for (const origin of bkkOrigins) {
     for (const dest of ["aoThammachat", "centrepointPier", "laemNgopPier", "tratAirport", "tratTown", "laemSokPier", "kohChangWhiteSand", "kohKood", "kohMak"]) {
       for (const [a, b] of [[origin, dest], [dest, origin]]) {
@@ -436,6 +436,7 @@ test("Priority 1 D1 SQL is idempotent, validates all polygons, quotes all 6 corr
         assert.equal(res.status, 200, `${a} -> ${b}: ${JSON.stringify(res.body)}`);
         assert.deepEqual(totalsOf(res.body), expectedTrat, `${a} -> ${b}`);
         assert.equal("comfort_bmw" in res.body.prices, false, `${a} -> ${b} must omit comfort_bmw`);
+        assert.equal("luxury_minivan" in res.body.prices, false, `${a} -> ${b} must omit luxury_minivan`);
       }
     }
   }
@@ -514,11 +515,15 @@ test("Priority 1 D1 SQL is idempotent, validates all polygons, quotes all 6 corr
     assert.equal(westRes.body.prices.economy_sedan.total, 1500, `iconsiam -> ${dest}`);
   }
 
-  // Direct pricesForArea check confirms BMW strictly omitted on every Priority 1 area
+  // Direct pricesForArea check confirms BMW strictly omitted on every Priority 1 area (and Alphard omitted on Trat/Koh Chang/Koh Kood)
   for (const row of p1Rows) {
     const p = await pricesForArea(row.id, 100000);
     assert.equal("comfort_bmw" in p, false, `${row.id} pricesForArea must omit comfort_bmw`);
-    assert.equal(Object.keys(p).length, 5, `${row.id} must have exactly 5 active vehicles`);
+    const expectedCount = row.id === "bangkok-trat-koh-chang-kood" ? 4 : 5;
+    assert.equal(Object.keys(p).length, expectedCount, `${row.id} must have exactly ${expectedCount} active vehicles`);
+    if (row.id === "bangkok-trat-koh-chang-kood") {
+      assert.equal("luxury_minivan" in p, false, `${row.id} pricesForArea must omit luxury_minivan`);
+    }
   }
 
   // Fail-closed negative cases
@@ -542,9 +547,9 @@ test("Priority 1 D1 SQL is idempotent, validates all polygons, quotes all 6 corr
   try {
     const routeChecks = [
       ["dmk-airport-to-hua-hin", 200000, 550000],
-      ["bangkok-to-koh-chang-ferry-pier", 380000, 850000],
-      ["bkk-airport-to-laem-sok-pier", 380000, 850000],
-      ["bangkok-to-laem-sok-pier", 380000, 850000],
+      ["bangkok-to-koh-chang-ferry-pier", 380000, undefined],
+      ["bkk-airport-to-laem-sok-pier", 380000, undefined],
+      ["bangkok-to-laem-sok-pier", 380000, undefined],
       ["bkk-airport-to-rayong", 190000, 520000],
       ["bkk-airport-to-u-tapao-airport", 190000, 520000],
       ["bangkok-to-u-tapao-airport", 190000, 520000],

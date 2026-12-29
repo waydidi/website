@@ -325,7 +325,7 @@ async function runQuoteFare(
 
     const fromGeo = { latitude: fromPlace.lat, longitude: fromPlace.lng };
     const toGeo = { latitude: toPlace.lat, longitude: toPlace.lng };
-    const limited = limitVehicles(rawPrices, fromGeo, toGeo);
+    const limited = limitVehicles(rawPrices, fromGeo, toGeo, matchedArea.id);
     const entries = Object.entries(limited);
     if (!routeHasAllPrices(limited, fromGeo, toGeo) || entries.some(([, p]) => !Number.isSafeInteger(p.total) || p.total <= 0)) {
       return manualQuoteResponse;

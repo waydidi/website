@@ -6,9 +6,29 @@ import { validHourlyQuoteWindow } from "./hourly-policy";
 import { pricesForArea } from "./pricing";
 import { withSeason } from "./seasons";
 import { demoTripFor } from "./demo-route";
+import { isVehicleAllowedOnRoute, limitVehicles } from "./vehicle-routes";
 import { resolveVehicleId, type VehicleId } from "./vehicles";
 export async function validTransferPrice(quote:typeof fareQuotes.$inferSelect,vehicle:string) {
  if(!validTransferQuote(quote)||!quote.departureDate) return false;
+ const from =
+  quote.pickupLatitude != null && quote.pickupLongitude != null
+   ? { lat: quote.pickupLatitude, lng: quote.pickupLongitude }
+   : null;
+ const to =
+  quote.dropoffLatitude != null && quote.dropoffLongitude != null
+   ? { lat: quote.dropoffLatitude, lng: quote.dropoffLongitude }
+   : null;
+ if (
+  !isVehicleAllowedOnRoute(vehicle, {
+   from,
+   to,
+   areaId: quote.areaId,
+   pickupText: quote.pickupText,
+   dropoffText: quote.dropoffText,
+  })
+ ) {
+  return false;
+ }
  const quoted=JSON.parse(quote.vehiclePricesJson)[vehicle]?.total;
  let prices:Record<string,{total:number}>;
  if(quote.areaId.startsWith("sample-")) {
@@ -20,7 +40,7 @@ export async function validTransferPrice(quote:typeof fareQuotes.$inferSelect,ve
   if(!area||area.status!=="published"||area.version!==quote.pricingVersion)return false;
   prices=await pricesForArea(area.id,quote.distanceMeters);
  }
- const current=await withSeason(prices,quote.departureDate,{service:"transfer",areaId:quote.areaId});
+ const current=limitVehicles(await withSeason(prices,quote.departureDate,{service:"transfer",areaId:quote.areaId}),from,to,quote.areaId);
  return Number.isSafeInteger(quoted)&&quoted>0&&current[vehicle]?.total===quoted;
 }
 export async function validBookingQuotes(booking:typeof bookings.$inferSelect) {
