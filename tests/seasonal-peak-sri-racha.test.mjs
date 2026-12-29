@@ -337,7 +337,7 @@ const totalsOf = (prices) =>
   Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, v.total]));
 
 const EXPECTED_REGULAR = {
-  "bangkok-trat-koh-chang-kood": { economy_sedan: 3800, comfort_sedan: 4000, comfort_suv: 4000, premium_minivan: 4500, luxury_minivan: 8500 },
+  "bangkok-trat-koh-chang-kood": { economy_sedan: 3800, comfort_sedan: 4000, comfort_suv: 4000, premium_minivan: 4500 },
   "bkk-dmk-bangkok-rattanakosin": { economy_sedan: 700, comfort_sedan: 800, comfort_suv: 900, premium_minivan: 1300, luxury_minivan: 2600 },
   "bkk-dmk-bangkok-thonburi": { economy_sedan: 800, comfort_sedan: 900, comfort_suv: 1000, premium_minivan: 1400, luxury_minivan: 2700 },
   "bkk-airport-pattaya": { economy_sedan: 1200, comfort_sedan: 1400, comfort_suv: 1500, premium_minivan: 2200, luxury_minivan: 4300 },
@@ -347,7 +347,7 @@ const EXPECTED_REGULAR = {
 };
 
 const EXPECTED_PEAK = {
-  "bangkok-trat-koh-chang-kood": { economy_sedan: 4200, comfort_sedan: 4600, comfort_suv: 5000, premium_minivan: 7000, luxury_minivan: 8500 },
+  "bangkok-trat-koh-chang-kood": { economy_sedan: 4200, comfort_sedan: 4600, comfort_suv: 5000, premium_minivan: 7000 },
   "bkk-dmk-bangkok-rattanakosin": { economy_sedan: 800, comfort_sedan: 1000, comfort_suv: 1000, premium_minivan: 1400, luxury_minivan: 2600 },
   "bkk-dmk-bangkok-thonburi": { economy_sedan: 800, comfort_sedan: 1000, comfort_suv: 1000, premium_minivan: 1400, luxury_minivan: 2700 },
   "bkk-airport-pattaya": { economy_sedan: 1600, comfort_sedan: 1900, comfort_suv: 2000, premium_minivan: 2500, luxury_minivan: 4300 },
@@ -434,7 +434,7 @@ test("1. Double-run idempotency creates bangkok-sri-racha (v2, 5 rules) and 30 y
   }
 });
 
-test("2. Dec 24 – Jan 15 and Songkran Apr 10 – Apr 18 peak dates return exact target fares for all 7 areas and leave Alphard and hourly untouched", async () => {
+test("2. Dec 24 – Jan 15 and Songkran Apr 10 – Apr 18 peak dates return exact target fares for all 7 areas, exclude Alphard on Trat/Koh Chang, and leave Alphard and hourly untouched elsewhere", async () => {
   const peakDates = [
     "2026-12-24",
     "2026-12-29",
@@ -458,11 +458,19 @@ test("2. Dec 24 – Jan 15 and Songkran Apr 10 – Apr 18 peak dates return exac
         expected,
         `${areaId} on ${date} must match exact peak fare`,
       );
-      assert.equal(
-        adjusted.luxury_minivan.seasonAdjustment,
-        undefined,
-        `${areaId} luxury_minivan (Alphard) must remain untouched on ${date}`,
-      );
+      if (areaId === "bangkok-trat-koh-chang-kood") {
+        assert.equal(
+          "luxury_minivan" in adjusted,
+          false,
+          `${areaId} must exclude luxury_minivan (Alphard) on ${date}`,
+        );
+      } else {
+        assert.equal(
+          adjusted.luxury_minivan.seasonAdjustment,
+          undefined,
+          `${areaId} luxury_minivan (Alphard) must remain untouched on ${date}`,
+        );
+      }
 
       // Hourly service must NOT receive transfer-only peak seasons.
       const hourlyAdjusted = await withSeason(basePrices, date, { service: "hourly", areaId });
@@ -485,6 +493,13 @@ test("3. Off-peak boundary dates (Dec 23, Jan 16, Apr 9, Apr 19) automatically r
         expected,
         `${areaId} on ${offPeakDate} must revert to regular base fare`,
       );
+      if (areaId === "bangkok-trat-koh-chang-kood") {
+        assert.equal(
+          "luxury_minivan" in adjusted,
+          false,
+          `${areaId} must exclude luxury_minivan (Alphard) on off-peak date ${offPeakDate}`,
+        );
+      }
     }
   }
 });
