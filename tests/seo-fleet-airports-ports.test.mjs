@@ -33,6 +33,7 @@ const {
 } = await vite.ssrLoadModule("/lib/seo-landing-data.ts");
 
 const { VEHICLES } = await vite.ssrLoadModule("/lib/vehicles.ts");
+const { AIRPORT_FREE_WAIT_MINUTES } = await vite.ssrLoadModule("/lib/waiting-policy.ts");
 
 function assertPublicAssetExists(webPath) {
   assert.ok(webPath.startsWith("/"), `Expected leading slash on asset path: ${webPath}`);
@@ -40,11 +41,10 @@ function assertPublicAssetExists(webPath) {
   assert.ok(existsSync(diskPath), `Missing public asset: ${webPath} (${diskPath})`);
 }
 
-test("fleet classes match all 6 Waydidi vehicle specs and verified assets", () => {
+test("fleet classes match all 5 Waydidi vehicle specs and verified assets", () => {
   const expectedIds = [
     "economy_sedan",
     "comfort_sedan",
-    "comfort_bmw",
     "comfort_suv",
     "premium_minivan",
     "luxury_minivan",
@@ -75,7 +75,7 @@ test("all 7 Thailand airport guides have gate instructions, comparisons, routes,
     assertPublicAssetExists(airport.image);
     assert.ok(airport.meetingGateBadge.length > 5);
     assert.ok(airport.meetingSteps.length >= 4);
-    assert.match(airport.flightDelayPolicy, /60 minutes/i);
+    assert.match(airport.flightDelayPolicy, new RegExp(`${AIRPORT_FREE_WAIT_MINUTES} minutes`, "i"));
     assert.ok(airport.comparisonRows.length >= 4);
     const waydidiRows = airport.comparisonRows.filter((r) => r.highlight);
     assert.equal(waydidiRows.length, 1, `Expected 1 highlighted Waydidi row for ${airport.iata}`);

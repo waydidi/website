@@ -73,7 +73,7 @@ const VEHICLE_MIX_CARDS: ReadonlyArray<{
   {
     key: "sedans",
     name: "Executive Sedans",
-    models: "Camry Hybrid / BMW / BYD EV",
+    models: "Toyota Camry Hybrid / BYD EV or similar",
     seats: 3,
     bags: 2,
     image: "/vehicle-comfort-sedan.webp",

@@ -68,6 +68,7 @@ const {
 const { homeMetadata } = await vite.ssrLoadModule("/components/home/home-page.tsx");
 const { TRANSFER_ROUTES, quoteTransferRoute, groupTransferRoutesByRegion } = await vite.ssrLoadModule("/lib/transfer-routes.ts");
 const { AIRPORT_GUIDES, AIRPORT_SLUGS } = await vite.ssrLoadModule("/lib/seo-landing-data.ts");
+const { AIRPORT_FREE_WAIT_MINUTES } = await vite.ssrLoadModule("/lib/waiting-policy.ts");
 const { CURATED_SIGHTSEEING_STOPS } = await vite.ssrLoadModule("/lib/sightseeing-stops-public.ts");
 const { publicPages, destinations, SITE_URL } = await vite.ssrLoadModule("/lib/public-content.ts");
 const { SITE_LANGS, activePublicLanguages } = await vite.ssrLoadModule("/lib/site-languages.ts");
@@ -257,7 +258,7 @@ test("transfer route titles (<= 65) and descriptions (<= 160) include real 'From
   assert.doesNotMatch(zeroTitle, /฿/);
 });
 
-test("all Thailand airport guides fit <= 60 char titles and <= 155 char descriptions with IATA, gate, comparison, and 60-min wait", () => {
+test("all Thailand airport guides fit <= 60 char titles and <= 155 char descriptions with IATA, gate, comparison, and 120-min wait", () => {
   assert.equal(AIRPORT_GUIDES.length, AIRPORT_SLUGS.length);
   for (const airport of AIRPORT_GUIDES) {
     const title = airportMetaTitle(airport);
@@ -268,7 +269,7 @@ test("all Thailand airport guides fit <= 60 char titles and <= 155 char descript
     assert.ok(desc.length <= 155, `${airport.iata} desc > 155 (${desc.length}): ${desc}`);
     assert.ok(desc.includes(airport.iata), `${airport.iata} desc missing IATA`);
     assert.ok(desc.includes(airport.meetingGateBadge), `${airport.iata} desc missing meeting gate`);
-    assert.match(desc, /60-min/i, `${airport.iata} desc missing 60-min wait`);
+    assert.match(desc, new RegExp(`${AIRPORT_FREE_WAIT_MINUTES}-min`, "i"), `${airport.iata} desc missing ${AIRPORT_FREE_WAIT_MINUTES}-min wait`);
     assert.match(desc, /Taxi vs\. Grab/i, `${airport.iata} desc missing Taxi vs. Grab comparison`);
   }
 });

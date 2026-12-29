@@ -62,6 +62,11 @@ test('public search, resources and booking link round-trip are entirely local', 
     assert.deepEqual(parseMcpPrefill(new URL(link.url).searchParams), args);
   }
   assert.equal(parseMcpPrefill(new URLSearchParams('rebook=mcp&pickup=bad')), null);
+  // The retired Comfort BMW is rejected by both the link tool and the prefill parser.
+  await assert.rejects(() => callPublicTool('get_booking_link', { ...trip, service: 'transfer', currency: 'THB', vehicle: 'comfort_bmw' }));
+  const bmwParams = new URL((await callPublicTool('get_booking_link', { ...trip, service: 'transfer', currency: 'THB', vehicle: 'comfort_suv' })).url).searchParams;
+  bmwParams.set('vehicle', 'comfort_bmw');
+  assert.equal(parseMcpPrefill(bmwParams), null);
   const { handleMcp } = await load();
   const deps = { ...dependencies, callTool: callPublicTool, resources };
   for (const resource of resources) {

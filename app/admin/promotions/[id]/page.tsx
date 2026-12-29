@@ -6,7 +6,7 @@ import { PromotionEditor } from "@/components/promotions/promotion-editor";
 import { getDb } from "@/db";
 import { promoCodes } from "@/db/schema";
 import { requireWaydidiAdmin } from "@/lib/admin";
-import { promoInputSchema } from "@/lib/promo-admin";
+import { promoInputSchema, stripRetiredPromoVehicles } from "@/lib/promo-admin";
 import { promotionContent } from "@/lib/promotion-pages";
 
 export const dynamic = "force-dynamic";
@@ -37,9 +37,10 @@ export default async function EditPromotionPage({
   const { vehiclesJson, offerTermsJson, createdAt, updatedAt, ...values } = row;
   void createdAt;
   void updatedAt;
+  const cleaned = stripRetiredPromoVehicles(parseList(vehiclesJson));
   const parsed = promoInputSchema.safeParse({
     ...values,
-    vehicles: parseList(vehiclesJson),
+    vehicles: cleaned.vehicles,
     offerTerms: parseList(offerTermsJson),
   });
   if (!parsed.success) {
@@ -49,5 +50,14 @@ export default async function EditPromotionPage({
       </p>
     );
   }
-  return <PromotionEditor initial={parsed.data} content={await promotionContent(id)} />;
+  return (
+    <>
+      {cleaned.emptiedByStrip ? (
+        <p className="mx-auto mt-6 max-w-3xl rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+          This promotion was only for the Comfort BMW, which is no longer offered. It now has no cars selected, and saving it that way applies it to all cars. Pause it or choose cars before saving.
+        </p>
+      ) : null}
+      <PromotionEditor initial={parsed.data} content={await promotionContent(id)} />
+    </>
+  );
 }

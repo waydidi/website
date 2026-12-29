@@ -2,7 +2,7 @@ import { linkSchema, type LinkInput } from "./schemas";
 import { vehicleFits } from "../vehicles";
 
 export function bookingLink(input: LinkInput) {
-  if (!vehicleFits(input.vehicle, input.passengers, input.bags) || (input.service === "hourly" && input.vehicle === "comfort_bmw")) throw new Error("VEHICLE_CAPACITY");
+  if (!vehicleFits(input.vehicle, input.passengers, input.bags)) throw new Error("VEHICLE_CAPACITY");
   const url = new URL("https://waydidi.com/");
   url.searchParams.set("rebook", "mcp");
   for (const [key, value] of Object.entries(input)) if (value !== undefined) url.searchParams.set(key, String(value));
@@ -16,6 +16,6 @@ export function parseMcpPrefill(params: URLSearchParams): LinkInput | null {
     service: params.get("service") ?? "transfer", currency: params.get("currency") ?? "THB",
     ...(params.has("hours") ? { hours: Number(params.get("hours")) } : {}),
   });
-  if (!parsed.success || !vehicleFits(parsed.data.vehicle, parsed.data.passengers, parsed.data.bags) || (parsed.data.service === "hourly" && parsed.data.vehicle === "comfort_bmw")) return null;
+  if (!parsed.success || !vehicleFits(parsed.data.vehicle, parsed.data.passengers, parsed.data.bags)) return null;
   return parsed.data;
 }

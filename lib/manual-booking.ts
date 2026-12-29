@@ -64,7 +64,7 @@ export function manualPaymentFields(payment: ManualPayment, total: number) {
 export function manualBookingProblem(b: ManualBookingInput) {
   if (b.serviceType !== "hourly" && b.dropoff.length < 2) return b.serviceType === "tour" ? "Enter the tour name." : "Enter the drop-off.";
   if (b.serviceType === "hourly" && !b.bookedHours) return "Enter the number of hours.";
-  if (b.serviceType === "hourly" && (b.vehicle === "comfort_bmw" || (b.bookedHours ?? 0) < HOURLY_MIN_HOURS)) return `By the Hour starts at ${HOURLY_MIN_HOURS} hours and does not offer BMW.`;
+  if (b.serviceType === "hourly" && (b.bookedHours ?? 0) < HOURLY_MIN_HOURS) return `By the Hour starts at ${HOURLY_MIN_HOURS} hours.`;
   // A pickup (or return) that has already passed can't be booked.
   return pastPickupProblem({ pickupDate: b.pickupDate, pickupTime: b.pickupTime, ...(b.serviceType === "transfer" ? { returnDate: b.returnDate, returnTime: b.returnTime } : {}) });
 }

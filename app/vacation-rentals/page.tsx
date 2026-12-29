@@ -24,6 +24,7 @@ import {
   PARTNER_DEFAULT_DISCOUNT_PERCENT,
 } from "@/lib/partner-hub-rules";
 import { SITE_URL } from "@/lib/public-content";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 const URL_PATH = "/vacation-rentals";
 
@@ -36,7 +37,7 @@ export const metadata: Metadata = {
 
 const PRE_ARRIVAL_TEMPLATE = `Hi {{guest_first_name}}! We look forward to welcoming you to our villa.
 
-To make your arrival easy (especially with luggage or an evening flight), you can pre-book a private air-conditioned sedan, SUV, or VIP minivan with our trusted Thailand transfer partner Waydidi — with 5% guest savings and 60 minutes free airport waiting:
+To make your arrival easy (especially with luggage or an evening flight), you can pre-book a private air-conditioned sedan, SUV, or VIP minivan with our trusted Thailand transfer partner Waydidi — with 5% guest savings and ${AIRPORT_FREE_WAIT_MINUTES} minutes free airport waiting:
 
 https://waydidi.com/?ref=YOUR_VILLA_CODE
 

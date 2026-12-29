@@ -11,14 +11,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  CircleHelp,
   Clock3,
   Hourglass,
-  Info,
-  MessageSquareText,
-  Minus,
   Plane,
-  Plus,
   Search,
   ShieldCheck,
   ThumbsUp,
@@ -220,9 +215,6 @@ export function BookingDetailsStep({
   const [flightDigits, setFlightDigits] = useState("");
   const [skipSheetOpen, setSkipSheetOpen] = useState(false);
   const normalizedFlight = booking.flightNumber.trim().toUpperCase();
-  const [specialOpen, setSpecialOpen] = useState(
-    () => Boolean(booking.specialRequests || (!airport && booking.flightNumber)),
-  );
 
   function applyAirlineSearch() {
     const digits = flightDigits.replace(/\D/g, "").slice(0, 5);
@@ -240,14 +232,12 @@ export function BookingDetailsStep({
     onContinue();
   }
   const phone = splitPhone(booking.phone);
-  const [signHelp, setSignHelp] = useState(false);
 
   const autoSign = fullName(booking.name, booking.surname);
-  const [signEdited, setSignEdited] = useState(() => Boolean(booking.pickupSign) && booking.pickupSign !== autoSign);
   useEffect(() => {
-    if (!signEdited && booking.pickupSign !== autoSign) change("pickupSign", autoSign);
+    if (booking.pickupSign !== autoSign) change("pickupSign", autoSign);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoSign, signEdited]);
+  }, [autoSign, booking.pickupSign]);
 
   const [dialOpen, setDialOpen] = useState(false);
   const [dialQuery, setDialQuery] = useState("");
@@ -693,91 +683,25 @@ export function BookingDetailsStep({
           </div>
         </div>
 
-        {/* Special requirements expandable row (matching screenshot 5) */}
-        <div className="overflow-hidden rounded-xl border border-[#E3E5E8] bg-white">
-          <button
-            type="button"
-            onClick={() => setSpecialOpen((prev) => !prev)}
-            aria-expanded={specialOpen}
-            className="flex min-h-[56px] w-full items-center justify-between gap-3 px-3.5 py-3.5 text-left transition hover:bg-slate-50/70 sm:px-5"
-          >
-            <span className="flex items-center gap-3 text-[15px] font-bold text-ink">
-              <MessageSquareText size={19} className="text-slate-600" aria-hidden="true" />
-              I have special requirements
-            </span>
-            <span className="grid size-8 place-items-center rounded-full text-slate-600">
-              {specialOpen ? <Minus size={18} aria-hidden="true" /> : <Plus size={18} aria-hidden="true" />}
-            </span>
-          </button>
-
-          {specialOpen && (
-            <div className="space-y-3.5 border-t border-[#ECEAE4] px-3.5 pb-4 pt-3.5 sm:px-5">
-              <div>
-                <div className="relative">
-                  <label className="sr-only" htmlFor="lead-sign">
-                    Meet &amp; Greet sign name
-                  </label>
-                  <input
-                    id="lead-sign"
-                    value={booking.pickupSign}
-                    onChange={(e) => {
-                      setSignEdited(e.target.value !== "" && e.target.value !== autoSign);
-                      change("pickupSign", e.target.value);
-                    }}
-                    maxLength={80}
-                    placeholder="Meet & Greet sign name (optional)"
-                    className={`${field(false)} pr-12`}
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setSignHelp(!signHelp)}
-                    aria-expanded={signHelp}
-                    aria-label="About Meet & Greet"
-                    className="absolute right-3 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-slate-500"
-                  >
-                    <CircleHelp size={19} />
-                  </button>
-                </div>
-                {signHelp && (
-                  <p className="mt-2 flex gap-2 text-xs text-slate-600">
-                    <Info size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-                    The name your driver holds on a sign at pickup. Leave blank to use the lead passenger&apos;s name.
-                  </p>
-                )}
-              </div>
-
-              {!airport && (
-                <div>
-                  <label className="sr-only" htmlFor="lead-flight-opt">
-                    Flight or train number (optional)
-                  </label>
-                  <input
-                    id="lead-flight-opt"
-                    value={booking.flightNumber}
-                    onChange={(e) => change("flightNumber", e.target.value.toUpperCase())}
-                    maxLength={30}
-                    placeholder="Flight or train number (optional)"
-                    className={`${field(false)} uppercase placeholder:normal-case`}
-                  />
-                </div>
-              )}
-
-              <div>
-                <label className="sr-only" htmlFor="lead-notes">
-                  Notes for driver
-                </label>
-                <textarea
-                  id="lead-notes"
-                  value={booking.specialRequests}
-                  onChange={(e) => change("specialRequests", e.target.value)}
-                  maxLength={500}
-                  rows={3}
-                  placeholder="Accessibility needs, child seats, extra luggage or meeting notes"
-                  className="w-full resize-none rounded-xl bg-[#F4F4F2] px-4 py-3 text-base text-ink outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-brand-deep"
-                />
-              </div>
-            </div>
-          )}
+        {/* Notes card */}
+        <div className="rounded-xl border border-[#E3E5E8] bg-white p-3.5 sm:p-5">
+          <h2 className="text-[20px] font-black tracking-[-.02em] text-ink sm:text-[22px]">
+            Notes
+          </h2>
+          <div className="mt-3.5">
+            <label className="sr-only" htmlFor="lead-notes">
+              Notes
+            </label>
+            <textarea
+              id="lead-notes"
+              value={booking.specialRequests}
+              onChange={(e) => change("specialRequests", e.target.value)}
+              maxLength={500}
+              rows={3}
+              placeholder="Accessibility needs, child seats, extra luggage or meeting notes"
+              className="w-full resize-none rounded-xl bg-[#F4F4F2] px-4 py-3 text-base text-ink outline-none placeholder:text-slate-400 focus:ring-2 focus:ring-brand-deep"
+            />
+          </div>
         </div>
 
         {/* Route stops add-on slot (preserved when available on route) */}

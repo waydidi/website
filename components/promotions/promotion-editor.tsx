@@ -41,7 +41,6 @@ import { CLIENT_VEHICLE_CAPACITY } from "@/lib/vehicle-catalog";
 export const PROMOTION_VEHICLES = [
   { id: "economy_sedan", label: CLIENT_VEHICLE_CAPACITY.economy_sedan.name },
   { id: "comfort_sedan", label: CLIENT_VEHICLE_CAPACITY.comfort_sedan.name },
-  { id: "comfort_bmw", label: CLIENT_VEHICLE_CAPACITY.comfort_bmw.name },
   { id: "comfort_suv", label: CLIENT_VEHICLE_CAPACITY.comfort_suv.name },
   { id: "premium_minivan", label: CLIENT_VEHICLE_CAPACITY.premium_minivan.name },
   { id: "luxury_minivan", label: CLIENT_VEHICLE_CAPACITY.luxury_minivan.name },

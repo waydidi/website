@@ -585,7 +585,7 @@ export function pickArchetype(
 // ---- P1: Mood-Specific Risk Reversal Injection ----
 
 const RISK_REVERSALS: Record<Mood | "none", string> = {
-  stressed: "We track your flight number and wait up to 60 mins free after landing.",
+  stressed: "We track your flight number and wait up to 120 mins free after landing.",
   family: "Spacious private vehicles with room for full-size suitcases and child seats on request.",
   price: "Fixed per-car price (not per person) with highway tolls included and no surprise fees.",
   unsure: `Free cancellation more than ${FULL_REFUND_HOURS} hours before pickup, with no pressure to lock dates in today.`,

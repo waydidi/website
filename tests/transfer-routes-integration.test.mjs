@@ -40,14 +40,14 @@ test('real D1 rules calculate rounded route fares and unpublished routes disappe
   invalidatePublishedPricingCache();
   const r=await publishedTransferRoute('bkk-airport-to-bangkok');
   assert.equal(r.pricesMinor.economy_sedan,120000,'1000 + (32 - 7)km × 7 rounded up to 1200');
-  assert.equal(Object.keys(r.pricesMinor).length,4);
+  assert.equal(Object.keys(r.pricesMinor).length,3);
   await db.prepare("UPDATE pricing_rules SET fixed_price=1551 WHERE id='city-economy_sedan'").run();
   invalidatePublishedPricingCache();
   assert.equal((await publishedTransferRoute(r.slug)).pricesMinor.economy_sedan,160000);
   const published=sitemapEntries({siteUrl:'https://waydidi.com',transferSlugs:(await publishedTransferRoutes()).map(r=>r.slug),pageSlugs:[],destinationSlugs:[],posts:[],packages:[],categorySlug:s=>s});
   assert.ok(published.some(e=>e.url.endsWith('/transfers/'+r.slug)));
   assert.ok(!published.some(e=>e.url.endsWith('/transfers/bkk-airport-to-pattaya')));
-  await db.prepare("UPDATE pricing_rules SET vehicle_id='unavailable' WHERE id='city-comfort_bmw'").run();
+  await db.prepare("UPDATE pricing_rules SET vehicle_id='unavailable' WHERE id='city-comfort_suv'").run();
   invalidatePublishedPricingCache();
   assert.equal(await publishedTransferRoute(r.slug),null);
   await db.prepare("UPDATE pricing_areas SET status='draft'").run();
@@ -68,9 +68,9 @@ test('resolveTransferRoutePage enforces allowlist, fail-closed D1 pricing, and T
  assert.equal(unpriced.pricesMinor,null);
  assert.equal(unpriced.indexable,false);
 
- // Restore complete published D1 pricing for seo-city (4 required Bangkok airport vehicles).
+ // Restore complete published D1 pricing for seo-city (3 required vehicles; the stale Comfort BMW rule is ignored).
  const {invalidatePublishedPricingCache}=await vite.ssrLoadModule('/lib/pricing.ts');
- await db.prepare("UPDATE pricing_rules SET vehicle_id='comfort_bmw' WHERE id='city-comfort_bmw'").run();
+ await db.prepare("UPDATE pricing_rules SET vehicle_id='comfort_suv' WHERE id='city-comfort_suv'").run();
  await db.prepare("UPDATE pricing_areas SET status='published' WHERE id='seo-city'").run();
  invalidatePublishedPricingCache();
 
@@ -81,7 +81,7 @@ test('resolveTransferRoutePage enforces allowlist, fail-closed D1 pricing, and T
   assert.ok(pricedNotIndexable);
   assert.equal(pricedNotIndexable.route.slug,'bkk-airport-to-bangkok');
   assert.equal(pricedNotIndexable.pricesMinor?.economy_sedan,160000);
-  assert.equal(Object.keys(pricedNotIndexable.pricesMinor ?? {}).length,4);
+  assert.equal(Object.keys(pricedNotIndexable.pricesMinor ?? {}).length,3);
   assert.equal(pricedNotIndexable.indexable,false);
   assert.equal(await publishedTransferRoute('bkk-airport-to-bangkok'),null);
 
@@ -91,7 +91,7 @@ test('resolveTransferRoutePage enforces allowlist, fail-closed D1 pricing, and T
   assert.ok(pricedIndexable);
   assert.equal(pricedIndexable.route.slug,'bkk-airport-to-bangkok');
   assert.equal(pricedIndexable.pricesMinor?.economy_sedan,160000);
-  assert.equal(Object.keys(pricedIndexable.pricesMinor ?? {}).length,4);
+  assert.equal(Object.keys(pricedIndexable.pricesMinor ?? {}).length,3);
   assert.equal(pricedIndexable.indexable,true);
  }finally{
   globalThis.__seoPricingEnv.TRANSFER_ROUTE_PAGES='0';

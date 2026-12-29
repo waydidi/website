@@ -30,7 +30,7 @@ const URL_PATH = "/meet-and-greet";
 export const metadata: Metadata = {
   title: "Bangkok Airport Meet & Greet (BKK & DMK Gates) | Waydidi",
   description:
-    "Find your Waydidi driver at Suvarnabhumi (BKK Level 2 Gate 3) and Don Mueang (DMK T1 Gate 5 & T2 Gate 11), included free with 60-min flight wait.",
+    `Find your Waydidi driver at Suvarnabhumi (BKK Level 2 Gate 3) and Don Mueang (DMK T1 Gate 5 & T2 Gate 11), included free with ${AIRPORT_FREE_WAIT_MINUTES}-min flight wait.`,
   alternates: { canonical: `${SITE_URL}${URL_PATH}` },
   openGraph: {
     title: "Bangkok Airport Meet & Greet (BKK & DMK Gates) | Waydidi",

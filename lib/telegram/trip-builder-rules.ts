@@ -50,7 +50,6 @@ const VEHICLE_WORDS: [RegExp, VehicleId][] = [
   [/\b(alphard|luxury\s*mini\s*van)\b|อัลพาร์ด/i, "luxury_minivan"],
   [/\b(premium\s*mini\s*van|mini\s*van|minivan|van|commuter)\b|รถตู้/i, "premium_minivan"],
   [/\b(suv|fortuner|pajero)\b|ฟอร์จูนเนอร์/i, "comfort_suv"],
-  [/\bbmw\b/i, "comfort_bmw"],
   [/\b(camry|comfort\s*sedan)\b|แคมรี่/i, "comfort_sedan"],
   [/\b(economy|sedan|altis)\b|รถเก๋ง/i, "economy_sedan"],
 ];
@@ -415,7 +414,7 @@ const take = (text: string, re: RegExp, found: (m: RegExpExecArray) => void) => 
 });
 
 /** The car words /add_trip knows (the same as pickVehicle): a part that is only a car is not a place. */
-const CAR_ONLY = /^(?:by\s+)?(?:an?\s+)?(?:mini\s*van|minivan|van|commuter|alphard|suv|fortuner|pajero|bmw|economy|sedan|camry|altis|รถตู้|ฟอร์จูนเนอร์|รถเก๋ง)(?:\s+car)?$/iu;
+const CAR_ONLY = /^(?:by\s+)?(?:an?\s+)?(?:mini\s*van|minivan|van|commuter|alphard|suv|fortuner|pajero|economy|sedan|camry|altis|รถตู้|ฟอร์จูนเนอร์|รถเก๋ง)(?:\s+car)?$/iu;
 const FILLER = /^(?:and|then|to|&|และ|date|วันที่|price|ราคา|total|รวม|people|pax)$/iu;
 const CLOCK = /\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*(am|pm|น\.?)?|\b(1[0-2]|0?[1-9])\s*(am|pm)\b/iu;
 
@@ -553,11 +552,10 @@ export const readClock = (raw: string) => clock(raw);
 /** The car class named in the text (the same words as /add_trip), or null. */
 export const namedVehicle = (text: string): VehicleId | null => VEHICLE_WORDS.find(([re]) => re.test(text))?.[1] ?? null;
 
-/** Fixed 6-vehicle order for 1-tap Telegram car-picker callback indices (0..5). */
+/** Fixed 5-vehicle order for 1-tap Telegram car-picker callback indices (0..4). */
 export const VEHICLE_ORDER: readonly VehicleId[] = [
   "economy_sedan",
   "comfort_sedan",
-  "comfort_bmw",
   "comfort_suv",
   "premium_minivan",
   "luxury_minivan",
@@ -567,7 +565,6 @@ export const VEHICLE_ORDER: readonly VehicleId[] = [
 export const VEHICLE_CANONICAL_LINE: Record<VehicleId, string> = {
   economy_sedan: "Vehicle: Economy sedan",
   comfort_sedan: "Vehicle: Comfort sedan",
-  comfort_bmw: "Vehicle: Comfort BMW",
   comfort_suv: "Vehicle: SUV",
   premium_minivan: "Vehicle: Minivan",
   luxury_minivan: "Vehicle: Alphard",

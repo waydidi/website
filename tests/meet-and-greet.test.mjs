@@ -30,7 +30,7 @@ test("MEET_AND_GREET_AIRPORTS covers BKK and DMK with gates, terminals, and Goog
   assert.equal(bkk.meetingPoints.length, 1);
   assert.equal(bkk.meetingPoints[0].gate, "Gate 3");
   assert.match(bkk.meetingPoints[0].floor, /Level 2/);
-  assert.equal(bkk.freeWaitMinutes, 60);
+  assert.equal(bkk.freeWaitMinutes, 120);
   assert.match(bkk.mapsUrl, /^https:\/\/www\.google\.com\/maps\//);
 
   const dmk = MEET_AND_GREET_AIRPORTS.find((a) => a.code === "DMK");
@@ -39,7 +39,7 @@ test("MEET_AND_GREET_AIRPORTS covers BKK and DMK with gates, terminals, and Goog
   assert.match(dmk.meetingPoints[0].terminalLabel, /Terminal 1/);
   assert.equal(dmk.meetingPoints[1].gate, "Gate 11");
   assert.match(dmk.meetingPoints[1].terminalLabel, /Terminal 2/);
-  assert.equal(dmk.freeWaitMinutes, 60);
+  assert.equal(dmk.freeWaitMinutes, 120);
 
   assert.ok(MEET_AND_GREET_FAQ.length >= 5);
 });

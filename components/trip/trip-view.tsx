@@ -41,6 +41,7 @@ import {
   getDemoTripPassData,
   type DriverProfileSummary,
 } from "@/lib/trip-calendar-pass";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Google Maps JS has no bundled types here
@@ -595,7 +596,7 @@ function FlightStatusBanner({
           <Clock size={16} className="mt-0.5 shrink-0 text-emerald-700" aria-hidden="true" />
           <p className="leading-5">
             <strong className="font-extrabold">
-              {flight?.freeWaitingMinutes ?? 60}-minute free airport waiting included
+              {flight?.freeWaitingMinutes ?? AIRPORT_FREE_WAIT_MINUTES}-minute free airport waiting included
             </strong>
             {freeWaitUntilLocal ? ` — automatically adjusted to ${freeWaitUntilLocal} BKK` : ""}.
             {flight?.windowAdjusted

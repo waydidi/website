@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   if (!input?.slug || !HOURLY_AREAS.some((a) => a.slug === input.slug)) return NextResponse.json({ error: "Unknown area." }, { status: 400 });
   const now = new Date().toISOString();
   const rows: (typeof hourlyAreaRates.$inferInsert)[] = [{ id: `${input.slug}:_area`, areaSlug: input.slug, vehicleId: "_area", active: input.active !== false, sortOrder: Number.isInteger(input.sortOrder) ? input.sortOrder! : 0, updatedAt: now }];
-  for (const v of VEHICLE_IDS.filter((id) => id !== "comfort_bmw")) {
+  for (const v of VEHICLE_IDS) {
     const r = input.rates?.[v];
     if (!r) continue;
     const n = r.hourlyRate;

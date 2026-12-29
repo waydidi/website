@@ -106,10 +106,10 @@ const FLEET_PAIRINGS = [
     href: "/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&vehicle=luxury_minivan&upsell=vip_fast_track#booking-search",
   },
   {
-    name: "Comfort BMW",
-    subtitle: "Executive sedan · Up to 2 passengers + 2 large bags",
-    image: "/vehicle-comfort-bmw.webp",
-    href: "/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&vehicle=comfort_bmw&upsell=vip_fast_track#booking-search",
+    name: "Comfort Sedan",
+    subtitle: "Executive midsize sedan · Up to 3 passengers and 2 large suitcases",
+    image: "/vehicle-comfort-sedan.webp",
+    href: "/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&vehicle=comfort_sedan&upsell=vip_fast_track#booking-search",
   },
   {
     name: "Comfort SUV",
@@ -513,7 +513,7 @@ export default function AirportVipFastTrackPage() {
               <p className="mt-2 text-[14.5px] leading-[1.65] text-[#4A4F5A]">
                 Covers Main Terminal concourses and the SAT-1 midfield satellite. After priority
                 immigration and baggage assistance, your hostess escorts you past Level 2 Gate 3 to
-                your waiting Toyota Alphard, Comfort BMW, or private minivan for Sukhumvit, Silom,
+                your waiting Toyota Alphard, Comfort Sedan, or private minivan for Sukhumvit, Silom,
                 Riverside, Pattaya, or Hua Hin.
               </p>
             </article>

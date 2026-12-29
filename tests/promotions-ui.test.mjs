@@ -80,7 +80,7 @@ test("Public /promotions/[slug] uses CampaignBody, CopyCodeButton, breadcrumb, p
   assert.match(bodySrc, /Terms and conditions/);
 });
 
-test("Admin Promotions workspace supports 60/40 PromotionEditor with all 6 vehicle classes, iPhone preview, permalink lock, image upload, and redemptions modal using booking_reference", async () => {
+test("Admin Promotions workspace supports 60/40 PromotionEditor with all 5 vehicle classes, iPhone preview, permalink lock, image upload, and redemptions modal using booking_reference", async () => {
   const adminSrc = await readFile(`${root}/components/promotions-admin.tsx`, "utf8");
   const editorSrc = await readFile(`${root}/components/promotions/promotion-editor.tsx`, "utf8");
   const newPageSrc = await readFile(`${root}/app/admin/promotions/new/page.tsx`, "utf8");
@@ -92,16 +92,16 @@ test("Admin Promotions workspace supports 60/40 PromotionEditor with all 6 vehic
   assert.match(adminSrc, /row\.booking_reference/);
   assert.doesNotMatch(adminSrc, /booking_display_id|booking-display-ids/);
 
-  // 60/40 editor with sticky scrollable iPhone preview, artwork upload, permalink lock notice, and all 6 vehicles
+  // 60/40 editor with sticky scrollable iPhone preview, artwork upload, permalink lock notice, and all 5 vehicles
   assert.match(editorSrc, /xl:grid-cols-\[minmax\(0,3fr\)_minmax\(0,2fr\)\]/);
   assert.match(editorSrc, /data-testid="promotion-phone-screen"/);
   assert.match(editorSrc, /<CampaignBody[\s\S]*preview/);
   assert.match(editorSrc, /\/api\/admin\/promotions\/images/);
   assert.match(editorSrc, /Published page addresses are permanent/);
+  assert.doesNotMatch(editorSrc, /comfort_bmw/);
   for (const vehicleId of [
     "economy_sedan",
     "comfort_sedan",
-    "comfort_bmw",
     "comfort_suv",
     "premium_minivan",
     "luxury_minivan",

@@ -91,8 +91,7 @@ export const ORIGIN_SCOPE_SHORT_LABELS: Record<OriginScope, string> = {
   PATONG_BIDIR: "Patong ↔ Area",
 };
 
-// Radii stay strictly within lib/vehicle-routes.ts (4 km) so Comfort BMW eligibility
-// never disagrees with airport-scoped area pricing.
+// Radii stay strictly within the 4 km airport zones so airport-scoped area pricing stays consistent.
 const AIRPORT_ZONES = {
   BKK: { lat: 13.69, lng: 100.7501, radiusKm: 3.0 },
   DMK: { lat: 13.9126, lng: 100.6067, radiusKm: 2.2 },

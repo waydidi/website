@@ -7,7 +7,6 @@ import { CLIENT_VEHICLE_CAPACITY, type ClientVehicleId } from "@/lib/vehicle-cat
 const FLEET: readonly { id: ClientVehicleId; models: string }[] = [
   { id: "economy_sedan", models: "Toyota Corolla Altis or similar" },
   { id: "comfort_sedan", models: "Toyota Camry or similar" },
-  { id: "comfort_bmw", models: "BMW 3 Series or similar" },
   { id: "comfort_suv", models: "Toyota Fortuner or similar" },
   { id: "premium_minivan", models: "Toyota Commuter or similar" },
   { id: "luxury_minivan", models: "Toyota Alphard or similar" },

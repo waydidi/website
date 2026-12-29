@@ -1,10 +1,11 @@
 import { env } from "cloudflare:workers";
 import { pickupTimestamp } from "@/lib/operations-calendar";
 import { isAirportPickup } from "@/lib/trip-rules";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 import type { SecurityDatabase } from "@/lib/worker-db";
 
 export const AERODATABOX_HOST = "aerodatabox.p.rapidapi.com";
-export const FREE_WAITING_WINDOW_MINUTES = 60;
+export const FREE_WAITING_WINDOW_MINUTES = AIRPORT_FREE_WAIT_MINUTES;
 export const FLIGHT_SWEEP_LOOKAHEAD_MS = 12 * 60 * 60 * 1000;
 export const FLIGHT_SWEEP_LOOKBACK_MS = 2 * 60 * 60 * 1000;
 export const FLIGHT_RECHECK_INTERVAL_MS = 15 * 60 * 1000;
@@ -209,7 +210,7 @@ export function flightStatusLabel(status: NormalizedFlightStatus, delayMinutes: 
 
 /**
  * Calculates delay minutes (estimated - scheduled) and the dynamically adjusted
- * 60-minute airport free waiting window from touchdown.
+ * 120-minute airport free waiting window from touchdown.
  */
 export function computeFlightWaitingWindow(input: {
   scheduledArrival?: string | null;

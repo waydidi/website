@@ -89,7 +89,7 @@ const request = (body) =>
     body: JSON.stringify(body),
   });
 
-test('promotion content validates safe addresses, image origins, Bangkok dates, and all 6 vehicle classes', () => {
+test('promotion content validates safe addresses, image origins, Bangkok dates, and all 5 vehicle classes', () => {
   assert.equal(content.promotionSlug(' Bangkok Airport — SAVE! '), 'bangkok-airport-save');
   assert.equal(content.promotionDate('2028-03-25T18:30:00.000Z'), '26/03/2028');
   assert.equal(
@@ -102,17 +102,24 @@ test('promotion content validates safe addresses, image origins, Bangkok dates, 
   );
   assert.equal(promo.promoInputSchema.safeParse(input('CHECK', { startsAt: 'not-a-date' })).success, false);
 
-  const allSixVehicles = [
+  const allFiveVehicles = [
     'economy_sedan',
     'comfort_sedan',
-    'comfort_bmw',
     'comfort_suv',
     'premium_minivan',
     'luxury_minivan',
   ];
-  const parsed = promo.promoInputSchema.safeParse(input('ALLSIX', { vehicles: allSixVehicles }));
+  const parsed = promo.promoInputSchema.safeParse(input('ALLFIVE', { vehicles: allFiveVehicles }));
   assert.equal(parsed.success, true);
-  assert.deepEqual(parsed.data.vehicles, allSixVehicles);
+  assert.deepEqual(parsed.data.vehicles, allFiveVehicles);
+  // The retired Comfort BMW can no longer be saved on a promotion.
+  assert.equal(promo.promoInputSchema.safeParse(input('BMWONLY', { vehicles: ['comfort_bmw'] })).success, false);
+  assert.equal(promo.promoInputSchema.safeParse(input('BMWMIX', { vehicles: ['economy_sedan', 'comfort_bmw'] })).success, false);
+  // Old promotions still open: the editor loader strips it and flags a BMW-only promo that became empty.
+  assert.deepEqual(promo.stripRetiredPromoVehicles(['economy_sedan', 'comfort_bmw']), { vehicles: ['economy_sedan'], strippedRetired: true, emptiedByStrip: false });
+  assert.deepEqual(promo.stripRetiredPromoVehicles(['comfort_bmw']), { vehicles: [], strippedRetired: true, emptiedByStrip: true });
+  assert.deepEqual(promo.stripRetiredPromoVehicles([]), { vehicles: [], strippedRetired: false, emptiedByStrip: false });
+  assert.deepEqual(promo.stripRetiredPromoVehicles('nope'), { vehicles: [], strippedRetired: false, emptiedByStrip: false });
 });
 
 test('real save atomically stores campaign rules and page, and drafts never leak', async () => {

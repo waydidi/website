@@ -64,7 +64,6 @@ type Area = {
 const vehicleNames: Record<string, string> = {
   economy_sedan: "Economy Sedan",
   comfort_sedan: "Comfort Sedan (Camry)",
-  comfort_bmw: "Comfort BMW",
   comfort_suv: "Comfort SUV",
   premium_minivan: "Premium Minivan (Commuter)",
   luxury_minivan: "Luxury Minivan (Alphard)",
@@ -72,9 +71,9 @@ const vehicleNames: Record<string, string> = {
 const defaultRules = () =>
   Object.keys(vehicleNames).map((vehicleId, index) => ({
     vehicleId,
-    basePrice: [800, 0, 1100, 1300, 1600, 0][index],
+    basePrice: [800, 0, 1300, 1600, 0][index],
     includedDistanceKm: 35,
-    extraPricePerKm: [12, 0, 16, 18, 22, 0][index],
+    extraPricePerKm: [12, 0, 18, 22, 0][index],
     fixedPrice: null,
   }));
 const blankArea = (): Area => ({

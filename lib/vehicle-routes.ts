@@ -1,24 +1,20 @@
 // Which cars can be sold on which routes.
-// Comfort BMW: only Bangkok ↔ Bangkok's airports (Suvarnabhumi BKK, Don Mueang DMK).
+// Every active class is sold everywhere it is priced. Comfort BMW is retired: old D1 price rows may
+// still exist, so it is always stripped from a price list and never required.
 
 type Point = { latitude: number; longitude: number };
-const AIRPORTS: Point[] = [{ latitude: 13.69, longitude: 100.7501 }, { latitude: 13.9126, longitude: 100.6067 }];
-const km = (a: Point, b: Point) => {
-  const r = (d: number) => (d * Math.PI) / 180;
-  const h = Math.sin(r(b.latitude - a.latitude) / 2) ** 2 + Math.cos(r(a.latitude)) * Math.cos(r(b.latitude)) * Math.sin(r(b.longitude - a.longitude) / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-};
-const isAirport = (p: Point) => AIRPORTS.some((a) => km(a, p) <= 4);
-// Greater Bangkok (city, Nonthaburi and Samut Prakan edges where the airports are).
-const inBangkok = (p: Point) => p.latitude >= 13.48 && p.latitude <= 13.97 && p.longitude >= 100.32 && p.longitude <= 100.95;
 
-export const bmwAllowed = (from: Point, to: Point) => (isAirport(from) && inBangkok(to)) || (isAirport(to) && inBangkok(from));
+/** @deprecated Comfort BMW is retired, so this is always false. Remove once no caller imports it. */
+export function bmwAllowed(from: Point, to: Point) {
+  void from;
+  void to;
+  return false;
+}
 
 /** Every car class. tests/vehicle-routes.test.mjs keeps this equal to VEHICLES. */
 export const ALL_VEHICLES = [
   "economy_sedan",
   "comfort_sedan",
-  "comfort_bmw",
   "comfort_suv",
   "premium_minivan",
   "luxury_minivan",
@@ -28,21 +24,25 @@ export const ALL_VEHICLES = [
 export const OPTIONAL_VEHICLES = new Set(["comfort_sedan", "luxury_minivan"]);
 
 /** True when every required car sold on this route has a price. A missing price means the area is not set up yet. */
-export function routeHasAllPrices(prices: Record<string, unknown>, from: Point, to: Point) {
+export function routeHasAllPrices(prices: Record<string, unknown>, from?: Point, to?: Point) {
+  void from;
+  void to;
   return ALL_VEHICLES
-    .filter((id) => !OPTIONAL_VEHICLES.has(id) && (id !== "comfort_bmw" || bmwAllowed(from, to)))
+    .filter((id) => !OPTIONAL_VEHICLES.has(id))
     .every((id) => Object.hasOwn(prices, id));
 }
 
-/** Removes cars that aren't sold on this route from a price list. */
-export function limitVehicles<T>(prices: Record<string, T>, from: Point, to: Point): Record<string, T> {
-  if (bmwAllowed(from, to)) return prices;
+/** Removes cars that aren't sold from a price list: always the retired Comfort BMW, even if D1 still prices it. */
+export function limitVehicles<T>(prices: Record<string, T>, from?: Point, to?: Point): Record<string, T> {
+  void from;
+  void to;
   const rest = { ...prices };
   delete rest.comfort_bmw;
   return rest;
 }
 
-/** Whether the transfer results list shows a car: only cars the quote priced; before a quote, never Comfort BMW (its route is not known yet). */
+/** Whether the transfer results list shows a car: only cars the quote priced; before a quote, every active class. */
 export function transferVehicleListed(id: string, quotedPrices: Record<string, unknown> | null | undefined) {
-  return quotedPrices ? Object.hasOwn(quotedPrices, id) : id !== "comfort_bmw";
+  if (id === "comfort_bmw") return false;
+  return quotedPrices ? Object.hasOwn(quotedPrices, id) : ALL_VEHICLES.includes(id);
 }

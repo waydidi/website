@@ -26,6 +26,7 @@ import {
 } from "@/lib/partner-hub-rules";
 import { SITE_URL } from "@/lib/public-content";
 import { FULL_REFUND_HOURS } from "@/lib/refund-policy";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 
 const URL_PATH = "/partners";
 
@@ -146,7 +147,7 @@ const FAQ = [
   },
   {
     q: "What is the cancellation policy for partner bookings?",
-    a: `Guests receive a full refund when cancelling more than ${FULL_REFUND_HOURS} hours before pickup. Airport pickups include 60 minutes of free waiting time with flight tracking.`,
+    a: `Guests receive a full refund when cancelling more than ${FULL_REFUND_HOURS} hours before pickup. Airport pickups include ${AIRPORT_FREE_WAIT_MINUTES} minutes of free waiting time with flight tracking.`,
   },
 ];
 

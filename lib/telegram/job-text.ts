@@ -1,5 +1,5 @@
 import { driverRouteStops } from "../route-stop-display";
-import { VEHICLES } from "@/lib/vehicles";
+import { RETIRED_VEHICLE_NAMES, VEHICLES } from "@/lib/vehicles";
 import { fullName } from "@/lib/person-name";
 import { directionsTo } from "@/lib/maps-link";
 
@@ -11,7 +11,7 @@ const THAI_VEHICLE: Record<string, string> = {
 };
 
 export const jobVehicleName = (vehicle: string) =>
-  THAI_VEHICLE[vehicle] ?? (VEHICLES as Record<string, { name: string }>)[vehicle]?.name ?? vehicle.replaceAll("_", " ");
+  THAI_VEHICLE[vehicle] ?? (VEHICLES as Record<string, { name: string }>)[vehicle]?.name ?? RETIRED_VEHICLE_NAMES[vehicle] ?? vehicle.replaceAll("_", " ");
 
 type JobBooking = {
   routeStopsJson?: string | null;

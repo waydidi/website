@@ -173,15 +173,17 @@ test("renderLlmsTxt outputs company facts, fleet, payment methods (no Stripe), p
 
   assert.match(withoutMcp, /Waydidi Travel/);
   assert.match(withoutMcp, /DBD Registration No\. 16912020130/);
-  assert.match(withoutMcp, /Economy Sedan: up to 3 passengers, 2 large suitcases/);
+  assert.match(withoutMcp, /Economy Sedan: up to 2 passengers, 2 large suitcases/);
+  assert.match(withoutMcp, /Comfort Sedan: up to 3 passengers, 2 large suitcases/);
+  assert.doesNotMatch(withoutMcp, /BMW/);
   assert.match(withoutMcp, /Minivan: up to 10 passengers, 8 large suitcases/);
   assert.match(withoutMcp, /Wise/);
   assert.match(withoutMcp, /Revolut/);
   assert.match(withoutMcp, /Thai bank transfer/);
   assert.match(withoutMcp, /Pay in cash/);
   assert.doesNotMatch(withoutMcp, /stripe/i);
-  assert.match(withoutMcp, /60 minutes free waiting after actual flight landing/);
-  assert.match(withoutMcp, /15 minutes free waiting/);
+  assert.match(withoutMcp, /120 minutes free waiting after actual flight landing/);
+  assert.match(withoutMcp, /30 minutes free waiting/);
   assert.match(withoutMcp, /More than 48 hours before pickup/);
   assert.match(withoutMcp, /24–48 hours before pickup.*50%/);
   assert.match(withoutMcp, /Bangkok City: from THB 900/);
@@ -215,9 +217,10 @@ test("renderLlmsFullTxt outputs per-vehicle transfer/hourly tables, travel guide
     mcpPublic: false,
   });
 
-  assert.match(fullNoMcp, /\| Transfer Area \| Starting Fare \| Economy Sedan \| Comfort Sedan \| Comfort BMW \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
-  assert.match(fullNoMcp, /\| Bangkok City \| THB 900 \| THB 900 \| THB 1,200 \| THB 1,300 \| THB 1,300 \| THB 1,600 \| THB 3,200 \|/);
-  assert.match(fullNoMcp, /\| Pattaya \| THB 1,500 \| THB 1,500 \| — \| — \| THB 2,000 \| THB 2,500 \| — \|/);
+  assert.match(fullNoMcp, /\| Transfer Area \| Starting Fare \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
+  assert.doesNotMatch(fullNoMcp, /BMW/, "stale D1 Comfort BMW rows never reach llms-full.txt");
+  assert.match(fullNoMcp, /\| Bangkok City \| THB 900 \| THB 900 \| THB 1,200 \| THB 1,300 \| THB 1,600 \| THB 3,200 \|/);
+  assert.match(fullNoMcp, /\| Pattaya \| THB 1,500 \| THB 1,500 \| — \| THB 2,000 \| THB 2,500 \| — \|/);
   assert.match(fullNoMcp, /\| City \| Min \(4h\) \| Starting Rate \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
   assert.match(fullNoMcp, /\| Bangkok \| THB 1,200 \| THB 300\/hr \| THB 300\/hr \| THB 350\/hr \| THB 400\/hr \| THB 450\/hr \| THB 900\/hr \|/);
   assert.match(fullNoMcp, /\[Bangkok Airport to Pattaya Transfer Guide\]\(https:\/\/waydidi\.com\/blog\/bangkok-airport-to-pattaya-guide\) — Fixed-fare private car options/);
@@ -241,7 +244,7 @@ test("buildLlmsResponse shares live D1 pricing catalog with /api/pricing/live an
     .run();
   await db
     .prepare(
-      "INSERT INTO pricing_rules(id,area_id,vehicle_id,base_price,fixed_price,included_distance_km,extra_price_per_km,active,updated_at) VALUES('r1','area-bkk','economy_sedan',950,950,0,0,1,'t'),('r2','area-bkk','comfort_suv',1350,1350,0,0,1,'t'),('r3','area-manual','economy_sedan',5000,5000,0,0,1,'t'),('r4','area-draft','economy_sedan',700,700,0,0,1,'t')",
+      "INSERT INTO pricing_rules(id,area_id,vehicle_id,base_price,fixed_price,included_distance_km,extra_price_per_km,active,updated_at) VALUES('r1','area-bkk','economy_sedan',950,950,0,0,1,'t'),('r2','area-bkk','comfort_suv',1350,1350,0,0,1,'t'),('r-bmw','area-bkk','comfort_bmw',1250,1250,0,0,1,'t'),('r3','area-manual','economy_sedan',5000,5000,0,0,1,'t'),('r4','area-draft','economy_sedan',700,700,0,0,1,'t')",
     )
     .run();
   await db
@@ -291,7 +294,8 @@ test("buildLlmsResponse shares live D1 pricing catalog with /api/pricing/live an
   assert.equal(fullRes.headers.get("content-type"), "text/plain; charset=utf-8");
   assert.equal(fullRes.headers.get("cache-control"), "public, max-age=300, s-maxage=1800");
   const fullText = await fullRes.text();
-  assert.match(fullText, /\| Bangkok Central \| THB 950 \| THB 950 \| — \| — \| THB 1,350 \| — \| — \|/);
+  assert.match(fullText, /\| Bangkok Central \| THB 950 \| THB 950 \| — \| THB 1,350 \| — \| — \|/);
+  assert.doesNotMatch(fullText, /Comfort BMW|THB 1,250|THB 999/);
   assert.match(fullText, /\[Thai Airport Pickup Tips\]\(https:\/\/waydidi\.com\/blog\/thai-airport-tips\)/);
   assert.doesNotMatch(fullText, /Draft Post/);
   assert.match(fullText, /## Public Read-Only MCP/);
@@ -506,7 +510,7 @@ test("transferRouteSchema emits Service + AggregateOffer + per-vehicle Offer + c
   assert.deepEqual(withPricesAndReviews.offers.offers[0], {
     "@type": "Offer",
     name: "Economy Sedan",
-    description: "Up to 3 passengers and 2 large suitcases",
+    description: "Up to 2 passengers and 2 large suitcases",
     priceCurrency: "THB",
     price: 1500,
     availability: "https://schema.org/InStock",

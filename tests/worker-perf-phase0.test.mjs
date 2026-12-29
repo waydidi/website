@@ -211,7 +211,6 @@ test("publishedTransferRoutes executes <= 2 D1 queries over all TRANSFER_ROUTES,
   assert.ok(bkkRoute, "Expected bkk-airport-to-bangkok to be priced");
   assert.deepEqual(bkkRoute.pricesMinor, {
     economy_sedan: 70000,
-    comfort_bmw: 130000,
     comfort_suv: 90000,
     premium_minivan: 130000,
   });

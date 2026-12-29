@@ -58,15 +58,24 @@ test('Bangkok to Pattaya gets a quote with three cars and no Comfort BMW', async
   assert.equal('comfort_bmw' in JSON.parse(saved.p), false);
 });
 
-test('Bangkok to its airport still needs and sells all four cars', async () => {
+test('Bangkok to its airport quotes the three required cars and ignores stale Comfort BMW D1 rules', async () => {
   await area('airport', airportBox, all);
   const { status, body } = await quote('bangkok', 'airport');
   assert.equal(status, 200, JSON.stringify(body));
-  assert.equal(Object.keys(body.prices).length, 4);
+  assert.deepEqual(Object.keys(body.prices).sort(), ['comfort_suv', 'economy_sedan', 'premium_minivan']);
+  const saved = await d1.prepare('SELECT vehicle_prices_json AS p FROM fare_quotes WHERE id=?').bind(body.quoteId).first();
+  assert.equal('comfort_bmw' in JSON.parse(saved.p), false);
 });
 
-test('a missing Comfort BMW price still refuses a Bangkok airport route', async () => {
+test('a Bangkok airport route no longer needs a Comfort BMW price', async () => {
   await area('airport', airportBox, all.filter(v => v !== 'comfort_bmw'));
+  const { status, body } = await quote('bangkok', 'airport');
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(Object.keys(body.prices).length, 3);
+});
+
+test('a missing required price still refuses a Bangkok airport route', async () => {
+  await area('airport', airportBox, all.filter(v => v !== 'comfort_suv'));
   const { status, body } = await quote('bangkok', 'airport');
   assert.equal(status, 422);
   assert.equal(body.manualReview, true);

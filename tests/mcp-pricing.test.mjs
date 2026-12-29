@@ -30,7 +30,7 @@ test('MCP transfer and hourly prices equal the website handlers, with no booking
   const { publicQuote } = await vite.ssrLoadModule('/lib/mcp/runtime.ts');
   const geometry=JSON.stringify([[{lat:13,lng:100},{lat:14,lng:100},{lat:14,lng:101},{lat:13,lng:101}]]);
   await d1.prepare("INSERT INTO pricing_areas(id,name,code,status,published_geometry_json,created_at,updated_at) VALUES('mcp-test','Test Bangkok','MCP','published',?,'x','x')").bind(geometry).run();
-  for(const vehicle of ['economy_sedan','comfort_bmw','comfort_suv','premium_minivan']) await d1.prepare("INSERT INTO pricing_rules(id,area_id,vehicle_id,base_price,updated_at) VALUES(?,'mcp-test',?,1550,'x')").bind('mcp-'+vehicle,vehicle).run();
+  for(const vehicle of ['economy_sedan','comfort_suv','premium_minivan']) await d1.prepare("INSERT INTO pricing_rules(id,area_id,vehicle_id,base_price,updated_at) VALUES(?,'mcp-test',?,1550,'x')").bind('mcp-'+vehicle,vehicle).run();
   for(const service of ['transfer','hourly']) {
     const route = await vite.ssrLoadModule('/app/api/'+(service==='transfer'?'fare-quote':'hourly-quote')+'/route.ts');
     const payload = {pickupPlaceId:'bangkok',dropoffPlaceId:'airport',pickupDate:trip.date,pickupTime:trip.time,timezone:'Asia/Bangkok',...(service==='hourly'?{areaSlug:'bangkok',bookedHours:6}:{})};

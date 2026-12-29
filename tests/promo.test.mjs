@@ -82,7 +82,17 @@ test("loyalty: every 5th ride is rewarded once", async () => {
 });
 
 test("free waiting depends on airport pickups", async () => {
-  const { waitingLine } = await vite.ssrLoadModule("/lib/waiting-policy.ts");
-  assert.match(waitingLine("Suvarnabhumi Airport (BKK)"), /60 minutes/);
-  assert.match(waitingLine("Hilton Pattaya"), /15 minutes/);
+  const { waitingLine, isAirportPickup, AIRPORT_FREE_WAIT_MINUTES, STANDARD_FREE_WAIT_MINUTES } = await vite.ssrLoadModule("/lib/waiting-policy.ts");
+  assert.equal(AIRPORT_FREE_WAIT_MINUTES, 120);
+  assert.equal(STANDARD_FREE_WAIT_MINUTES, 30);
+  assert.equal(waitingLine("Suvarnabhumi Airport (BKK)"), "120 minutes free waiting at the airport");
+  assert.equal(waitingLine("Hilton Pattaya"), "30 minutes free waiting at pickup");
+  assert.equal(waitingLine("Suvarnabhumi Airport (BKK)", "th"), "รอฟรี 120 นาทีที่สนามบิน");
+  assert.equal(waitingLine("Hilton Pattaya", "th"), "รอฟรี 30 นาทีที่จุดรับ");
+  assert.equal(waitingLine("Suvarnabhumi Airport (BKK)", "zh"), "机场免费等候 120 分钟");
+  assert.equal(waitingLine("Hilton Pattaya", "zh"), "上车点免费等候 30 分钟");
+  for (const airport of ["U-Tapao International Airport (UTP)", "U Tapao Airport", "Utapao"]) {
+    assert.equal(isAirportPickup(airport), true, airport);
+    assert.equal(waitingLine(airport), "120 minutes free waiting at the airport", airport);
+  }
 });

@@ -417,7 +417,7 @@ test('COMPOSE passes dynamic archetype, wordBudget, and mood riskReversal in use
   let systemText = '';
   const m = model({
     router: routedJson({ replyType: 'sales', kind: 'transport', topic: 'late-dmk-hua-hin', mood: 'stressed', route: { pickup: 'DMK', dropoff: 'Hua Hin', passengers: 4, bags: 4 } }),
-    compose: JSON.stringify({ comment: 'At 11:45pm with two tired toddlers, the highway to Hua Hin is empty and takes about 3 hours. Our private van tracks your flight and waits 60 mins free. When do you land?' }),
+    compose: JSON.stringify({ comment: 'At 11:45pm with two tired toddlers, the highway to Hua Hin is empty and takes about 3 hours. Our private van tracks your flight and waits 120 mins free. When do you land?' }),
   });
   const spy = {
     create: async (body) => {
@@ -433,7 +433,7 @@ test('COMPOSE passes dynamic archetype, wordBudget, and mood riskReversal in use
   assert.equal(d.archetype, 'empathetic_relief');
   assert.equal(m.calls.composeInputs[0].archetype, 'empathetic_relief');
   assert.deepEqual([m.calls.composeInputs[0].wordBudget.min, m.calls.composeInputs[0].wordBudget.max], [60, 95]);
-  assert.match(m.calls.composeInputs[0].riskReversal, /60 mins free/);
+  assert.match(m.calls.composeInputs[0].riskReversal, /120 mins free/);
   // System prompt enforces 85/15 autonomy framing and forbids double CTAs, with zero em dashes.
   assert.match(systemText, /85% specific local value and 15% effortless offer/);
   assert.match(systemText, /Autonomy-Supportive Framing/);

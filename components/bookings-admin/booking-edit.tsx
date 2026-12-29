@@ -29,8 +29,9 @@ export function BookingEditButton({ booking }: { booking: EditableBooking }) {
 
 function EditSheet({ booking, onClose }: { booking: EditableBooking; onClose: () => void }) {
   const router = useRouter();
-  // Older bookings may store legacy class names ("Economy sedan", "Minivan", "Premium Minivan") instead of an id.
-  const vehicle = resolveClientVehicleId(booking.vehicle) ?? booking.vehicle;
+  // Older bookings may store legacy class names ("Economy sedan", "Minivan", "Premium Minivan") or retired "comfort_bmw" / "Comfort BMW".
+  const isRetiredBmw = booking.vehicle.trim().toLowerCase().replace(/[\s_-]+/g, "_") === "comfort_bmw";
+  const vehicle = isRetiredBmw ? "comfort_bmw" : (resolveClientVehicleId(booking.vehicle) ?? booking.vehicle);
   const [form, setForm] = useState({ ...booking, vehicle, returnDate: booking.returnDate ?? "", returnTime: booking.returnTime ?? "", payment: booking.payment });
   const onReturn = booking.leg === "return" && Boolean(booking.returnDate);
   const [busy, setBusy] = useState(false);
@@ -71,6 +72,7 @@ function EditSheet({ booking, onClose }: { booking: EditableBooking; onClose: ()
         </div>}
         <label className="mt-1 grid gap-1 text-slate-600">Vehicle
           <select value={form.vehicle} onChange={(e) => set("vehicle", e.target.value)} className={field}>
+            {isRetiredBmw && !Object.hasOwn(VEHICLES, "comfort_bmw") && <option value="comfort_bmw">Comfort BMW (retired)</option>}
             {(Object.keys(VEHICLES) as VehicleId[]).map((id) => <option key={id} value={id}>{VEHICLES[id].name} · up to {VEHICLES[id].passengers} people, {VEHICLES[id].bags} bags</option>)}
           </select>
         </label>

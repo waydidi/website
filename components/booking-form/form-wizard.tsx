@@ -279,7 +279,7 @@ export function FormWizard({ token, service, prefill = {} }: { token: string; se
               ...(airport && a.flightNumber ? [["Flight", a.flightNumber, "trip"]] : []),
               ...(service === "transfer" ? [["Return", a.returnTrip ? `${a.returnDate} at ${a.returnTime}` : "No", "return"]] : []),
               ["Passengers & bags", `${a.passengers} passengers · ${a.luggage} bags`, "ride"],
-              ["Car", VEHICLES[a.vehicle].name, "ride"],
+              ["Car", VEHICLES[a.vehicle]?.name ?? a.vehicle.replace(/_/g, " "), "ride"],
               ["Extras", [ferry && a.ferryPeople ? `Ferry & Hotel transfer × ${a.ferryPeople}` : "", a.childSeats ? `Child seat × ${a.childSeats}` : "", a.exchangeStop ? "Currency exchange stop" : ""].filter(Boolean).join(", ") || "None", "ride"],
             ] as [string, string, StepId][]).map(([k, v, target]) => {
               const at = steps.indexOf(target);

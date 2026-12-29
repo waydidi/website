@@ -14,8 +14,8 @@ const vite = await createServer({
 
 after(async () => vite.close());
 
-const { VEHICLES, vehicleFits, smallestFittingVehicle, resolveVehicleId } = await vite.ssrLoadModule("/lib/vehicles.ts");
-const { CLIENT_VEHICLE_CAPACITY, resolveClientVehicleId } = await vite.ssrLoadModule("/lib/vehicle-catalog.ts");
+const { VEHICLES, vehicleFits, vehicleFitsForEdit, smallestFittingVehicle, resolveVehicleId, RETIRED_VEHICLE_NAMES } = await vite.ssrLoadModule("/lib/vehicles.ts");
+const { CLIENT_VEHICLE_CAPACITY, clientVehicleFits, resolveClientVehicleId, RETIRED_CLIENT_VEHICLE_NAMES } = await vite.ssrLoadModule("/lib/vehicle-catalog.ts");
 const { FLEET_CLASSES } = await vite.ssrLoadModule("/lib/seo-landing-data.ts");
 const { checkoutInputSchema } = await vite.ssrLoadModule("/lib/booking-validation.ts");
 
@@ -26,12 +26,47 @@ test("every vehicle declares seats and bags and stays aligned with client catalo
     assert.equal(CLIENT_VEHICLE_CAPACITY[id].passengers, vehicle.passengers, `${id} client passengers`);
     assert.equal(CLIENT_VEHICLE_CAPACITY[id].bags, vehicle.bags, `${id} client bags`);
   }
-  assert.equal(VEHICLES.economy_sedan.passengers, 3);
+  assert.equal(VEHICLES.economy_sedan.passengers, 2);
   assert.equal(VEHICLES.economy_sedan.bags, 2);
   assert.equal(VEHICLES.comfort_sedan.passengers, 3);
   assert.equal(VEHICLES.comfort_sedan.bags, 2);
-  assert.equal(VEHICLES.comfort_bmw.passengers, 2);
-  assert.equal(VEHICLES.comfort_bmw.bags, 2);
+  assert.deepEqual(Object.keys(VEHICLES), ["economy_sedan", "comfort_sedan", "comfort_suv", "premium_minivan", "luxury_minivan"]);
+  assert.equal("comfort_bmw" in VEHICLES, false);
+  assert.equal("comfort_bmw" in CLIENT_VEHICLE_CAPACITY, false);
+});
+
+test("Economy Sedan carries 1-2 passengers; a third passenger needs a Comfort Sedan", () => {
+  assert.equal(vehicleFits("economy_sedan", 2, 2), true);
+  assert.equal(vehicleFits("economy_sedan", 3, 1), false);
+  assert.equal(clientVehicleFits("economy_sedan", 3, 1), false);
+  assert.equal(vehicleFits("comfort_sedan", 3, 2), true);
+  assert.equal(vehicleFits("comfort_sedan", 4, 1), false);
+});
+
+test("the retired Comfort BMW is never sellable but keeps a display name", () => {
+  assert.equal(vehicleFits("comfort_bmw", 1, 1), false);
+  assert.equal(clientVehicleFits("comfort_bmw", 1, 1), false);
+  assert.equal(resolveVehicleId("comfort_bmw"), null);
+  assert.equal(resolveClientVehicleId("Comfort BMW"), null);
+  assert.equal(RETIRED_VEHICLE_NAMES.comfort_bmw, "Comfort BMW");
+  assert.equal(RETIRED_CLIENT_VEHICLE_NAMES.comfort_bmw, "Comfort BMW");
+});
+
+test("admin edits keep an unchanged historic booking editable but never widen it", () => {
+  const oldEconomy = { vehicle: "economy_sedan", passengers: 3, luggage: 2 };
+  assert.equal(vehicleFitsForEdit("economy_sedan", 3, 2, oldEconomy), true, "3-pax Economy booking stays editable");
+  assert.equal(vehicleFitsForEdit("economy_sedan", 4, 2, oldEconomy), false, "cannot grow past the old limit");
+  assert.equal(vehicleFitsForEdit("economy_sedan", 3, 3, oldEconomy), false);
+  assert.equal(vehicleFitsForEdit("economy_sedan", 3, 1, { vehicle: "comfort_sedan", passengers: 3, luggage: 1 }), false, "switching a booking to Economy needs today's capacity");
+  assert.equal(vehicleFitsForEdit("economy_sedan", 3, 1, { vehicle: "economy_sedan", passengers: 2, luggage: 1 }), false, "a 2-pax booking cannot grow to 3");
+  const oldBmw = { vehicle: "comfort_bmw", passengers: 2, luggage: 2 };
+  assert.equal(vehicleFitsForEdit("comfort_bmw", 2, 2, oldBmw), true, "unchanged BMW booking stays editable");
+  assert.equal(vehicleFitsForEdit("comfort_bmw", 2, 2, { vehicle: "Comfort BMW", passengers: 2, luggage: 2 }), true, "historic display-name BMW booking stays editable");
+  assert.equal(vehicleFitsForEdit("economy_sedan", 3, 2, { vehicle: "Economy sedan", passengers: 3, luggage: 2 }), true, "historic display-name 3-pax Economy booking stays editable");
+  assert.equal(vehicleFitsForEdit("comfort_bmw", 1, 1, oldBmw), true);
+  assert.equal(vehicleFitsForEdit("comfort_bmw", 3, 2, oldBmw), false);
+  assert.equal(vehicleFitsForEdit("comfort_bmw", 2, 2, { vehicle: "comfort_sedan", passengers: 2, luggage: 2 }), false, "cannot move a booking onto the BMW");
+  assert.equal(vehicleFitsForEdit("toString", 1, 1, { vehicle: "toString", passengers: 1, luggage: 1 }), false);
 });
 
 test("a vehicle fits a group up to its capacity and not beyond", () => {
@@ -43,7 +78,7 @@ test("a vehicle fits a group up to its capacity and not beyond", () => {
 
 test("the smallest fitting vehicle is chosen, and none when the group is too large", () => {
   assert.equal(smallestFittingVehicle(2, 2), "economy_sedan");
-  assert.equal(smallestFittingVehicle(3, 2), "economy_sedan");
+  assert.equal(smallestFittingVehicle(3, 2), "comfort_sedan");
   assert.equal(smallestFittingVehicle(4, 4), "comfort_suv");
   assert.equal(smallestFittingVehicle(6, 6), "premium_minivan");
   const largest = Math.max(...Object.values(VEHICLES).map((vehicle) => vehicle.passengers));
@@ -61,7 +96,6 @@ test("the largest vehicle carries the biggest group checkout accepts", () => {
 const CANONICAL_NAMES = {
   economy_sedan: "Economy Sedan",
   comfort_sedan: "Comfort Sedan",
-  comfort_bmw: "Comfort BMW",
   comfort_suv: "Comfort SUV",
   premium_minivan: "Premium Minivan",
   luxury_minivan: "Luxury Minivan",

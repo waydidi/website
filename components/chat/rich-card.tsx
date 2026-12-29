@@ -12,7 +12,6 @@ import { CLIENT_VEHICLE_CAPACITY } from "@/lib/vehicle-catalog";
 const FLEET: Record<string, { label: string; models: string; image: string }> = {
   economy_sedan: { label: CLIENT_VEHICLE_CAPACITY.economy_sedan.name, models: "Toyota Corolla Altis or similar", image: "/vehicle-economy-sedan.webp" },
   comfort_sedan: { label: CLIENT_VEHICLE_CAPACITY.comfort_sedan.name, models: "Toyota Camry or similar", image: "/vehicle-comfort-sedan.webp" },
-  comfort_bmw: { label: CLIENT_VEHICLE_CAPACITY.comfort_bmw.name, models: "BMW 3 Series or similar", image: "/vehicle-comfort-bmw.webp" },
   comfort_suv: { label: CLIENT_VEHICLE_CAPACITY.comfort_suv.name, models: "Toyota Fortuner or similar", image: "/vehicle-comfort-suv.webp" },
   premium_minivan: { label: CLIENT_VEHICLE_CAPACITY.premium_minivan.name, models: "Toyota Commuter or similar", image: "/vehicle-premium-minivan.webp" },
   luxury_minivan: { label: CLIENT_VEHICLE_CAPACITY.luxury_minivan.name, models: "Toyota Alphard or similar", image: "/vehicle-luxury-minivan.webp" },

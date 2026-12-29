@@ -43,6 +43,7 @@ import {
   type TripPassData,
 } from "@/lib/trip-calendar-pass";
 import { tripSecretHmacHex } from "@/lib/trip-secret";
+import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
 import type { SecurityDatabase } from "@/lib/worker-db";
 
 export const dynamic = "force-dynamic";
@@ -594,7 +595,9 @@ export default async function TripPassPage({
                   <Clock size={17} aria-hidden="true" />
                 </span>
                 <div>
-                  <h2 className="text-sm font-black text-white">60-Min Auto-Adjusted Free Waiting</h2>
+                  <h2 className="text-sm font-black text-white">
+                    {pass.flight?.freeWaitingMinutes ?? AIRPORT_FREE_WAIT_MINUTES}-Min Auto-Adjusted Free Waiting
+                  </h2>
                   <p className="mt-1 text-xs leading-5 text-stone-300">
                     Your pickup window adjusts automatically with AeroDataBox touchdown updates.
                     {freeWaitLocal ? ` Current free waiting holds until ${freeWaitLocal} BKK.` : ""}

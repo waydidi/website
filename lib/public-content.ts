@@ -25,12 +25,12 @@ export const publicPages: PublicPage[] = [
     sections:[
       { title:"What Waydidi does", body:"We run private A-to-B transfers and hourly car hire. Live fares cover Bangkok and both Bangkok airports, Pattaya, Hua Hin, Ayutthaya, Kanchanaburi, Khao Yai, Rayong and the Koh Samet pier, Trat with Koh Chang and Koh Kood, Phuket, Khao Lak, Krabi, Chiang Mai, Chiang Rai and Pai. Hourly drivers are available in Bangkok, Pattaya, Hua Hin, Phuket, Ayutthaya and Chiang Mai." },
       { title:"How booking works", body:"You choose a route or a number of hours, pick a vehicle that fits your passengers and bags, and receive one booking reference. Fares are fixed in Thai baht; other currencies on screen are a guide only.", bullets:[
-        "Six vehicle classes, from an Economy Sedan for 3 passengers to a Toyota Commuter minivan for 10",
+        "Five vehicle classes, from an Economy Sedan for 1–2 passengers to a Toyota Commuter minivan for 10",
         "Payment by Wise, Revolut, Thai bank transfer / PromptPay, or cash to the driver where offered",
         "Each ride is assigned to one driver and followed from standby to drop-off",
       ] },
       { title:"The rules we publish up front", body:"Before you pay, the booking shows what is included and how changes work.", bullets:[
-        "60 minutes of free waiting at airports from actual landing; 15 minutes at other pickups",
+        "120 minutes of free waiting at airports from actual landing; 30 minutes at other pickups",
         "Motorway tolls included on Pattaya routes and Bangkok routes to Rayong, Chanthaburi, Chachoengsao, Trat and the islands; car ferry tickets included to Koh Chang",
         `Cancellation: More than ${FULL_REFUND_HOURS} hours before pickup: full refund. ${PARTIAL_REFUND_HOURS}–${FULL_REFUND_HOURS} hours: ${PARTIAL_REFUND_PERCENT}% refund. Less than ${PARTIAL_REFUND_HOURS} hours or a no-show: non-refundable.`,
       ] },
@@ -44,7 +44,7 @@ export const publicPages: PublicPage[] = [
     faq:[{q:"When is my booking confirmed?",a:"Your ride is confirmed when Waydidi issues a booking reference and the confirmation page shows your journey details."},{q:"Can I change the pickup time?",a:"Eligible bookings can request a date or time change from Manage booking until three days before pickup. Changes depend on availability."},{q:"Can I cancel?",a:`Yes. Contact Waydidi on WhatsApp (${WHATSAPP}) or email ${SUPPORT_EMAIL} with your booking reference. More than ${FULL_REFUND_HOURS} hours before pickup: full refund. ${PARTIAL_REFUND_HOURS}–${FULL_REFUND_HOURS} hours: ${PARTIAL_REFUND_PERCENT}% refund. Less than ${PARTIAL_REFUND_HOURS} hours or a no-show: non-refundable. See the Refund & Cancellation Policy.`},{q:"Where will I meet the driver at the airport?",a:"Your confirmation shows the pickup instructions. Keep your phone available after landing; the exact meeting point can vary by terminal."},{q:"What if my luggage does not fit?",a:"Select a vehicle that matches both passenger and luggage capacity. Contact support before travel for oversized items, sports gear or extra bags."},{q:"How do I check my ride?",a:"Open Manage booking and enter the booking reference together with the verification information requested."}] },
   { slug:"airport-transfer", eyebrow:"Airport transfers", title:"Land, meet your driver, and move on.", intro:"Pre-book a private airport pickup or drop-off with a confirmed time, vehicle category and meeting instructions.", icon:Plane,
     highlights:[{title:"Clear meeting point",text:"Pickup instructions are linked to your booking.",icon:MapPin},{title:"Flight details",text:"Add your flight number so operations can identify the correct arrival.",icon:Plane},{title:"Right-size vehicle",text:"Choose capacity for every passenger, suitcase and carry-on.",icon:Luggage}],
-    sections:[{title:"Airport pickup",body:"Enter the airport or terminal as your pickup and your hotel or address as the destination. Add a flight number and a phone or WhatsApp contact that works after landing."},{title:"Airport drop-off",body:"Allow enough time for traffic, check-in and terminal changes. Your requested pickup time remains your responsibility; contact support if you are unsure how much buffer to allow."},{title:"Waiting and delays",body:"Airport pickups include 60 minutes of free waiting from the time your flight actually lands, so flight delays never cost you extra. Other pickups include 15 minutes of free waiting. Keep your phone connected and tell support if immigration or baggage will take longer."}], faq:[{q:"Do you monitor my flight?",a:"When a valid flight number is supplied, operations can use it to identify arrival changes. You should still notify us about major itinerary changes."},{q:"Can I book for someone else?",a:"Yes. Enter the lead passenger’s name and reachable phone number, and keep the booking reference available."}] },
+    sections:[{title:"Airport pickup",body:"Enter the airport or terminal as your pickup and your hotel or address as the destination. Add a flight number and a phone or WhatsApp contact that works after landing."},{title:"Airport drop-off",body:"Allow enough time for traffic, check-in and terminal changes. Your requested pickup time remains your responsibility; contact support if you are unsure how much buffer to allow."},{title:"Waiting and delays",body:"Airport pickups include 120 minutes of free waiting from the time your flight actually lands, so flight delays never cost you extra. Other pickups include 30 minutes of free waiting. Keep your phone connected and tell support if immigration or baggage will take longer."}], faq:[{q:"Do you monitor my flight?",a:"When a valid flight number is supplied, operations can use it to identify arrival changes. You should still notify us about major itinerary changes."},{q:"Can I book for someone else?",a:"Yes. Enter the lead passenger’s name and reachable phone number, and keep the booking reference available."}] },
   { slug:"a-to-b-transfer", seoTitle:"Private A-to-B Transfers in Thailand, Fixed Fares | Waydidi", seoDescription:"Private transfers between Thai airports, hotels, piers and cities. Fixed THB fare per car, from 550 THB, with free waiting and clear toll rules.", eyebrow:"A-to-B private transfer", title:"Your own car, straight from door to door.", intro:"Book one private car between an airport, hotel, pier or city at a fixed price per vehicle. You see the fare in Thai baht, what it includes and the vehicle's passenger and luggage limits before you book.", icon:MapPin,
     highlights:[
       { title:"Fixed price per car", text:"One fare covers everyone in the vehicle, up to its seat limit.", icon:CarFront },
@@ -53,12 +53,12 @@ export const publicPages: PublicPage[] = [
     ],
     sections:[
       { title:"How a fixed-price transfer works", body:"Search your pickup and drop-off, choose a vehicle that fits your passengers and bags, and book. The fare is per car, not per person, and it does not change with traffic.", bullets:[
-        "Airport pickups include 60 minutes of free waiting from your flight's actual landing time",
-        "Hotel, pier and address pickups include 15 minutes of free waiting",
+        "Airport pickups include 120 minutes of free waiting from your flight's actual landing time",
+        "Hotel, pier and address pickups include 30 minutes of free waiting",
         "Pay by Wise, Revolut, Thai bank transfer / PromptPay, or cash to the driver where cash is offered at checkout",
         "You receive one booking reference for the whole ride",
       ] },
-      { title:"Popular routes and starting fares", body:"Starting fares are for an Economy Sedan (3 passengers, 2 large suitcases). Larger vehicles cost more; the booking form shows every class for your exact address.", bullets:[
+      { title:"Popular routes and starting fares", body:"Starting fares are for an Economy Sedan (1–2 passengers, 2 large suitcases). Larger vehicles cost more; the booking form shows every class for your exact address.", bullets:[
         "Suvarnabhumi (BKK) or Don Mueang (DMK) to central Bangkok: from 700 THB",
         "Suvarnabhumi (BKK) to Pattaya: from 1,200 THB, motorway tolls included",
         "Bangkok or either airport to Hua Hin, Cha-am or Pranburi: from 2,000 THB",
@@ -83,7 +83,7 @@ export const publicPages: PublicPage[] = [
     faq:[
       { q:"Is the price per car or per person?", a:"Per car. The fixed fare covers everyone in the vehicle, up to its passenger and luggage limits." },
       { q:"Are tolls included in my transfer?", a:"On routes to or from Pattaya and on Bangkok routes to Rayong, Chanthaburi, Chachoengsao, Trat and the islands, motorway tolls are included. On other routes, such as an airport to central Bangkok, expressway tolls are paid at cost. Your quote shows which applies." },
-      { q:"What if my flight is late?", a:"Add your flight number when you book. Airport pickups include 60 minutes of free waiting counted from your flight's actual landing time, so a delayed flight does not cost extra." },
+      { q:"What if my flight is late?", a:"Add your flight number when you book. Airport pickups include 120 minutes of free waiting counted from your flight's actual landing time, so a delayed flight does not cost extra." },
       { q:"How do I pay?", a:"Waydidi accepts Wise, Revolut, Thai bank transfer / PromptPay, or cash to the driver where cash is offered at checkout. Every booking is charged in Thai baht." },
       { q:"Can I cancel?", a:`Yes. More than ${FULL_REFUND_HOURS} hours before pickup: full refund. ${PARTIAL_REFUND_HOURS}–${FULL_REFUND_HOURS} hours: ${PARTIAL_REFUND_PERCENT}% refund. Less than ${PARTIAL_REFUND_HOURS} hours or a no-show: non-refundable.` },
     ] },
@@ -119,7 +119,7 @@ export const publicPages: PublicPage[] = [
     faq:[
       { q:"Do you stop on long journeys?", a:"Yes. A short comfort break is always included at no extra charge on longer routes. Sightseeing stops are added only when they are listed on your confirmation." },
       { q:"Does the Bangkok to Koh Chang fare include the ferry?", a:"Yes, when your drop-off is on Koh Chang. Motorway tolls from Bangkok and the car ferry ticket are both included, and the car stays with you on the crossing." },
-      { q:"Which car is best for a long ride with luggage?", a:"Match both passengers and bags. Two travelers with 2 large suitcases fit an Economy or Comfort Sedan; a family of four with 4 suitcases needs a Comfort SUV; groups of up to 10 with up to 8 suitcases fit a Toyota Commuter minivan." },
+      { q:"Which car is best for a long ride with luggage?", a:"Match both passengers and bags. Up to 3 passengers with 2 large suitcases fit a Comfort Sedan; 1–2 passengers with 2 large suitcases fit an Economy Sedan; a family of four with 4 suitcases needs a Comfort SUV; groups of up to 10 with up to 8 suitcases fit a Toyota Commuter minivan." },
       { q:"What time should I leave Bangkok for Koh Kood?", a:"Early. Most Koh Kood boats leave Laem Sok pier by early afternoon, so a pickup between 06:00 and 07:30 is usual. If you land late, stay a night near Bangkok or in Trat." },
     ] },
   { slug:"hourly-driver", seoTitle:"Hourly Private Driver in Thailand from ฿300/hr | Waydidi", seoDescription:"Hire a private car and driver by the hour in Bangkok, Pattaya, Hua Hin, Phuket, Ayutthaya or Chiang Mai. From 300 THB/hr, 4-hour minimum, tolls included.", eyebrow:"Hourly private driver", title:"A car and driver by the hour, from 300 THB.", intro:"Book a private car and driver for 4 to 10 hours in six Thai cities. You pay the hourly rate for your city and vehicle, shown in Thai baht before you book, and the driver follows your plan for the day.", icon:Clock3,
@@ -133,7 +133,6 @@ export const publicPages: PublicPage[] = [
         "Bangkok, Pattaya and Hua Hin: Economy Sedan 300 · Comfort Sedan 350 · Comfort SUV 400 · Toyota Commuter minivan 450 · Toyota Alphard 900",
         "Phuket and Chiang Mai: Economy Sedan 350 · Comfort Sedan 400 · Comfort SUV 450 · Toyota Commuter minivan 500 · Toyota Alphard 900",
         "Ayutthaya: Economy Sedan 350 · Comfort Sedan 400 · Comfort SUV 450 · Toyota Commuter minivan 500 · Toyota Alphard 950",
-        "The Comfort BMW is offered for A-to-B transfers only, not for hourly bookings.",
       ] },
       { title:"What a booking costs: worked examples", body:"Multiply the hours by the rate. These examples use the live rates above.", bullets:[
         "4-hour minimum in Bangkok, Pattaya or Hua Hin, Economy Sedan: 1,200 THB (4 × 300)",
@@ -160,7 +159,6 @@ export const publicPages: PublicPage[] = [
       { q:"Can I leave the city with an hourly driver?", a:"Yes, on set city-to-city trips from Bangkok to Ayutthaya, Kanchanaburi, Khao Yai, Pattaya or the Maeklong and Damnoen Saduak area. These need at least 6 hours and use Bangkok's hourly rate. For a one-way ride, book an A-to-B transfer instead." },
       { q:"Are tolls included in an hourly booking?", a:"Yes. Expressway and motorway tolls are included in hourly bookings, and there is no kilometre limit during the booked hours." },
       { q:"What if I need more time on the day?", a:"Tell the driver or support before your booking ends. After 15 minutes of grace, each started extra hour is charged at the same hourly rate, subject to the driver's availability." },
-      { q:"Can I book the Comfort BMW by the hour?", a:"No. The Comfort BMW is offered for A-to-B transfers only. For hourly bookings, choose an Economy Sedan, Comfort Sedan, Comfort SUV, Toyota Commuter minivan or Toyota Alphard." },
     ] },
   { slug:"luggage-policy", seoTitle:"Luggage Policy: Suitcases per Car in Thailand | Waydidi", seoDescription:"How many passengers and large suitcases fit each Waydidi car, from Economy Sedan to Toyota Commuter (10 seats, 8 bags), plus golf bag and stroller rules.", eyebrow:"Luggage policy", title:"Choose for your bags, not only your group.", intro:"Every vehicle has a passenger limit and a large-suitcase limit, and checkout only offers cars that fit both. Use the table below to pick the right class before you book.", icon:Luggage,
     highlights:[
@@ -170,15 +168,14 @@ export const publicPages: PublicPage[] = [
     ],
     sections:[
       { title:"Passengers and large suitcases per vehicle", body:"A large suitcase means a checked bag of about 28 inches (70–75 cm). Each passenger may also bring a carry-on or small backpack.", bullets:[
-        "Economy Sedan: 3 passengers, 2 large suitcases",
+        "Economy Sedan: 1–2 passengers, 2 large suitcases",
         "Comfort Sedan: 3 passengers, 2 large suitcases",
-        "Comfort BMW: 2 passengers, 2 large suitcases",
         "Comfort SUV: 4 passengers, 4 large suitcases",
         "Toyota Commuter minivan: 10 passengers, 8 large suitcases",
         "Toyota Alphard luxury minivan: 4 passengers, 4 large suitcases",
       ] },
       { title:"Golf bags, strollers and oversized items", body:"These limits are a guide from our fleet page. Tell us in your booking notes so the right car arrives.", bullets:[
-        "Golf bags: Comfort Sedan or Comfort BMW 1, Comfort SUV 2, Toyota Alphard 3, Toyota Commuter up to 6",
+        "Golf bags: Comfort Sedan 1, Comfort SUV 2, Toyota Alphard 3, Toyota Commuter up to 6",
         "Strollers: sedans 1, Comfort SUV and Toyota Alphard 2, Toyota Commuter 3",
         "Surfboards, bicycles, musical instruments and mobility equipment need advance confirmation; send measurements and a photo",
         "Child seats cost 300 THB each and use one passenger seat",
@@ -190,12 +187,12 @@ export const publicPages: PublicPage[] = [
       ] },
     ],
     faq:[
-      { q:"How many suitcases fit in a sedan?", a:"Economy and Comfort Sedans carry 3 passengers and 2 large suitcases plus carry-ons. The Comfort BMW carries 2 passengers and 2 large suitcases." },
+      { q:"How many suitcases fit in a sedan?", a:"An Economy Sedan carries 1–2 passengers and 2 large suitcases; a Comfort Sedan carries 3 passengers and 2 large suitcases, both plus carry-ons." },
       { q:"Do 4 people with 4 large suitcases fit in an SUV?", a:"Yes. The Comfort SUV is rated for 4 passengers and 4 large suitcases. Add strollers or golf bags and a Toyota Commuter minivan is the safer choice." },
       { q:"Is the Toyota Alphard bigger than the Toyota Commuter?", a:"No. The Toyota Alphard is the luxury option for up to 4 passengers and 4 large suitcases. The Toyota Commuter is the group option for up to 10 passengers and 8 large suitcases." },
       { q:"Do child seats reduce the passenger limit?", a:"Yes. Each child seat uses one passenger seat. Child seats cost 300 THB each and are added when you book." },
     ] },
-  { slug:"airport-pickup-instructions", seoTitle:"Airport Pickup Guide: Where to Meet Your Driver | Waydidi", seoDescription:"Where to meet your Waydidi driver: BKK Level 2 Gate 3, DMK T1 Gate 5 or T2 Gate 11, HKT Exit 3 or Exit 1. Free 60-minute wait from actual landing.", eyebrow:"Airport pickup guide", title:"From the arrivals hall to your driver.", intro:"Your driver waits inside or just outside arrivals with a sign showing the Meet & Greet name on your booking. Here is exactly where to go at Bangkok and Phuket airports, and what to do if you are delayed.", icon:Plane,
+  { slug:"airport-pickup-instructions", seoTitle:"Airport Pickup Guide: Where to Meet Your Driver | Waydidi", seoDescription:"Where to meet your Waydidi driver: BKK Level 2 Gate 3, DMK T1 Gate 5 or T2 Gate 11, HKT Exit 3 or Exit 1. Free 120-minute wait from actual landing.", eyebrow:"Airport pickup guide", title:"From the arrivals hall to your driver.", intro:"Your driver waits inside or just outside arrivals with a sign showing the Meet & Greet name on your booking. Here is exactly where to go at Bangkok and Phuket airports, and what to do if you are delayed.", icon:Plane,
     highlights:[
       { title:"Before you fly", text:"Check your flight number, arrival airport and a phone that works after landing.", icon:BadgeCheck },
       { title:"After landing", text:"Collect bags, clear customs and walk to your meeting gate.", icon:Plane },
@@ -215,14 +212,14 @@ export const publicPages: PublicPage[] = [
         "Use the lead passenger's name for the Meet & Greet sign",
         "Save your booking reference offline in case you have no signal",
       ] },
-      { title:"Waiting time and delays", body:"Airport pickups include 60 minutes of free waiting counted from your flight's actual landing time, so a late flight does not cost extra. If immigration or baggage will take longer than that, message support with your booking reference and your driver is kept informed." },
+      { title:"Waiting time and delays", body:"Airport pickups include 120 minutes of free waiting counted from your flight's actual landing time, so a late flight does not cost extra. If immigration or baggage will take longer than that, message support with your booking reference and your driver is kept informed." },
       { title:"Meet safely", body:`Match the name on the sign and the driver or vehicle details in your confirmation before getting in. Do not follow anyone who approaches you without your sign, and never share your booking reference with people offering rides. If you cannot find your driver, stay at the meeting gate and contact Waydidi by WhatsApp (${WHATSAPP}) with your booking reference and the nearest gate number.` },
     ],
     faq:[
       { q:"Where do I meet my driver at Suvarnabhumi Airport?", a:"Inside the Level 2 Arrivals Hall at Gate 3, between Gates 3 and 4. Stay on Level 2 after customs; the public taxi rank on Level 1 is a different place." },
       { q:"Which gate do I use at Don Mueang Airport?", a:"International flights arrive at Terminal 1: meet at Gate 5 on Level 1. Domestic flights arrive at Terminal 2: meet at Gate 11 on Level 1." },
       { q:"Where is the meeting point at Phuket Airport?", a:"For international flights, go out of Exit 3 to the covered meeting point. For domestic flights, go out of Exit 1." },
-      { q:"How long will my driver wait?", a:"60 minutes free from your flight's actual landing time. If you need longer because of immigration or baggage, message support and we keep the driver informed." },
+      { q:"How long will my driver wait?", a:"120 minutes free from your flight's actual landing time. If you need longer because of immigration or baggage, message support and we keep the driver informed." },
     ] },
   { slug:"safety-driver-standards", seoTitle:"Safety & Driver Standards for Private Transfers | Waydidi", seoDescription:"How Waydidi assigns drivers, checks vehicles and records each journey with time-stamped photos, plus what to do if something goes wrong on a ride.", eyebrow:"Safety & driver standards", title:"Clear rules for every driver and every ride.", intro:"Every ride is assigned to one named driver in our operations system and followed from standby to drop-off. These are the standards drivers and vehicles must meet, and the records we keep.", icon:ShieldCheck,
     highlights:[
@@ -316,7 +313,7 @@ name:"Bangkok",kicker:"Capital connections",intro:"Move between Bangkok’s airp
       "Add the Big Buddha as a fixed-fee stop (700 THB per car) on rides between the airport and Kata, Karon, Chalong or Rawai.",
     ],
     faq:[
-      { q: "How much is a private transfer from Phuket Airport to Patong?", a: "From 800 THB in an Economy Sedan for up to 3 passengers and 2 large suitcases. A Comfort SUV starts from 1,000 THB and a Toyota Commuter minivan for up to 10 passengers from 1,300 THB." },
+      { q: "How much is a private transfer from Phuket Airport to Patong?", a: "From 800 THB in an Economy Sedan for 1–2 passengers and 2 large suitcases. A Comfort SUV starts from 1,000 THB and a Toyota Commuter minivan for up to 10 passengers from 1,300 THB." },
       { q: "How long does it take from Phuket Airport to Patong?", a: "Usually about an hour. It can take longer in afternoon traffic or heavy rain on Patong Hill." },
       { q: "Where do I meet my driver at Phuket Airport?", a: "International arrivals: outside Exit 3 at the covered meeting point. Domestic arrivals: outside Exit 1. Your driver holds a sign with your Meet & Greet name." },
       { q: "Can I go straight from Phuket Airport to Khao Lak or Krabi?", a: "Yes. Phuket Airport to Khao Lak starts from 2,000 THB (about 90 minutes) and to Krabi or Ao Nang from 2,600 THB (about 2 hours 45 minutes)." },
@@ -352,7 +349,7 @@ name:"Bangkok",kicker:"Capital connections",intro:"Move between Bangkok’s airp
       "Groups with dive gear or more than 4 large suitcases should book a Toyota Commuter minivan (10 passengers, 8 large suitcases).",
     ],
     faq:[
-      { q: "How much is a taxi from Krabi Airport to Ao Nang?", a: "A private Waydidi transfer starts from 700 THB in an Economy Sedan for up to 3 passengers. A Comfort SUV starts from 950 THB and a Toyota Commuter minivan from 1,100 THB." },
+      { q: "How much is a taxi from Krabi Airport to Ao Nang?", a: "A private Waydidi transfer starts from 700 THB in an Economy Sedan for 1–2 passengers. A Comfort SUV starts from 950 THB and a Toyota Commuter minivan from 1,100 THB." },
       { q: "How long is the drive from Krabi Airport to Ao Nang?", a: "Usually about 40 minutes, a little longer at busy times." },
       { q: "Can you take me to Railay Beach?", a: "We drive you to Ao Nam Mao pier or Ao Nang beach, where longtail boats cross to Railay. Railay itself has no road." },
       { q: "Can I travel from Krabi to Phuket Airport by private car?", a: "Yes. Krabi or Ao Nang to Phuket Airport starts from 2,600 THB and usually takes 2 hours 40 to 50 minutes." },
@@ -388,7 +385,7 @@ name:"Bangkok",kicker:"Capital connections",intro:"Move between Bangkok’s airp
       "An hourly driver in Pattaya starts at 300 THB per hour with a 4-hour minimum, useful for a day of beaches and viewpoints.",
     ],
     faq:[
-      { q: "How much is a private transfer from Suvarnabhumi Airport to Pattaya?", a: "From 1,200 THB in an Economy Sedan for up to 3 passengers and 2 large suitcases. Comfort SUV from 1,500 THB, Toyota Commuter minivan for up to 10 passengers from 2,200 THB. Motorway tolls are included." },
+      { q: "How much is a private transfer from Suvarnabhumi Airport to Pattaya?", a: "From 1,200 THB in an Economy Sedan for 1–2 passengers and 2 large suitcases. Comfort SUV from 1,500 THB, Toyota Commuter minivan for up to 10 passengers from 2,200 THB. Motorway tolls are included." },
       { q: "Are tolls included on Pattaya transfers?", a: "Yes. Motorway tolls are included on any Waydidi route to or from Pattaya." },
       { q: "How long is the drive from Bangkok to Pattaya?", a: "About 1 hour 50 minutes from Suvarnabhumi, about 2.5 hours from Don Mueang, and 2 to 2.5 hours from central Bangkok, depending on traffic." },
       { q: "Which airport is closest to Pattaya?", a: "U-Tapao (UTP), about 45 minutes away. Transfers from U-Tapao to Pattaya start from 800 THB." },
@@ -458,7 +455,7 @@ name:"Bangkok",kicker:"Capital connections",intro:"Move between Bangkok’s airp
     ],
     faq:[
       { q: "Does the Bangkok to Koh Chang price include the ferry?", a: "Yes, when your drop-off is on Koh Chang. The car ferry ticket and motorway tolls from Bangkok are included, and the car crosses with you to your hotel." },
-      { q: "How much is a private transfer from Bangkok to Koh Chang?", a: "From 3,800 THB in an Economy Sedan for up to 3 passengers, 4,000 THB in a Comfort SUV and 4,500 THB in a Toyota Commuter minivan for up to 10 passengers." },
+      { q: "How much is a private transfer from Bangkok to Koh Chang?", a: "From 3,800 THB in an Economy Sedan for 1–2 passengers, 4,000 THB in a Comfort SUV and 4,500 THB in a Toyota Commuter minivan for up to 10 passengers." },
       { q: "How long does Bangkok to Koh Chang take?", a: "About 5 hours by road to the pier, plus 30 to 45 minutes on the car ferry and the drive to your beach." },
       { q: "Can you pick me up in Pattaya for Koh Chang?", a: "Yes. Pattaya or Jomtien to Koh Chang starts from 3,400 THB with the car ferry ticket included." },
     ],
@@ -492,7 +489,7 @@ name:"Bangkok",kicker:"Capital connections",intro:"Move between Bangkok’s airp
     ],
     faq:[
       { q: "Does the Koh Kood transfer include the boat?", a: "The road fare ends at Laem Sok pier. You can add the ferry and island hotel transfer for 600 THB per passenger when you book." },
-      { q: "How much is a private car from Bangkok to Laem Sok pier?", a: "From 3,800 THB in an Economy Sedan for up to 3 passengers and 4,500 THB in a Toyota Commuter minivan for up to 10. Motorway tolls are included." },
+      { q: "How much is a private car from Bangkok to Laem Sok pier?", a: "From 3,800 THB in an Economy Sedan for 1–2 passengers and 4,500 THB in a Toyota Commuter minivan for up to 10. Motorway tolls are included." },
       { q: "What time should I leave Bangkok for Koh Kood?", a: "Between 06:00 and 07:30 for a same-day boat. If your flight lands late, stay a night in Bangkok or Trat first." },
       { q: "Can I go from Koh Samet to Koh Kood?", a: "Yes. A car from Ban Phe pier to Laem Sok pier starts from 3,000 THB." },
     ],
@@ -559,7 +556,7 @@ name:"Bangkok",kicker:"Capital connections",intro:"Move between Bangkok’s airp
       "Golfers heading to Black Mountain or other courses can fit 2 golf bags in a Comfort SUV and up to 6 in a Toyota Commuter.",
     ],
     faq:[
-      { q: "How much is a private car from Bangkok to Hua Hin?", a: "From 2,000 THB in an Economy Sedan for up to 3 passengers and 2 large suitcases. A Comfort SUV starts from 2,400 THB and a Toyota Commuter minivan for up to 10 from 3,000 THB." },
+      { q: "How much is a private car from Bangkok to Hua Hin?", a: "From 2,000 THB in an Economy Sedan for 1–2 passengers and 2 large suitcases. A Comfort SUV starts from 2,400 THB and a Toyota Commuter minivan for up to 10 from 3,000 THB." },
       { q: "How long is the drive from Bangkok to Hua Hin?", a: "Usually 3 to 3.5 hours from central Bangkok or either airport, longer on Friday and Sunday afternoons." },
       { q: "Can I stop on the way to Hua Hin?", a: "Yes. A short comfort break is included, and Maeklong Railway Market (600 THB) or Damnoen Saduak Floating Market (900 THB) can be added as fixed-fee stops." },
       { q: "Do you cover Cha-am and Pranburi?", a: "Yes. Hua Hin, Cha-am and Pranburi share the same fare zone from Bangkok and the airports, from 2,000 THB." },
