@@ -5,6 +5,6 @@
  * Staff areas, the APIs (webhooks), files, and the links customers are sent: their trip and booking pages, payment
  * links and their smart-trip itinerary (/itinerary/<token>). Anything with a file extension (images, scripts) too.
  */
-export const MAINTENANCE_OPEN = /^\/(admin|admin-setup|api|driver|partner|drivers\/portal|trip|itinerary|booking|pay|chat-pay|f|maintenance|_vinext|_next|assets)(\/|$)|\.[a-z0-9]{2,5}$/i;
+export const MAINTENANCE_OPEN = /^\/(admin|admin-setup|api|driver|partner|drivers\/portal|trip|itinerary|booking|pay|chat-pay|reviews\/submit|f|maintenance|_vinext|_next|assets)(\/|$)|\.[a-z0-9]{2,5}$/i;
 
 export const openInMaintenance = (path: string) => MAINTENANCE_OPEN.test(path);

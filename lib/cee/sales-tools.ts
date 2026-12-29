@@ -15,6 +15,12 @@ import { LOYALTY_CAP, LOYALTY_CODE, LOYALTY_EVERY, LOYALTY_PERCENT, loyaltyStatu
 import { memberTierStatus, tierFreeAddons, TIERS } from "@/lib/member-tier";
 import { evaluatePromo, normalizeCode } from "@/lib/promo";
 import { checkPromo, findPromo, listMemberCoupons } from "@/lib/promo-db";
+import {
+  checkPostTripShareCode,
+  GUEST_DISCOUNT_THB,
+  GUEST_MIN_FARE_THB,
+  isPostTripShareCode,
+} from "@/lib/post-trip-followup";
 import { checkReferral, FRIEND_DISCOUNT, isReferralShape, MIN_FARE } from "@/lib/referrals";
 import { SITE_URL } from "@/lib/site";
 import { conversationById } from "@/lib/website-chat";
@@ -285,6 +291,38 @@ export async function listActivePromos(
               finalTotal: null,
               title: null,
               reason: ref.reason,
+            },
+      };
+    }
+  }
+
+  if (isPostTripShareCode(rawCode)) {
+    const share = await checkPostTripShareCode({
+      code: rawCode,
+      total: GUEST_MIN_FARE_THB,
+      email: webCustomer?.email,
+      phone: webCustomer?.phone,
+      customerId: webCustomer?.customerId ?? null,
+    }).catch(() => null);
+    if (share) {
+      return {
+        promos,
+        checkedCode: share.ok
+          ? {
+              code: share.promo.code,
+              valid: true,
+              discount: null,
+              finalTotal: null,
+              title: share.promo.title,
+              reason: `Valid traveler share code (THB ${GUEST_DISCOUNT_THB} off rides from THB ${GUEST_MIN_FARE_THB}).`,
+            }
+          : {
+              code: rawCode,
+              valid: false,
+              discount: null,
+              finalTotal: null,
+              title: null,
+              reason: share.reason,
             },
       };
     }

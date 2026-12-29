@@ -1,4 +1,5 @@
 import { env } from "cloudflare:workers";
+import { checkPostTripShareCode } from "@/lib/post-trip-followup";
 import { checkReferral } from "@/lib/referrals";
 import type { SecurityDatabase } from "@/lib/worker-db";
 import { and, count, eq, inArray, notInArray, or, sql } from "drizzle-orm";
@@ -48,14 +49,39 @@ const BUILT_IN_PROMO = /^(loyalty|storefront|affiliate)$|^(gift|referral):/;
  */
 export function promoRedemptionStatement(r: { promoId: string; code: string; bookingReference: string; customerEmail: string; customerPhone: string; customerId?: string | null;
   originalTotal: number; discount: number; finalTotal: number; createdAt: string }) {
-  const db = env.DB as SecurityDatabase, limited = !BUILT_IN_PROMO.test(r.promoId);
+  const db = env.DB as SecurityDatabase;
   const released = RELEASED_STATUSES.map(() => "?").join(",");
-  const live = `SELECT COUNT(*) FROM promo_redemptions r JOIN bookings b ON b.reference = r.booking_reference WHERE r.promo_id = p.id AND b.status NOT IN (${released})`;
-  const guard = limited
-    ? `EXISTS (SELECT 1 FROM promo_codes p WHERE p.id = ? AND (p.max_uses IS NULL OR (${live}) < p.max_uses)
-        AND (${live} AND (r.customer_email = ? OR r.customer_phone = ? OR r.customer_id = ?)) < MAX(1, p.per_customer_limit))`
-    : "1";
-  const guardParams = limited ? [r.promoId, ...RELEASED_STATUSES, ...RELEASED_STATUSES, r.customerEmail || "-", r.customerPhone || "-", r.customerId ?? null] : [];
+  let guard = "1";
+  let guardParams: unknown[] = [];
+
+  if (r.promoId.startsWith("posttrip:")) {
+    const followupId = r.promoId.slice("posttrip:".length);
+    const postTripLive = `SELECT COUNT(*) FROM promo_redemptions r JOIN bookings b ON b.reference = r.booking_reference WHERE r.promo_id = ? AND b.status NOT IN (${released})`;
+    guard = `EXISTS (
+      SELECT 1 FROM post_trip_followups f
+       WHERE f.id = ?
+         AND f.referral_kind = 'guest_share'
+         AND f.referral_expires_at > ?
+         AND (${postTripLive}) < f.referral_max_uses
+         AND (${postTripLive} AND (LOWER(r.customer_email) = ? OR r.customer_phone = ? OR (r.customer_id IS NOT NULL AND r.customer_id = ?))) < 1
+    )`;
+    guardParams = [
+      followupId,
+      r.createdAt,
+      r.promoId,
+      ...RELEASED_STATUSES,
+      r.promoId,
+      ...RELEASED_STATUSES,
+      (r.customerEmail || "-").toLowerCase(),
+      r.customerPhone || "-",
+      r.customerId ?? null,
+    ];
+  } else if (!BUILT_IN_PROMO.test(r.promoId)) {
+    const live = `SELECT COUNT(*) FROM promo_redemptions r JOIN bookings b ON b.reference = r.booking_reference WHERE r.promo_id = p.id AND b.status NOT IN (${released})`;
+    guard = `EXISTS (SELECT 1 FROM promo_codes p WHERE p.id = ? AND (p.max_uses IS NULL OR (${live}) < p.max_uses)
+        AND (${live} AND (r.customer_email = ? OR r.customer_phone = ? OR r.customer_id = ?)) < MAX(1, p.per_customer_limit))`;
+    guardParams = [r.promoId, ...RELEASED_STATUSES, ...RELEASED_STATUSES, r.customerEmail || "-", r.customerPhone || "-", r.customerId ?? null];
+  }
   // No OR IGNORE: that would also swallow the NOT NULL failure the guard relies on. ON CONFLICT covers only the unique booking_reference.
   return db.prepare(`INSERT INTO promo_redemptions (id, promo_id, code, booking_reference, customer_email, customer_phone, customer_id, original_total, discount, final_total, created_at)
     VALUES (?, CASE WHEN ${guard} THEN ? END, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(booking_reference) DO NOTHING`)
@@ -118,6 +144,9 @@ export async function checkPromo(input: {
   // A member's friend invite code (FRIEND…): ฿100 off a friend's first ride.
   const referral = await checkReferral({ code: normalizeCode(input.code), total: input.total, email: input.email, phone: input.phone, customerId: input.customerId }).catch(() => null);
   if (referral) return referral.ok ? { ok: true, discount: referral.discount, finalTotal: referral.finalTotal, promo: referral.promo } : { ok: false, reason: referral.reason };
+  // A guest post-trip share/repeat code (RIDE…): stored strictly in post_trip_followups, never promo_codes.
+  const postTripShare = await checkPostTripShareCode({ code: normalizeCode(input.code), total: input.total, email: input.email, phone: input.phone, customerId: input.customerId }).catch(() => null);
+  if (postTripShare) return postTripShare.ok ? { ok: true, discount: postTripShare.discount, finalTotal: postTripShare.finalTotal, promo: postTripShare.promo } : { ok: false, reason: postTripShare.reason };
   const promo = await findPromo(input.code);
   if (!promo) return { ok: false, reason: "This promo code isn't valid." };
   const email = (input.email ?? "").trim().toLowerCase();
