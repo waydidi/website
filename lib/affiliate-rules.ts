@@ -273,12 +273,12 @@ export function shouldSkipPassiveStorefront(
   return Boolean(!explicitStoreSlug && promoCode && promoCode.trim().length > 0);
 }
 
-/** Prevent passive `?ref=` link attribution from stacking with a member `FRIEND...` referral code. */
+/** Prevent passive `?ref=` link attribution from stacking with a member `FRIEND...` or guest `RIDE...` share code. */
 export function shouldDropPassiveLinkForReferral(
   promoId: string | null | undefined,
   via: "link" | "code" | null | undefined,
 ): boolean {
-  return Boolean(via === "link" && promoId && promoId.startsWith("referral:"));
+  return Boolean(via === "link" && promoId && (promoId.startsWith("referral:") || promoId.startsWith("posttrip:")));
 }
 
 /**

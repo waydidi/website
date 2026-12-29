@@ -7,26 +7,53 @@ import {
   ArrowRight,
   Award,
   CarFront,
+  Check,
   CheckCircle2,
   Clock3,
+  Copy,
+  ExternalLink,
+  Gift,
   HeartHandshake,
   Lock,
   Mail,
   MapPin,
+  MessageCircle,
+  Share2,
   ShieldCheck,
   Sparkles,
   UserCheck,
 } from "lucide-react";
 import { StarRatingDisplay, StarRatingInput } from "@/components/reviews/star-rating";
+import { WAYDIDI_TRIPADVISOR_URL } from "@/components/home/tripadvisor-reviews";
+import { WHATSAPP_URL } from "@/lib/contact";
 import {
   MAX_TIP_THB,
   MIN_TIP_THB,
   TIP_PRESETS_THB,
+  type PostReviewRewardPayload,
   type PublicReviewItem,
   type VerifiedBookingPreview,
 } from "@/lib/modules/reviews/shared";
 
 type TipSelection = "none" | number | "custom";
+
+function safeHttpsUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const trimmed = url.trim();
+  return /^https:\/\//i.test(trimmed) ? trimmed : null;
+}
+
+function formatExpiryDate(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Bangkok",
+  });
+}
 
 export function ReviewSubmitForm({
   bookingReference,
@@ -61,6 +88,10 @@ export function ReviewSubmitForm({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submittedReview, setSubmittedReview] = useState<PublicReviewItem | null>(null);
   const [driverScoreUpdated, setDriverScoreUpdated] = useState<boolean>(false);
+  const [postReview, setPostReview] = useState<PostReviewRewardPayload | null>(
+    initialBooking?.postReview ?? null,
+  );
+  const [copiedCode, setCopiedCode] = useState(false);
 
   const [tipping, setTipping] = useState(false);
   const [tipFeedback, setTipFeedback] = useState<{
@@ -125,6 +156,9 @@ export function ReviewSubmitForm({
         return;
       }
       setBooking(json.data.booking);
+      if (json.data.booking.postReview) {
+        setPostReview(json.data.booking.postReview);
+      }
     } catch {
       setVerifyError("Network error while verifying booking. Please try again.");
     } finally {
@@ -221,6 +255,7 @@ export function ReviewSubmitForm({
         data?: {
           review?: PublicReviewItem;
           driverScoreUpdate?: { driverScore: number } | null;
+          postReview?: PostReviewRewardPayload | null;
         };
         error?: { message?: string };
       };
@@ -234,8 +269,11 @@ export function ReviewSubmitForm({
 
       setSubmittedReview(json.data.review);
       setDriverScoreUpdated(Boolean(json.data.driverScoreUpdate));
+      if (json.data.postReview) {
+        setPostReview(json.data.postReview);
+      }
 
-      if (tipThb !== null) {
+      if (tipThb !== null && json.data.review.rating >= 4) {
         await startTipCheckout(tipThb);
       }
     } catch {
@@ -255,6 +293,49 @@ export function ReviewSubmitForm({
       : null;
 
   const isAlreadyReviewed = Boolean(booking?.alreadyReviewed || submittedReview);
+  const confirmedRating =
+    submittedReview?.rating ?? booking?.existingReview?.rating ?? null;
+  const isLowRating = confirmedRating !== null && confirmedRating <= 3;
+  const isHighRating = confirmedRating !== null && confirmedRating >= 4;
+  const activePostReview = postReview ?? booking?.postReview ?? null;
+
+  const googleReviewHref = isHighRating
+    ? safeHttpsUrl(activePostReview?.googleReviewUrl)
+    : null;
+  const tripadvisorHref =
+    safeHttpsUrl(activePostReview?.tripadvisorUrl) ?? WAYDIDI_TRIPADVISOR_URL;
+  const whatsappSupportBase =
+    safeHttpsUrl(activePostReview?.whatsappSupportUrl) ?? WHATSAPP_URL;
+  const referralCode =
+    isHighRating && activePostReview?.referralCode?.trim()
+      ? activePostReview.referralCode.trim()
+      : null;
+  const referralKind = activePostReview?.referralKind ?? null;
+  const discountThb = activePostReview?.discountThb ?? 100;
+  const minFareThb = activePostReview?.minFareThb ?? 500;
+  const formattedExpiry = formatExpiryDate(activePostReview?.expiresAt);
+
+  const shareText = referralCode
+    ? referralKind === "member_friend"
+      ? `I just had a great private transfer in Thailand with Waydidi! Use my code ${referralCode} for ฿${discountThb} off your first ride (min ฿${minFareThb}): https://waydidi.com`
+      : `I just had a great private transfer in Thailand with Waydidi! Use code ${referralCode} for ฿${discountThb} off a ride from ฿${minFareThb}: https://waydidi.com`
+    : "";
+  const whatsappShareHref = referralCode
+    ? `https://wa.me/?text=${encodeURIComponent(shareText)}`
+    : null;
+  const whatsappRecoveryHref = `${whatsappSupportBase}?text=${encodeURIComponent(
+    `Hi Waydidi, I just left feedback for booking ${bookingReference} and would like help.`,
+  )}`;
+
+  async function handleCopyCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2500);
+    } catch {
+      // Clipboard may be unavailable; the monospace code remains selectable.
+    }
+  }
 
   return (
     <main className="font-home bg-[#FAF9F7] pb-16 text-ink">
@@ -399,49 +480,198 @@ export function ReviewSubmitForm({
           )}
         </section>
 
-        {/* Already Reviewed / Just Submitted Confirmation */}
+        {/* Already Reviewed / Just Submitted Confirmation (Rating-Branched) */}
         {isAlreadyReviewed ? (
-          <section className="rounded-[22px] border border-success/25 bg-white p-6 shadow-ds-card sm:p-7">
-            <div className="flex items-start gap-3.5">
-              <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-success-soft text-success">
-                <CheckCircle2 size={24} aria-hidden="true" />
-              </span>
-              <div className="min-w-0 flex-1">
-                <h2 className="text-[20px] font-bold text-ink">
-                  {submittedReview
-                    ? "Thank you — your verified review is live!"
-                    : "You have already reviewed this booking"}
-                </h2>
-                <p className="mt-1 text-[14px] leading-5 text-slate-600">
-                  {driverScoreUpdated
-                    ? "Your driver's Waydidi dispatch priority score has been updated automatically."
-                    : "Waydidi enforces one verified review per booking to keep traveler feedback authentic."}
-                </p>
-
-                <div className="mt-4 rounded-xl border border-[#EAECEF] bg-[#FAF9F7] p-4">
-                  <StarRatingDisplay
-                    rating={submittedReview?.rating ?? booking?.existingReview?.rating ?? 5}
-                    size="md"
-                  />
-                  <p className="mt-2 text-[14.5px] leading-6 text-ink">
-                    {submittedReview?.comment ||
-                      booking?.existingReview?.comment ||
-                      "Verified Waydidi trip rating recorded."}
+          isLowRating ? (
+            /* Branch B: 1–3★ Service Recovery (Zero Public Review / Referral / Tip Push) */
+            <section
+              data-post-review-branch="recovery"
+              className="rounded-[22px] border border-amber-200 bg-white p-6 shadow-ds-card sm:p-7"
+            >
+              <div className="flex items-start gap-3.5">
+                <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-amber-50 text-amber-700">
+                  <MessageCircle size={22} aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <h2 className="text-[20px] font-bold leading-snug text-ink">
+                    Thank you for telling us — we&apos;re sorry your ride fell short.
+                  </h2>
+                  <p className="mt-1.5 text-[14.5px] leading-6 text-slate-600">
+                    Your feedback has been sent directly to our founder and operations team so we can make this right.
                   </p>
-                </div>
 
-                <div className="mt-5 flex flex-wrap items-center gap-3">
-                  <Link
-                    href="/reviews"
-                    className="inline-flex min-h-tap items-center gap-2 rounded-xl bg-brand px-5 text-[14px] font-bold text-ink transition hover:bg-brand-hover"
-                  >
-                    <span>See Verified Reviews Hub</span>
-                    <ArrowRight size={15} aria-hidden="true" />
-                  </Link>
+                  <div className="mt-4 rounded-xl border border-[#EAECEF] bg-[#FAF9F7] p-4">
+                    <StarRatingDisplay rating={confirmedRating ?? 1} size="md" />
+                    <p className="mt-2 text-[14.5px] leading-6 text-ink">
+                      {submittedReview?.comment ||
+                        booking?.existingReview?.comment ||
+                        "Verified Waydidi trip feedback recorded."}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center">
+                    <a
+                      href={whatsappRecoveryHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-[#16A34A] px-5 text-[14.5px] font-bold text-white shadow-xs transition hover:bg-[#15803D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#16A34A] focus-visible:ring-offset-2"
+                    >
+                      <MessageCircle size={17} aria-hidden="true" />
+                      <span>Message Waydidi Support on WhatsApp</span>
+                      <ExternalLink size={14} aria-hidden="true" />
+                    </a>
+                    <Link
+                      href="/reviews"
+                      className="inline-flex min-h-tap items-center justify-center gap-1.5 rounded-xl border border-[#D5DAE1] bg-white px-4 text-[14px] font-semibold text-ink transition hover:border-brand"
+                    >
+                      <span>Back to Verified Reviews</span>
+                    </Link>
+                  </div>
                 </div>
               </div>
+            </section>
+          ) : (
+            /* Branch A: 4–5★ Advocacy + Public Review Amplification + Share & Save */
+            <div data-post-review-branch="advocacy" className="space-y-5">
+              <section className="rounded-[22px] border border-success/25 bg-white p-6 shadow-ds-card sm:p-7">
+                <div className="flex items-start gap-3.5">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-success-soft text-success">
+                    <CheckCircle2 size={24} aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-[20px] font-bold text-ink">
+                      {submittedReview
+                        ? "Thank you — your verified review is live!"
+                        : "You have already reviewed this booking"}
+                    </h2>
+                    <p className="mt-1 text-[14px] leading-5 text-slate-600">
+                      {driverScoreUpdated
+                        ? "Your driver's Waydidi dispatch priority score has been updated automatically."
+                        : "Waydidi enforces one verified review per booking to keep traveler feedback authentic."}
+                    </p>
+
+                    <div className="mt-4 rounded-xl border border-[#EAECEF] bg-[#FAF9F7] p-4">
+                      <StarRatingDisplay
+                        rating={confirmedRating ?? 5}
+                        size="md"
+                      />
+                      <p className="mt-2 text-[14.5px] leading-6 text-ink">
+                        {submittedReview?.comment ||
+                          booking?.existingReview?.comment ||
+                          "Verified Waydidi trip rating recorded."}
+                      </p>
+                    </div>
+
+                    {/* Public Review Amplification Row */}
+                    <div className="mt-5 rounded-2xl border border-[#EFE6DA] bg-cream/60 p-4">
+                      <p className="text-[13.5px] font-bold text-ink">
+                        Loved your transfer? Share a quick public rating
+                      </p>
+                      <p className="mt-0.5 text-[12.5px] text-slate-600">
+                        Public reviews help other Thailand travelers book with confidence.
+                      </p>
+                      <div className="mt-3 flex flex-col gap-2.5 sm:flex-row sm:flex-wrap">
+                        {googleReviewHref && (
+                          <a
+                            href={googleReviewHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-tap items-center justify-center gap-2 rounded-xl border border-[#D5DAE1] bg-white px-4 text-[14px] font-bold text-ink shadow-2xs transition hover:border-brand hover:bg-brand-wash/40"
+                          >
+                            <span>Review us on Google</span>
+                            <ExternalLink size={14} className="text-slate-500" aria-hidden="true" />
+                          </a>
+                        )}
+                        <a
+                          href={tripadvisorHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-tap items-center justify-center gap-2 rounded-xl border border-[#00852F]/30 bg-[#00852F]/8 px-4 text-[14px] font-bold text-[#002B11] transition hover:border-[#00852F] hover:bg-[#00852F]/14"
+                        >
+                          <span>Review us on TripAdvisor</span>
+                          <ExternalLink size={14} className="text-[#00852F]" aria-hidden="true" />
+                        </a>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 flex flex-wrap items-center gap-3">
+                      <Link
+                        href="/reviews"
+                        className="inline-flex min-h-tap items-center gap-2 rounded-xl bg-brand px-5 text-[14px] font-bold text-ink transition hover:bg-brand-hover"
+                      >
+                        <span>See Verified Reviews Hub</span>
+                        <ArrowRight size={15} aria-hidden="true" />
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              {/* Share & Save Card (only when a referral or guest share code is present) */}
+              {referralCode && (
+                <section
+                  aria-label="Share and save referral code"
+                  className="rounded-[22px] border border-brand/30 bg-white p-5 shadow-ds-card sm:p-7"
+                >
+                  <div className="flex items-start gap-3">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">
+                      <Gift size={20} aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <h2 className="text-[18px] font-bold text-ink">
+                        Share &amp; Save ฿{discountThb.toLocaleString("en-US")}
+                      </h2>
+                      <p className="mt-1 text-[13.5px] leading-5 text-slate-600">
+                        {referralKind === "member_friend"
+                          ? `Share with friends for ฿${discountThb.toLocaleString("en-US")} off their first ride (min ฿${minFareThb.toLocaleString("en-US")}). You earn a ฿${discountThb.toLocaleString("en-US")} thank-you coupon after they ride.`
+                          : `Use for ฿${discountThb.toLocaleString("en-US")} off your next Waydidi ride or share with up to 4 friends (min ฿${minFareThb.toLocaleString("en-US")}${formattedExpiry ? `, valid until ${formattedExpiry}` : ""}).`}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="mt-4 flex flex-col gap-2.5 sm:flex-row sm:items-center">
+                    <div className="flex min-h-[48px] flex-1 items-center justify-between gap-3 rounded-xl border border-dashed border-brand/45 bg-cream/70 px-4">
+                      <span
+                        data-referral-code={referralCode}
+                        className="select-all font-mono text-[17px] font-bold tracking-[0.08em] text-ink"
+                      >
+                        {referralCode}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyCode(referralCode)}
+                        className="inline-flex min-h-[36px] shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[#D5DAE1] bg-white px-3 text-[13px] font-semibold text-ink transition hover:border-brand hover:bg-brand-wash/50"
+                      >
+                        {copiedCode ? (
+                          <>
+                            <Check size={14} className="text-success" aria-hidden="true" />
+                            <span className="text-success">Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={14} aria-hidden="true" />
+                            <span>Copy code</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {whatsappShareHref && (
+                      <a
+                        href={whatsappShareHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#16A34A] px-5 text-[14px] font-bold text-white transition hover:bg-[#15803D]"
+                      >
+                        <Share2 size={16} aria-hidden="true" />
+                        <span>Share on WhatsApp</span>
+                      </a>
+                    )}
+                  </div>
+                </section>
+              )}
             </div>
-          </section>
+          )
         ) : (
           /* Post-Ride Review + Cashless Tip Form */
           <form onSubmit={handleSubmitReview} className="space-y-5" noValidate>
@@ -732,8 +962,8 @@ export function ReviewSubmitForm({
           </form>
         )}
 
-        {/* Standalone Cashless Driver Tip Card when Booking Already Reviewed */}
-        {isAlreadyReviewed && (
+        {/* Standalone Cashless Driver Tip Card — 4–5★ Verified Reviews Only */}
+        {isAlreadyReviewed && isHighRating && (
           <section className="rounded-[22px] border border-brand/25 bg-white p-5 shadow-ds-card sm:p-7">
             <div className="flex items-start gap-3">
               <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand-soft text-brand-deep">

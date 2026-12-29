@@ -13,6 +13,7 @@ import {
   maskBookingReference,
   reviewCategoryForRoute,
   routeLabelFromSlug,
+  type PostReviewRewardPayload,
   type PublicReviewItem,
   type RatingBreakdownRow,
   type ReviewCategory,
@@ -102,6 +103,16 @@ export function timingSafeStringEqual(left: string, right: string): boolean {
   const rightBuf = Buffer.from(right, "utf8");
   if (leftBuf.length !== rightBuf.length) return false;
   return timingSafeEqual(leftBuf, rightBuf);
+}
+
+export function hasConfiguredReviewSecret(
+  vars: Record<string, string | undefined> = defaultVars(),
+): boolean {
+  const configured =
+    vars.REVIEW_TOKEN_SECRET?.trim() ||
+    vars.WAYDIDI_ADMIN_SESSION_SECRET?.trim() ||
+    vars.RATE_LIMIT_SALT?.trim();
+  return Boolean(configured && configured.length > 0);
 }
 
 function resolveReviewSecret(vars: Record<string, string | undefined>): string {
@@ -234,6 +245,7 @@ type BookingRow = {
   customer_name: string;
   customer_surname: string | null;
   customer_email: string;
+  customer_phone: string | null;
   pickup: string;
   dropoff: string;
   pickup_date: string;
@@ -301,7 +313,7 @@ export async function verifyBookingAccess(
 
   const booking = await database
     .prepare(
-      `SELECT id, reference, customer_name, customer_surname, customer_email,
+      `SELECT id, reference, customer_name, customer_surname, customer_email, customer_phone,
               pickup, dropoff, pickup_date, pickup_time, vehicle, status,
               fulfillment_status, access_token_hash, cancelled_at
          FROM bookings
@@ -439,6 +451,14 @@ export async function getVerifiedBookingPreview(
 
   const routeSlug = inferRouteSlug(booking.pickup, booking.dropoff);
   const vehicleSpec = VEHICLES[booking.vehicle as VehicleId];
+  const { buildPostReviewPayload } = await import("@/lib/post-trip-followup");
+  const postReview = await buildPostReviewPayload(
+    {
+      bookingReference: booking.reference,
+      existingReviewRating: existing?.rating ?? null,
+    },
+    { db: database, envVars: deps.envVars },
+  );
 
   return {
     ok: true,
@@ -460,6 +480,7 @@ export async function getVerifiedBookingPreview(
             createdAt: existing.created_at,
           }
         : null,
+      postReview,
     },
   };
 }
@@ -655,7 +676,12 @@ export async function submitVerifiedReview(
   input: SubmitReviewInput,
   deps: ReviewDeps = {},
 ): Promise<
-  | { ok: true; review: PublicReviewItem; driverScoreUpdate: DriverScoreUpdate | null }
+  | {
+      ok: true;
+      review: PublicReviewItem;
+      driverScoreUpdate: DriverScoreUpdate | null;
+      postReview: PostReviewRewardPayload;
+    }
   | { ok: false; status: number; code: string; message: string }
 > {
   const database = deps.db ?? defaultDb();
@@ -801,10 +827,48 @@ export async function submitVerifiedReview(
     created_at: nowIso,
   };
 
+  const { syncPostTripReviewOutcome, notifyLowRatingReviewTelegram } = await import(
+    "@/lib/post-trip-followup"
+  );
+  const postReview = await syncPostTripReviewOutcome(
+    {
+      booking: {
+        reference: booking.reference,
+        customer_name: booking.customer_name,
+        customer_email: booking.customer_email,
+        customer_phone: booking.customer_phone,
+      },
+      reviewId,
+      rating: input.rating,
+      nowIso,
+    },
+    { db: database, envVars: deps.envVars },
+  );
+
+  if (input.rating <= 3) {
+    await notifyLowRatingReviewTelegram(
+      {
+        reviewId,
+        bookingReference: booking.reference,
+        rating: input.rating,
+        punctualityRating: input.punctualityRating ?? null,
+        vehicleRating: input.vehicleRating ?? null,
+        driverRating: input.driverRating ?? null,
+        routeLabel: routeLabelFromSlug(routeSlug) ?? `${booking.pickup} to ${booking.dropoff}`,
+        driverFirstName: assigned?.driverFirstName ?? null,
+        reviewerName,
+        comment,
+        nowIso,
+      },
+      { db: database, envVars: deps.envVars },
+    ).catch(() => undefined);
+  }
+
   return {
     ok: true,
     review: toPublicReview(row),
     driverScoreUpdate,
+    postReview,
   };
 }
 

@@ -388,7 +388,7 @@ function withSecurityHeaders(response: Response, url: URL) {
     } else {
       secured.headers.set("X-Frame-Options", "DENY");
     }
-    secured.headers.set("Referrer-Policy", /^\/(trip|driver|partner)(\/|$)/.test(url.pathname) ? "no-referrer" : "strict-origin-when-cross-origin");
+    secured.headers.set("Referrer-Policy", /^\/(trip|driver|partner|reviews\/submit)(\/|$)/.test(url.pathname) ? "no-referrer" : "strict-origin-when-cross-origin");
     if (/^\/partner(\/|$)/.test(url.pathname)) {
       secured.headers.set("Cache-Control", "no-store, private");
     }

@@ -7,6 +7,20 @@ export const MIN_TIP_MINOR = MIN_TIP_THB * 100; // 5,000 satang (฿50)
 export const MAX_TIP_MINOR = MAX_TIP_THB * 100; // 500,000 satang (฿5,000)
 export const TIP_CURRENCY = "THB" as const;
 
+export const WAYDIDI_TRIPADVISOR_URL =
+  "https://www.tripadvisor.com/Attraction_Review-g293916-d34547135-Reviews-Waydidi_Travel_Thailand-Bangkok.html";
+
+export type PostReviewRewardPayload = {
+  referralCode: string | null;
+  referralKind: "member_friend" | "guest_share" | null;
+  discountThb: number;
+  minFareThb: number;
+  expiresAt: string | null;
+  googleReviewUrl: string | null;
+  tripadvisorUrl: string;
+  whatsappSupportUrl: string;
+};
+
 export const REVIEW_CATEGORIES = [
   { id: "all", label: "All trips" },
   { id: "airport", label: "Airport transfers" },
@@ -72,6 +86,7 @@ export type VerifiedBookingPreview = {
     comment: string;
     createdAt: string;
   } | null;
+  postReview?: PostReviewRewardPayload;
 };
 
 const AIRPORT_TOKENS = new Set([

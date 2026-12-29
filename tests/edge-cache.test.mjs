@@ -24,7 +24,7 @@ test("public marketing pages are cached; tour packages refresh sooner", () => {
 });
 
 test("personal, signed-in and live pages are never cached", () => {
-  for (const path of ["/help", "/account", "/account/trips", "/booking/manage", "/trip/ABC", "/pay/ABC", "/liff", "/liff/trips", "/admin", "/driver", "/api/account/session", "/destinations/phuket/extra", "/index.rsc", "/destinations.rsc", "/?ref=mint", "/destinations/phuket?ref=Mint"])
+  for (const path of ["/help", "/account", "/account/trips", "/booking/manage", "/trip/ABC", "/pay/ABC", "/reviews/submit/WD-1234", "/reviews/submit/WD-1234?token=abc", "/liff", "/liff/trips", "/admin", "/driver", "/api/account/session", "/destinations/phuket/extra", "/index.rsc", "/destinations.rsc", "/?ref=mint", "/destinations/phuket?ref=Mint"])
     assert.equal(ttl(path), 0, path);
 });
 

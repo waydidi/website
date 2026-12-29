@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { WaydidiFooter } from "@/components/home/footer";
 import { ReviewSubmitForm } from "@/components/reviews/review-submit-form";
 import { getVerifiedBookingPreview } from "@/lib/modules/reviews";
+import type { VerifiedBookingPreview } from "@/lib/modules/reviews/shared";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +37,7 @@ export default async function ReviewSubmitPage({
   const tipParam =
     query.tip === "success" || query.tip === "cancelled" ? query.tip : null;
 
-  let initialBooking = null;
+  let initialBooking: VerifiedBookingPreview | null = null;
   if (token || accessToken) {
     const previewResult = await getVerifiedBookingPreview({
       bookingReference: cleanRef,
@@ -44,7 +45,20 @@ export default async function ReviewSubmitPage({
       accessToken: accessToken || undefined,
     }).catch(() => null);
     if (previewResult && previewResult.ok) {
-      initialBooking = previewResult.preview;
+      const p = previewResult.preview;
+      initialBooking = {
+        reference: p.reference,
+        pickup: p.pickup,
+        dropoff: p.dropoff,
+        pickupDate: p.pickupDate,
+        routeSlug: p.routeSlug,
+        routeLabel: p.routeLabel,
+        vehicleName: p.vehicleName,
+        driverFirstName: p.driverFirstName,
+        alreadyReviewed: p.alreadyReviewed,
+        existingReview: p.existingReview,
+        ...(p.postReview ? { postReview: p.postReview } : {}),
+      };
     }
   }
 

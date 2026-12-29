@@ -57,6 +57,7 @@ export async function completeJourney(reference: string, leg: JourneyLeg, status
         if (updated?.status === "completed") {
             await import("@/lib/affiliates").then((m) => m.checkAndNotifyTierUpgrade(reference)).catch(() => undefined);
             await import("@/lib/affiliate-postbacks").then((m) => m.notifyAffiliatePostbackForBooking(reference, "booking_completed")).catch(() => undefined);
+            await import("@/lib/post-trip-followup").then((m) => m.enqueuePostTripFollowup(reference, now)).catch(() => undefined);
         }
     }
 }

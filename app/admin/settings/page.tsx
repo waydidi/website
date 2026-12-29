@@ -4,12 +4,14 @@ import type { Metadata } from "next";
 import { AdminKeyLogin } from "@/components/admin-key-login";
 import { SignOutButton } from "@/components/admin-settings/sign-out";
 import { MaintenanceToggle } from "@/components/admin-settings/maintenance";
+import { PostTripLoopCard } from "@/components/admin-settings/post-trip-loop-card";
 import { requireWaydidiAdmin } from "@/lib/admin";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Settings · Waydidi operations", robots: { index: false, follow: false } };
 
 const set = (...names: string[]) => names.every((n) => Boolean((env as Record<string, unknown>)[n]));
+const anySet = (...names: string[]) => names.some((n) => Boolean((env as Record<string, unknown>)[n]));
 
 // What is switched on for this site. Values are never shown, only whether each one is set.
 export default async function SettingsPage() {
@@ -18,6 +20,7 @@ export default async function SettingsPage() {
   const groups: { title: string; rows: [string, boolean, string][] }[] = [
     { title: "Payments and alerts", rows: [
       ["LINE alerts", set("LINE_CHANNEL_ACCESS_TOKEN", "LINE_ADMIN_TARGET_ID"), "LINE_CHANNEL_ACCESS_TOKEN, LINE_ADMIN_TARGET_ID"],
+      ["Google Review URL", anySet("GOOGLE_BUSINESS_REVIEW_URL", "WAYDIDI_REVIEW_URL"), "GOOGLE_BUSINESS_REVIEW_URL (or WAYDIDI_REVIEW_URL)"],
     ] },
     { title: "Data protection", rows: [
       ["Encrypted bank accounts and tax IDs", String((env as Record<string, unknown>).PII_ENCRYPTION_KEY ?? "").length >= 32, "PII_ENCRYPTION_KEY (a random secret, 32+ characters; keep a copy safe: without it encrypted numbers can't be read)"],
@@ -36,6 +39,7 @@ export default async function SettingsPage() {
   return <div className="px-4 pb-10 pt-4 sm:px-8">
     <div className="grid max-w-[900px] gap-6">
       <MaintenanceToggle />
+      <PostTripLoopCard id="post-trip-loop" />
       <section className="rounded-2xl border border-slate-200 bg-white p-5 text-[14px]"><h2 className="text-[16px] font-bold">Telegram · Website chat</h2><p className="mt-1 text-slate-600">Bot connection, webhook and the approved Telegram team are managed in Website chat.</p><Link href="/admin/chat?tab=telegram" className="mt-2 inline-block font-semibold text-brand-darker hover:underline">Open Telegram settings →</Link></section>
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-4">

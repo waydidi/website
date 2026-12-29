@@ -101,6 +101,7 @@ export async function POST(request: Request) {
     {
       review: result.review,
       driverScoreUpdate: result.driverScoreUpdate,
+      postReview: result.postReview,
     },
     { status: 201, request },
   );
