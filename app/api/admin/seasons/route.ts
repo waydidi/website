@@ -16,6 +16,7 @@ const seasonSchema = z.object({
   adjustment: z.number().int().min(-90).max(100_000),
   service: z.enum(["all", "transfer", "hourly"]),
   areaIds: z.array(z.string().max(60)).max(50).nullable().default(null),
+  vehicleIds: z.array(z.string().max(40)).max(10).nullable().optional(),
   reason: z.string().trim().max(200).optional().default(""),
   active: z.boolean(),
 }).superRefine((s, ctx) => {
@@ -41,10 +42,28 @@ export async function POST(request: Request) {
   const parsed = seasonSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "Check the season details." }, { status: 400 });
   const s = parsed.data, now = new Date().toISOString();
-  const values = { name: s.name, startsOn: s.startsOn, endsOn: s.endsOn, repeatsYearly: s.repeatsYearly, adjustmentType: s.adjustmentType, adjustment: s.adjustment, service: s.service,
-    areaIds: s.areaIds?.length ? JSON.stringify(s.areaIds) : null, reason: s.reason || null, active: s.active, updatedAt: now };
+  const vehicleIdsValue = s.vehicleIds !== undefined ? (s.vehicleIds?.length ? JSON.stringify(s.vehicleIds) : null) : undefined;
+  const values = {
+    name: s.name,
+    startsOn: s.startsOn,
+    endsOn: s.endsOn,
+    repeatsYearly: s.repeatsYearly,
+    adjustmentType: s.adjustmentType,
+    adjustment: s.adjustment,
+    service: s.service,
+    areaIds: s.areaIds?.length ? JSON.stringify(s.areaIds) : null,
+    ...(vehicleIdsValue !== undefined ? { vehicleIds: vehicleIdsValue } : {}),
+    reason: s.reason || null,
+    active: s.active,
+    updatedAt: now,
+  };
   if (s.id) await getDb().update(priceSeasons).set(values).where(eq(priceSeasons.id, s.id));
-  else await getDb().insert(priceSeasons).values({ ...values, id: `${s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "season"}-${crypto.randomUUID().slice(0, 6)}`, createdAt: now });
+  else await getDb().insert(priceSeasons).values({
+    ...values,
+    vehicleIds: vehicleIdsValue ?? null,
+    id: `${s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "season"}-${crypto.randomUUID().slice(0, 6)}`,
+    createdAt: now,
+  });
   return NextResponse.json({ ok: true });
 }
 
