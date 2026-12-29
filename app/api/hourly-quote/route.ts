@@ -9,6 +9,7 @@ import { hourlyCityPairSettings, cityPairPrices } from "@/lib/hourly-city-pricin
 import { approvedHourlyPair, hourlyCityAt, CITY_TO_CITY_MAX_KM, CITY_TO_CITY_MIN_HOURS, HOURLY_POLICY_VERSION, HOURLY_QUOTE_MINUTES } from "@/lib/hourly-policy";
 import { bangkokDepartureIso } from "@/lib/booking-time";
 import { HOURLY_AREAS } from "@/lib/hourly-areas-data";
+import { limitVehicles } from "@/lib/vehicle-routes";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { allowHourlyRequest } from "@/lib/hourly-request-limit";
 import { logOperationalError, monitoredHeaders, requestIdFor } from "@/lib/observability";
@@ -78,6 +79,11 @@ export async function POST(request: Request) {
       prices = await areaHourlyPrices(origin, hours);
     }
     if (prices) prices = await withSeason(prices, input.pickupDate, { service: "hourly", areaId: origin });
+    if (prices) {
+      prices = limitVehicles(prices, pickup.location, dropoff?.location ?? null, origin);
+      prices = limitVehicles(prices, null, null, selected.slug);
+      prices = limitVehicles(prices, null, null, destination);
+    }
     if (prices) prices = Object.fromEntries(Object.entries(prices).filter(([v]) => serviceArea.rates[v as keyof typeof serviceArea.rates]?.active && endpointAreas.every((a) => a.rates[v as keyof typeof a.rates]?.active)));
     if (!prices || !Object.keys(prices).length) return operationsQuote("Operations will confirm vehicle availability for this itinerary.");
     const id = crypto.randomUUID(), now = new Date(), expiresAt = new Date(now.getTime() + HOURLY_QUOTE_MINUTES * 60000).toISOString();

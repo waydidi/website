@@ -3,6 +3,7 @@ import { hourlyCityPairRates, type hourlyQuotes } from "@/db/schema";
 import { CITY_TO_CITY_MIN_HOURS, HOURLY_MAX_HOURS, hourlyAreaSettings, priceForHours } from "@/lib/hourly-area-pricing";
 import { APPROVED_HOURLY_PAIRS, HOURLY_RATES, HOURLY_VEHICLES, type HourlyVehicle } from "@/lib/hourly-policy";
 import { OPTIONAL_PRICING_VEHICLES } from "@/lib/pricing";
+import { isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
 
 /** Per car: whether the pair offers it, and the hourly rate it uses (from the pair's first city, so both directions match). */
 export type CityRate = { hourlyRate: number; active: boolean };
@@ -35,6 +36,14 @@ export function cityPairPrices(pair: CityPairSetting, hours: number) {
 /** Rates stay locked for the quote window; current availability still wins. */
 export async function hourlyQuoteVehicleAvailable(quote: typeof hourlyQuotes.$inferSelect, vehicle: string) {
   if (!HOURLY_VEHICLES.includes(vehicle as HourlyVehicle)) return false;
+  const from = quote.pickupLatitude != null && quote.pickupLongitude != null ? { lat: quote.pickupLatitude, lng: quote.pickupLongitude } : null;
+  const to = quote.dropoffLatitude != null && quote.dropoffLongitude != null ? { lat: quote.dropoffLatitude, lng: quote.dropoffLongitude } : null;
+  if (
+    !isVehicleAllowedOnRoute(vehicle, { areaId: quote.areaId, from, to, pickupText: quote.pickupText, dropoffText: quote.dropoffText }) ||
+    !isVehicleAllowedOnRoute(vehicle, { areaId: quote.pricingAreaSlug })
+  ) {
+    return false;
+  }
   const v = vehicle as HourlyVehicle;
   const areas = await hourlyAreaSettings();
   if (!areas.find((a) => a.slug === quote.areaId && a.active && a.rates[v].active)) return false;

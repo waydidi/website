@@ -517,7 +517,7 @@ test("Priority 2 idempotent D1 SQL publishes 9 regional areas alongside 15 live 
       areaId: "pattaya-trat-koh-chang-kood",
       origins: ["pattaya", "jomtien"],
       dests: ["aoThammachat", "laemSokPier", "kohChangWhiteSand", "kohKood", "kohMak"],
-      expected: { economy_sedan: 3400, comfort_sedan: 3700, comfort_suv: 3800, premium_minivan: 4500, luxury_minivan: 7800 },
+      expected: { economy_sedan: 3400, comfort_sedan: 3700, comfort_suv: 3800, premium_minivan: 4500 },
     },
     {
       areaId: "rayong-chonburi-bangsaen",
@@ -535,13 +535,13 @@ test("Priority 2 idempotent D1 SQL publishes 9 regional areas alongside 15 live 
       areaId: "rayong-trat-koh-chang-kood",
       origins: ["rayongCity", "mapTaPhut"],
       dests: ["aoThammachat", "laemSokPier", "kohChangWhiteSand", "kohKood"],
-      expected: { economy_sedan: 3000, comfort_sedan: 3300, comfort_suv: 3400, premium_minivan: 3900, luxury_minivan: 7000 },
+      expected: { economy_sedan: 3000, comfort_sedan: 3300, comfort_suv: 3400, premium_minivan: 3900 },
     },
     {
       areaId: "ban-phe-trat-koh-chang-kood",
       origins: ["banPhePier", "saiKaewKohSamet"],
       dests: ["aoThammachat", "laemSokPier", "kohChangWhiteSand", "kohKood"],
-      expected: { economy_sedan: 3000, comfort_sedan: 3300, comfort_suv: 3400, premium_minivan: 3900, luxury_minivan: 7000 },
+      expected: { economy_sedan: 3000, comfort_sedan: 3300, comfort_suv: 3400, premium_minivan: 3900 },
     },
   ];
 
@@ -557,7 +557,8 @@ test("Priority 2 idempotent D1 SQL publishes 9 regional areas alongside 15 live 
     // Check pricesForArea directly
     const direct = await pricesForArea(corridor.areaId, 120000);
     assert.equal("comfort_bmw" in direct, false, `${corridor.areaId} pricesForArea must omit BMW`);
-    assert.equal(Object.keys(direct).length, 5, `${corridor.areaId} must have 5 active vehicles`);
+    const expectedCount = Object.keys(corridor.expected).length;
+    assert.equal(Object.keys(direct).length, expectedCount, `${corridor.areaId} must have ${expectedCount} active vehicles`);
 
     // Check fare-quote POST bidirectionally across all landmarks
     for (const origin of corridor.origins) {
@@ -650,22 +651,22 @@ test("Priority 2 idempotent D1 SQL publishes 9 regional areas alongside 15 live 
       ["ban-phe-pier-to-pattaya", 110000, 360000],
       ["pattaya-to-hua-hin", 330000, 780000],
       ["hua-hin-to-pattaya", 330000, 780000],
-      ["pattaya-to-koh-chang-ferry-pier", 340000, 780000],
-      ["koh-chang-ferry-pier-to-pattaya", 340000, 780000],
-      ["pattaya-to-laem-sok-pier", 340000, 780000],
-      ["laem-sok-pier-to-pattaya", 340000, 780000],
+      ["pattaya-to-koh-chang-ferry-pier", 340000, undefined],
+      ["koh-chang-ferry-pier-to-pattaya", 340000, undefined],
+      ["pattaya-to-laem-sok-pier", 340000, undefined],
+      ["laem-sok-pier-to-pattaya", 340000, undefined],
       ["rayong-to-chonburi", 120000, 380000],
       ["chonburi-to-rayong", 120000, 380000],
       ["rayong-to-hua-hin", 350000, 850000],
       ["hua-hin-to-rayong", 350000, 850000],
-      ["rayong-to-koh-chang-ferry-pier", 300000, 700000],
-      ["koh-chang-ferry-pier-to-rayong", 300000, 700000],
-      ["rayong-to-laem-sok-pier", 300000, 700000],
-      ["laem-sok-pier-to-rayong", 300000, 700000],
-      ["ban-phe-pier-to-koh-chang-ferry-pier", 300000, 700000],
-      ["koh-chang-ferry-pier-to-ban-phe-pier", 300000, 700000],
-      ["ban-phe-pier-to-laem-sok-pier", 300000, 700000],
-      ["laem-sok-pier-to-ban-phe-pier", 300000, 700000],
+      ["rayong-to-koh-chang-ferry-pier", 300000, undefined],
+      ["koh-chang-ferry-pier-to-rayong", 300000, undefined],
+      ["rayong-to-laem-sok-pier", 300000, undefined],
+      ["laem-sok-pier-to-rayong", 300000, undefined],
+      ["ban-phe-pier-to-koh-chang-ferry-pier", 300000, undefined],
+      ["koh-chang-ferry-pier-to-ban-phe-pier", 300000, undefined],
+      ["ban-phe-pier-to-laem-sok-pier", 300000, undefined],
+      ["laem-sok-pier-to-ban-phe-pier", 300000, undefined],
     ];
     for (const [slug, ecoMinor, luxMinor] of routeChecks) {
       const page = await resolveTransferRoutePage(slug);

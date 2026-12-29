@@ -64,6 +64,7 @@ import {
 } from "@/db/schema";
 import { paymentProviderFor } from "@/lib/payments/provider";
 import { VEHICLES, vehicleFits } from "@/lib/vehicles";
+import { isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
 import { fulfillBooking } from "@/lib/booking-fulfillment";
 import { observeFunnelBooking } from "@/lib/booking-funnel";
 import { checkoutInputSchema, validationError, type CheckoutInput } from "@/lib/booking-validation";
@@ -305,6 +306,17 @@ export async function POST(request: Request) {
     if (input.serviceType === "hourly") {
       const [quote] = await getDb().select().from(hourlyQuotes).where(eq(hourlyQuotes.id,input.hourlyQuoteId!)).limit(1);
       if (!quote || quote.bookedHours !== input.bookedHours || quote.departureDate !== input.pickupDate || quote.departureTime !== input.pickupTime || quote.timezone !== input.timezone) return NextResponse.json({code:"QUOTE_MISMATCH",error:"Your hourly booking details changed. Please calculate the price again.",field:"hourlyQuoteId",retryable:true},{status:409});
+      const hourlyFrom = quote.pickupLatitude != null && quote.pickupLongitude != null ? { lat: quote.pickupLatitude, lng: quote.pickupLongitude } : null;
+      const hourlyTo = quote.dropoffLatitude != null && quote.dropoffLongitude != null ? { lat: quote.dropoffLatitude, lng: quote.dropoffLongitude } : null;
+      if (
+        !isVehicleAllowedOnRoute(input.vehicle, { areaId: quote.areaId, from: hourlyFrom, to: hourlyTo, pickupText: quote.pickupText, dropoffText: quote.dropoffText }) ||
+        !isVehicleAllowedOnRoute(input.vehicle, { areaId: quote.pricingAreaSlug })
+      ) {
+        return NextResponse.json(
+          { code: "VEHICLE_UNAVAILABLE_ON_ROUTE", error: "Luxury Minivan (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.", field: "vehicle", retryable: false },
+          { status: 409 },
+        );
+      }
       if (!validHourlyQuoteWindow(quote)) return NextResponse.json({code:"HOURLY_QUOTE_EXPIRED",error:"Your hourly price expired. Search again for a fresh 30-minute quote.",retryable:true},{status:409});
       if (!await hourlyQuoteVehicleAvailable(quote, input.vehicle)) return NextResponse.json({code:"HOURLY_UNAVAILABLE",error:"This vehicle or itinerary is no longer available. Search again or request an operations quote.",retryable:true},{status:409});
       const prices=JSON.parse(quote.vehiclePricesJson) as Record<string,{total:number;basePrice:number;includedDistanceMeters:number;extraHourRate:number;extraDistanceRate:number}>;
@@ -326,6 +338,27 @@ export async function POST(request: Request) {
           },
           { status: 409 },
         );
+      const quoteFrom = quote.pickupLatitude != null && quote.pickupLongitude != null ? { lat: quote.pickupLatitude, lng: quote.pickupLongitude } : null;
+      const quoteTo = quote.dropoffLatitude != null && quote.dropoffLongitude != null ? { lat: quote.dropoffLatitude, lng: quote.dropoffLongitude } : null;
+      if (
+        !isVehicleAllowedOnRoute(input.vehicle, {
+          from: quoteFrom,
+          to: quoteTo,
+          areaId: quote.areaId,
+          pickupText: quote.pickupText,
+          dropoffText: quote.dropoffText,
+        })
+      ) {
+        return NextResponse.json(
+          {
+            code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
+            error: "Luxury Minivan (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
+            field: "vehicle",
+            retryable: false,
+          },
+          { status: 409 },
+        );
+      }
       if(!await validTransferPrice(quote,input.vehicle)) return NextResponse.json({code:"QUOTE_EXPIRED",error:"Your route quote expired. Search again for a fresh price.",retryable:true},{status:409});
       if (quote.departureDate !== input.pickupDate || quote.departureTime !== input.pickupTime || quote.timezone !== input.timezone)
         return NextResponse.json({code:"QUOTE_MISMATCH",error:"Your journey date or time changed. Please calculate the route again.",field:"fareQuoteId",retryable:true},{status:409});
@@ -370,6 +403,27 @@ export async function POST(request: Request) {
             { code: "RETURN_QUOTE_MISSING", error: "Your return price is unavailable. Please calculate it again.", field: "returnFareQuoteId", retryable: true },
             { status: 409 },
           );
+        const returnFrom = returnQuote.pickupLatitude != null && returnQuote.pickupLongitude != null ? { lat: returnQuote.pickupLatitude, lng: returnQuote.pickupLongitude } : null;
+        const returnTo = returnQuote.dropoffLatitude != null && returnQuote.dropoffLongitude != null ? { lat: returnQuote.dropoffLatitude, lng: returnQuote.dropoffLongitude } : null;
+        if (
+          !isVehicleAllowedOnRoute(input.vehicle, {
+            from: returnFrom,
+            to: returnTo,
+            areaId: returnQuote.areaId,
+            pickupText: returnQuote.pickupText,
+            dropoffText: returnQuote.dropoffText,
+          })
+        ) {
+          return NextResponse.json(
+            {
+              code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
+              error: "Luxury Minivan (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
+              field: "vehicle",
+              retryable: false,
+            },
+            { status: 409 },
+          );
+        }
         if(!await validTransferPrice(returnQuote,input.vehicle)) return NextResponse.json({code:"RETURN_QUOTE_EXPIRED",error:"Your return quote expired. Search both journeys again.",retryable:true},{status:409});
         const reversed =
           returnQuote.pickupPlaceId === quote.dropoffPlaceId &&

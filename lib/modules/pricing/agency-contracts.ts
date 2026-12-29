@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { SecurityDatabase } from "@/lib/worker-db";
+import { isKohChangKoodRoute } from "@/lib/vehicle-routes";
 
 export type AgencyRateRule = {
   routeKey: string;
@@ -56,6 +57,18 @@ export function evaluateContractRate(
   contract: AgencyContractRow | null,
   input: { serviceDate: string; routeKey: string; vehicleClass: string },
 ): AgencyPriceResult {
+  const normalizedVehicle = input.vehicleClass.trim().toLowerCase();
+  if (
+    normalizedVehicle === "comfort_bmw" ||
+    ((normalizedVehicle === "luxury_minivan" || normalizedVehicle.includes("alphard")) &&
+      isKohChangKoodRoute({ areaId: input.routeKey, pickupText: input.routeKey }))
+  ) {
+    return {
+      ok: false,
+      code: "AGENCY_ROUTE_NOT_CONTRACTED",
+      message: "Luxury Minivan (Alphard) is not available on Koh Chang or Koh Kood routes.",
+    };
+  }
   if (!contract || contract.status !== "active") {
     return {
       ok: false,

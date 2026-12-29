@@ -127,7 +127,7 @@ export async function quoteTransferRoute(route:TransferRoute, deps:PricingDeps):
   const area=await deps.matchArea({lat:route.to.lat,lng:route.to.lng},{lat:route.from.lat,lng:route.from.lng});
   if(!area || area.pricingType==='manual')return null;
   const from={latitude:route.from.lat,longitude:route.from.lng},to={latitude:route.to.lat,longitude:route.to.lng};
-  const prices=limitVehicles(await deps.prices(area.id,route.distanceMeters),from,to);
+  const prices=limitVehicles(await deps.prices(area.id,route.distanceMeters),from,to,area.id);
   const entries=Object.entries(prices);
   // Match fare-quote's fail-closed guard AFTER stripping retired classes.
   if(!routeHasAllPrices(prices,from,to) || entries.some(([,p])=>!Number.isSafeInteger(p.total*100)||p.total<=0))return null;

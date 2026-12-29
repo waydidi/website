@@ -3,6 +3,7 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { pricingAreas, pricingRules } from "@/db/schema";
 import { pointInPolygon, validPolygon, type Point } from "./geo";
+import { isVehicleAllowedOnRoute } from "./vehicle-routes";
 import {
   ORIGIN_SCOPES,
   ORIGIN_SCOPE_LABELS,
@@ -99,13 +100,15 @@ function computePricesForRules(
     "vehicleId" | "active" | "fixedPrice" | "basePrice" | "includedDistanceKm" | "extraPricePerKm"
   >[],
   distanceMeters: number,
+  areaId?: string,
 ): Record<string, AreaVehiclePrice> {
   return Object.fromEntries(
     rules
       .filter(
         (rule) =>
           rule.active &&
-          VEHICLE_IDS.includes(rule.vehicleId as PricingVehicleId),
+          VEHICLE_IDS.includes(rule.vehicleId as PricingVehicleId) &&
+          isVehicleAllowedOnRoute(rule.vehicleId, { areaId }),
       )
       .flatMap((rule) => {
         const excessKm = Math.max(
@@ -178,7 +181,7 @@ function buildPublishedPricingSnapshot(
       return null;
     },
     pricesForArea(areaId: string, distanceMeters: number) {
-      return computePricesForRules(rulesByArea.get(areaId) ?? [], distanceMeters);
+      return computePricesForRules(rulesByArea.get(areaId) ?? [], distanceMeters, areaId);
     },
   };
 }
@@ -293,5 +296,5 @@ export async function pricesForArea(areaId: string, distanceMeters: number) {
     })
     .from(pricingRules)
     .where(eq(pricingRules.areaId, areaId));
-  return computePricesForRules(rules, distanceMeters);
+  return computePricesForRules(rules, distanceMeters, areaId);
 }

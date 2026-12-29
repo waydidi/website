@@ -126,7 +126,7 @@ export async function quoteTransfer(input: { pickup: string; dropoff: string; da
   }).then((r) => (r.ok ? r.json() : null)).catch(() => null) as { routes?: { distanceMeters?: number; duration?: string }[] } | null;
   const leg = route?.routes?.[0];
   if (!leg?.distanceMeters) return { ok: false, reason: "Could not work out the route; hand over to staff.", handover: true };
-  const prices = limitVehicles(await withSeason(await pricesForArea(area.id, leg.distanceMeters), input.date, { service: "transfer", areaId: area.id }), from.location!, to.location!);
+  const prices = limitVehicles(await withSeason(await pricesForArea(area.id, leg.distanceMeters), input.date, { service: "transfer", areaId: area.id }), from.location!, to.location!, area.id);
   const pickupText = label(from, input.pickup), dropoffText = label(to, input.dropoff);
   const pickupPlaceId = from.id.startsWith("pin:") ? undefined : from.id;
   const dropoffPlaceId = to.id.startsWith("pin:") ? undefined : to.id;

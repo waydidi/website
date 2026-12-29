@@ -2,6 +2,7 @@ import { desc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { hourlyAreaRates, pricingAreas, pricingRules } from "@/db/schema";
 import { VEHICLE_IDS, type PricingVehicleId } from "@/lib/pricing";
+import { isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
 
 export type LiveTransferArea = {
   id: string;
@@ -57,6 +58,7 @@ export function assembleLivePricingCatalog(
   const rulesByArea = new Map<string, Record<string, number>>();
   for (const r of rules) {
     if (!VEHICLE_IDS.includes(r.vehicleId as PricingVehicleId)) continue;
+    if (!isVehicleAllowedOnRoute(r.vehicleId, { areaId: r.areaId })) continue;
     const fare = r.fixedPrice ?? r.basePrice;
     if (!Number.isFinite(fare) || fare <= 0) continue;
     const bucket = rulesByArea.get(r.areaId) ?? {};
@@ -94,8 +96,9 @@ export function assembleLivePricingCatalog(
   for (const row of hourlyRows) {
     if (row.vehicleId === "_area" || !row.active) continue;
     if (inactiveHourlyAreas.has(row.areaSlug)) continue;
-    // Retired classes (e.g. comfort_bmw) are not in VEHICLE_IDS, so their old D1 rows are ignored here.
+    // Retired classes (e.g. comfort_bmw) are not in VEHICLE_IDS, and route-restricted vehicles (Alphard on Koh Chang) are excluded.
     if (!VEHICLE_IDS.includes(row.vehicleId as PricingVehicleId)) continue;
+    if (!isVehicleAllowedOnRoute(row.vehicleId, { areaId: row.areaSlug })) continue;
     if (!Number.isFinite(row.hourlyRate) || row.hourlyRate <= 0) continue;
     const bucket = hourlyByArea.get(row.areaSlug) ?? {};
     bucket[row.vehicleId] = row.hourlyRate;
