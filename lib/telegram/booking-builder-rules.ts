@@ -5,7 +5,7 @@
 
 import { addonsTotal } from "@/lib/addons";
 import { HOURLY_MIN_HOURS } from "@/lib/hourly-policy";
-import { VEHICLES, vehicleFits, type VehicleId } from "@/lib/vehicles";
+import { VEHICLES, resolveVehicleId, vehicleFits, type VehicleId } from "@/lib/vehicles";
 import { namedVehicle, readClock, readDate } from "@/lib/telegram/trip-builder-rules";
 
 export const bookingBuilderOn = (vars: Record<string, string | undefined>) => vars.TELEGRAM_BOOKING_BUILDER === "1";
@@ -155,8 +155,7 @@ export function readField(key: FieldKey, rawValue: string, today: string): Field
     case "luggage": { if (noneWord(raw)) return { ok: true, patch: { luggage: 0 } }; const n = wholeNumber(raw, 0, 30); return n === null ? bad("ใส่ตัวเลข 0–30") : { ok: true, patch: { luggage: n } }; }
     case "child_seats": { if (noneWord(raw)) return { ok: true, patch: { childSeats: 0 } }; const n = wholeNumber(raw, 0, 4); return n === null ? bad("ใส่ตัวเลข 0–4") : { ok: true, patch: { childSeats: n } }; }
     case "car": {
-      const exact = (Object.keys(VEHICLES) as VehicleId[]).find((id) => id === raw.toLowerCase().replace(/\s+/g, "_") || VEHICLES[id].name.toLowerCase() === raw.toLowerCase());
-      const id = exact ?? namedVehicle(raw);
+      const id = resolveVehicleId(raw) ?? namedVehicle(raw);
       return id ? { ok: true, patch: { vehicle: id } } : bad("ใช้ sedan, BMW, SUV หรือ van");
     }
     case "price": case "discount": {

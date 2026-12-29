@@ -2,15 +2,39 @@
 // Contains ZERO hardcoded prices — all fares come strictly from D1 API quotes.
 
 export const CLIENT_VEHICLE_CAPACITY = {
-  economy_sedan: { name: "Economy sedan", passengers: 3, bags: 2 },
-  comfort_sedan: { name: "Comfort", passengers: 3, bags: 2 },
+  economy_sedan: { name: "Economy Sedan", passengers: 3, bags: 2 },
+  comfort_sedan: { name: "Comfort Sedan", passengers: 3, bags: 2 },
   comfort_bmw: { name: "Comfort BMW", passengers: 2, bags: 2 },
-  comfort_suv: { name: "SUV", passengers: 4, bags: 4 },
-  premium_minivan: { name: "Minivan", passengers: 10, bags: 8 },
-  luxury_minivan: { name: "Premium Minivan", passengers: 4, bags: 4 },
+  comfort_suv: { name: "Comfort SUV", passengers: 4, bags: 4 },
+  premium_minivan: { name: "Premium Minivan", passengers: 10, bags: 8 },
+  luxury_minivan: { name: "Luxury Minivan", passengers: 4, bags: 4 },
 } as const;
 
 export type ClientVehicleId = keyof typeof CLIENT_VEHICLE_CAPACITY;
+
+// Names customers and old records used before the canonical names above. Keys are normalised
+// (lower case, single spaces). "premium minivan" is NOT here: it is a canonical name now, though
+// historic bookings stored it for the Alphard (luxury_minivan); callers that read old rows handle that.
+const LEGACY_VEHICLE_ALIASES: Record<string, ClientVehicleId> = {
+  "comfort": "comfort_sedan",
+  "suv": "comfort_suv",
+  "minivan": "premium_minivan",
+};
+
+const normaliseVehicleText = (raw: string) => raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");
+
+const VEHICLE_LOOKUP = new Map<string, ClientVehicleId>([
+  ...(Object.keys(CLIENT_VEHICLE_CAPACITY) as ClientVehicleId[]).flatMap((id) => [
+    [normaliseVehicleText(id), id] as const,
+    [normaliseVehicleText(CLIENT_VEHICLE_CAPACITY[id].name), id] as const,
+  ]),
+  ...Object.entries(LEGACY_VEHICLE_ALIASES).map(([alias, id]) => [alias, id] as const),
+]);
+
+/** A vehicle id, canonical name (any case) or legacy alias to its id; null when it matches none. */
+export function resolveClientVehicleId(raw: string): ClientVehicleId | null {
+  return typeof raw === "string" ? (VEHICLE_LOOKUP.get(normaliseVehicleText(raw)) ?? null) : null;
+}
 
 export function clientVehicleFits(id: ClientVehicleId, passengers: number, bags: number) {
   const vehicle = CLIENT_VEHICLE_CAPACITY[id];

@@ -13,14 +13,15 @@ const pages = {
  self: {path:'/about', head:'<link rel="canonical" href="https://waydidi.com/about"><link rel="alternate" hreflang="th" href="https://waydidi.com/old">'},
  elsewhere: {path:'/blog/category/news', head:'<link rel="canonical" href="https://waydidi.com/blog">'},
  none: {path:'/partners', head:''},
+ empty: {path:'/about', head:'', body:'<p>Nothing approved here</p>'},
  external: {path:'/about', head:'<link rel="canonical" href="https://partner.example/about">'},
 };
 const bundled = await build({stdin:{contents:`import { localizePublicHtml } from './lib/language-html'; const pages=${JSON.stringify(pages)};
 export default {async fetch(req){const u=new URL(req.url);const p=pages[u.searchParams.get('case')];
- return localizePublicHtml(new Response('<html><head><title>T</title>'+p.head+'</head><body><p>x</p></body></html>',{headers:{'content-type':'text/html',...(p.headers||{})}}),{lang:u.searchParams.get('lang'),path:p.path,origin:'https://waydidi.com'},async()=>new Map())}}`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
+ return localizePublicHtml(new Response('<html><head><title>T</title>'+p.head+'</head><body>'+(p.body??'<p>Private transfer</p><p>Comfort SUV</p><p>Places</p>')+'</body></html>',{headers:{'content-type':'text/html',...(p.headers||{})}}),{lang:u.searchParams.get('lang'),path:p.path,origin:'https://waydidi.com',emitAlternates:u.searchParams.get('emit')!=='0'},async(_l,texts)=>{const n=u.searchParams.get('cover');return new Map((n===null?texts:texts.slice(0,Number(n))).map(t=>[t,'T '+t]))})}}`,resolveDir:process.cwd()},bundle:true,write:false,format:'esm',platform:'browser'});
 const mf = new Miniflare({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-05-15'});
 after(()=>mf.dispose());
-const get = async (c, lang='th') => (await mf.dispatchFetch(`https://waydidi.com/?case=${c}&lang=${lang}`)).text();
+const get = async (c, lang='th', extra='') => (await mf.dispatchFetch(`https://waydidi.com/?case=${c}&lang=${lang}${extra}`)).text();
 const canonicals = html => [...html.matchAll(/<link rel="canonical" href="([^"]+)"/g)].map(m=>m[1]);
 const alternates = html => Object.fromEntries([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map(m=>[m[1],m[2]]));
 
@@ -46,6 +47,59 @@ test('a page-supplied canonical pointing elsewhere is kept, localized, with matc
  const external = await get('external');
  assert.deepEqual(canonicals(external), ['https://partner.example/about']);
  assert.equal((external.match(/hreflang=/g)||[]).length, 0);
+});
+
+const metaRobots = html => [...html.matchAll(/<meta name="robots" content="([^"]+)"/g)].map(m => m[1]);
+const fetchRaw = (c, lang, extra = '') => mf.dispatchFetch(`https://waydidi.com/?case=${c}&lang=${lang}${extra}`);
+
+test('without emitAlternates a prefixed page stays English, noindex+follow, canonical to the English URL, no hreflang', async () => {
+ const res = await fetchRaw('self', 'th', '&emit=0'), html = await res.text();
+ assert.deepEqual(canonicals(html), ['https://waydidi.com/about']);
+ assert.equal((html.match(/hreflang=/g) || []).length, 0);
+ assert.deepEqual(metaRobots(html), ['noindex, follow']);
+ assert.equal(res.headers.get('x-robots-tag'), 'noindex, follow');
+ assert.match(html, /<html[^>]* lang="en"/);
+ // The client translator and the language picker still read the URL language from <html>.
+ assert.match(html, /data-url-language="th"/);
+ assert.match(html, /data-url-languages="/);
+});
+test('a prefixed page with nothing approved to translate is thin even when alternates are on', async () => {
+ const res = await fetchRaw('empty', 'th'), html = await res.text();
+ assert.deepEqual(canonicals(html), ['https://waydidi.com/about']);
+ assert.equal((html.match(/hreflang=/g) || []).length, 0);
+ assert.deepEqual(metaRobots(html), ['noindex, follow']);
+ assert.equal(res.headers.get('x-robots-tag'), 'noindex, follow');
+});
+test('translation coverage below 50% is thin; exactly 50% and above is indexable with alternates', async () => {
+ const low = await fetchRaw('self', 'th', '&cover=1'), lowHtml = await low.text();
+ assert.deepEqual(canonicals(lowHtml), ['https://waydidi.com/about']);
+ assert.equal((lowHtml.match(/hreflang=/g) || []).length, 0);
+ assert.equal(low.headers.get('x-robots-tag'), 'noindex, follow');
+ const mid = await fetchRaw('self', 'th', '&cover=2'), midHtml = await mid.text();
+ assert.deepEqual(canonicals(midHtml), ['https://waydidi.com/th/about']);
+ assert.equal(Object.keys(alternates(midHtml)).length, 13);
+ assert.deepEqual(metaRobots(midHtml), []);
+ assert.equal(mid.headers.get('x-robots-tag'), null);
+ assert.match(midHtml, /<html[^>]* lang="th"/);
+});
+test('a thin page replaces the page-supplied robots meta and keeps one canonical', async () => {
+ const html = await get('self', 'th', '&emit=0');
+ assert.equal(canonicals(html).length, 1);
+ assert.equal(metaRobots(html).length, 1);
+});
+test('English without emitAlternates keeps its self canonical, no hreflang and stays indexable', async () => {
+ const res = await fetchRaw('self', 'en', '&emit=0'), html = await res.text();
+ assert.deepEqual(canonicals(html), ['https://waydidi.com/about']);
+ assert.equal((html.match(/hreflang=/g) || []).length, 0);
+ assert.deepEqual(metaRobots(html), []);
+ assert.equal(res.headers.get('x-robots-tag'), null);
+});
+test('a noindex page stays without canonical or hreflang whether or not alternates are on', async () => {
+ for (const c of ['noindex', 'noindexHeader']) {
+  const html = await get(c, 'th', '&emit=0');
+  assert.deepEqual(canonicals(html), []);
+  assert.equal((html.match(/hreflang=/g) || []).length, 0);
+ }
 });
 
 // Sitemap: no URL may resolve to a page that declares robots noindex.

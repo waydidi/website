@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import type { CityPairSetting } from "@/lib/hourly-city-pricing";
 import { HOURLY_VEHICLES, hourlyOvertime } from "@/lib/hourly-policy";
+import { CLIENT_VEHICLE_CAPACITY } from "@/lib/vehicle-catalog";
 
 const NAMES = {
-  economy_sedan: "Sedan",
-  comfort_sedan: "Comfort",
-  comfort_suv: "SUV",
-  premium_minivan: "Minivan",
-  luxury_minivan: "Premium Minivan",
+  economy_sedan: CLIENT_VEHICLE_CAPACITY.economy_sedan.name,
+  comfort_sedan: CLIENT_VEHICLE_CAPACITY.comfort_sedan.name,
+  comfort_suv: CLIENT_VEHICLE_CAPACITY.comfort_suv.name,
+  premium_minivan: CLIENT_VEHICLE_CAPACITY.premium_minivan.name,
+  luxury_minivan: CLIENT_VEHICLE_CAPACITY.luxury_minivan.name,
 };
 const EXAMPLES = [6, 10] as const;
 export default function HourlyCityPairs() {

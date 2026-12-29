@@ -97,6 +97,9 @@ const {
   resolveSocialProfiles,
   transferRouteMetaDescription,
   transferRouteSchema,
+  transferIndexSchema,
+  blogIndexSchemas,
+  agenciesServiceSchema,
 } = await vite.ssrLoadModule("/components/seo.tsx");
 
 const sampleTransferAreas = [
@@ -170,7 +173,7 @@ test("renderLlmsTxt outputs company facts, fleet, payment methods (no Stripe), p
 
   assert.match(withoutMcp, /Waydidi Travel/);
   assert.match(withoutMcp, /DBD Registration No\. 16912020130/);
-  assert.match(withoutMcp, /Economy sedan: up to 3 passengers, 2 large suitcases/);
+  assert.match(withoutMcp, /Economy Sedan: up to 3 passengers, 2 large suitcases/);
   assert.match(withoutMcp, /Minivan: up to 10 passengers, 8 large suitcases/);
   assert.match(withoutMcp, /Wise/);
   assert.match(withoutMcp, /Revolut/);
@@ -212,10 +215,10 @@ test("renderLlmsFullTxt outputs per-vehicle transfer/hourly tables, travel guide
     mcpPublic: false,
   });
 
-  assert.match(fullNoMcp, /\| Transfer Area \| Starting Fare \| Economy sedan \| Comfort \| Comfort BMW \| SUV \| Minivan \| Premium Minivan \|/);
+  assert.match(fullNoMcp, /\| Transfer Area \| Starting Fare \| Economy Sedan \| Comfort Sedan \| Comfort BMW \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
   assert.match(fullNoMcp, /\| Bangkok City \| THB 900 \| THB 900 \| THB 1,200 \| THB 1,300 \| THB 1,300 \| THB 1,600 \| THB 3,200 \|/);
   assert.match(fullNoMcp, /\| Pattaya \| THB 1,500 \| THB 1,500 \| — \| — \| THB 2,000 \| THB 2,500 \| — \|/);
-  assert.match(fullNoMcp, /\| City \| Min \(4h\) \| Starting Rate \| Economy sedan \| Comfort \| SUV \| Minivan \| Premium Minivan \|/);
+  assert.match(fullNoMcp, /\| City \| Min \(4h\) \| Starting Rate \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
   assert.match(fullNoMcp, /\| Bangkok \| THB 1,200 \| THB 300\/hr \| THB 300\/hr \| THB 350\/hr \| THB 400\/hr \| THB 450\/hr \| THB 900\/hr \|/);
   assert.match(fullNoMcp, /\[Bangkok Airport to Pattaya Transfer Guide\]\(https:\/\/waydidi\.com\/blog\/bangkok-airport-to-pattaya-guide\) — Fixed-fare private car options/);
   assert.doesNotMatch(fullNoMcp, /Public Read-Only MCP/);
@@ -273,7 +276,14 @@ test("buildLlmsResponse shares live D1 pricing catalog with /api/pricing/live an
   assert.doesNotMatch(summaryText, /Remote Pier/);
   assert.doesNotMatch(summaryText, /Draft Area/);
   assert.match(summaryText, /Bangkok: from THB 320\/hour \(4-hour minimum from THB 1,280\)/);
-  assert.doesNotMatch(summaryText, /Krabi/);
+  assert.doesNotMatch(summaryText, /Krabi: from/);
+  // Airport guides are static, so they appear without any live data, and only published guide summaries are listed.
+  assert.match(summaryText, /## Thailand Airport Transfer Guides/);
+  assert.match(summaryText, /\(https:\/\/waydidi\.com\/airports\)/);
+  for (const slug of ["bkk", "dmk", "hkt", "cnx", "kbv", "usm", "utp"]) assert.match(summaryText, new RegExp(`\\(https://waydidi\\.com/airports/${slug}\\)`));
+  assert.match(summaryText, /## Flagship Thailand Transfer Guides/);
+  assert.match(summaryText, /\[Thai Airport Pickup Tips\]\(https:\/\/waydidi\.com\/blog\/thai-airport-tips\)/);
+  assert.doesNotMatch(summaryText, /Draft Post|secret-draft|Do not leak/);
   assert.doesNotMatch(summaryText, /Public Read-Only MCP/);
 
   const fullRes = await buildLlmsResponse("full", true);
@@ -495,7 +505,7 @@ test("transferRouteSchema emits Service + AggregateOffer + per-vehicle Offer + c
   assert.equal(withPricesAndReviews.offers.offers.length, 3);
   assert.deepEqual(withPricesAndReviews.offers.offers[0], {
     "@type": "Offer",
-    name: "Economy sedan",
+    name: "Economy Sedan",
     description: "Up to 3 passengers and 2 large suitcases",
     priceCurrency: "THB",
     price: 1500,
@@ -549,4 +559,58 @@ test("transferRouteMetaDescription generates unique route-specific descriptions 
   assert.match(unpriced, /9h/);
   assert.doesNotMatch(unpriced, /฿/);
   assert.notEqual(priced, unpriced);
+});
+
+test("transferIndexSchema lists every route page as an ItemList with absolute URLs", () => {
+  const schema = transferIndexSchema([
+    { slug: "bkk-airport-to-pattaya", from: { name: "Suvarnabhumi Airport (BKK)" }, to: { name: "Pattaya" } },
+    { slug: "phuket-airport-to-patong", from: { name: "Phuket Airport (HKT)" }, to: { name: "Patong" } },
+  ]);
+  assert.equal(schema["@context"], "https://schema.org");
+  assert.equal(schema["@type"], "ItemList");
+  assert.equal(schema.numberOfItems, 2);
+  assert.deepEqual(schema.itemListElement.map((i) => [i.position, i.url, i.name]), [
+    [1, "https://waydidi.com/transfers/bkk-airport-to-pattaya", "Suvarnabhumi Airport (BKK) to Pattaya"],
+    [2, "https://waydidi.com/transfers/phuket-airport-to-patong", "Phuket Airport (HKT) to Patong"],
+  ]);
+  assert.equal(transferIndexSchema([]).numberOfItems, 0);
+});
+
+test("blogIndexSchemas emits BreadcrumbList, Blog and ItemList, and never a Service", () => {
+  const schemas = blogIndexSchemas([
+    { slug: "suvarnabhumi-airport-to-pattaya", title: "Suvarnabhumi Airport to Pattaya", excerpt: "Fixed fare.", date: "2026-01-01" },
+    { slug: "choosing-the-right-car", title: "Choosing the right car" },
+  ]);
+  assert.deepEqual(schemas.map((s) => s["@type"]), ["BreadcrumbList", "Blog", "ItemList"]);
+  const [crumbs, blog, list] = schemas;
+  assert.deepEqual(crumbs.itemListElement.map((c) => c.name), ["Home", "Blog"]);
+  assert.equal(blog.url, "https://waydidi.com/blog");
+  assert.equal(blog.publisher["@id"], "https://waydidi.com/#organization");
+  assert.equal(list.numberOfItems, 2);
+  assert.equal(list.itemListElement[1].url, "https://waydidi.com/blog/choosing-the-right-car");
+  assert.ok(!JSON.stringify(schemas).includes('"Service"'));
+  assert.deepEqual(blogIndexSchemas([]).map((s) => s["@type"]), ["BreadcrumbList", "Blog", "ItemList"]);
+});
+
+test("agenciesServiceSchema is a Service linked to the Waydidi organization", () => {
+  const schema = agenciesServiceSchema();
+  assert.equal(schema["@type"], "Service");
+  assert.equal(schema.provider["@id"], "https://waydidi.com/#organization");
+  assert.equal(schema.url, "https://waydidi.com/agencies");
+  assert.equal(schema.areaServed.name, "Thailand");
+});
+
+test("renderLlmsTxt lists all seven airport guides and only the guide summaries it is given", () => {
+  const text = renderLlmsTxt({
+    transferAreas: [],
+    hourlyAreas: [],
+    mcpPublic: false,
+    posts: [{ slug: "choosing-the-right-car", title: "Choosing the right car", excerpt: "x", date: "2026-01-01" }],
+  });
+  assert.match(text, /## Thailand Airport Transfer Guides/);
+  assert.equal((text.match(/\(https:\/\/waydidi\.com\/airports\/[a-z]+\)/g) || []).length, 7);
+  assert.match(text, /## Flagship Thailand Transfer Guides\n- \[Choosing the right car\]\(https:\/\/waydidi\.com\/blog\/choosing-the-right-car\)/);
+  const without = renderLlmsTxt({ transferAreas: [], hourlyAreas: [], mcpPublic: false });
+  assert.doesNotMatch(without, /Flagship Thailand Transfer Guides/);
+  assert.match(without, /Thailand Airport Transfer Guides/);
 });

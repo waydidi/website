@@ -6,6 +6,7 @@ import { validHourlyQuoteWindow } from "./hourly-policy";
 import { pricesForArea } from "./pricing";
 import { withSeason } from "./seasons";
 import { demoTripFor } from "./demo-route";
+import { resolveVehicleId, type VehicleId } from "./vehicles";
 export async function validTransferPrice(quote:typeof fareQuotes.$inferSelect,vehicle:string) {
  if(!validTransferQuote(quote)||!quote.departureDate) return false;
  const quoted=JSON.parse(quote.vehiclePricesJson)[vehicle]?.total;
@@ -23,8 +24,12 @@ export async function validTransferPrice(quote:typeof fareQuotes.$inferSelect,ve
  return Number.isSafeInteger(quoted)&&quoted>0&&current[vehicle]?.total===quoted;
 }
 export async function validBookingQuotes(booking:typeof bookings.$inferSelect) {
- const vehicle=Object.entries((await import("./vehicles")).VEHICLES).find(([id,v])=>id===booking.vehicle||v.name===booking.vehicle)?.[0];
- if(!vehicle) return false;
+ // Historic bookings stored the class name, and "Premium Minivan" then meant the 4-seat Alphard (luxury_minivan).
+ // It now names the Commuter class, so try that first and, for a small group, accept the Alphard fare too.
+ const resolved=resolveVehicleId(booking.vehicle);
+ if(!resolved) return false;
+ const vehicleCandidates:VehicleId[]=[resolved];
+ if(booking.vehicle.trim().toLowerCase()==="premium minivan"&&booking.passengers<=4&&resolved!=="luxury_minivan") vehicleCandidates.push("luxury_minivan");
  // Tours use the itinerary price frozen by operations, rather than a transfer quote.
  if(booking.serviceType==="tour") {
   const days=await getDb().select().from(smartTrips).where(eq(smartTrips.bookingReference,booking.reference)).orderBy(smartTrips.dayNumber);
@@ -41,11 +46,15 @@ export async function validBookingQuotes(booking:typeof bookings.$inferSelect) {
  }
  if(!booking.fareQuoteId)return false;
  const [out]=await getDb().select().from(fareQuotes).where(eq(fareQuotes.id,booking.fareQuoteId)).limit(1);
- if(!out||out.departureDate!==booking.pickupDate||out.departureTime!==booking.pickupTime||!await validTransferPrice(out,vehicle))return false;
+ if(!out||out.departureDate!==booking.pickupDate||out.departureTime!==booking.pickupTime)return false;
+ let back: typeof fareQuotes.$inferSelect|undefined;
  if(booking.returnDate) {
   if(!booking.returnFareQuoteId)return false;
-  const [back]=await getDb().select().from(fareQuotes).where(eq(fareQuotes.id,booking.returnFareQuoteId)).limit(1);
-  if(!back||back.pickupPlaceId!==out.dropoffPlaceId||back.dropoffPlaceId!==out.pickupPlaceId||back.departureDate!==booking.returnDate||back.departureTime!==booking.returnTime||!await validTransferPrice(back,vehicle))return false;
+  [back]=await getDb().select().from(fareQuotes).where(eq(fareQuotes.id,booking.returnFareQuoteId)).limit(1);
+  if(!back||back.pickupPlaceId!==out.dropoffPlaceId||back.dropoffPlaceId!==out.pickupPlaceId||back.departureDate!==booking.returnDate||back.departureTime!==booking.returnTime)return false;
  }
- return true;
+ for(const vehicle of vehicleCandidates) {
+  if(await validTransferPrice(out,vehicle)&&(!back||await validTransferPrice(back,vehicle)))return true;
+ }
+ return false;
 }

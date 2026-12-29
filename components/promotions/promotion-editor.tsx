@@ -36,14 +36,15 @@ import {
   type PromotionContent,
 } from "@/lib/promotion-content";
 import type { PromoInput } from "@/lib/promo-admin";
+import { CLIENT_VEHICLE_CAPACITY } from "@/lib/vehicle-catalog";
 
 export const PROMOTION_VEHICLES = [
-  { id: "economy_sedan", label: "Economy sedan" },
-  { id: "comfort_sedan", label: "Comfort" },
-  { id: "comfort_bmw", label: "Comfort BMW" },
-  { id: "comfort_suv", label: "SUV" },
-  { id: "premium_minivan", label: "Minivan" },
-  { id: "luxury_minivan", label: "Premium Minivan" },
+  { id: "economy_sedan", label: CLIENT_VEHICLE_CAPACITY.economy_sedan.name },
+  { id: "comfort_sedan", label: CLIENT_VEHICLE_CAPACITY.comfort_sedan.name },
+  { id: "comfort_bmw", label: CLIENT_VEHICLE_CAPACITY.comfort_bmw.name },
+  { id: "comfort_suv", label: CLIENT_VEHICLE_CAPACITY.comfort_suv.name },
+  { id: "premium_minivan", label: CLIENT_VEHICLE_CAPACITY.premium_minivan.name },
+  { id: "luxury_minivan", label: CLIENT_VEHICLE_CAPACITY.luxury_minivan.name },
 ] as const;
 
 export const emptyPromotion = (): PromoInput => ({

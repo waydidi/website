@@ -34,14 +34,11 @@ const PUBLIC_LANDING_ENTRIES: readonly {
   { path: "/airport-vip-fast-track", changeFrequency: "monthly", priority: 0.8 },
   { path: "/stops", changeFrequency: "weekly", priority: 0.8 },
   // Track 6: Partner Ecosystem, Gift Cards & Brand Trust
+  // (/careers, /press, /sustainability and /developers stay out: thin pages, linked from the HTML sitemap only.)
   { path: "/hotels", changeFrequency: "monthly", priority: 0.7 },
   { path: "/vacation-rentals", changeFrequency: "monthly", priority: 0.7 },
   { path: "/creators", changeFrequency: "monthly", priority: 0.65 },
-  { path: "/developers", changeFrequency: "monthly", priority: 0.65 },
   { path: "/gift-cards", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/sustainability", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/press", changeFrequency: "monthly", priority: 0.5 },
-  { path: "/careers", changeFrequency: "monthly", priority: 0.5 },
 ];
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
@@ -53,7 +50,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   ]);
   const transfers = await publishedTransferRoutes();
   const envRecord = env as unknown as Record<string, unknown>;
-  const languageUrls = envRecord.PUBLIC_LANGUAGE_URLS === "1";
+  // Language URLs reach the sitemap only when the pages exist AND their translations are ready.
+  const languageUrls = envRecord.PUBLIC_LANGUAGE_URLS === "1" && envRecord.SITEMAP_LANGUAGE_URLS === "1";
   const activeLangs = activePublicLanguages(String(envRecord.PUBLIC_LANGUAGE_CODES ?? ""));
   const transferUpdatedBySlug = Object.fromEntries(
     transfers.flatMap((r) => (r.updatedAt ? [[r.slug, r.updatedAt]] : [])),

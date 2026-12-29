@@ -210,15 +210,15 @@ test("app/sitemap.ts includes all Track 1-6 static, airport, and curated stop UR
     "/hotels",
     "/vacation-rentals",
     "/creators",
-    "/developers",
     "/gift-cards",
-    "/sustainability",
-    "/press",
-    "/careers",
     "/sitemap",
   ];
   for (const path of expectedStaticPaths) {
     assert.ok(urlSet.has(`${SITE_URL}${path}`), `Missing static route in sitemap: ${path}`);
+  }
+  // Thin company pages stay reachable from the HTML sitemap but are not offered to crawlers in sitemap.xml.
+  for (const path of ["/developers", "/sustainability", "/press", "/careers"]) {
+    assert.equal(urlSet.has(`${SITE_URL}${path}`), false, `${path} must not be in sitemap.xml`);
   }
 
   // All 7 /airports/[slug] guides

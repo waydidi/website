@@ -60,6 +60,8 @@ const worker = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const languagesEnabled = (env as unknown as Record<string, unknown>).PUBLIC_LANGUAGE_URLS === "1";
+    // hreflang and language-sitemap URLs are a separate switch: they go live only once translations are ready.
+    const sitemapLanguageUrls = (env as unknown as Record<string, unknown>).SITEMAP_LANGUAGE_URLS === "1";
     const rawLanguageCodes = String((env as unknown as Record<string, unknown>).PUBLIC_LANGUAGE_CODES ?? "").trim() || undefined;
     const activeLangs = activePublicLanguages(rawLanguageCodes);
     const delivery = languageDelivery(request, languagesEnabled, activeLangs);
@@ -231,9 +233,11 @@ const worker = {
     const cacheUrl = new URL(url);
     // A rollout cannot reuse pre-prefix English/cookie HTML under the same URL.
     if (languagesEnabled) {
-      cacheUrl.searchParams.set('__wd_language_version', '1');
+      cacheUrl.searchParams.set('__wd_language_version', '2');
+      cacheUrl.searchParams.set('__wd_sitemap_langs', sitemapLanguageUrls ? '1' : '0');
       if (rawLanguageCodes) cacheUrl.searchParams.set('__wd_language_codes', activeLangs.join(','));
     }
+    if (url.pathname === '/sitemap.xml') cacheUrl.searchParams.set('__wd_sitemap_langs', sitemapLanguageUrls ? '1' : '0');
     if (url.pathname === '/sitemap.xml' || /^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) cacheUrl.searchParams.set('__wd_transfer_pages', (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === '1' ? '1' : '0');
     const edgeCache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
     const cookieHeader = request.headers.get("cookie") ?? "";
@@ -244,7 +248,7 @@ const worker = {
     }
     let response = await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx);
     if (languagesEnabled && delivery.valid && publicLanguagePath(delivery.path)) {
-      response = await localizePublicHtml(response, {lang:delivery.lang,path:delivery.path,origin:SITE_URL,activeLangs},
+      response = await localizePublicHtml(response, {lang:delivery.lang,path:delivery.path,origin:SITE_URL,activeLangs,emitAlternates:sitemapLanguageUrls},
         async (lang,texts) => (await import("../lib/site-translate")).cachedTranslations(lang,texts));
     }
     // Affiliate or Partner Hub link (?ref=mint&subid=ig-bio): remember partner + SubID for 30 days and count non-bot, non-prefetch, deduplicated clicks asynchronously.

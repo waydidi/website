@@ -14,6 +14,7 @@ import {
   Star,
 } from "lucide-react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
+import { CLIENT_VEHICLE_CAPACITY, type ClientVehicleId } from "@/lib/vehicle-catalog";
 
 export const LIFF_SDK_URL = "https://static.line-scdn.net/liff/edge/2/sdk.js";
 
@@ -83,14 +84,12 @@ export const BIND_LINE_ERROR_MESSAGES: Record<
   },
 };
 
-const VEHICLE_LABELS: Record<string, string> = {
-  economy_sedan: "Economy Sedan",
-  comfort_sedan: "Comfort",
-  comfort_bmw: "Comfort BMW",
-  comfort_suv: "SUV",
-  premium_minivan: "Minivan",
-  luxury_minivan: "Premium Minivan",
-};
+const VEHICLE_LABELS: Record<string, string> = Object.fromEntries(
+  (Object.keys(CLIENT_VEHICLE_CAPACITY) as ClientVehicleId[]).map((id) => [
+    id,
+    CLIENT_VEHICLE_CAPACITY[id].name,
+  ]),
+);
 
 export function formatDriverVehicleType(vehicleType: string): string {
   const key = vehicleType.trim().toLowerCase();

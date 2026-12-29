@@ -15,7 +15,7 @@ const stubs={
 };
 const realWorkerModules=new Set(['../lib/worker-db','../lib/admin-gate','../lib/site','../lib/edge-cache','../lib/language-delivery','../lib/language-html','../lib/language-urls','../lib/maintenance-paths']);
 const bundled=await build({entryPoints:['worker/index.ts'],bundle:true,write:false,format:'esm',platform:'browser',external:['cloudflare:workers','node:*'],plugins:[{name:'worker-test-boundaries',setup(build){build.onResolve({filter:/.*/},args=>{if(args.importer.endsWith('/worker/index.ts')&&args.path.startsWith('../lib/')&&!realWorkerModules.has(args.path)&&!stubs[args.path])stubs[args.path]='export default {}';return stubs[args.path]?{path:args.path,namespace:'test-boundary'}:null;});build.onLoad({filter:/.*/,namespace:'test-boundary'},args=>({contents:stubs[args.path],loader:'js'}));}}]});
-const mf=new Miniflare({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],bindings:{PUBLIC_LANGUAGE_URLS:'1',MCP_PUBLIC:'1'},d1Databases:['DB']});
+const mf=new Miniflare({modules:true,script:bundled.outputFiles[0].text,compatibilityDate:'2026-05-15',compatibilityFlags:['nodejs_compat'],bindings:{PUBLIC_LANGUAGE_URLS:'1',SITEMAP_LANGUAGE_URLS:'1',MCP_PUBLIC:'1'},d1Databases:['DB']});
 after(()=>mf.dispose());
 const db=await mf.getD1Database('DB');
 await db.prepare('CREATE TABLE site_settings(key TEXT PRIMARY KEY,value TEXT)').run();
@@ -127,4 +127,26 @@ test('Worker edge auth permits finance GET on v1 ledger/payout read routes while
   const ownerOk = await mf.dispatchFetch('https://waydidi.com' + path, { method: 'POST', redirect: 'manual', headers: { cookie: 'staff=valid' }, body: '{}' });
   assert.equal(ownerOk.status, 200, path);
  }
+});
+
+test('without SITEMAP_LANGUAGE_URLS prefixed pages stay English, noindex+follow, canonical to English, with no hreflang', async () => {
+ // Default rollout state: URL languages are served, but alternates are not advertised yet.
+ const plain = new Miniflare({ modules: true, script: bundled.outputFiles[0].text, compatibilityDate: '2026-05-15', compatibilityFlags: ['nodejs_compat'], bindings: { PUBLIC_LANGUAGE_URLS: '1', MCP_PUBLIC: '1' }, d1Databases: ['DB'] });
+ try {
+  const plainDb = await plain.getD1Database('DB'); await plainDb.prepare('CREATE TABLE site_settings(key TEXT PRIMARY KEY,value TEXT)').run();
+  const res = await plain.dispatchFetch('https://waydidi.com/th/about', { redirect: 'manual' });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-robots-tag'), 'noindex, follow');
+  const html = await res.text();
+  assert.match(html, /<html lang="en"/);
+  assert.match(html, /data-url-language="th"/);
+  assert.match(html, /<meta name="robots" content="noindex, follow">/);
+  assert.match(html, /rel="canonical" href="https:\/\/waydidi\.com\/about"/);
+  assert.equal((html.match(/hreflang=/g) || []).length, 0);
+  const english = await plain.dispatchFetch('https://waydidi.com/about');
+  const englishHtml = await english.text();
+  assert.match(englishHtml, /rel="canonical" href="https:\/\/waydidi\.com\/about"/);
+  assert.equal((englishHtml.match(/hreflang=/g) || []).length, 0);
+  assert.equal(english.headers.get('x-robots-tag'), null);
+ } finally { await plain.dispose(); }
 });

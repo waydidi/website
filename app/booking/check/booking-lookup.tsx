@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { GoogleRoutePicker, type RouteInfo } from "@/components/google-route-picker";
 import { SUPPORT_EMAIL } from "@/lib/contact";
+import { CLIENT_VEHICLE_CAPACITY, type ClientVehicleId } from "@/lib/vehicle-catalog";
 import { BookingChangeHistory } from "@/components/account/booking-change-history";
 import { useI18n } from "@/components/i18n-provider";
 type Booking = {
@@ -432,12 +433,11 @@ export default function BookingLookup() {
                   <label className="font-bold">
                     Vehicle
                     <select value={vehicleId} onChange={(e) => setVehicleId(e.target.value)} className="mt-2 h-13 w-full rounded-xl border border-slate-200 bg-slate-50 px-4">
-                      <option value="economy_sedan">Economy sedan</option>
-                      <option value="comfort_sedan">Comfort</option>
-                      <option value="comfort_bmw">Comfort BMW</option>
-                      <option value="comfort_suv">SUV</option>
-                      <option value="premium_minivan">Minivan</option>
-                      <option value="luxury_minivan">Premium Minivan</option>
+                      {(Object.keys(CLIENT_VEHICLE_CAPACITY) as ClientVehicleId[]).map((id) => (
+                        <option key={id} value={id}>
+                          {CLIENT_VEHICLE_CAPACITY[id].name}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label className="font-bold sm:col-span-2">

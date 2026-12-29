@@ -11,6 +11,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 globalThis.__seoPhase1Env = {
   PUBLIC_LANGUAGE_URLS: "1",
+  SITEMAP_LANGUAGE_URLS: "1",
   PUBLIC_LANGUAGE_CODES: "en,th,zh,ko",
 };
 
@@ -65,7 +66,7 @@ const {
   reviewsHubServiceSchema,
 } = await vite.ssrLoadModule("/components/seo.tsx");
 const { homeMetadata } = await vite.ssrLoadModule("/components/home/home-page.tsx");
-const { TRANSFER_ROUTES, quoteTransferRoute } = await vite.ssrLoadModule("/lib/transfer-routes.ts");
+const { TRANSFER_ROUTES, quoteTransferRoute, groupTransferRoutesByRegion } = await vite.ssrLoadModule("/lib/transfer-routes.ts");
 const { AIRPORT_GUIDES, AIRPORT_SLUGS } = await vite.ssrLoadModule("/lib/seo-landing-data.ts");
 const { CURATED_SIGHTSEEING_STOPS } = await vite.ssrLoadModule("/lib/sightseeing-stops-public.ts");
 const { publicPages, destinations, SITE_URL } = await vite.ssrLoadModule("/lib/public-content.ts");
@@ -91,7 +92,7 @@ export default {
     const active = url.searchParams.get('codes')?.split(',').filter(Boolean);
     return localizePublicHtml(
       new Response('<html lang="en"><head><title>Private transfer</title><link rel="canonical" href="https://waydidi.com/about"></head><body><h1>Private transfer</h1></body></html>', { headers: { 'content-type': 'text/html' } }),
-      { lang: 'th', path: '/about', origin: 'https://waydidi.com', ...(active ? { activeLangs: active } : {}) },
+      { lang: 'th', path: '/about', origin: 'https://waydidi.com', emitAlternates: true, ...(active ? { activeLangs: active } : {}) },
       async () => new Map([['Private transfer', 'รถรับส่ง']])
     );
   }
@@ -179,7 +180,7 @@ const workerMf = new Miniflare({
   script: workerBundle.outputFiles[0].text,
   compatibilityDate: "2026-05-15",
   compatibilityFlags: ["nodejs_compat"],
-  bindings: { PUBLIC_LANGUAGE_URLS: "1", PUBLIC_LANGUAGE_CODES: "en,th,zh,ko" },
+  bindings: { PUBLIC_LANGUAGE_URLS: "1", SITEMAP_LANGUAGE_URLS: "1", PUBLIC_LANGUAGE_CODES: "en,th,zh,ko" },
   d1Databases: ["DB"],
 });
 const workerDb = await workerMf.getD1Database("DB");
@@ -579,6 +580,61 @@ test("sitemapEntries and app/sitemap.ts respect PUBLIC_LANGUAGE_CODES and real t
   assert.equal(urls.some((u) => /\/(fr|de|vi|ru|es|id|fil|hi)(\/|$)/.test(new URL(u).pathname)), false);
   const transferEntry = fullEntries.find((e) => e.url === `${SITE_URL}/transfers/bkk-airport-to-pattaya`);
   assert.equal(transferEntry?.lastModified?.toISOString(), "2026-12-10T09:30:00.000Z");
+});
+
+test("app/sitemap.ts emits no /th/, /zh/, /ko/ URLs unless SITEMAP_LANGUAGE_URLS=1, and omits thin company pages", async () => {
+  const env = globalThis.__seoPhase1Env;
+  const prefixed = /^\/(th|zh|ko)(\/|$)/;
+  const on = (await appSitemap()).map((e) => e.url);
+  assert.ok(on.some((u) => prefixed.test(new URL(u).pathname)), "both switches on emit language URLs");
+  const saved = { ...env };
+  try {
+    delete env.SITEMAP_LANGUAGE_URLS;
+    const offUrls = (await appSitemap()).map((e) => e.url);
+    assert.equal(offUrls.some((u) => prefixed.test(new URL(u).pathname)), false, "language URLs need SITEMAP_LANGUAGE_URLS=1");
+    assert.ok(offUrls.includes(`${SITE_URL}/airports/bkk`));
+    assert.ok(offUrls.length < on.length);
+    delete env.PUBLIC_LANGUAGE_URLS;
+    env.SITEMAP_LANGUAGE_URLS = "1";
+    const urlsOnly = (await appSitemap()).map((e) => e.url);
+    assert.equal(urlsOnly.some((u) => prefixed.test(new URL(u).pathname)), false, "SITEMAP_LANGUAGE_URLS alone is not enough");
+  } finally {
+    Object.assign(env, saved);
+  }
+  for (const path of ["/careers", "/press", "/sustainability", "/developers"]) {
+    assert.equal(on.includes(`${SITE_URL}${path}`), false, `${path} is a thin page and stays out of sitemap.xml`);
+  }
+});
+
+test("groupTransferRoutesByRegion returns the four regions in order and never drops or duplicates a route", () => {
+  const groups = groupTransferRoutesByRegion(TRANSFER_ROUTES);
+  assert.deepEqual(groups.slice(0, 4).map((g) => g.title), ["Bangkok & Central", "East Coast & Gulf Islands", "Phuket, Krabi & South", "Chiang Mai & North"]);
+  const grouped = groups.flatMap((g) => g.routes.map((r) => r.slug));
+  assert.equal(grouped.length, TRANSFER_ROUTES.length);
+  assert.deepEqual([...grouped].sort(), TRANSFER_ROUTES.map((r) => r.slug).sort());
+  const regionOf = (slug) => groups.find((g) => g.routes.some((r) => r.slug === slug))?.title;
+  assert.equal(regionOf("bkk-airport-to-bangkok"), "Bangkok & Central");
+  assert.equal(regionOf("bkk-airport-to-pattaya"), "East Coast & Gulf Islands");
+  assert.equal(regionOf("pattaya-to-bkk-airport"), "East Coast & Gulf Islands");
+  assert.equal(regionOf("bangkok-to-koh-chang-ferry-pier"), "East Coast & Gulf Islands");
+  assert.equal(regionOf("phuket-airport-to-patong"), "Phuket, Krabi & South");
+  assert.equal(regionOf("bangkok-to-chiang-mai"), "Chiang Mai & North");
+  assert.equal(regionOf("chiang-mai-to-bangkok"), "Chiang Mai & North");
+  assert.equal(regionOf("bangkok-to-ayutthaya"), "Bangkok & Central");
+  assert.equal(groups.some((g) => g.id === "other"), false, "every curated route has a region");
+});
+
+test("groupTransferRoutesByRegion keeps an unknown destination in a fallback bucket and tolerates an empty list", () => {
+  const base = TRANSFER_ROUTES.find((r) => r.slug === "bkk-airport-to-pattaya");
+  const mystery = { ...base, slug: "x-to-y", from: { ...base.from, destination: "nowhere" }, to: { ...base.to, destination: "elsewhere" } };
+  const groups = groupTransferRoutesByRegion([base, mystery]);
+  assert.equal(groups.length, 5);
+  assert.equal(groups[4].id, "other");
+  assert.deepEqual(groups[4].routes.map((r) => r.slug), ["x-to-y"]);
+  assert.deepEqual(groups[1].routes.map((r) => r.slug), ["bkk-airport-to-pattaya"]);
+  const empty = groupTransferRoutesByRegion([]);
+  assert.equal(empty.length, 4);
+  assert.ok(empty.every((g) => g.routes.length === 0));
 });
 
 test("edgeTtl caches all Phase 1 public SEO pages, /sitemap.xml, and clean /reviews while bypassing filtered/private URLs", () => {

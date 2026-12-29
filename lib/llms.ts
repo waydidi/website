@@ -5,6 +5,7 @@ import { HOURLY_MAX_HOURS, HOURLY_MIN_HOURS, HOURLY_VEHICLES } from "@/lib/hourl
 import type { LiveHourlyArea, LiveTransferArea } from "@/lib/live-pricing-catalog";
 import { toolDefinitions } from "@/lib/mcp/schemas";
 import { GENERAL_REFUND_TIERS } from "@/lib/refund-policy";
+import { AIRPORT_GUIDES } from "@/lib/seo-landing-data";
 import { SITE_URL } from "@/lib/site";
 import { VEHICLES, type VehicleId } from "@/lib/vehicles";
 import { AIRPORT_FREE_WAIT_MINUTES, STANDARD_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
@@ -23,6 +24,8 @@ export type LlmsRenderInput = {
   transferAreas: LiveTransferArea[];
   hourlyAreas: LiveHourlyArea[];
   mcpPublic: boolean;
+  /** Published guide summaries (never full post bodies). Rendered by the summary file only. */
+  posts?: LlmsPostSummary[];
 };
 
 export type LlmsFullRenderInput = LlmsRenderInput & {
@@ -30,6 +33,7 @@ export type LlmsFullRenderInput = LlmsRenderInput & {
 };
 
 const VEHICLE_ORDER = Object.keys(VEHICLES) as VehicleId[];
+const FLAGSHIP_GUIDE_LIMIT = 8;
 const HOURLY_AREA_NAMES = new Map(HOURLY_AREAS.map((area) => [area.slug, area.name]));
 
 function formatThb(amount: number): string {
@@ -97,6 +101,15 @@ function renderOverviewBlock(): string[] {
   ];
 }
 
+function renderAirportGuidesSection(): string[] {
+  return [
+    "",
+    "## Thailand Airport Transfer Guides",
+    `- [Thailand airport transfers overview](${SITE_URL}/airports)`,
+    ...AIRPORT_GUIDES.map((airport) => `- [${airport.name} (${airport.iata}) transfer guide](${SITE_URL}/airports/${airport.slug}): meeting point ${airport.meetingGateBadge}`),
+  ];
+}
+
 function renderMcpSection(): string[] {
   const toolNames = toolDefinitions.map((tool) => tool.name).join(", ");
   return [
@@ -132,6 +145,15 @@ export function renderLlmsTxt(input: LlmsRenderInput): string {
     }
   } else {
     lines.push(`- Live hourly driver rates (${HOURLY_MIN_HOURS}-hour minimum) are quoted directly at ${SITE_URL}/hourly-driver.`);
+  }
+
+  lines.push(...renderAirportGuidesSection());
+
+  if (input.posts && input.posts.length > 0) {
+    lines.push("", "## Flagship Thailand Transfer Guides");
+    for (const post of input.posts.slice(0, FLAGSHIP_GUIDE_LIMIT)) {
+      lines.push(`- [${post.title}](${SITE_URL}/blog/${post.slug})`);
+    }
   }
 
   if (input.mcpPublic) {
@@ -192,6 +214,8 @@ export function renderLlmsFullTxt(input: LlmsFullRenderInput): string {
     lines.push(`Live hourly driver rates are currently unavailable; check exact quotes at ${SITE_URL}/hourly-driver.`);
   }
 
+  lines.push(...renderAirportGuidesSection());
+
   lines.push("", "## Published Travel Guides");
   if (input.posts.length > 0) {
     for (const post of input.posts) {
@@ -219,11 +243,10 @@ export async function buildLlmsResponse(
     import("@/lib/live-pricing-catalog")
       .then((m) => m.fetchLivePricingCatalog())
       .catch(() => null),
-    variant === "full"
-      ? import("@/lib/blog-store")
-          .then((m) => m.publishedPostSummaries())
-          .catch(() => [] as LlmsPostSummary[])
-      : Promise.resolve([] as LlmsPostSummary[]),
+    // Summaries only (slug, title, excerpt): no post bodies, so a draft or block payload never reaches llms.txt.
+    import("@/lib/blog-store")
+      .then((m) => m.publishedPostSummaries())
+      .catch(() => [] as LlmsPostSummary[]),
   ]);
 
   const transferAreas = catalog?.transferAreas ?? [];
@@ -231,7 +254,7 @@ export async function buildLlmsResponse(
   const body =
     variant === "full"
       ? renderLlmsFullTxt({ transferAreas, hourlyAreas, mcpPublic, posts })
-      : renderLlmsTxt({ transferAreas, hourlyAreas, mcpPublic });
+      : renderLlmsTxt({ transferAreas, hourlyAreas, mcpPublic, posts });
 
   return new Response(body, { status: 200, headers: LLMS_HEADERS });
 }

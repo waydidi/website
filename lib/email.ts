@@ -2,7 +2,7 @@ import { parseRouteStopSnapshots } from "@/lib/route-stops";
 import { getMessages, translate } from "@/lib/i18n";
 import { confirmationPdfName } from "@/lib/pdf-names";
 import type { BookingExtras } from "@/lib/booking-extras";
-import { VEHICLES } from "@/lib/vehicles";
+import { VEHICLES, resolveVehicleId } from "@/lib/vehicles";
 import { includesKohChangFerry } from "@/lib/booking-form";
 import { env } from "cloudflare:workers";
 import { emailProviderOutcome, type EmailDelivery } from "@/lib/email-delivery-rules";
@@ -143,7 +143,8 @@ export function prepareConfirmationEmail(input: ConfirmationEmailInput): Prepare
     ["To", input.returnDropoff ?? input.pickup],
   ] : [];
   // Koh Chang car ferry tickets are included per one-way trip, one ticket per seat of the vehicle class.
-  const vehicleClass = Object.entries(VEHICLES).find(([id, v]) => id === input.vehicle || v.name === input.vehicle)?.[1];
+  const vehicleId = resolveVehicleId(input.vehicle);
+  const vehicleClass = vehicleId ? VEHICLES[vehicleId] : undefined;
   // Listed under the price: one line, "(both ways)" when both trips cross to or from Koh Chang.
   const outFerry = includesKohChangFerry(input.pickup, input.dropoff);
   const backFerry = roundTrip && includesKohChangFerry(input.returnPickup ?? input.dropoff, input.returnDropoff ?? input.pickup);
