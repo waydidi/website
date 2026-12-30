@@ -1,10 +1,43 @@
 "use client";
 
-import { Luggage, Users, X } from "lucide-react";
+import { Luggage, MapPin, Users, X } from "lucide-react";
 import { useState } from "react";
 import { Modal, ModalTitle } from "@/components/ui/modal";
 
-type Leg = { reference: string; title: string; date: string; time: string; from: string; to: string; passengers: number; luggage: number; vehicle: string };
+type Leg = {
+  reference: string;
+  title: string;
+  date: string;
+  time: string;
+  from: string;
+  to: string;
+  fromMapUrl?: string | null;
+  toMapUrl?: string | null;
+  fromHasExactPin?: boolean;
+  toHasExactPin?: boolean;
+  passengers: number;
+  luggage: number;
+  vehicle: string;
+};
+
+function legLocationValue(address: string, mapUrl?: string | null, hasExactPin?: boolean) {
+  if (!mapUrl) return address;
+  return (
+    <span className="flex flex-col items-end gap-0.5">
+      <span>{address}</span>
+      <a
+        href={mapUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={hasExactPin ? "Open exact pin on Google Maps" : "Open address on Google Maps"}
+        className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-darker hover:underline underline-offset-2"
+      >
+        <MapPin size={12} className="shrink-0" aria-hidden="true" />
+        {hasExactPin ? "View pin" : "Open map"}
+      </a>
+    </span>
+  );
+}
 
 // "18/10/2026 — 09:00 am", same as the Upcoming rides details.
 const dateTime = (date: string, time: string) => { const [y, m, d] = date.split("-"); const [h = 0, min = 0] = time.split(":").map(Number); return `${d}/${m}/${y} — ${String(h % 12 || 12).padStart(2, "0")}:${String(min).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
@@ -20,8 +53,8 @@ export function RoundtripPill({ leg, label }: { leg: Leg; label: "First trip" | 
     ["Vehicle", vehicleName(leg.vehicle)],
     ["Date", dateTime(leg.date, leg.time).split(" — ")[0]],
           ["Time", dateTime(leg.date, leg.time).split(" — ")[1]],
-    ["From", leg.from],
-    ["To", leg.to],
+    ["From", legLocationValue(leg.from, leg.fromMapUrl, leg.fromHasExactPin)],
+    ["To", legLocationValue(leg.to, leg.toMapUrl, leg.toHasExactPin)],
   ];
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label={`${label}: see the ${leg.title.toLowerCase()} for ${leg.reference}`} className="mt-1 inline-flex rounded-full bg-line-green px-2.5 py-0.5 text-[12px] font-bold text-white hover:brightness-95">{label}</button>
