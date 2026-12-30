@@ -48,7 +48,7 @@ test("FleetSection renders all 5 vehicles with canonical catalog names and 3:4 p
     ["comfort_sedan", "Comfort Sedan", "Toyota Camry or similar"],
     ["comfort_suv", "Comfort SUV", "Toyota Fortuner or similar"],
     ["premium_minivan", "Premium Minivan", "Toyota Commuter or similar"],
-    ["luxury_minivan", "Luxury Minivan", "Toyota Alphard or similar"],
+    ["luxury_minivan", "Comfort Van", "Toyota Alphard or similar"],
   ]) {
     assert.ok(
       src.includes(`id: "${id}", models: "${models}"`),

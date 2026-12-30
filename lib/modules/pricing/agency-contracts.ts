@@ -60,13 +60,13 @@ export function evaluateContractRate(
   const normalizedVehicle = input.vehicleClass.trim().toLowerCase();
   if (
     normalizedVehicle === "comfort_bmw" ||
-    ((normalizedVehicle === "luxury_minivan" || normalizedVehicle.includes("alphard")) &&
+    ((normalizedVehicle === "luxury_minivan" || normalizedVehicle === "comfort van" || normalizedVehicle === "luxury minivan" || normalizedVehicle.includes("alphard")) &&
       isKohChangKoodRoute({ areaId: input.routeKey, pickupText: input.routeKey }))
   ) {
     return {
       ok: false,
       code: "AGENCY_ROUTE_NOT_CONTRACTED",
-      message: "Luxury Minivan (Alphard) is not available on Koh Chang or Koh Kood routes.",
+      message: "Comfort Van (Alphard) is not available on Koh Chang or Koh Kood routes.",
     };
   }
   if (!contract || contract.status !== "active") {

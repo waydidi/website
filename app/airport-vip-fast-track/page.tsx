@@ -100,7 +100,7 @@ const JOURNEY_STEPS = [
 
 const FLEET_PAIRINGS = [
   {
-    name: "Luxury Minivan (Toyota Alphard)",
+    name: "Comfort Van (Toyota Alphard)",
     subtitle: "Reclining captain chairs · Up to 4 passengers + 4 large bags",
     image: "/vehicle-luxury-minivan.webp",
     href: "/?rebook=again&pickup=Suvarnabhumi+Airport+(BKK)&dropoff=Bangkok+City+Hotel&vehicle=luxury_minivan&upsell=vip_fast_track#booking-search",

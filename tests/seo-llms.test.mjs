@@ -217,11 +217,11 @@ test("renderLlmsFullTxt outputs per-vehicle transfer/hourly tables, travel guide
     mcpPublic: false,
   });
 
-  assert.match(fullNoMcp, /\| Transfer Area \| Starting Fare \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
+  assert.match(fullNoMcp, /\| Transfer Area \| Starting Fare \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Comfort Van \|/);
   assert.doesNotMatch(fullNoMcp, /BMW/, "stale D1 Comfort BMW rows never reach llms-full.txt");
   assert.match(fullNoMcp, /\| Bangkok City \| THB 900 \| THB 900 \| THB 1,200 \| THB 1,300 \| THB 1,600 \| THB 3,200 \|/);
   assert.match(fullNoMcp, /\| Pattaya \| THB 1,500 \| THB 1,500 \| — \| THB 2,000 \| THB 2,500 \| — \|/);
-  assert.match(fullNoMcp, /\| City \| Min \(4h\) \| Starting Rate \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Luxury Minivan \|/);
+  assert.match(fullNoMcp, /\| City \| Min \(4h\) \| Starting Rate \| Economy Sedan \| Comfort Sedan \| Comfort SUV \| Premium Minivan \| Comfort Van \|/);
   assert.match(fullNoMcp, /\| Bangkok \| THB 1,200 \| THB 300\/hr \| THB 300\/hr \| THB 350\/hr \| THB 400\/hr \| THB 450\/hr \| THB 900\/hr \|/);
   assert.match(fullNoMcp, /\[Bangkok Airport to Pattaya Transfer Guide\]\(https:\/\/waydidi\.com\/blog\/bangkok-airport-to-pattaya-guide\) — Fixed-fare private car options/);
   assert.doesNotMatch(fullNoMcp, /Public Read-Only MCP/);

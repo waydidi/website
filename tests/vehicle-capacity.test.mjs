@@ -98,7 +98,7 @@ const CANONICAL_NAMES = {
   comfort_sedan: "Comfort Sedan",
   comfort_suv: "Comfort SUV",
   premium_minivan: "Premium Minivan",
-  luxury_minivan: "Luxury Minivan",
+  luxury_minivan: "Comfort Van",
 };
 
 test("server and client vehicle catalogs share the same canonical display names", () => {
@@ -135,6 +135,7 @@ for (const [label, resolve] of [["resolveVehicleId", () => resolveVehicleId], ["
     const fn = resolve();
     // "Premium Minivan" used to name the 4-seat Alphard; it now names the 10-seat Commuter.
     assert.equal(fn("Premium Minivan"), "premium_minivan");
+    assert.equal(fn("Comfort Van"), "luxury_minivan");
     assert.equal(fn("Luxury Minivan"), "luxury_minivan");
     for (const bad of ["", "   ", "van", "Alphard", "constructor", "__proto__", "toString", "economy", "Comfort Sedan 2"]) {
       assert.equal(fn(bad), null, JSON.stringify(bad));
@@ -143,7 +144,7 @@ for (const [label, resolve] of [["resolveVehicleId", () => resolveVehicleId], ["
 }
 
 test("the server and client resolvers agree on every input", () => {
-  const inputs = [...Object.keys(VEHICLES), ...Object.values(VEHICLES).map((v) => v.name), "Comfort", "SUV", "Minivan", "Economy sedan", "Premium minivan", "nope", ""];
+  const inputs = [...Object.keys(VEHICLES), ...Object.values(VEHICLES).map((v) => v.name), "Comfort", "SUV", "Minivan", "Economy sedan", "Premium minivan", "Luxury Minivan", "nope", ""];
   for (const input of inputs) assert.equal(resolveVehicleId(input), resolveClientVehicleId(input), JSON.stringify(input));
 });
 

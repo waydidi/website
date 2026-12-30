@@ -2,7 +2,7 @@
 
 import { RouteStopsDetails } from "@/components/route-stops-details";
 import { useCloseOutside } from "@/lib/use-close-outside";
-import { ArrowRight, ImagePlus, LoaderCircle, Luggage, Plane, Users, X } from "lucide-react";
+import { ArrowRight, ImagePlus, LoaderCircle, Luggage, MapPin, Plane, Users, X } from "lucide-react";
 import { Modal, ModalTitle } from "@/components/ui/modal";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -18,7 +18,26 @@ import { EvidenceSheet } from "@/components/drivers/evidence-sheet";
 import type { EditableBooking } from "@/components/bookings-admin/booking-edit";
 import { CopyTextButton } from "@/components/bookings-admin/copy-text";
 
-export type UpcomingRide = { routeStopsJson?: string | null; reference: string; pickupDate: string; pickupTime: string; pickup: string; dropoff: string; name: string; vehicle: string; passengers: number; luggage: number; total?: number; paymentStatus?: string; status: string; driver: string | null; driverId: string | null; driverStatus?: string | null; flightNumber?: string | null; flightStatus?: string | null; customerEmail?: string | null; emailStatus?: string | null; lastEmailSentAt?: string | null; roundtrip?: boolean; leg?: "outbound" | "return"; /** Round trip: false for the booking's other journey, listed only by the Completed filter. */ primary?: boolean; /** This journey is done (its Drop is confirmed). */ legDone?: boolean; /** Round trip paid in two parts: the price to collect for each trip; `total` is then this trip's part. */ split?: { first: number; second: number } | null; /** The booking's whole price. */ bookingTotal?: number; /** The customer's ride-status page. */ rideUrl?: string | null; /** The assigned driver's job page. */ driverUrl?: string | null; /** Driver cost set in Telegram ("Set cost"); null until then. */ cost?: number | null; /** What "Edit" on the card changes (booking cards). */ edit?: EditableBooking };
+export type UpcomingRide = { routeStopsJson?: string | null; reference: string; pickupDate: string; pickupTime: string; pickup: string; dropoff: string; fromMapUrl?: string | null; toMapUrl?: string | null; fromHasExactPin?: boolean; toHasExactPin?: boolean; name: string; vehicle: string; passengers: number; luggage: number; total?: number; paymentStatus?: string; status: string; driver: string | null; driverId: string | null; driverStatus?: string | null; flightNumber?: string | null; flightStatus?: string | null; customerEmail?: string | null; emailStatus?: string | null; lastEmailSentAt?: string | null; roundtrip?: boolean; leg?: "outbound" | "return"; /** Round trip: false for the booking's other journey, listed only by the Completed filter. */ primary?: boolean; /** This journey is done (its Drop is confirmed). */ legDone?: boolean; /** Round trip paid in two parts: the price to collect for each trip; `total` is then this trip's part. */ split?: { first: number; second: number } | null; /** The booking's whole price. */ bookingTotal?: number; /** The customer's ride-status page. */ rideUrl?: string | null; /** The assigned driver's job page. */ driverUrl?: string | null; /** Driver cost set in Telegram ("Set cost"); null until then. */ cost?: number | null; /** What "Edit" on the card changes (booking cards). */ edit?: EditableBooking };
+
+function rideLocationValue(address: string, mapUrl?: string | null, hasExactPin?: boolean) {
+  if (!mapUrl) return address;
+  return (
+    <span className="flex flex-col items-end gap-0.5">
+      <span>{address}</span>
+      <a
+        href={mapUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        title={hasExactPin ? "Open exact pin on Google Maps" : "Open address on Google Maps"}
+        className="inline-flex items-center gap-1 text-[12px] font-semibold text-brand-darker hover:underline underline-offset-2"
+      >
+        <MapPin size={12} className="shrink-0" aria-hidden="true" />
+        {hasExactPin ? "View pin" : "Open map"}
+      </a>
+    </span>
+  );
+}
 
 /** Formats a flight status string into a compact label and color class for RideCard. */
 export function flightBadgeMeta(status?: string | null): { label: string | null; className: string } {
@@ -105,8 +124,8 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
           ["Vehicle", vehicleName(r.vehicle)],
           ["Date", dateTime(r.pickupDate, r.pickupTime).split(" — ")[0]],
           ["Time", dateTime(r.pickupDate, r.pickupTime).split(" — ")[1]],
-          ["From", r.pickup],
-          ["To", r.dropoff],
+          ["From", rideLocationValue(r.pickup, r.fromMapUrl, r.fromHasExactPin)],
+          ["To", rideLocationValue(r.dropoff, r.toMapUrl, r.toHasExactPin)],
           ["Price", null],
           ...(r.cost !== undefined ? [["Cost", r.cost != null ? `THB ${r.cost.toLocaleString("en-US")}` : <span key="cost" className="font-normal text-slate-400">Not set</span>] as [string, React.ReactNode]] : []),
           ["Payment", <span key="pay" className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${payment(r.paymentStatus)[1]}`}>{payment(r.paymentStatus)[0]}</span>],
@@ -116,7 +135,9 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
           ...(r.status === "confirmed" || r.status === "completed" ? [["Send email", <SendEmailButton key="email" reference={r.reference} variant="link" lastSentAt={r.lastEmailSentAt} customerEmail={r.customerEmail} />] as [string, React.ReactNode]] : []),
           ["Evidence", <button key="ev" type="button" onClick={() => setEvidence(true)} className="font-semibold text-brand-darker underline underline-offset-4">See</button>],
           // Built from the booking's current details each time, so an edited booking downloads as a new PDF with the same reference.
-          ["PDF", <a key="pdf" href={`/api/admin/bookings/${encodeURIComponent(r.reference)}/confirmation`} download className="font-semibold text-brand-darker underline underline-offset-4">Download</a>],
+          ...(r.status === "confirmed" || r.status === "completed"
+            ? [["PDF", <a key="pdf" href={`/api/admin/bookings/${encodeURIComponent(r.reference)}/confirmation`} download className="font-semibold text-brand-darker underline underline-offset-4">Download</a>] as [string, React.ReactNode]]
+            : []),
         ] as [string, React.ReactNode][]).map(([k, v]) => k === "Price" ? <PriceRow key={k} r={r} /> : <div key={k} className="flex justify-between gap-3"><dt className="shrink-0 text-slate-500">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>)}
       </dl>}
       {open && r.leg !== "return" && <RouteStopsDetails routeStopsJson={r.routeStopsJson} />}

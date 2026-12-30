@@ -8,7 +8,7 @@ export const VEHICLES = {
   comfort_sedan: { name: "Comfort Sedan", total: 1600, passengers: 3, bags: 2 },
   comfort_suv: { name: "Comfort SUV", total: 2200, passengers: 4, bags: 4 },
   premium_minivan: { name: "Premium Minivan", total: 2850, passengers: 10, bags: 8 },
-  luxury_minivan: { name: "Luxury Minivan", total: 4500, passengers: 4, bags: 4 },
+  luxury_minivan: { name: "Comfort Van", total: 4500, passengers: 4, bags: 4 },
 } as const;
 
 export type VehicleId = keyof typeof VEHICLES;
@@ -18,7 +18,7 @@ export const RETIRED_VEHICLE_NAMES: Record<string, string> = { comfort_bmw: "Com
 
 // Same lookup as `resolveClientVehicleId` in vehicle-catalog.ts, kept dependency-free so this file loads
 // natively under node (tests/vehicle-routes.test.mjs). tests/vehicle-capacity.test.mjs asserts both agree.
-const LEGACY_VEHICLE_ALIASES: Record<string, VehicleId> = { comfort: "comfort_sedan", suv: "comfort_suv", minivan: "premium_minivan" };
+const LEGACY_VEHICLE_ALIASES: Record<string, VehicleId> = { comfort: "comfort_sedan", suv: "comfort_suv", minivan: "premium_minivan", "luxury minivan": "luxury_minivan" };
 const normaliseVehicleText = (raw: string) => raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");
 const VEHICLE_LOOKUP = new Map<string, VehicleId>([
   ...(Object.keys(VEHICLES) as VehicleId[]).flatMap((id) => [

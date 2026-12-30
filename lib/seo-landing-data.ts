@@ -111,7 +111,7 @@ export const FLEET_CLASSES: readonly FleetClassSpec[] = [
   },
   {
     id: "luxury_minivan",
-    title: "Luxury Minivan (Toyota Alphard)",
+    title: "Comfort Van (Toyota Alphard)",
     tier: "Executive VIP",
     models: "Toyota Alphard Executive Lounge or similar",
     image: "/vehicle-luxury-minivan.webp",
@@ -1004,7 +1004,7 @@ export function recommendGolfVehicle(input: GolfRecommenderInput): GolfVehicleRe
     return {
       primaryVehicle: alphard,
       needsTwoVehicles: false,
-      headline: "Luxury Minivan (Toyota Alphard)",
+      headline: "Comfort Van (Toyota Alphard)",
       fitExplanation: `Executive comfort for ${golfers} golfers with ${golfBags} golf bags and ${suitcases} suitcases. Folding the rear bench keeps the captain chairs' legroom.`,
       cargoBreakdown: `${golfers}/4 VIP seats · ${golfBags}/3 golf bags · ${suitcases}/3 suitcases`,
       bookHref: `/?vehicle=luxury_minivan&passengers=${golfers}`,

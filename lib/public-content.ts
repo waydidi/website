@@ -172,7 +172,7 @@ export const publicPages: PublicPage[] = [
         "Comfort Sedan: 3 passengers, 2 large suitcases",
         "Comfort SUV: 4 passengers, 4 large suitcases",
         "Toyota Commuter minivan: 10 passengers, 8 large suitcases",
-        "Toyota Alphard luxury minivan: 4 passengers, 4 large suitcases",
+        "Comfort Van (Toyota Alphard): 4 passengers, 4 large suitcases",
       ] },
       { title:"Golf bags, strollers and oversized items", body:"These limits are a guide from our fleet page. Tell us in your booking notes so the right car arrives.", bullets:[
         "Golf bags: Comfort Sedan 1, Comfort SUV 2, Toyota Alphard 3, Toyota Commuter up to 6",

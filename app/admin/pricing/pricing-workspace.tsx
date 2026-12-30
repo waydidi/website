@@ -66,7 +66,7 @@ const vehicleNames: Record<string, string> = {
   comfort_sedan: "Comfort Sedan (Camry)",
   comfort_suv: "Comfort SUV",
   premium_minivan: "Premium Minivan (Commuter)",
-  luxury_minivan: "Luxury Minivan (Alphard)",
+  luxury_minivan: "Comfort Van (Alphard)",
 };
 const defaultRules = () =>
   Object.keys(vehicleNames).map((vehicleId, index) => ({
@@ -437,7 +437,7 @@ export default function PricingWorkspace({ email }: { email: string }) {
                           <h2 className="text-xl font-black">Vehicle prices</h2>
                           <p className="mt-1 text-sm text-slate-500">
                             Set fixed fares or distance allowances for this
-                            area. Leave Comfort Sedan (Camry) or Luxury Minivan
+                            area. Leave Comfort Sedan (Camry) or Comfort Van
                             (Alphard) at 0 to keep them hidden until priced.
                           </p>
                         </div>

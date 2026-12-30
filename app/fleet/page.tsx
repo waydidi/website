@@ -53,7 +53,7 @@ const CHAUFFEUR_STANDARDS = [
   {
     icon: BadgeCheck,
     title: "Confirmed vehicle class",
-    body: "Book a Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Luxury Minivan (Toyota Alphard) and that confirmed class arrives with the stated trunk capacity.",
+    body: "Book a Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Comfort Van (Toyota Alphard) and that confirmed class arrives with the stated trunk capacity.",
   },
 ] as const;
 
@@ -107,7 +107,7 @@ export default function FleetPage() {
               </h1>
               <p className="mt-4 max-w-xl text-[15px] leading-[1.65] text-[#4A4F5A] sm:text-[16px]">
                 Compare Economy Sedan, Comfort Sedan, Comfort SUV (Toyota Fortuner),
-                Premium Minivan (Toyota Commuter), and Luxury Minivan (Toyota Alphard) by exact
+                Premium Minivan (Toyota Commuter), and Comfort Van (Toyota Alphard) by exact
                 28-inch suitcase, stroller, and golf-bag capacity before you book.
               </p>
 
@@ -137,7 +137,7 @@ export default function FleetPage() {
                       Executive van
                     </p>
                     <p className="mt-0.5 text-[17px] font-semibold text-[#15161C]">
-                      Luxury Minivan (Toyota Alphard)
+                      Comfort Van (Toyota Alphard)
                     </p>
                   </div>
                   <span className="rounded-full bg-brand-soft px-3 py-1 text-[12px] font-semibold text-brand-deep">
@@ -147,7 +147,7 @@ export default function FleetPage() {
                 <div className="mt-3 flex h-28 items-center justify-center rounded-xl bg-surface p-3">
                   <Image
                     src="/vehicle-luxury-minivan.webp"
-                    alt="Luxury Minivan (Toyota Alphard) private transfer vehicle"
+                    alt="Comfort Van (Toyota Alphard) private transfer vehicle"
                     width={300}
                     height={160}
                     priority
@@ -246,7 +246,7 @@ export default function FleetPage() {
       <BookingCtaBanner
         eyebrow="Fixed upfront pricing"
         heading="Ready to reserve your Thailand vehicle?"
-        description={`Book an Economy Sedan, Comfort Sedan, Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Luxury Minivan (Toyota Alphard) with confirmed capacity and ${AIRPORT_FREE_WAIT_MINUTES}-minute flight-tracked airport Meet & Greet.`}
+        description={`Book an Economy Sedan, Comfort Sedan, Comfort SUV (Toyota Fortuner), Premium Minivan (Toyota Commuter), or Comfort Van (Toyota Alphard) with confirmed capacity and ${AIRPORT_FREE_WAIT_MINUTES}-minute flight-tracked airport Meet & Greet.`}
         primaryHref="/"
         primaryLabel="Book your transfer"
         secondaryHref="/airports"

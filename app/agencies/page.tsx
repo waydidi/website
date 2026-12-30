@@ -105,7 +105,7 @@ const FLEET = [
   },
   {
     id: "luxury_minivan",
-    title: "Luxury Minivan (Toyota Alphard)",
+    title: "Comfort Van (Toyota Alphard)",
     models: "Toyota Alphard captain-chair executive van",
     image: "/vehicle-luxury-minivan.webp",
   },
