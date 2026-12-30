@@ -163,23 +163,6 @@ function placeParts(value: string) {
 }
 
 export function BookingResultsMap(props: Props) {
-  const [arrivedFor, setArrivedFor] = useState<{ key: string; text: string | null }>({ key: "", text: null });
-  const arrivedPoint = props.quote?.dropoff
-    ? { lat: props.quote.dropoff.latitude, lng: props.quote.dropoff.longitude }
-    : props.area?.dropoff ?? null;
-  const arrivedKey = `${props.dropoff}|${arrivedPoint?.lat ?? ""}|${arrivedPoint?.lng ?? ""}`;
-  useEffect(() => {
-    const [place, lat, lng] = arrivedKey.split("|");
-    if (!place.trim()) return;
-    const ctrl = new AbortController();
-    fetch(`/api/arrived?place=${encodeURIComponent(place)}${lat ? `&lat=${lat}&lng=${lng}` : ""}`, { signal: ctrl.signal })
-      .then((r) => (r.ok ? (r.json() as Promise<{ text: string | null }>) : { text: null }))
-      .then((d) => setArrivedFor({ key: arrivedKey, text: d.text }))
-      .catch(() => undefined);
-    return () => ctrl.abort();
-  }, [arrivedKey]);
-  const arrived = arrivedFor.key === arrivedKey ? arrivedFor.text : null;
-
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [infoId, setInfoId] = useState<string | null>(null);
   const info = props.vehicles.find((v) => v.id === infoId) ?? null;
@@ -482,13 +465,6 @@ export function BookingResultsMap(props: Props) {
             </div>
           )}
 
-          {arrived && (
-            <p className="mb-2.5 flex items-center gap-2 truncate rounded-lg bg-success-soft px-3 py-1.5 text-[12px] font-semibold text-success">
-              <span className="size-1.5 shrink-0 rounded-full bg-[#00B14F]" aria-hidden="true" />
-              {arrived}
-            </p>
-          )}
-
           {/* Stacked compact Waydidi Vehicle Cards wrapped in Transitions.dev SkeletonReveal */}
           <SkeletonReveal
             loading={showSkeleton}
@@ -523,7 +499,7 @@ export function BookingResultsMap(props: Props) {
                         props.onExtrasChange?.({ childSeats: 0, exchangeStop: false, ferryHotelPeople: 0 });
                       }
                     }}
-                    className={`w-full rounded-xl border-[1.5px] px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep disabled:cursor-not-allowed disabled:opacity-45 sm:px-4 sm:py-3 ${
+                    className={`w-full rounded-xl border-[2.5px] px-3.5 py-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep disabled:cursor-not-allowed disabled:opacity-45 sm:px-4 sm:py-3 ${
                       active
                         ? "border-brand bg-brand-wash/70 shadow-[0_2px_10px_rgba(255,138,5,0.10)]"
                         : "border-[#E3E5E8] bg-white enabled:hover:border-brand/50"
