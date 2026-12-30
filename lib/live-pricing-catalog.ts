@@ -96,7 +96,7 @@ export function assembleLivePricingCatalog(
   for (const row of hourlyRows) {
     if (row.vehicleId === "_area" || !row.active) continue;
     if (inactiveHourlyAreas.has(row.areaSlug)) continue;
-    // Retired classes (e.g. comfort_bmw) are not in VEHICLE_IDS, and route-restricted vehicles (Alphard on Koh Chang) are excluded.
+    // Retired classes (e.g. comfort_bmw) are not in VEHICLE_IDS, and route-restricted vehicles (Alphard on Koh Chang / Koh Kood and Southern Thailand) are excluded.
     if (!VEHICLE_IDS.includes(row.vehicleId as PricingVehicleId)) continue;
     if (!isVehicleAllowedOnRoute(row.vehicleId, { areaId: row.areaSlug })) continue;
     if (!Number.isFinite(row.hourlyRate) || row.hourlyRate <= 0) continue;

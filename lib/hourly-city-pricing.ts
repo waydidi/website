@@ -18,7 +18,11 @@ export async function hourlyCityPairSettings(): Promise<CityPairSetting[]> {
     return { id: pair.id, name: pair.name, active: meta?.active ?? true, maxDrivingMinutes: meta?.maxDrivingMinutes ?? 360,
       rates: Object.fromEntries(HOURLY_VEHICLES.map((v) => {
         const row = mine.find((r) => r.vehicleId === v);
-        return [v, { hourlyRate: home?.rates[v].hourlyRate ?? HOURLY_RATES[v], active: row ? row.active : !OPTIONAL_PRICING_VEHICLES.has(v) }];
+        const allowed =
+          isVehicleAllowedOnRoute(v, { areaId: pair.id }) &&
+          isVehicleAllowedOnRoute(v, { areaId: pair.from }) &&
+          isVehicleAllowedOnRoute(v, { areaId: pair.to });
+        return [v, { hourlyRate: home?.rates[v].hourlyRate ?? HOURLY_RATES[v], active: allowed && (row ? row.active : !OPTIONAL_PRICING_VEHICLES.has(v)) }];
       })) as CityPairSetting["rates"] };
   });
 }
@@ -26,7 +30,7 @@ export async function hourlyCityPairSettings(): Promise<CityPairSetting[]> {
 /** City-to-city prices: hours (6 to 10) × the hourly rate. */
 export function cityPairPrices(pair: CityPairSetting, hours: number) {
   if (!pair.active || !Number.isInteger(hours) || hours < CITY_TO_CITY_MIN_HOURS || hours > HOURLY_MAX_HOURS) return null;
-  return Object.fromEntries(HOURLY_VEHICLES.filter((v) => pair.rates[v].active).map((v) => [v, {
+  return Object.fromEntries(HOURLY_VEHICLES.filter((v) => isVehicleAllowedOnRoute(v, { areaId: pair.id }) && pair.rates[v].active).map((v) => [v, {
     total: priceForHours(pair.rates[v], hours), basePrice: priceForHours(pair.rates[v], hours), includedDistanceMeters: 0,
     unlimitedKilometres: true, tollsIncluded: true, overtimeGraceMinutes: 15,
     extraHourRate: pair.rates[v].hourlyRate, extraDistanceRate: 0,

@@ -64,7 +64,7 @@ import {
 } from "@/db/schema";
 import { paymentProviderFor } from "@/lib/payments/provider";
 import { VEHICLES, vehicleFits } from "@/lib/vehicles";
-import { isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
+import { alphardUnavailableMessage, isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
 import { fulfillBooking } from "@/lib/booking-fulfillment";
 import { observeFunnelBooking } from "@/lib/booking-funnel";
 import { checkoutInputSchema, validationError, type CheckoutInput } from "@/lib/booking-validation";
@@ -308,12 +308,17 @@ export async function POST(request: Request) {
       if (!quote || quote.bookedHours !== input.bookedHours || quote.departureDate !== input.pickupDate || quote.departureTime !== input.pickupTime || quote.timezone !== input.timezone) return NextResponse.json({code:"QUOTE_MISMATCH",error:"Your hourly booking details changed. Please calculate the price again.",field:"hourlyQuoteId",retryable:true},{status:409});
       const hourlyFrom = quote.pickupLatitude != null && quote.pickupLongitude != null ? { lat: quote.pickupLatitude, lng: quote.pickupLongitude } : null;
       const hourlyTo = quote.dropoffLatitude != null && quote.dropoffLongitude != null ? { lat: quote.dropoffLatitude, lng: quote.dropoffLongitude } : null;
-      if (
-        !isVehicleAllowedOnRoute(input.vehicle, { areaId: quote.areaId, from: hourlyFrom, to: hourlyTo, pickupText: quote.pickupText, dropoffText: quote.dropoffText }) ||
-        !isVehicleAllowedOnRoute(input.vehicle, { areaId: quote.pricingAreaSlug })
-      ) {
+      const hourlyRouteCtx = { areaId: quote.areaId, from: hourlyFrom, to: hourlyTo, pickupText: quote.pickupText, dropoffText: quote.dropoffText };
+      const hourlyPricingCtx = { areaId: quote.pricingAreaSlug };
+      const hourlyAllowed = isVehicleAllowedOnRoute(input.vehicle, hourlyRouteCtx);
+      if (!hourlyAllowed || !isVehicleAllowedOnRoute(input.vehicle, hourlyPricingCtx)) {
         return NextResponse.json(
-          { code: "VEHICLE_UNAVAILABLE_ON_ROUTE", error: "Comfort Van (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.", field: "vehicle", retryable: false },
+          {
+            code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
+            error: alphardUnavailableMessage(!hourlyAllowed ? hourlyRouteCtx : hourlyPricingCtx),
+            field: "vehicle",
+            retryable: false,
+          },
           { status: 409 },
         );
       }
@@ -340,19 +345,18 @@ export async function POST(request: Request) {
         );
       const quoteFrom = quote.pickupLatitude != null && quote.pickupLongitude != null ? { lat: quote.pickupLatitude, lng: quote.pickupLongitude } : null;
       const quoteTo = quote.dropoffLatitude != null && quote.dropoffLongitude != null ? { lat: quote.dropoffLatitude, lng: quote.dropoffLongitude } : null;
-      if (
-        !isVehicleAllowedOnRoute(input.vehicle, {
-          from: quoteFrom,
-          to: quoteTo,
-          areaId: quote.areaId,
-          pickupText: quote.pickupText,
-          dropoffText: quote.dropoffText,
-        })
-      ) {
+      const outboundRouteCtx = {
+        from: quoteFrom,
+        to: quoteTo,
+        areaId: quote.areaId,
+        pickupText: quote.pickupText,
+        dropoffText: quote.dropoffText,
+      };
+      if (!isVehicleAllowedOnRoute(input.vehicle, outboundRouteCtx)) {
         return NextResponse.json(
           {
             code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
-            error: "Comfort Van (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
+            error: alphardUnavailableMessage(outboundRouteCtx),
             field: "vehicle",
             retryable: false,
           },
@@ -405,19 +409,18 @@ export async function POST(request: Request) {
           );
         const returnFrom = returnQuote.pickupLatitude != null && returnQuote.pickupLongitude != null ? { lat: returnQuote.pickupLatitude, lng: returnQuote.pickupLongitude } : null;
         const returnTo = returnQuote.dropoffLatitude != null && returnQuote.dropoffLongitude != null ? { lat: returnQuote.dropoffLatitude, lng: returnQuote.dropoffLongitude } : null;
-        if (
-          !isVehicleAllowedOnRoute(input.vehicle, {
-            from: returnFrom,
-            to: returnTo,
-            areaId: returnQuote.areaId,
-            pickupText: returnQuote.pickupText,
-            dropoffText: returnQuote.dropoffText,
-          })
-        ) {
+        const returnRouteCtx = {
+          from: returnFrom,
+          to: returnTo,
+          areaId: returnQuote.areaId,
+          pickupText: returnQuote.pickupText,
+          dropoffText: returnQuote.dropoffText,
+        };
+        if (!isVehicleAllowedOnRoute(input.vehicle, returnRouteCtx)) {
           return NextResponse.json(
             {
               code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
-              error: "Comfort Van (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
+              error: alphardUnavailableMessage(returnRouteCtx),
               field: "vehicle",
               retryable: false,
             },

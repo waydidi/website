@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import type { SecurityDatabase } from "@/lib/worker-db";
-import { isKohChangKoodRoute } from "@/lib/vehicle-routes";
+import { alphardUnavailableMessage, isAlphardRestrictedRoute } from "@/lib/vehicle-routes";
 
 export type AgencyRateRule = {
   routeKey: string;
@@ -58,15 +58,25 @@ export function evaluateContractRate(
   input: { serviceDate: string; routeKey: string; vehicleClass: string },
 ): AgencyPriceResult {
   const normalizedVehicle = input.vehicleClass.trim().toLowerCase();
+  const routeCtx = { areaId: input.routeKey, pickupText: input.routeKey };
+  if (normalizedVehicle === "comfort_bmw") {
+    return {
+      ok: false,
+      code: "AGENCY_ROUTE_NOT_CONTRACTED",
+      message: "Comfort BMW is retired and no longer available for booking.",
+    };
+  }
   if (
-    normalizedVehicle === "comfort_bmw" ||
-    ((normalizedVehicle === "luxury_minivan" || normalizedVehicle === "comfort van" || normalizedVehicle === "luxury minivan" || normalizedVehicle.includes("alphard")) &&
-      isKohChangKoodRoute({ areaId: input.routeKey, pickupText: input.routeKey }))
+    (normalizedVehicle === "luxury_minivan" ||
+      normalizedVehicle === "comfort van" ||
+      normalizedVehicle === "luxury minivan" ||
+      normalizedVehicle.includes("alphard")) &&
+    isAlphardRestrictedRoute(routeCtx)
   ) {
     return {
       ok: false,
       code: "AGENCY_ROUTE_NOT_CONTRACTED",
-      message: "Comfort Van (Alphard) is not available on Koh Chang or Koh Kood routes.",
+      message: alphardUnavailableMessage(routeCtx),
     };
   }
   if (!contract || contract.status !== "active") {
