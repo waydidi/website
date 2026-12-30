@@ -11,9 +11,11 @@ import { limitVehicles, routeHasAllPrices } from "@/lib/vehicle-routes";
 import { isJsonRequest, sameOrigin, sha256 } from "@/lib/security";
 import { loadInclusions } from "@/lib/route-inclusions-db";
 import { logOperationalError, monitoredHeaders, requestIdFor } from "@/lib/observability";
+import { formatPlaceLabel } from "@/lib/place-display-name";
 
 type Place = {
   id: string;
+  displayName?: { text?: string };
   formattedAddress?: string;
   location?: { latitude: number; longitude: number };
 };
@@ -24,7 +26,7 @@ async function getPlace(placeId: string, key: string) {
     {
       headers: {
         "X-Goog-Api-Key": key,
-        "X-Goog-FieldMask": "id,formattedAddress,location",
+        "X-Goog-FieldMask": "id,displayName,formattedAddress,location",
       },
     },
   );
@@ -155,8 +157,16 @@ export async function POST(request: Request) {
         id,
         pickupPlaceId: pickup.id,
         dropoffPlaceId: dropoff.id,
-        pickupText: pickup.formattedAddress ?? "Pickup",
-        dropoffText: dropoff.formattedAddress ?? "Destination",
+        pickupText: formatPlaceLabel({
+          displayName: pickup.displayName,
+          formattedAddress: pickup.formattedAddress,
+          fallback: "Pickup",
+        }),
+        dropoffText: formatPlaceLabel({
+          displayName: dropoff.displayName,
+          formattedAddress: dropoff.formattedAddress,
+          fallback: "Destination",
+        }),
         areaId: area.id,
         areaName: area.name,
         distanceMeters: route.distanceMeters,
