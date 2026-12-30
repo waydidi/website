@@ -114,6 +114,9 @@ export function LocalePicker({ className = "", variant = "compact", languagesOnl
   const tabClass = (active: boolean) => `relative pb-4 text-lg leading-none transition ${active ? "font-bold text-navy after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:rounded-full after:bg-navy" : "text-[#8592A6] hover:text-navy"}`;
 
   const currencyDisplay = `${CURRENCY_SYMBOLS[currency] ?? currency} - ${currency}`;
+  const hasCustomTextSize = /\btext-\[|\btext-(?:xs|sm|base|lg|xl|\d+xl)\b/.test(className);
+  const splitTextSize = hasCustomTextSize ? "" : "text-[14px]";
+  const compactTextSize = hasCustomTextSize ? "" : "text-[13.5px]";
 
   return <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
     {variant === "split" ? (
@@ -125,7 +128,7 @@ export function LocalePicker({ className = "", variant = "compact", languagesOnl
           onKeyDown={() => { openedByPointer.current = false; }}
           onClick={() => { setTab("languages"); setOpen(true); }}
           aria-label={`${t("locale.languages")}: ${language.label}`}
-          className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-[14px] font-medium text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${className}`}
+          className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 ${splitTextSize} font-medium text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${className}`}
         >
           <LanguageIcon language={language} size={20} />
           <span>{language.code.toUpperCase()}</span>
@@ -139,7 +142,7 @@ export function LocalePicker({ className = "", variant = "compact", languagesOnl
             onKeyDown={() => { openedByPointer.current = false; }}
             onClick={() => { setTab("currency"); setOpen(true); }}
             aria-label={`${t("locale.currency")}: ${currency}`}
-            className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-[14px] font-medium text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${className}`}
+            className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 ${splitTextSize} font-medium text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${className}`}
           >
             <span>{currencyDisplay}</span>
             <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
@@ -148,7 +151,7 @@ export function LocalePicker({ className = "", variant = "compact", languagesOnl
       </div>
     ) : (
       <DialogPrimitive.Trigger asChild>
-        <button type="button" onPointerDown={() => { openedByPointer.current = true; }} onKeyDown={() => { openedByPointer.current = false; }} aria-label={languagesOnly ? `${t("locale.languages")}: ${language.label}` : t("locale.button", { language: language.label, currency })} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-0.5 pr-1 text-[13.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${className}`}>
+        <button type="button" onPointerDown={() => { openedByPointer.current = true; }} onKeyDown={() => { openedByPointer.current = false; }} aria-label={languagesOnly ? `${t("locale.languages")}: ${language.label}` : t("locale.button", { language: language.label, currency })} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-0.5 pr-1 ${compactTextSize} font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-current ${className}`}>
           <LanguageIcon language={language} size={22.5} />
           {!languagesOnly && <><span className="hidden h-[18px] w-px bg-current opacity-40 min-[300px]:block" aria-hidden />
           <span className="hidden min-[300px]:inline">{currency}</span></>}

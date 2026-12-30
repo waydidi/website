@@ -15,7 +15,7 @@ test("MobileShowcaseSection uses the curvy loop-de-loop ribbon path with once-on
   assert.match(src, /viewBox="0 0 1440 240"/, "SVG viewBox has vertical headroom for the right loop-de-loop and lower switchback");
   assert.match(src, /new IntersectionObserver\(/, "Draws once when entering the viewport");
   assert.match(src, /observer\.disconnect\(\)/, "Disconnects observer after first reveal");
-  assert.match(src, /onAnimationEnd=\{\(\) => setRibbonState\("done"\)\}/, "Settles into static done state after 1.75s");
+  assert.match(src, /onAnimationEnd=\{\(\) => setRibbonState\("done"\)\}/, "Settles into static done state after 3s");
   assert.doesNotMatch(src, /mobile-showcase-ribbon-flow|data-mobile-showcase-ribbon-flow/, "Removes infinite shimmer path");
   assert.doesNotMatch(src, /strokeOpacity="0\.34"/, "Removes dim background guide track so draw-in reveals cleanly");
 
@@ -25,7 +25,7 @@ test("MobileShowcaseSection uses the curvy loop-de-loop ribbon path with once-on
   assert.equal(pathCount, 1, "Coastal ribbon SVG renders a single crisp solid neon-lime path");
 });
 
-test("globals.css animates mobile-showcase-ribbon-draw once over 1.75s with forwards fill and honors prefers-reduced-motion", () => {
+test("globals.css animates mobile-showcase-ribbon-draw once over 3s with forwards fill and honors prefers-reduced-motion", () => {
   const css = read("app/globals.css");
 
   assert.match(
@@ -35,8 +35,8 @@ test("globals.css animates mobile-showcase-ribbon-draw once over 1.75s with forw
   );
   assert.match(
     css,
-    /\.mobile-showcase-ribbon-draw\.is-playing\s*\{[\s\S]*animation:\s*mobile-showcase-ribbon-draw\s+1\.75s\s+cubic-bezier\([^)]+\)\s+1\s+forwards;/,
-    "Ribbon draw runs once over 1.75s and stops statically at forwards end state",
+    /\.mobile-showcase-ribbon-draw\.is-playing\s*\{[\s\S]*animation:\s*mobile-showcase-ribbon-draw\s+3s\s+cubic-bezier\([^)]+\)\s+1\s+forwards;/,
+    "Ribbon draw runs once over 3s and stops statically at forwards end state",
   );
   assert.doesNotMatch(
     css,
