@@ -52,6 +52,7 @@ test("unchecking a vehicle leaves no vehicle selected, shows dash total, keeps v
 test("an area alone cannot allow continuing without a quote or review authorization", () => {
   const html = render({ checkoutReady: false });
   assert.match(html.match(/<button[^>]*>Continue<\/button>/)?.[0] ?? "", /disabled=""/);
+  assert.match(html.match(/<button[^>]*>Next: Passenger details<\/button>/)?.[0] ?? "", /disabled=""/);
 });
 
  test("pending quotes show placeholders and never fabricated fares",()=>{const html=render({checkoutReady:false,loading:true});assert.match(html,/Loading quote/);assert.doesNotMatch(html,/1,800|2,900|Best value/);});

@@ -67,6 +67,7 @@ export type StepHeaderProps = {
   showMapInItinerary?: boolean;
   hideMapOnDesktop?: boolean;
   defaultExpanded?: boolean;
+  hideItineraryBarOnDesktop?: boolean;
 };
 
 /**
@@ -99,6 +100,7 @@ export function BookingStepHeader({
   showMapInItinerary = false,
   hideMapOnDesktop = false,
   defaultExpanded = false,
+  hideItineraryBarOnDesktop = false,
 }: StepHeaderProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const start = splitPlace(pickup);
@@ -136,7 +138,7 @@ export function BookingStepHeader({
       </div>
 
       {/* Expandable Trip / Itinerary summary bar (full-bleed white separated by thin grey strips) */}
-      <div className="py-1.5 lg:px-6 lg:pt-3 lg:pb-1">
+      <div className={hideItineraryBarOnDesktop ? "py-1.5 lg:hidden" : "py-1.5 lg:px-6 lg:pt-3 lg:pb-1"}>
         <div className="mx-auto max-w-[1140px]">
           <div className="overflow-hidden rounded-xl bg-white shadow-[0_1px_2px_rgba(33,20,10,0.04)] lg:border lg:border-[#E6E4DF]">
             <button

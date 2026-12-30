@@ -422,3 +422,100 @@ test("GoogleRoutePicker renders sibling From/To circular clear buttons that rese
   assert.match(pickerSrc, /if \(!isCompactViewport\(\)\) \{\s*dropoffRef\.current\?\.focus\(\);\s*\}/);
   assert.match(pickerSrc, /aria-label="Clear search"/);
 });
+
+test("booking step removes Someone arrived here banner and /api/arrived fetch and uses bolder 2.5px vehicle card borders", async () => {
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+  assert.doesNotMatch(resultsSrc, /\/api\/arrived/);
+  assert.doesNotMatch(resultsSrc, /\barrived(?:For|Point|Key)?\b/);
+  assert.doesNotMatch(resultsSrc, /bg-success-soft/);
+  assert.match(
+    resultsSrc,
+    /props\.vehicles\.map\([\s\S]*?className=\{`w-full rounded-xl border-\[2\.5px\] px-3\.5 py-2\.5 text-left/,
+  );
+});
+
+test("Step 1 keeps mobile itinerary and sticky bar unchanged while scoping Itinerary-above-map and Back + Next bar to desktop only", async () => {
+  const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
+  const headerSrc = await readFile(`${root}/components/home/booking-step-header.tsx`, "utf8");
+
+  assert.match(headerSrc, /hideItineraryBarOnDesktop\?: boolean;/);
+  assert.match(headerSrc, /className=\{hideItineraryBarOnDesktop \? "py-1\.5 lg:hidden" : "py-1\.5 lg:px-6 lg:pt-3 lg:pb-1"\}/);
+
+  assert.match(resultsSrc, /pb-28 lg:bg-\[#F2F3F5\] lg:pb-24/);
+  assert.match(resultsSrc, /<BookingStepHeader[\s\S]*?hideItineraryBarOnDesktop=\{true\}/);
+  assert.doesNotMatch(resultsSrc, /Your Booking/);
+  assert.match(resultsSrc, /data-testid="booking-itinerary-timeline"/);
+  assert.match(resultsSrc, />\s*Itinerary\s*</);
+  assert.match(resultsSrc, />\s*Details\s*</);
+  assert.match(resultsSrc, />\s*Change\s*</);
+  assert.match(resultsSrc, />\s*Transport\s*</);
+  assert.match(resultsSrc, /<strong[^>]*>Total<\/strong>[\s\S]*?incl\. VAT/);
+  assert.match(resultsSrc, />\s*Price breakdown\s*</);
+
+  // Mobile map block does NOT include itineraryCard; desktop aside places itineraryCard above RouteMapPanel
+  assert.match(resultsSrc, /<div className="mb-2\.5 lg:hidden">\s*<RouteMapPanel/);
+  assert.doesNotMatch(resultsSrc, /lg:hidden[\s\S]{0,80}\{itineraryCard\}/);
+  assert.match(resultsSrc, /<aside className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex"[^>]*>\s*\{itineraryCard\}[\s\S]*?<RouteMapPanel/);
+
+  // Mobile sticky bar preserves original Open price details + CTA; desktop bar renders Back + Next: Passenger details
+  assert.match(resultsSrc, /fixed inset-x-0 bottom-0 z-40 border-t border-\[#EAECEF\] bg-white[^"]*lg:hidden[\s\S]*?aria-label="Open price details"/);
+  assert.match(resultsSrc, /fixed inset-x-0 bottom-0 z-40 hidden rounded-t-\[20px\][^"]*lg:block[\s\S]*?onClick=\{props\.onEdit\}[\s\S]*?<span>Back<\/span>[\s\S]*?onClick=\{props\.onContinue\}[\s\S]*?\{ctaLabel\}/);
+  assert.match(resultsSrc, /const nextStepSubtitle = props\.nextStepLabel \?\? "Passenger details";/);
+  assert.match(resultsSrc, /`Next: \$\{nextStepSubtitle\}`/);
+
+  // SSR render verifies BookingStepHeader keeps collapsible strip for mobile (lg:hidden on desktop)
+  const { BookingStepHeader } = await vite.ssrLoadModule("/components/home/booking-step-header.tsx");
+  const desktopHiddenHeaderHtml = renderToStaticMarkup(
+    createElement(BookingStepHeader, {
+      title: "Select your ride",
+      nextLabel: "Passenger details",
+      stepNumber: 1,
+      totalSteps: 3,
+      onBack: () => {},
+      pickup: "Bangkok city centre",
+      dropoff: "Pattaya",
+      date: "2026-12-30",
+      time: "09:00",
+      passengers: 2,
+      luggage: 2,
+      hideItineraryBarOnDesktop: true,
+    }),
+  );
+  assert.match(desktopHiddenHeaderHtml, /Select your ride/);
+  assert.match(desktopHiddenHeaderHtml, /class="py-1\.5 lg:hidden"/);
+  assert.match(desktopHiddenHeaderHtml, /aria-expanded="false"/);
+
+  const { BookingResultsMap } = await vite.ssrLoadModule("/components/booking-results-map.tsx");
+  const resultsHtml = renderToStaticMarkup(
+    createElement(BookingResultsMap, {
+      pickup: "Bangkok city centre, Bangkok",
+      dropoff: "Pattaya, Chon Buri",
+      date: "2026-12-30",
+      time: "09:00",
+      passengers: 2,
+      luggage: 2,
+      vehicles: [{ id: "economy_sedan", name: "Economy sedan", tagline: "Private sedan", price: 1800, passengers: 3, bags: 2, fits: true }],
+      selectedVehicle: "economy_sedan",
+      quote: { distanceMeters: 147000, durationSeconds: 6300, pickup: { latitude: 13.75, longitude: 100.5 }, dropoff: { latitude: 12.92, longitude: 100.88 } },
+      loading: false,
+      error: "",
+      checkoutReady: true,
+      onSelectVehicle: () => {},
+      onEdit: () => {},
+      onContinue: () => {},
+      onRetry: () => {},
+    }),
+  );
+  const asideIdx = resultsHtml.indexOf("<aside");
+  const itineraryIdx = resultsHtml.indexOf(">Itinerary<");
+  const asideMapIdx = resultsHtml.indexOf("Route map from", asideIdx);
+  assert.ok(asideIdx > 0 && itineraryIdx > asideIdx && asideMapIdx > itineraryIdx, "Itinerary card must render inside desktop aside before RouteMapPanel");
+  assert.match(resultsHtml, /aria-label="Open price details"/);
+  assert.match(resultsHtml, />Details</);
+  assert.match(resultsHtml, />Change</);
+  assert.match(resultsHtml, />Transport</);
+  assert.match(resultsHtml, /incl\. VAT/);
+  assert.match(resultsHtml, />Price breakdown</);
+  assert.match(resultsHtml, />Back</);
+  assert.match(resultsHtml, />Next: Passenger details</);
+});
