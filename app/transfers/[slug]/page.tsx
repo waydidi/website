@@ -178,12 +178,17 @@ export default async function TransferPage({
     averageRating: null,
   }));
 
+  const originCity = transferCity(route.from.destination);
   const crumbs: Crumb[] = [
     { name: "Home", path: "/" },
     {
-      name: en["transfers.title"],
+      name: "Transfers",
       path: routesIndexLive ? "/transfers" : "/#popular-transfer-routes-heading",
     },
+    { name: "Destinations", path: "/destinations" },
+    ...(routesIndexLive && originCity
+      ? [{ name: originCity.name, path: `/transfers/city/${originCity.slug}` }]
+      : []),
     { name: routeTitle, path: `/transfers/${route.slug}` },
   ];
 
@@ -285,16 +290,16 @@ export default async function TransferPage({
       <JsonLd data={[breadcrumbSchema(crumbs), serviceSchema, faqSchema(faq)]} />
 
       <main>
-        {/* Full-bleed 48px bordered Breadcrumb strip */}
-        <div className="border-y border-[#DDE1E6] bg-white">
+        {/* Full-bleed 48px single-bottom-border Breadcrumb strip aligned to the header logo */}
+        <div className="border-b border-[#DDE1E6] bg-white">
           <nav
             aria-label="Breadcrumb"
-            className="scrollbar-none mx-auto flex h-12 max-w-[1200px] items-center overflow-x-auto whitespace-nowrap px-4 text-[14px] text-[#171D21] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] lg:px-5 lg:[mask-image:none]"
+            className="scrollbar-none mx-auto flex h-12 max-w-[1200px] items-center overflow-x-auto whitespace-nowrap px-5 text-[14px] text-[#171D21] [mask-image:linear-gradient(to_right,black_calc(100%-24px),transparent)] lg:[mask-image:none]"
           >
             <ol className="flex items-center gap-1.5">
               {crumbs.map((crumb, index) => (
                 <li key={crumb.path} className="flex items-center gap-1.5">
-                  {index > 0 && <ChevronRight size={14} className="shrink-0 text-[#878D96]" aria-hidden="true" />}
+                  {index > 0 && <ChevronRight size={14} className="shrink-0 text-[#6E7681]" aria-hidden="true" />}
                   {index === crumbs.length - 1 ? (
                     <span aria-current="page" className="font-normal text-[#171D21]">
                       {crumb.name}
@@ -302,7 +307,7 @@ export default async function TransferPage({
                   ) : (
                     <Link
                       href={crumb.path}
-                      className="font-medium underline decoration-[#171D21]/40 underline-offset-2 transition hover:text-brand-deep hover:decoration-brand-deep"
+                      className="font-normal text-[#171D21] underline decoration-[#171D21]/75 underline-offset-[3px] transition hover:text-brand-deep hover:decoration-brand-deep"
                     >
                       {crumb.name}
                     </Link>

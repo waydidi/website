@@ -1,6 +1,6 @@
 "use client";
 
-import { X } from "lucide-react";
+import { ChevronDown, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useI18n } from "@/components/i18n-provider";
@@ -18,6 +18,13 @@ export const LANGUAGES: Language[] = SITE_LANGS;
 const CURRENCIES: [string, string][] = [
   ["THB", "Thai Baht"], ["USD", "US Dollar"], ["AUD", "Australian Dollar"], ["SGD", "Singapore Dollar"], ["CNY", "Chinese Yuan"],
 ];
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  THB: "฿",
+  USD: "$",
+  AUD: "A$",
+  SGD: "S$",
+  CNY: "¥",
+};
 const TOP_CURRENCIES = ["THB"];
 
 const CURRENCY_COOKIE = "waydidi_currency";
@@ -42,8 +49,10 @@ function LanguageIcon({ language, size = 40 }: { language: Language; size?: numb
   return <img src={`/flags/${language.flag}.svg`} alt="" width={size} height={size} style={{ width: size, height: size }} className="shrink-0 rounded-full object-cover ring-1 ring-black/10" />;
 }
 
-export function LocalePicker({ className = "", languagesOnly = false, languages, current, onChoose }: {
+export function LocalePicker({ className = "", variant = "compact", languagesOnly = false, languages, current, onChoose }: {
   className?: string;
+  /** "compact" renders the single combined button; "split" renders inline Language and Currency triggers side by side. */
+  variant?: "compact" | "split";
   /** Language only: no currency on the button and no Currency tab (e.g. trip and driver links). */
   languagesOnly?: boolean;
   /** Limit the list (pages with their own hand-written translations). */
@@ -104,14 +113,48 @@ export function LocalePicker({ className = "", languagesOnly = false, languages,
   const row = (selected: boolean) => `flex w-full items-center gap-4 rounded-xl px-3 text-left text-base transition ${selected ? "bg-[#F5F7FA] font-medium text-[#3264FF]" : "text-navy hover:bg-[#F5F7FA]"}`;
   const tabClass = (active: boolean) => `relative pb-4 text-lg leading-none transition ${active ? "font-bold text-navy after:absolute after:inset-x-0 after:-bottom-px after:h-[2px] after:rounded-full after:bg-navy" : "text-[#8592A6] hover:text-navy"}`;
 
+  const currencyDisplay = `${CURRENCY_SYMBOLS[currency] ?? currency} - ${currency}`;
+
   return <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
-    <DialogPrimitive.Trigger asChild>
-      <button type="button" onPointerDown={() => { openedByPointer.current = true; }} onKeyDown={() => { openedByPointer.current = false; }} aria-label={languagesOnly ? `${t("locale.languages")}: ${language.label}` : t("locale.button", { language: language.label, currency })} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-0.5 pr-1 text-[13.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${className}`}>
-        <LanguageIcon language={language} size={22.5} />
-        {!languagesOnly && <><span className="hidden h-[18px] w-px bg-current opacity-40 min-[300px]:block" aria-hidden />
-        <span className="hidden min-[300px]:inline">{currency}</span></>}
-      </button>
-    </DialogPrimitive.Trigger>
+    {variant === "split" ? (
+      <div className="flex shrink-0 items-center gap-5" data-locale-variant="split">
+        <button
+          type="button"
+          data-locale-trigger="language"
+          onPointerDown={() => { openedByPointer.current = true; }}
+          onKeyDown={() => { openedByPointer.current = false; }}
+          onClick={() => { setTab("languages"); setOpen(true); }}
+          aria-label={`${t("locale.languages")}: ${language.label}`}
+          className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-[14px] font-medium text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${className}`}
+        >
+          <LanguageIcon language={language} size={20} />
+          <span>{language.code.toUpperCase()}</span>
+          <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+        {!languagesOnly && (
+          <button
+            type="button"
+            data-locale-trigger="currency"
+            onPointerDown={() => { openedByPointer.current = true; }}
+            onKeyDown={() => { openedByPointer.current = false; }}
+            onClick={() => { setTab("currency"); setOpen(true); }}
+            aria-label={`${t("locale.currency")}: ${currency}`}
+            className={`flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-1 py-1 text-[14px] font-medium text-[#171D21] transition hover:text-brand-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${className}`}
+          >
+            <span>{currencyDisplay}</span>
+            <ChevronDown size={14} strokeWidth={1.8} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    ) : (
+      <DialogPrimitive.Trigger asChild>
+        <button type="button" onPointerDown={() => { openedByPointer.current = true; }} onKeyDown={() => { openedByPointer.current = false; }} aria-label={languagesOnly ? `${t("locale.languages")}: ${language.label}` : t("locale.button", { language: language.label, currency })} className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-full py-1 pl-0.5 pr-1 text-[13.5px] font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 ${className}`}>
+          <LanguageIcon language={language} size={22.5} />
+          {!languagesOnly && <><span className="hidden h-[18px] w-px bg-current opacity-40 min-[300px]:block" aria-hidden />
+          <span className="hidden min-[300px]:inline">{currency}</span></>}
+        </button>
+      </DialogPrimitive.Trigger>
+    )}
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className="fixed inset-0 z-[80] bg-black/50 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=closed]:animate-out data-[state=closed]:fade-out-0" />
       <DialogPrimitive.Content
