@@ -12,7 +12,7 @@ const CARS: [PricingVehicleId, string][] = [
   ["comfort_sedan", "Comfort Sedan (Camry)"],
   ["comfort_suv", "Comfort SUV"],
   ["premium_minivan", "Premium Minivan (Commuter)"],
-  ["luxury_minivan", "Luxury Minivan (Alphard)"],
+  ["luxury_minivan", "Comfort Van (Alphard)"],
 ];
 const COLS: [keyof AreaRate, string][] = [["hourlyRate", "Per hour"]];
 

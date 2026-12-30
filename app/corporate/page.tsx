@@ -396,7 +396,7 @@ export default function CorporatePage() {
               />
               <div>
                 <h3 className="text-[17px] font-semibold text-[#15161C]">
-                  Toyota Alphard (Luxury Minivan)
+                  Toyota Alphard (Comfort Van)
                 </h3>
                 <p className="mt-1 text-[13.5px] leading-[1.5] text-[#4A4F5A]">
                   Up to 4 passengers and 4 large bags with captain chairs. Hourly Bangkok charter at

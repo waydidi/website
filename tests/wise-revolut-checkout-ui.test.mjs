@@ -98,7 +98,7 @@ test("whatsapp-checkout formats Wise one-way transfer with human-readable vehicl
   assert.equal(formatWhatsAppVehicleName("comfort_sedan"), "Comfort Sedan");
   assert.equal(formatWhatsAppVehicleName("comfort_suv"), "Comfort SUV");
   assert.equal(formatWhatsAppVehicleName("premium_minivan"), "Premium Minivan");
-  assert.equal(formatWhatsAppVehicleName("luxury_minivan"), "Luxury Minivan");
+  assert.equal(formatWhatsAppVehicleName("luxury_minivan"), "Comfort Van");
 
   const details = {
     reference: "WD-784512",
@@ -220,7 +220,7 @@ test("whatsapp-checkout formats hourly private driver and omits empty optional l
 
   assert.match(msg, /Service: 6-hour private driver/);
   assert.match(msg, /Pickup: Siam Kempinski Hotel Bangkok/);
-  assert.match(msg, /Vehicle: Luxury Minivan/);
+  assert.match(msg, /Vehicle: Comfort Van/);
   assert.match(msg, /Passengers & luggage: 1 passenger, 1 bag/);
   assert.doesNotMatch(msg, /Drop-off:/);
   assert.doesNotMatch(msg, /Return route:/);

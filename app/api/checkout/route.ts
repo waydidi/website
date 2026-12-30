@@ -313,7 +313,7 @@ export async function POST(request: Request) {
         !isVehicleAllowedOnRoute(input.vehicle, { areaId: quote.pricingAreaSlug })
       ) {
         return NextResponse.json(
-          { code: "VEHICLE_UNAVAILABLE_ON_ROUTE", error: "Luxury Minivan (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.", field: "vehicle", retryable: false },
+          { code: "VEHICLE_UNAVAILABLE_ON_ROUTE", error: "Comfort Van (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.", field: "vehicle", retryable: false },
           { status: 409 },
         );
       }
@@ -352,7 +352,7 @@ export async function POST(request: Request) {
         return NextResponse.json(
           {
             code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
-            error: "Luxury Minivan (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
+            error: "Comfort Van (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
             field: "vehicle",
             retryable: false,
           },
@@ -417,7 +417,7 @@ export async function POST(request: Request) {
           return NextResponse.json(
             {
               code: "VEHICLE_UNAVAILABLE_ON_ROUTE",
-              error: "Luxury Minivan (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
+              error: "Comfort Van (Alphard) is not available for Koh Chang or Koh Kood routes. Please choose another vehicle.",
               field: "vehicle",
               retryable: false,
             },

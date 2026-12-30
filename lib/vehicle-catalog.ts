@@ -6,7 +6,7 @@ export const CLIENT_VEHICLE_CAPACITY = {
   comfort_sedan: { name: "Comfort Sedan", passengers: 3, bags: 2 },
   comfort_suv: { name: "Comfort SUV", passengers: 4, bags: 4 },
   premium_minivan: { name: "Premium Minivan", passengers: 10, bags: 8 },
-  luxury_minivan: { name: "Luxury Minivan", passengers: 4, bags: 4 },
+  luxury_minivan: { name: "Comfort Van", passengers: 4, bags: 4 },
 } as const;
 
 export type ClientVehicleId = keyof typeof CLIENT_VEHICLE_CAPACITY;
@@ -21,6 +21,7 @@ const LEGACY_VEHICLE_ALIASES: Record<string, ClientVehicleId> = {
   "comfort": "comfort_sedan",
   "suv": "comfort_suv",
   "minivan": "premium_minivan",
+  "luxury minivan": "luxury_minivan",
 };
 
 const normaliseVehicleText = (raw: string) => raw.trim().toLowerCase().replace(/[\s_-]+/g, " ");

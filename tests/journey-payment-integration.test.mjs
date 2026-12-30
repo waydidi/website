@@ -250,6 +250,7 @@ test('legacy "Premium Minivan" rows (the 4-seat Alphard) still pass the quote ch
  assert.equal(await valid(alphardOnly,'Premium Minivan',6),false,'more than 4 guests cannot be the Alphard');
  assert.equal(await valid(full,'Premium Minivan',6),true);
  assert.equal(await valid(full,'Minivan',6),true);
+ assert.equal(await valid(alphardOnly,'Comfort Van',3),true);
  assert.equal(await valid(alphardOnly,'Luxury Minivan',3),true);
  assert.equal(await valid(full,'luxury_minivan',3),true);
  assert.equal(await valid(full,'Comfort',2),true);

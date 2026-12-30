@@ -1,5 +1,5 @@
 // Which cars can be sold on which routes.
-// Comfort BMW is retired and always stripped. Luxury Minivan (Alphard) is never sold on
+// Comfort BMW is retired and always stripped. Comfort Van (Alphard) is never sold on
 // Koh Chang / Koh Kood / Trat island ferry routes (either as origin or destination).
 
 type LatLngPoint = { lat: number; lng: number };
@@ -144,7 +144,7 @@ export function routeHasAllPrices(prices: Record<string, unknown>, from?: RouteP
 /**
  * Removes cars that aren't sold from a price list:
  * - always the retired Comfort BMW, even if D1 still prices it;
- * - always Luxury Minivan (Alphard) on Koh Chang / Koh Kood / Trat island routes (origin or destination).
+ * - always Comfort Van (Alphard) on Koh Chang / Koh Kood / Trat island routes (origin or destination).
  */
 export function limitVehicles<T>(
   prices: Record<string, T>,
