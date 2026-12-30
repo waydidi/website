@@ -405,7 +405,7 @@ export function MobileShowcaseSection() {
           />
         </div>
 
-        {/* Edge-to-edge curvy loop-de-loop neon-lime ribbon that draws smoothly over 1.75s and settles static */}
+        {/* Edge-to-edge curvy loop-de-loop neon-lime ribbon that draws smoothly over 3s and settles static */}
         <svg
           viewBox="0 0 1440 240"
           preserveAspectRatio="none"

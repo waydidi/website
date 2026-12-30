@@ -77,6 +77,7 @@ test("footer shows payment badges, Your Privacy Choices, and bottom bar with cop
     "American Express",
     "Wise",
     "Revolut",
+    "Thai QR Payment",
   ]);
   for (const logo of logos) {
     expect(logo.bg, `${logo.alt} has badge background`).not.toBe("rgba(0, 0, 0, 0)");
@@ -86,12 +87,15 @@ test("footer shows payment badges, Your Privacy Choices, and bottom bar with cop
   const amex = logos.find((l) => l.alt === "American Express")!;
   const wise = logos.find((l) => l.alt === "Wise")!;
   const revolut = logos.find((l) => l.alt === "Revolut")!;
+  const thaiQr = logos.find((l) => l.alt === "Thai QR Payment")!;
   expect(Math.abs(visa.y - amex.y), "Visa through American Express share Row 1 on mobile").toBeLessThanOrEqual(4);
   expect(wise.y, "Wise sits on Row 2 below American Express on mobile").toBeGreaterThan(amex.y);
   expect(Math.abs(wise.y - revolut.y), "Wise and Revolut share Row 2 on mobile").toBeLessThanOrEqual(4);
   expect(wise.x, "Wise sits on the left side of Revolut").toBeLessThan(revolut.x);
+  expect(Math.abs(revolut.y - thaiQr.y), "Thai QR Payment shares Row 2 with Wise and Revolut on mobile").toBeLessThanOrEqual(4);
+  expect(revolut.x, "Thai QR Payment sits on the right side of Revolut on mobile").toBeLessThan(thaiQr.x);
 
-  // Desktop balances all 6 badges cleanly on one row and places copyright left + 5 policy links & scroll-top right
+  // Desktop balances all 7 badges cleanly on one row with We accept above them, Privacy Choices left, and copyright left + 5 policy links & scroll-top right
   await page.setViewportSize({ width: 1440, height: 900 });
   await footer.scrollIntoViewIfNeeded();
   const desktopLogos = await paymentList.locator("li").evaluateAll((items) =>
@@ -108,10 +112,24 @@ test("footer shows payment badges, Your Privacy Choices, and bottom bar with cop
   const dVisa = desktopLogos.find((l) => l.alt === "Visa")!;
   const dWise = desktopLogos.find((l) => l.alt === "Wise")!;
   const dRevolut = desktopLogos.find((l) => l.alt === "Revolut")!;
+  const dThaiQr = desktopLogos.find((l) => l.alt === "Thai QR Payment")!;
   for (const logo of desktopLogos) {
     expect(Math.abs(logo.y - dVisa.y), `${logo.alt} shares one balanced row on desktop`).toBeLessThanOrEqual(4);
   }
   expect(dWise.x, "Wise sits on the left side of Revolut on desktop").toBeLessThan(dRevolut.x);
+  expect(dRevolut.x, "Thai QR Payment sits on the right side of Revolut on desktop").toBeLessThan(dThaiQr.x);
+
+  const weAccept = footer.getByText("We accept", { exact: true });
+  await expect(weAccept).toBeVisible();
+  const dWeAcceptBox = await weAccept.boundingBox();
+  const dPaymentBox = await paymentList.boundingBox();
+  const dChoicesBox = await privacyChoices.boundingBox();
+  expect(dWeAcceptBox!.y + dWeAcceptBox!.height, "We accept sits above desktop payment badges").toBeLessThanOrEqual(
+    dPaymentBox!.y + 2,
+  );
+  expect(dChoicesBox!.x + dChoicesBox!.width, "Your Privacy Choices sits left of payment logos on desktop").toBeLessThan(
+    dPaymentBox!.x,
+  );
 
   const dCopyrightBox = await copyright.boundingBox();
   const dTermsBox = await copyrightSection.getByRole("link", { name: "Terms of Use", exact: true }).boundingBox();
