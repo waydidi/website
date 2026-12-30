@@ -7,10 +7,17 @@ import { RouteStopsDetails } from "@/components/route-stops-details";
 import { and, desc, eq, inArray, isNull, like , isNotNull} from "drizzle-orm";
 import {
   CalendarDays,
-  MapPinned,
+  FileDown,
   FileText,
+  MapPin,
+  MapPinned,
   Trash2,
 } from "lucide-react";
+import {
+  bookingLegLocationMeta,
+  loadBookingQuotePlaceIds,
+  type BookingLocationCoords,
+} from "@/lib/booking-location-links";
 import { getDb } from "@/db";
 import { bookingAssignments, bookingCosts, bookings, bookingSources, bookingStorefronts, bookingTaxInvoices, bookingForms, drivers, journeyLegs } from "@/db/schema";
 import { EditDriverButton } from "@/components/bookings-admin/edit-driver";
@@ -45,6 +52,37 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+function formatMapTitle(hasExactPin: boolean, coords: BookingLocationCoords | null): string {
+  if (hasExactPin && coords) {
+    return `Open exact pin (${coords.lat.toFixed(5)}, ${coords.lng.toFixed(5)}) on Google Maps`;
+  }
+  return "Open address on Google Maps";
+}
+
+function LocationMapLink({
+  url,
+  hasExactPin,
+  coords,
+}: {
+  url: string | null;
+  hasExactPin: boolean;
+  coords: BookingLocationCoords | null;
+}) {
+  if (!url) return null;
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={formatMapTitle(hasExactPin, coords)}
+      className="mt-1 inline-flex max-w-full items-center gap-1 text-[11.5px] font-medium text-slate-500 transition hover:text-brand-darker hover:underline underline-offset-2"
+    >
+      <MapPin size={12} className="shrink-0 text-brand-darker" aria-hidden="true" />
+      <span className="truncate">{hasExactPin ? "View pin" : "Open map"}</span>
+    </a>
+  );
+}
+
 export default async function BookingAdminPage({ searchParams }: { searchParams: Promise<{ view?: string; type?: string; mode?: string; form?: string; open?: string }> }) {
   const access = await requireWaydidiAdmin("/admin/bookings");
   if (!access.authorized) {
@@ -75,6 +113,13 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
   const binRows = await getDb().select().from(bookings).where(and(eq(bookings.status, "binned"),isNotNull(bookings.purgeAfter))).orderBy(desc(bookings.binnedAt)).limit(200);
   const routeStopSnapshots = await bookingRouteStopSnapshots([...allRows, ...binRows].map(row => row.reference));
   const activeRows = allRows.filter((row) => row.status !== "binned");
+  const quotePlaceIds = await loadBookingQuotePlaceIds([...activeRows, ...binRows].map((r) => r.fareQuoteId));
+  const legMaps = (row: (typeof activeRows)[number], leg: "outbound" | "return") => {
+    const meta = bookingLegLocationMeta(row, leg, row.fareQuoteId ? quotePlaceIds.get(row.fareQuoteId) : null);
+    return row.serviceType === "hourly"
+      ? { ...meta, toMapUrl: null, toHasExactPin: false, toCoords: null }
+      : meta;
+  };
   const [driverRows, assignmentRows, doneLegs] = await Promise.all([
     getDb().select({ id: drivers.id, name: drivers.fullName, phone: drivers.phone, email: drivers.email, area: drivers.baseLocation, vehicle: drivers.vehicle, plate: drivers.carPlate, vehicleType: drivers.vehicleType, photoKey: drivers.photoKey, status: drivers.status }).from(drivers),
     getDb().select({ ref: bookingAssignments.bookingReference, leg: bookingAssignments.leg, driverId: bookingAssignments.driverId, status: bookingAssignments.currentStatus }).from(bookingAssignments).where(isNull(bookingAssignments.revokedAt)),
@@ -176,9 +221,11 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
             {list.length ? <BookingCards label={`${title} bookings`} drivers={driverOptions} openRef={q.open?.toUpperCase()} rides={list.flatMap((row) => {
               const { roundtrip, shown, other } = journey(row), split = splits.get(row.reference) ?? null, finished = ["completed", "no_show"].includes(row.status);
               // The journey shown for the booking, and (round trip) its other journey, which the Completed filter lists as its own card once it is done.
-              const ride = (side: typeof shown, primary: boolean) => { const driverId = side.assignment?.driverId ?? null, done = finished || ["completed", "no_show"].includes(side.assignment?.status ?? "") || (side.leg === "return" ? secondTripDone : firstTripDone).has(row.reference); return {
+              const ride = (side: typeof shown, primary: boolean) => { const driverId = side.assignment?.driverId ?? null, done = finished || ["completed", "no_show"].includes(side.assignment?.status ?? "") || (side.leg === "return" ? secondTripDone : firstTripDone).has(row.reference), maps = legMaps(row, side.leg); return {
                 routeStopsJson: side.leg === "outbound" ? routeStopSnapshots.get(row.reference) ?? null : null,
-                reference: row.reference, pickupDate: side.date, pickupTime: side.time, pickup: side.from, dropoff: side.to, roundtrip, leg: side.leg, primary, legDone: done,
+                reference: row.reference, pickupDate: side.date, pickupTime: side.time, pickup: side.from, dropoff: side.to,
+                fromMapUrl: maps.fromMapUrl, toMapUrl: maps.toMapUrl, fromHasExactPin: maps.fromHasExactPin, toHasExactPin: maps.toHasExactPin,
+                roundtrip, leg: side.leg, primary, legDone: done,
                 name: fullName(row.customerName, row.customerSurname), vehicle: row.vehicle, passengers: row.passengers, luggage: row.luggage,
                 total: split ? (side.leg === "return" ? split.second : split.first) : row.total, bookingTotal: row.total, split, paymentStatus: row.paymentStatus, status: row.status,
                 driver: driverOptions.find((o) => o.id === driverId)?.name ?? null, driverId, driverStatus: side.assignment?.status ?? null,
@@ -196,15 +243,17 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
                   const cash = !paid && row.paymentMethod === "cash";
                   const tax = taxByBooking.get(row.reference);
                   const { shown, other } = journey(row);
+                  const shownMaps = legMaps(row, shown.leg);
+                  const otherMaps = other ? legMaps(row, other.leg) : null;
                   const driverId = (other ? shown.assignment?.driverId : assigned.get(row.reference)) ?? null;
                   return { reference: row.reference, pickupDate: shown.date, driverId, paymentStatus: row.paymentStatus, status: row.status,
                     legDone: ["completed", "no_show"].includes(row.status) || (shown.leg === "return" ? secondTripDone : firstTripDone).has(row.reference) || shown.assignment?.status === "completed",
                     search: [row.reference, row.customerName, row.customerPhone, shown.from, shown.to, driverOptions.find((driver) => driver.id === driverId)?.name].filter(Boolean).join(" "),
                     content: <tr key={row.reference} className="align-middle hover:bg-orange-50/40">
-                    <td className="whitespace-nowrap px-4 py-4"><p className="text-slate-900">{new Date(`${shown.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p><p className="text-[12px] text-slate-500">{shown.time}</p>{other && <RoundtripPill label={shown.leg === "return" ? "Second trip" : "First trip"} leg={{ reference: row.reference, title: other.title, date: other.date, time: other.time, from: other.from, to: other.to, passengers: row.passengers, luggage: row.luggage, vehicle: row.vehicle }} />}</td>
+                    <td className="whitespace-nowrap px-4 py-4"><p className="text-slate-900">{new Date(`${shown.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p><p className="text-[12px] text-slate-500">{shown.time}</p>{other && <RoundtripPill label={shown.leg === "return" ? "Second trip" : "First trip"} leg={{ reference: row.reference, title: other.title, date: other.date, time: other.time, from: other.from, to: other.to, fromMapUrl: otherMaps?.fromMapUrl ?? null, toMapUrl: otherMaps?.toMapUrl ?? null, fromHasExactPin: otherMaps?.fromHasExactPin ?? false, toHasExactPin: otherMaps?.toHasExactPin ?? false, passengers: row.passengers, luggage: row.luggage, vehicle: row.vehicle }} />}</td>
                     <td className="px-4 py-4"><p className="font-medium text-slate-900">{row.customerName}</p><p className="text-[12px] text-slate-500">{row.customerPhone}</p>{tax && <p className="mt-1 text-[12px] font-medium text-amber-700">Tax invoice requested{tax.masked === "unreadable" ? " · tax ID encrypted (key missing)" : <> · Tax ID <SensitiveValue masked={tax.masked} kind="tax_invoice" id={row.reference} canReveal={canRevealPii} /></>}</p>}</td>
-                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900">{shown.from}</p></td>
-                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900">{shown.to}</p>{shown.leg === "outbound" && <RouteStopsDetails routeStopsJson={routeStopSnapshots.get(row.reference)} />}</td>
+                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900" title={shown.from}>{shown.from}</p><LocationMapLink url={shownMaps.fromMapUrl} hasExactPin={shownMaps.fromHasExactPin} coords={shownMaps.fromCoords} /></td>
+                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900" title={shown.to}>{shown.to}</p><LocationMapLink url={shownMaps.toMapUrl} hasExactPin={shownMaps.toHasExactPin} coords={shownMaps.toCoords} />{shown.leg === "outbound" && <RouteStopsDetails routeStopsJson={routeStopSnapshots.get(row.reference)} />}</td>
                     <td className="px-4 py-4"><p className="text-slate-900">{row.vehicle.replaceAll("_", " ")}</p>{bookingAddonLabels(row).length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{bookingAddonLabels(row).map((l) => <span key={l} className="whitespace-nowrap rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-[#B85D00]">+ {l}</span>)}</div>}</td>
                     <td className="px-4 py-4"><span className="font-semibold text-slate-900">{row.reference}</span>{viaPartner.has(row.reference) && <span className="ml-1.5 rounded-full bg-violet-50 px-2 py-0.5 text-[11.5px] font-semibold text-violet-700">via {viaPartner.get(row.reference)}</span>}{row.status !== "confirmed" && <p className="mt-0.5 text-[12px] capitalize text-slate-500">{row.status.replaceAll("_", " ")}</p>}</td>
                     <td className="whitespace-nowrap px-4 py-4">
@@ -215,7 +264,7 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
                         : <span className="inline-flex rounded-full bg-slate-200 px-2.5 py-0.5 text-[13px] font-medium text-slate-700">{row.paymentStatus.replaceAll("_", " ")}</span>}
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">{(() => { const d = driverOptions.find((o) => o.id === (other ? shown.assignment?.driverId : assigned.get(row.reference))); return d ? <span className="flex items-center gap-2"><span className="text-slate-900">{d.name}</span>{tripLinks.get(row.reference) && <CopyTextButton icon="link" text={tripLinks.get(row.reference)!} label={`Copy trip status link for ${row.reference}`} />}</span> : <span className="text-slate-400">Not assigned</span>; })()}</td>
-                    <td className="px-4 py-4">{view === "bin" ? <BookingDeleteButton reference={row.reference} binned purgeAfter={row.purgeAfter} /> : <div className="flex items-center gap-1">{row.status === "confirmed" && <SendJobButton reference={row.reference} />}<EditDriverButton reference={row.reference} drivers={driverOptions} current={assigned.get(row.reference) ?? null} canAssign={row.status === "confirmed"} trip={row.status === "cancelled" ? undefined : { pickupDate: row.pickupDate, pickupTime: row.pickupTime, returnDate: row.returnDate ?? null, returnTime: row.returnTime ?? null, vehicle: row.vehicle, passengers: row.passengers, luggage: row.luggage }} /><BookingDeleteButton reference={row.reference} /></div>}</td>
+                    <td className="px-4 py-4">{view === "bin" ? <BookingDeleteButton reference={row.reference} binned purgeAfter={row.purgeAfter} /> : <div className="flex items-center gap-1">{(row.status === "confirmed" || row.status === "completed") && <a href={`/api/admin/bookings/${encodeURIComponent(row.reference)}/confirmation`} download aria-label={`Download confirmation PDF for ${row.reference}`} title="Download confirmation PDF" className="grid size-9 place-items-center rounded-full border border-slate-200 text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-brand-darker"><FileDown size={16} aria-hidden="true" /></a>}{row.status === "confirmed" && <SendJobButton reference={row.reference} />}<EditDriverButton reference={row.reference} drivers={driverOptions} current={assigned.get(row.reference) ?? null} canAssign={row.status === "confirmed"} trip={row.status === "cancelled" ? undefined : { pickupDate: row.pickupDate, pickupTime: row.pickupTime, returnDate: row.returnDate ?? null, returnTime: row.returnTime ?? null, vehicle: row.vehicle, passengers: row.passengers, luggage: row.luggage }} /><BookingDeleteButton reference={row.reference} /></div>}</td>
                   </tr> };
                 })} />}
         </>}
