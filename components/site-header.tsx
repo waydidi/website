@@ -167,6 +167,7 @@ export function SiteHeader({
   const solid = !overlay || scrolled || menuOpen;
   // Once the page scrolls (or on the light transfer header), paint a white bar with AA-compliant contrast.
   const light = isLightSurface || (scrolled && !menuOpen);
+  const scrolledOnBrand = !isLightSurface && light;
 
   return (
     <header
@@ -181,7 +182,7 @@ export function SiteHeader({
         homeHref={activeStorefront ? `/s/${activeStorefront.slug}` : "/"}
         ariaLabel={t("nav.home")}
       />
-      <nav className={`hidden items-center text-[14px] font-medium xl:flex ${isLightSurface ? "gap-7 text-[#171D21]" : "gap-6"}`}>
+      <nav className={`hidden items-center text-[15.33px] font-medium xl:flex ${isLightSurface ? "gap-7 text-[#171D21]" : scrolledOnBrand ? "gap-6 text-black" : "gap-6"}`}>
         {navItems.map((item) => item.type === "menu" ? (
           <NavDropdown
             key={item.labelKey}
@@ -202,12 +203,12 @@ export function SiteHeader({
             {t(item.labelKey)}
           </Link>
         ))}
-        <LocalePicker variant={isLightSurface ? "split" : "compact"} className="text-[14px]" />
+        <LocalePicker variant={isLightSurface ? "split" : "compact"} className="text-[15.33px]" />
         {isLightSurface ? (
           <Link
             href={accountHref}
             data-header-signin="pill"
-            className={`flex items-center gap-2 rounded-full bg-[#FFF3E6] px-4 py-2 text-[14px] font-semibold text-[#A64F00] transition hover:bg-[#FFE6CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${account ? "" : "invisible"}`}
+            className={`flex items-center gap-2 rounded-full bg-[#FFF3E6] px-4 py-2 text-[15.33px] font-semibold text-[#A64F00] transition hover:bg-[#FFE6CC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep ${account ? "" : "invisible"}`}
           >
             <CarFront size={16} aria-hidden="true" />
             <span className="max-w-[110px] truncate">{accountLabel}</span>

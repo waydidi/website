@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -146,6 +146,45 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   for (const rel of FOOTER_FILES) {
     assert.doesNotMatch(read(rel), /DBD Registration No\.|16912020130/, `${rel} omits DBD Registration No.`);
   }
+});
+
+test("FooterLegal places PrivacyChoices left and 10% smaller payment logos with We accept right on desktop, including Thai QR Payment after Revolut", () => {
+  const legal = read("components/footer-legal.tsx");
+  const logoBlock = legal.match(/const PAYMENT_LOGOS[\s\S]*?=\s*\[([\s\S]*?)\];/);
+  assert.ok(logoBlock, "FooterLegal defines PAYMENT_LOGOS");
+
+  const foundNames = [...logoBlock[1].matchAll(/name:\s*"([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual(
+    foundNames,
+    ["Visa", "Mastercard", "JCB", "American Express", "Wise", "Revolut", "Thai QR Payment"],
+    "FooterLegal lists Thai QR Payment immediately right of Revolut",
+  );
+  assert.match(logoBlock[1], /src:\s*"\/payments\/thai-qr\.svg"/, "Thai QR Payment references /payments/thai-qr.svg");
+  assert.ok(existsSync(path.join(root, "public/payments/thai-qr.svg")), "public/payments/thai-qr.svg exists");
+
+  assert.match(
+    legal,
+    /data-footer-payments-row="true"[\s\S]*?lg:flex-row[\s\S]*?lg:justify-between/,
+    "Desktop splits PrivacyChoices and payment logos across one horizontal row",
+  );
+  assert.match(
+    legal,
+    /lg:order-2 lg:flex lg:flex-col lg:items-end[\s\S]*?hidden[^\n"]*lg:block lg:text-right[\s\S]*?We accept/,
+    "Desktop shows right-aligned 'We accept' label above payment logos",
+  );
+  assert.match(
+    legal,
+    /lg:order-1[^\n"]*lg:justify-start[\s\S]*?<PrivacyChoices\s*\/>/,
+    "Desktop aligns Your Privacy Choices to the left",
+  );
+  assert.match(
+    legal,
+    /h-\[32px\][^\n"]*lg:h-\[29px\]/,
+    "Desktop scales payment badge height down ~10% from 32px to 29px while preserving mobile 32px",
+  );
+  assert.match(legal, /lg:h-\[12\.5px\]/, "Desktop scales 14px payment marks down ~10%");
+  assert.match(legal, /lg:h-\[20px\]/, "Desktop scales 22px payment marks down ~10%");
+  assert.match(legal, /lg:h-\[11\.5px\]/, "Desktop scales 13px Revolut mark down ~10%");
 });
 
 test("footer components contain no placeholder social circles or fake App Store / Google Play links", () => {

@@ -34,24 +34,24 @@ const PAYMENT_LOGOS: {
     src: "/payments/visa.webp",
     width: 56,
     height: 18,
-    imgClass: "h-[14px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[14px] w-auto lg:h-[12.5px]",
+    badgeClass: "bg-white px-2.5 lg:px-[9px]",
   },
   {
     name: "Mastercard",
     src: "/payments/mastercard.webp",
     width: 30,
     height: 24,
-    imgClass: "h-[22px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[22px] w-auto lg:h-[20px]",
+    badgeClass: "bg-white px-2.5 lg:px-[9px]",
   },
   {
     name: "JCB",
     src: "/payments/jcb.svg",
     width: 30,
     height: 22,
-    imgClass: "h-[22px] w-auto",
-    badgeClass: "bg-white px-2",
+    imgClass: "h-[22px] w-auto lg:h-[20px]",
+    badgeClass: "bg-white px-2 lg:px-[7px]",
   },
   {
     name: "American Express",
@@ -66,16 +66,24 @@ const PAYMENT_LOGOS: {
     src: "/payments/wise.webp",
     width: 66,
     height: 15,
-    imgClass: "h-[14px] w-auto",
-    badgeClass: "bg-[#163300] px-2.5",
+    imgClass: "h-[14px] w-auto lg:h-[12.5px]",
+    badgeClass: "bg-[#163300] px-2.5 lg:px-[9px]",
   },
   {
     name: "Revolut",
     src: "/payments/revolut.webp",
     width: 66,
     height: 15,
-    imgClass: "h-[13px] w-auto",
-    badgeClass: "bg-white px-2.5",
+    imgClass: "h-[13px] w-auto lg:h-[11.5px]",
+    badgeClass: "bg-white px-2.5 lg:px-[9px]",
+  },
+  {
+    name: "Thai QR Payment",
+    src: "/payments/thai-qr.svg",
+    width: 86,
+    height: 36,
+    imgClass: "h-full w-auto",
+    badgeClass: "overflow-hidden bg-[#113566] px-0",
   },
 ];
 
@@ -92,30 +100,40 @@ export function FooterLegal(props: {
 
   return (
     <div data-end-footer="true" className="text-center text-white">
-      {/* Mobile wraps cleanly into 4 card badges + 2 transfer badges (Wise left of Revolut); sm+ centers all 6 in one balanced row. */}
-      <ul
-        aria-label="Accepted payment methods"
-        className="mx-auto flex max-w-[270px] flex-wrap items-center justify-center gap-2.5 sm:max-w-none sm:gap-3"
+      <div
+        data-footer-payments-row="true"
+        className="flex flex-col items-center lg:flex-row lg:items-end lg:justify-between lg:gap-6"
       >
-        {PAYMENT_LOGOS.map((logo) => (
-          <li
-            key={logo.name}
-            className={`flex h-[32px] items-center justify-center rounded-[7px] shadow-[0_1px_3px_rgba(33,20,10,0.14)] ${logo.badgeClass}`}
+        <div className="lg:order-2 lg:flex lg:flex-col lg:items-end">
+          <p className="mb-2 hidden text-[13px] font-medium leading-5 text-white/90 lg:block lg:text-right">
+            We accept
+          </p>
+          {/* Mobile wraps cleanly into 4 card badges + 3 transfer/QR badges (Wise, Revolut, Thai QR); sm+ shows all 7 in one balanced row. */}
+          <ul
+            aria-label="Accepted payment methods"
+            className="mx-auto flex max-w-[280px] flex-wrap items-center justify-center gap-2.5 sm:max-w-none sm:gap-3 lg:mx-0 lg:justify-end lg:gap-2.5"
           >
-            <Image
-              src={logo.src}
-              alt={logo.name}
-              width={logo.width}
-              height={logo.height}
-              unoptimized
-              className={`object-contain ${logo.imgClass}`}
-            />
-          </li>
-        ))}
-      </ul>
+            {PAYMENT_LOGOS.map((logo) => (
+              <li
+                key={logo.name}
+                className={`flex h-[32px] items-center justify-center rounded-[7px] shadow-[0_1px_3px_rgba(33,20,10,0.14)] lg:h-[29px] lg:rounded-[6px] ${logo.badgeClass}`}
+              >
+                <Image
+                  src={logo.src}
+                  alt={logo.name}
+                  width={logo.width}
+                  height={logo.height}
+                  unoptimized
+                  className={`object-contain ${logo.imgClass}`}
+                />
+              </li>
+            ))}
+          </ul>
+        </div>
 
-      <div className="mt-5 flex justify-center text-sm text-white/95">
-        <PrivacyChoices />
+        <div className="mt-5 flex justify-center text-sm text-white/95 lg:order-1 lg:mt-0 lg:justify-start lg:pb-1">
+          <PrivacyChoices />
+        </div>
       </div>
 
       <div

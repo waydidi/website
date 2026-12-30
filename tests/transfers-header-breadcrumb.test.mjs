@@ -43,11 +43,40 @@ test("SiteHeader supports surface='light' with white bar, orange logo, split Loc
 
   // Soft tinted Sign in pill with CarFront icon + WCAG AA contrast (#A64F00 on #FFF3E6 = 5.14:1)
   assert.match(src, /data-header-signin="pill"/);
-  assert.match(src, /rounded-full bg-\[#FFF3E6\] px-4 py-2 text-\[14px\] font-semibold text-\[#A64F00\]/);
+  assert.match(src, /rounded-full bg-\[#FFF3E6\] px-4 py-2 text-\[15\.33px\] font-semibold text-\[#A64F00\]/);
   assert.match(src, /<CarFront size=\{16\} aria-hidden="true" \/>/);
 
   // Mobile Menu button uses dark charcoal on light surface
   assert.match(src, /isLightSurface \? "text-\[#171D21\] focus-visible:ring-brand-deep"/);
+});
+
+test("SiteHeader desktop scrolled white nav uses black text, +1pt (15.33px) font size, visible focus rings, and keeps mobile untouched", () => {
+  const src = read("components/site-header.tsx");
+  const navSrc = read("components/home/nav.tsx");
+  const localeSrc = read("components/locale-picker.tsx");
+
+  // Desktop nav increases by +1pt (14px -> 15.33px) and switches to black text when scrolled onto white on brand surface
+  assert.match(src, /const scrolledOnBrand = !isLightSurface && light;/);
+  assert.match(
+    src,
+    /<nav className=\{`hidden items-center text-\[15\.33px\] font-medium xl:flex \$\{isLightSurface \? "gap-7 text-\[#171D21\]" : scrolledOnBrand \? "gap-6 text-black" : "gap-6"\}`\}>/,
+  );
+  assert.match(src, /<LocalePicker variant=\{isLightSurface \? "split" : "compact"\} className="text-\[15\.33px\]" \/>/);
+
+  // LocalePicker avoids colliding text-[13.5px]/text-[14px] when a custom font-size is passed, preserving mobile default
+  assert.match(localeSrc, /const hasCustomTextSize = /);
+  assert.match(localeSrc, /const splitTextSize = hasCustomTextSize \? "" : "text-\[14px\]";/);
+  assert.match(localeSrc, /const compactTextSize = hasCustomTextSize \? "" : "text-\[13\.5px\]";/);
+
+  // Focus rings on brand nav items adapt to currentColor so they stay visible on scrolled white header
+  assert.match(navSrc, /focus-visible:ring-current/);
+  assert.doesNotMatch(navSrc, /focus-visible:ring-white\/80/);
+  assert.match(localeSrc, /focus-visible:ring-current/);
+  assert.doesNotMatch(localeSrc, /focus-visible:ring-white\/70/);
+
+  // Mobile Menu button and drawer LocalePicker stay untouched
+  assert.match(src, /px-1 text-\[16px\] font-medium transition-colors duration-300/);
+  assert.match(src, /<div className="shrink-0 text-plum">\s*<LocalePicker \/>\s*<\/div>/);
 });
 
 test("/transfers/[slug] renders single-bottom-border breadcrumb aligned to max-w-[1200px] px-5 with Home > Transfers > Destinations > [Origin City] > [Route] and synced JSON-LD", () => {
