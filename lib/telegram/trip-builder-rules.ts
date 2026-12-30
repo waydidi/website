@@ -47,7 +47,7 @@ export function parseStaffPrice(text: string): { ok: true; thb: number } | { ok:
 }
 
 const VEHICLE_WORDS: [RegExp, VehicleId][] = [
-  [/\b(alphard|luxury\s*mini\s*van)\b|อัลพาร์ด/i, "luxury_minivan"],
+  [/\b(alphard|comfort\s*van|luxury\s*mini\s*van)\b|อัลพาร์ด/i, "luxury_minivan"],
   [/\b(premium\s*mini\s*van|mini\s*van|minivan|van|commuter)\b|รถตู้/i, "premium_minivan"],
   [/\b(suv|fortuner|pajero)\b|ฟอร์จูนเนอร์/i, "comfort_suv"],
   [/\b(camry|comfort\s*sedan)\b|แคมรี่/i, "comfort_sedan"],

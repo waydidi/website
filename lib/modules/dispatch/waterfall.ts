@@ -104,7 +104,7 @@ export function normalizeVehicleClass(raw: string | null | undefined): string {
   ) {
     return value;
   }
-  if (/alphard|vellfire|luxury/.test(value)) return "luxury_minivan";
+  if (/alphard|vellfire|luxury|comfort\s*van/.test(value)) return "luxury_minivan";
   if (/commuter|van|minivan/.test(value)) return "premium_minivan";
   if (/bmw/.test(value)) return "comfort_bmw";
   if (/suv|fortuner|mu-x|pajero/.test(value)) return "comfort_suv";

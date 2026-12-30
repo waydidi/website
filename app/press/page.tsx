@@ -40,7 +40,7 @@ const BRAND_FACTS = [
   {
     label: "Fleet classes",
     value:
-      "Economy Sedan, Comfort Sedan, Comfort SUV, Premium Minivan (Toyota Commuter) & Luxury Minivan (Toyota Alphard)",
+      "Economy Sedan, Comfort Sedan, Comfort SUV, Premium Minivan (Toyota Commuter) & Comfort Van (Toyota Alphard)",
   },
   {
     label: "Customer policy",
