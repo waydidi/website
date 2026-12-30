@@ -5,6 +5,7 @@ import {
   Briefcase,
   CarFront,
   Check,
+  ChevronRight,
   CircleHelp,
   Luggage,
   Minus,
@@ -265,6 +266,13 @@ export function BookingResultsMap(props: Props) {
 
   const totalSteps = props.totalSteps ?? 3;
   const nextStepSubtitle = props.nextStepLabel ?? "Passenger details";
+  const mobileCtaLabel = !selected
+    ? "Select a vehicle"
+    : props.quoteRequest
+      ? "Request a quote"
+      : props.nextStepLabel
+        ? `Next: ${props.nextStepLabel}`
+        : "Continue";
   const ctaLabel = !selected
     ? "Select a vehicle"
     : props.quoteRequest
@@ -445,8 +453,8 @@ export function BookingResultsMap(props: Props) {
   );
 
   return (
-    <section className="min-h-[calc(100svh-50px)] bg-white pb-24 lg:bg-[#F2F3F5]" aria-live="polite">
-      {/* Step 1 header (itinerary accordion hidden here; shown as dedicated card above map) */}
+    <section className="min-h-[calc(100svh-50px)] bg-white pb-28 lg:bg-[#F2F3F5] lg:pb-24" aria-live="polite">
+      {/* Step 1 header (mobile keeps collapsible itinerary strip; desktop shows dedicated card above map) */}
       <BookingStepHeader
         title="Select your ride"
         nextLabel={props.quoteRequest ? "Booking details" : nextStepSubtitle}
@@ -470,15 +478,14 @@ export function BookingResultsMap(props: Props) {
         onEditTrip={props.onEditTrip ?? props.onEdit}
         onVehicleDetails={selected ? () => setInfoId(selected.id) : undefined}
         showMapInItinerary={false}
-        hideItineraryBar={true}
+        hideItineraryBarOnDesktop={true}
       />
 
       <div className="mx-auto grid max-w-[1140px] items-start gap-5 bg-white px-3 py-2.5 lg:grid-cols-[minmax(0,1fr)_390px] lg:bg-transparent lg:px-6 lg:pt-4">
-        {/* Main column: Mobile Itinerary + A → B map above vehicle cards + compact white vehicle cards */}
+        {/* Main column: Mobile A → B map above vehicle cards + compact white vehicle cards */}
         <div className="min-w-0">
-          <div className="mb-3 space-y-3 lg:hidden">
-            {itineraryCard}
-            {(props.quote?.pickup || props.quote?.encodedPolyline || props.area) && (
+          {(props.quote?.pickup || props.quote?.encodedPolyline || props.area) && (
+            <div className="mb-2.5 lg:hidden">
               <RouteMapPanel
                 pickup={props.pickup}
                 dropoff={props.dropoff}
@@ -486,8 +493,8 @@ export function BookingResultsMap(props: Props) {
                 area={props.area}
                 className="h-[185px] w-full rounded-xl border border-[#E3E5E8] sm:h-[210px]"
               />
-            )}
-          </div>
+            </div>
+          )}
           {props.error ? (
             <div className="mb-3 rounded-xl border border-orange-200 bg-brand-soft/80 p-3.5 text-xs text-ink">
               <strong className="block font-bold">We couldn&apos;t calculate this route.</strong>
@@ -968,8 +975,52 @@ export function BookingResultsMap(props: Props) {
         </aside>
       </div>
 
-      {/* Horizontal Sticky Bottom Navigation Bar (Back + Next) */}
-      <div className="fixed inset-x-0 bottom-0 z-40 rounded-t-[20px] border-t border-[#EAECEF] bg-white px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_22px_rgba(33,20,10,0.08)]">
+      {/* Mobile Compact Sticky Bottom CTA Bar */}
+      <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#EAECEF] bg-white px-3.5 pb-[max(10px,env(safe-area-inset-bottom))] pt-2 shadow-[0_-6px_18px_rgba(33,20,10,0.06)] lg:hidden">
+        <div className="mx-auto max-w-[640px]">
+          <button
+            type="button"
+            onClick={() => setDetailsOpen(true)}
+            aria-label="Open price details"
+            className="flex w-full items-center justify-between gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep"
+          >
+            <span className="min-w-0">
+              <span className="flex items-baseline gap-1">
+                <strong className="whitespace-nowrap text-[15px] font-black text-ink">{summaryTotalText}</strong>
+                {selected && !props.quoteRequest && <span className="text-[12.5px] text-slate-600">total</span>}
+              </span>
+              <span className="block text-[11px] leading-tight text-slate-500">
+                {!selected
+                  ? "Select a vehicle"
+                  : !props.quoteRequest && priceReady && currency !== "THB"
+                    ? `~${thb(total)} · Incl. VAT`
+                    : "Incl. VAT"}
+              </span>
+            </span>
+
+            <span className="flex shrink-0 items-center gap-2">
+              {selected && extrasCount > 0 && (
+                <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-[11.5px] font-bold text-brand-deep">
+                  +{extrasCount} add-on{extrasCount === 1 ? "" : "s"}
+                </span>
+              )}
+              <ChevronRight size={20} className="shrink-0 text-slate-600" aria-hidden="true" />
+            </span>
+          </button>
+
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={props.onContinue}
+            className="mt-2 flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand px-5 text-[15px] font-bold text-white shadow-sm transition hover:bg-brand-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {mobileCtaLabel}
+          </button>
+        </div>
+      </div>
+
+      {/* Desktop Horizontal Sticky Bottom Navigation Bar (Back + Next) */}
+      <div className="fixed inset-x-0 bottom-0 z-40 hidden rounded-t-[20px] border-t border-[#EAECEF] bg-white px-4 pb-[max(12px,env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_22px_rgba(33,20,10,0.08)] lg:block">
         <div className="mx-auto flex max-w-[1140px] items-center justify-between gap-3 sm:px-2">
           <button
             type="button"

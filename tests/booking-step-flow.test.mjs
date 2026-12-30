@@ -434,14 +434,15 @@ test("booking step removes Someone arrived here banner and /api/arrived fetch an
   );
 });
 
-test("Step 1 hides top itinerary accordion, places Itinerary card above RouteMapPanel, and renders Back + Next sticky bar", async () => {
+test("Step 1 keeps mobile itinerary and sticky bar unchanged while scoping Itinerary-above-map and Back + Next bar to desktop only", async () => {
   const resultsSrc = await readFile(`${root}/components/booking-results-map.tsx`, "utf8");
   const headerSrc = await readFile(`${root}/components/home/booking-step-header.tsx`, "utf8");
 
-  assert.match(headerSrc, /hideItineraryBar\?: boolean;/);
-  assert.match(headerSrc, /\{!hideItineraryBar && \(/);
+  assert.match(headerSrc, /hideItineraryBarOnDesktop\?: boolean;/);
+  assert.match(headerSrc, /className=\{hideItineraryBarOnDesktop \? "py-1\.5 lg:hidden" : "py-1\.5 lg:px-6 lg:pt-3 lg:pb-1"\}/);
 
-  assert.match(resultsSrc, /<BookingStepHeader[\s\S]*?hideItineraryBar=\{true\}/);
+  assert.match(resultsSrc, /pb-28 lg:bg-\[#F2F3F5\] lg:pb-24/);
+  assert.match(resultsSrc, /<BookingStepHeader[\s\S]*?hideItineraryBarOnDesktop=\{true\}/);
   assert.doesNotMatch(resultsSrc, /Your Booking/);
   assert.match(resultsSrc, /data-testid="booking-itinerary-timeline"/);
   assert.match(resultsSrc, />\s*Itinerary\s*</);
@@ -451,19 +452,20 @@ test("Step 1 hides top itinerary accordion, places Itinerary card above RouteMap
   assert.match(resultsSrc, /<strong[^>]*>Total<\/strong>[\s\S]*?incl\. VAT/);
   assert.match(resultsSrc, />\s*Price breakdown\s*</);
 
-  // Itinerary card sits before RouteMapPanel in both mobile and desktop aside
-  assert.match(resultsSrc, /<div className="mb-3 space-y-3 lg:hidden">\s*\{itineraryCard\}[\s\S]*?<RouteMapPanel/);
-  assert.match(resultsSrc, /<aside[^>]*>\s*\{itineraryCard\}[\s\S]*?<RouteMapPanel/);
+  // Mobile map block does NOT include itineraryCard; desktop aside places itineraryCard above RouteMapPanel
+  assert.match(resultsSrc, /<div className="mb-2\.5 lg:hidden">\s*<RouteMapPanel/);
+  assert.doesNotMatch(resultsSrc, /lg:hidden[\s\S]{0,80}\{itineraryCard\}/);
+  assert.match(resultsSrc, /<aside className="hidden flex-col gap-4 lg:sticky lg:top-6 lg:flex"[^>]*>\s*\{itineraryCard\}[\s\S]*?<RouteMapPanel/);
 
-  // Bottom sticky bar renders Back (props.onEdit) and Next: Passenger details (props.onContinue)
-  assert.match(resultsSrc, /onClick=\{props\.onEdit\}[\s\S]*?<span>Back<\/span>/);
-  assert.match(resultsSrc, /onClick=\{props\.onContinue\}[\s\S]*?\{ctaLabel\}/);
+  // Mobile sticky bar preserves original Open price details + CTA; desktop bar renders Back + Next: Passenger details
+  assert.match(resultsSrc, /fixed inset-x-0 bottom-0 z-40 border-t border-\[#EAECEF\] bg-white[^"]*lg:hidden[\s\S]*?aria-label="Open price details"/);
+  assert.match(resultsSrc, /fixed inset-x-0 bottom-0 z-40 hidden rounded-t-\[20px\][^"]*lg:block[\s\S]*?onClick=\{props\.onEdit\}[\s\S]*?<span>Back<\/span>[\s\S]*?onClick=\{props\.onContinue\}[\s\S]*?\{ctaLabel\}/);
   assert.match(resultsSrc, /const nextStepSubtitle = props\.nextStepLabel \?\? "Passenger details";/);
   assert.match(resultsSrc, /`Next: \$\{nextStepSubtitle\}`/);
 
-  // SSR render verifies BookingStepHeader hideItineraryBar and rendered BookingResultsMap order
+  // SSR render verifies BookingStepHeader keeps collapsible strip for mobile (lg:hidden on desktop)
   const { BookingStepHeader } = await vite.ssrLoadModule("/components/home/booking-step-header.tsx");
-  const hiddenHeaderHtml = renderToStaticMarkup(
+  const desktopHiddenHeaderHtml = renderToStaticMarkup(
     createElement(BookingStepHeader, {
       title: "Select your ride",
       nextLabel: "Passenger details",
@@ -476,11 +478,12 @@ test("Step 1 hides top itinerary accordion, places Itinerary card above RouteMap
       time: "09:00",
       passengers: 2,
       luggage: 2,
-      hideItineraryBar: true,
+      hideItineraryBarOnDesktop: true,
     }),
   );
-  assert.match(hiddenHeaderHtml, /Select your ride/);
-  assert.doesNotMatch(hiddenHeaderHtml, /aria-expanded=/);
+  assert.match(desktopHiddenHeaderHtml, /Select your ride/);
+  assert.match(desktopHiddenHeaderHtml, /class="py-1\.5 lg:hidden"/);
+  assert.match(desktopHiddenHeaderHtml, /aria-expanded="false"/);
 
   const { BookingResultsMap } = await vite.ssrLoadModule("/components/booking-results-map.tsx");
   const resultsHtml = renderToStaticMarkup(
@@ -503,9 +506,11 @@ test("Step 1 hides top itinerary accordion, places Itinerary card above RouteMap
       onRetry: () => {},
     }),
   );
+  const asideIdx = resultsHtml.indexOf("<aside");
   const itineraryIdx = resultsHtml.indexOf(">Itinerary<");
-  const mapIdx = resultsHtml.indexOf("Route map from");
-  assert.ok(itineraryIdx > 0 && mapIdx > itineraryIdx, "Itinerary card must render before RouteMapPanel");
+  const asideMapIdx = resultsHtml.indexOf("Route map from", asideIdx);
+  assert.ok(asideIdx > 0 && itineraryIdx > asideIdx && asideMapIdx > itineraryIdx, "Itinerary card must render inside desktop aside before RouteMapPanel");
+  assert.match(resultsHtml, /aria-label="Open price details"/);
   assert.match(resultsHtml, />Details</);
   assert.match(resultsHtml, />Change</);
   assert.match(resultsHtml, />Transport</);

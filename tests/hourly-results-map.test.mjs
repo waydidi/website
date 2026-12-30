@@ -51,6 +51,7 @@ test("unchecking a vehicle leaves no vehicle selected, shows dash total, keeps v
 
 test("an area alone cannot allow continuing without a quote or review authorization", () => {
   const html = render({ checkoutReady: false });
+  assert.match(html.match(/<button[^>]*>Continue<\/button>/)?.[0] ?? "", /disabled=""/);
   assert.match(html.match(/<button[^>]*>Next: Passenger details<\/button>/)?.[0] ?? "", /disabled=""/);
 });
 
