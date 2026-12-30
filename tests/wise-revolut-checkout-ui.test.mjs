@@ -232,7 +232,7 @@ test("whatsapp-checkout formats hourly private driver and omits empty optional l
   assert.match(msg, /Total fare: ฿6,500 THB/);
 });
 
-test("Checkout Step 3 hides BankTransferPanel for Wise/Revolut, opens WhatsApp handoff safely, keeps Thai bank slip upload, and uses Pay in cash", async () => {
+test("Checkout Step 3 hides BankTransferPanel for Wise/Revolut, opens WhatsApp handoff safely, keeps Thai bank slip upload, removes Pay in cash, and preserves historical cash receipt labels", async () => {
   const src = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
   const receiptsSrc = await readFile(`${root}/app/account/receipts/page.tsx`, "utf8");
   const tripDetailSrc = await readFile(`${root}/app/account/trips/[reference]/page.tsx`, "utf8");
@@ -254,8 +254,9 @@ test("Checkout Step 3 hides BankTransferPanel for Wise/Revolut, opens WhatsApp h
   assert.match(src, /if \(!whatsappHandoffDone\) whatsappPopup\?\.close\(\);/);
   assert.match(src, /resolved\.searchParams\.set\("whatsapp", "1"\);/);
   assert.match(src, /paymentChoice === "thai_bank" &&\s*payable > 0 &&\s*paymentSlipFile &&\s*result\.reference/);
-  assert.match(src, /title: "Pay in cash"/);
-  assert.match(src, /summaryLabel: "Pay in cash"/);
+  assert.doesNotMatch(src, /title:\s*"Pay in cash"/);
+  assert.doesNotMatch(src, /summaryLabel:\s*"Pay in cash"/);
+  assert.doesNotMatch(src, /id:\s*"cash"/);
   assert.doesNotMatch(src, /Cash to driver/);
   assert.match(receiptsSrc, /cash_due: "Pay in cash"/);
   assert.doesNotMatch(receiptsSrc, /Cash to driver/);

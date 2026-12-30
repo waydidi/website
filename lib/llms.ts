@@ -85,7 +85,6 @@ function renderOverviewBlock(): string[] {
     "- Wise (international bank transfer to Waydidi's Thai bank account)",
     "- Revolut (international bank transfer to Waydidi's Thai bank account)",
     "- Thai bank transfer / PromptPay",
-    "- Pay in cash (THB to the driver where eligible at checkout)",
     "",
     "## Waiting & Cancellation Policies",
     `- Airport pickups: ${AIRPORT_FREE_WAIT_MINUTES} minutes free waiting after actual flight landing (flight tracking included).`,

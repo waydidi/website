@@ -975,7 +975,8 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Transfer & Cash 1-tap
   assert.equal(bookingTransfer.payment_status, 'pending');
   assert.equal(bookingTransfer.flight_number, 'TG641');
 
-  // C) Direct Cash Checkout creates confirmed booking atomically
+  // C) Direct Cash Checkout is rejected with 400 CASH_PAYMENT_UNAVAILABLE on website quotes,
+  // while re-submitting transfer checkout on an already confirmed quote returns 409 without rotating access_token_hash
   const qCash = await makeSharedQuote('transfer');
   const cashRes = await quoteRoute.POST(
     new Request(`https://example.invalid/api/quotes/${qCash.token}`, {
@@ -993,15 +994,35 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Transfer & Cash 1-tap
     }),
     { params: Promise.resolve({ token: qCash.token }) },
   );
-  assert.equal(cashRes.status, 200);
-  const cashJson = await cashRes.json();
-  assert.equal(cashJson.ok, true);
-  assert.equal(cashJson.mode, 'confirmed');
-  assert.match(cashJson.url, /^\/booking\/confirmation\//);
-  const bookingCash = await db.prepare('SELECT total,status,payment_status,access_token_hash FROM bookings WHERE reference=?').bind(cashJson.reference).first();
-  assert.equal(bookingCash.total, 2500);
-  assert.equal(bookingCash.status, 'confirmed');
-  assert.equal(bookingCash.payment_status, 'cash_due');
+  assert.equal(cashRes.status, 400);
+  const cashErr = await cashRes.json();
+  assert.equal(cashErr.code, 'CASH_PAYMENT_UNAVAILABLE');
+
+  const transfer2Res = await quoteRoute.POST(
+    new Request(`https://example.invalid/api/quotes/${qCash.token}`, {
+      method: 'POST',
+      headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        action: 'checkout',
+        paymentMethod: 'transfer',
+        leadName: 'Sam Transfer',
+        leadEmail: 'sam.cash@example.com',
+        leadPhone: '+66820004002',
+        passengers: 2,
+        luggage: 2,
+      }),
+    }),
+    { params: Promise.resolve({ token: qCash.token }) },
+  );
+  assert.equal(transfer2Res.status, 200);
+  const transfer2Json = await transfer2Res.json();
+  assert.equal(transfer2Json.ok, true);
+  assert.equal(transfer2Json.mode, 'confirmed');
+  assert.match(transfer2Json.url, /^\/booking\/confirmation\//);
+  const bookingTransfer2 = await db.prepare('SELECT total,status,payment_status,access_token_hash FROM bookings WHERE reference=?').bind(transfer2Json.reference).first();
+  assert.equal(bookingTransfer2.total, 2500);
+  assert.equal(bookingTransfer2.status, 'confirmed');
+  assert.equal(bookingTransfer2.payment_status, 'pending');
 
   // Re-submitting checkout on an already confirmed booking must NOT overwrite access_token_hash (returns 409)
   await db.prepare("UPDATE crm_quotes SET status='accepted' WHERE id=?").bind(qCash.id).run();
@@ -1011,8 +1032,8 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Transfer & Cash 1-tap
       headers: { origin: 'https://example.invalid', 'content-type': 'application/json' },
       body: JSON.stringify({
         action: 'checkout',
-        paymentMethod: 'cash',
-        leadName: 'Sam Cash',
+        paymentMethod: 'transfer',
+        leadName: 'Sam Transfer',
         leadEmail: 'sam.cash@example.com',
         leadPhone: '+66820004002',
         passengers: 2,
@@ -1022,8 +1043,8 @@ test('Wave 2 Pillar 3B: /api/quotes/[token] legacy accept, Transfer & Cash 1-tap
     { params: Promise.resolve({ token: qCash.token }) },
   );
   assert.equal(dupCheckout.status, 409);
-  const afterDup = await db.prepare('SELECT access_token_hash FROM bookings WHERE reference=?').bind(cashJson.reference).first();
-  assert.equal(afterDup.access_token_hash, bookingCash.access_token_hash, 'confirmed booking confirmation link must remain valid');
+  const afterDup = await db.prepare('SELECT access_token_hash FROM bookings WHERE reference=?').bind(transfer2Json.reference).first();
+  assert.equal(afterDup.access_token_hash, bookingTransfer2.access_token_hash, 'confirmed booking confirmation link must remain valid');
 
   // D) chat-pay: WhatsApp conversation with no email captures leadEmail, returns 503 for unconfigured online pay, and confirms test_pay
   const waPayChat = await seedChat({ channel: 'whatsapp', userId: '66820004099', email: null });

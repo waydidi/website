@@ -81,21 +81,22 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 p
     const wise = radioGroup.getByRole("radio", { name: /^Wise\b/ });
     const revolut = radioGroup.getByRole("radio", { name: /^Revolut\b/ });
     const thaiBank = radioGroup.getByRole("radio", { name: /^Thai bank transfer \/ PromptPay\b/ });
-    const cash = radioGroup.getByRole("radio", { name: /^Pay in cash\b/ });
+    await expect(radioGroup.getByRole("radio")).toHaveCount(3);
+    await expect(radioGroup.getByRole("radio", { name: /^Pay in cash\b/ })).toHaveCount(0);
+    await expect(page.getByText("Pay in cash")).toHaveCount(0);
     await expect(wise).toHaveAttribute("aria-checked", "true");
     await expect(revolut).toBeVisible();
     await expect(thaiBank).toBeVisible();
-    await expect(cash).toBeVisible();
     await revolut.click();
     await expect(revolut).toHaveAttribute("aria-checked", "true");
     await expect(page.getByText("Revolut (via WhatsApp)")).toBeVisible();
-    await cash.click();
-    await expect(cash).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByText("Pay in cash").last()).toBeVisible();
+    await thaiBank.click();
+    await expect(thaiBank).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByText("Thai bank / PromptPay")).toBeVisible();
   }
 });
 
-test("Step 3 checkout renders Wise, Revolut, Thai bank/PromptPay, and Cash radio choices and updates Summary", async ({ page }) => {
+test("Step 3 checkout renders Wise, Revolut, and Thai bank/PromptPay radio choices (no Pay in cash) and updates Summary", async ({ page }) => {
   await page.route("**/api/hourly-quote", (route) =>
     route.fulfill({
       status: 200,
@@ -144,11 +145,12 @@ test("Step 3 checkout renders Wise, Revolut, Thai bank/PromptPay, and Cash radio
   const wise = radioGroup.getByRole("radio", { name: /^Wise\b/ });
   const revolut = radioGroup.getByRole("radio", { name: /^Revolut\b/ });
   const thaiBank = radioGroup.getByRole("radio", { name: /^Thai bank transfer \/ PromptPay\b/ });
-  const cash = radioGroup.getByRole("radio", { name: /^Pay in cash\b/ });
+  await expect(radioGroup.getByRole("radio")).toHaveCount(3);
+  await expect(radioGroup.getByRole("radio", { name: /^Pay in cash\b/ })).toHaveCount(0);
+  await expect(page.getByText("Pay in cash")).toHaveCount(0);
   await expect(wise).toHaveAttribute("aria-checked", "true");
   await expect(revolut).toBeVisible();
   await expect(thaiBank).toBeVisible();
-  await expect(cash).toBeVisible();
   await expect(page.getByText("Wise (via WhatsApp)")).toBeVisible();
 
   await revolut.click();
@@ -156,10 +158,10 @@ test("Step 3 checkout renders Wise, Revolut, Thai bank/PromptPay, and Cash radio
   await expect(wise).toHaveAttribute("aria-checked", "false");
   await expect(page.getByText("Revolut (via WhatsApp)")).toBeVisible();
 
-  await cash.click();
-  await expect(cash).toHaveAttribute("aria-checked", "true");
+  await thaiBank.click();
+  await expect(thaiBank).toHaveAttribute("aria-checked", "true");
   await expect(revolut).toHaveAttribute("aria-checked", "false");
-  await expect(page.locator("h3", { hasText: "Summary" }).locator("..")).toContainText("Pay in cash");
+  await expect(page.locator("h3", { hasText: "Summary" }).locator("..")).toContainText("Thai bank / PromptPay");
 });
 
 test("airport pickup with flight number advances directly from Step 2 to Step 3 checkout without skip sheet", async ({ page }) => {

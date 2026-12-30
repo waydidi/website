@@ -181,7 +181,7 @@ export function getLiveWaydidiFacts(): LiveFactNote[] {
       city: null,
       body: [
         "Why Waydidi vs Grab/taxi: fixed all-in per-car price (fuel, tolls, vetted driver, flight tracking, guaranteed luggage fit, no surge, 24/7 support).",
-        "Payment & receipts: card, PromptPay, or cash to driver (where available). PDF receipts & VAT tax invoices at /account/receipts.",
+        "Payment & receipts: Wise, Revolut, or Thai bank transfer / PromptPay (online card checkout coming soon). PDF receipts & VAT tax invoices at /account/receipts.",
         `Member tiers: ${buildTierLines()}.`,
         `Loyalty: every ${LOYALTY_EVERY}th completed ride gets ${LOYALTY_PERCENT}% off (up to ${thb(LOYALTY_CAP)}).`,
         `Referrals: friends get ${thb(FRIEND_DISCOUNT)} off their first ride (min ${thb(MIN_FARE)}); you earn ${thb(REFERRER_REWARD)} after completion (max ${MAX_REWARDS_PER_YEAR}/yr).`,

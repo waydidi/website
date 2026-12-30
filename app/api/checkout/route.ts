@@ -114,7 +114,7 @@ async function existingCheckoutResponse(
   }
   if (booking.paymentMethod !== "payso" || !paymentProviderFor("payso").enabled) {
     return NextResponse.json(
-      { code: "ONLINE_PAYMENT_UNAVAILABLE", error: "Online payment is currently unavailable. Please choose bank transfer or cash to driver.", retryable: false },
+      { code: "ONLINE_PAYMENT_UNAVAILABLE", error: "Online payment is currently unavailable. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.", retryable: false },
       { status: 503 },
     );
   }
@@ -188,13 +188,32 @@ export async function POST(request: Request) {
     if (!parsed.success) return NextResponse.json(validationError(parsed), { status: 400 });
     const input: CheckoutInput = parsed.data;
     checkoutInput = input;
+    // Cash payment is disabled for public website checkouts; only active storefront counter wizards
+    // sending explicit `source: "store:<slug>"` may record cash-at-store bookings.
+    const explicitStoreSlug = input.source?.startsWith("store:") ? input.source.slice(6) : null;
+    const explicitCashStorefront =
+      input.paymentMethod === "cash" && explicitStoreSlug
+        ? await storefrontBySlug(explicitStoreSlug)
+        : null;
+    if (input.paymentMethod === "cash" && !explicitCashStorefront) {
+      return NextResponse.json(
+        {
+          code: "CASH_PAYMENT_UNAVAILABLE",
+          error:
+            "Cash payment is not available on the website. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.",
+          field: "paymentMethod",
+          retryable: false,
+        },
+        { status: 400, headers: monitoredHeaders(requestId, startedAt) },
+      );
+    }
     const isOffline = isOfflinePayment(input.paymentMethod);
     const isPaysoOnline = input.paymentMethod === "payso" && paymentProviderFor("payso").enabled;
     if (!isOffline && !isPaysoOnline) {
       return NextResponse.json(
         {
           code: "ONLINE_PAYMENT_UNAVAILABLE",
-          error: "Online card payment is currently unavailable. Please choose bank transfer or cash to driver.",
+          error: "Online card payment is currently unavailable. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.",
           retryable: false,
           requestId,
         },
@@ -482,10 +501,14 @@ export async function POST(request: Request) {
     const account = await customerFromRequest(request);
     // Storefront QR booking: attribute via explicit store:<slug> source OR 30-day wd_store cookie.
     // An explicit user-entered promo/partner code overrides a passive wd_store cookie; explicit storefront links always keep storefront pricing.
-    const explicitStoreSlug = input.source?.startsWith("store:") ? input.source.slice(6) : null;
     const skipPassiveStorefront = shouldSkipPassiveStorefront(explicitStoreSlug, input.promoCode);
     const resolvedStoreSlug = explicitStoreSlug ?? (skipPassiveStorefront ? null : storeFromRequest(request));
-    const storefront = resolvedStoreSlug ? await storefrontBySlug(resolvedStoreSlug) : null;
+    const storefront =
+      resolvedStoreSlug && explicitCashStorefront?.slug === resolvedStoreSlug
+        ? explicitCashStorefront
+        : resolvedStoreSlug
+          ? await storefrontBySlug(resolvedStoreSlug)
+          : null;
     if (explicitStoreSlug && !storefront) input.source = undefined;
     if (storefront) {
       input.source = storeSource(storefront.slug);

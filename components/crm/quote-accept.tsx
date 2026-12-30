@@ -2,7 +2,6 @@
 
 import {
   ArrowRight,
-  Banknote,
   Landmark,
   Minus,
   Plane,
@@ -10,7 +9,7 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
-export type QuotePaymentMethod = "transfer" | "cash";
+export type QuotePaymentMethod = "transfer";
 
 export type QuoteCheckoutPayload = {
   action: "checkout";
@@ -65,7 +64,7 @@ export function QuoteAccept({
   const [flightNumber, setFlightNumber] = useState("");
   const [passengers, setPassengers] = useState(Math.min(2, Math.max(1, maxPassengers)));
   const [luggage, setLuggage] = useState(Math.min(2, Math.max(0, maxLuggage)));
-  const [paymentMethod, setPaymentMethod] = useState<QuotePaymentMethod>("cash");
+  const [paymentMethod, setPaymentMethod] = useState<QuotePaymentMethod>("transfer");
   const [busy, setBusy] = useState<"checkout" | "legacy" | null>(null);
   const [error, setError] = useState("");
 
@@ -142,11 +141,9 @@ export function QuoteAccept({
   const ctaLabel =
     busy === "checkout"
       ? "Confirming your ride…"
-      : paymentMethod === "transfer"
-        ? formattedTotal
-          ? `Confirm Ride · Bank Transfer (${formattedTotal})`
-          : "Confirm Ride (Bank Transfer)"
-        : "Confirm Ride (Pay Cash)";
+      : formattedTotal
+        ? `Confirm Ride · Bank Transfer (${formattedTotal})`
+        : "Confirm Ride (Bank Transfer)";
 
   return (
     <form onSubmit={handleCheckout} className="space-y-4" data-quote-checkout-form="true">
@@ -294,15 +291,11 @@ export function QuoteAccept({
 
       {/* Payment method selector */}
       <fieldset className="space-y-2">
-        <legend className="text-[12.5px] font-bold text-slate-700">Choose how to pay</legend>
+        <legend className="text-[12.5px] font-bold text-slate-700">Payment method</legend>
 
         <label
           data-payment-option="transfer"
-          className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
-            paymentMethod === "transfer"
-              ? "border-brand bg-orange-50/60 ring-1 ring-brand"
-              : "border-slate-200 bg-white hover:border-slate-300"
-          }`}
+          className="flex cursor-pointer items-start gap-3 rounded-2xl border border-brand bg-orange-50/60 p-3.5 ring-1 ring-brand transition"
         >
           <input
             type="radio"
@@ -320,34 +313,6 @@ export function QuoteAccept({
             </div>
             <p className="mt-0.5 text-[12px] text-slate-600">
               Confirm now and upload your transfer slip before pickup
-            </p>
-          </div>
-        </label>
-
-        <label
-          data-payment-option="cash"
-          className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 transition ${
-            paymentMethod === "cash"
-              ? "border-brand bg-orange-50/60 ring-1 ring-brand"
-              : "border-slate-200 bg-white hover:border-slate-300"
-          }`}
-        >
-          <input
-            type="radio"
-            name="paymentMethod"
-            value="cash"
-            checked={paymentMethod === "cash"}
-            disabled={busy !== null}
-            onChange={() => setPaymentMethod("cash")}
-            className="mt-1 size-4 shrink-0 accent-brand"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <Banknote size={15} className="shrink-0 text-emerald-700" aria-hidden="true" />
-              <span className="text-[14px] font-bold text-ink">Pay cash to driver</span>
-            </div>
-            <p className="mt-0.5 text-[12px] text-slate-600">
-              Zero prepayment — confirm now and pay THB in cash after your ride
             </p>
           </div>
         </label>
