@@ -779,7 +779,7 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
   animation: waydidi-mobile-menu-up 400ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
 }
 
-/* Mobile showcase coastal ribbon: smooth 1.75s left-to-right draw-in that settles statically. */
+/* Mobile showcase coastal ribbon: smooth 3s left-to-right draw-in that settles statically. */
 @keyframes mobile-showcase-ribbon-draw {
   0% {
     stroke-dashoffset: 100;
@@ -795,7 +795,7 @@ html.admin-dark { --tabs-pill-bg: #3A2710; }
 }
 
 .mobile-showcase-ribbon-draw.is-playing {
-  animation: mobile-showcase-ribbon-draw 1.75s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+  animation: mobile-showcase-ribbon-draw 3s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
 }
 
 .mobile-showcase-ribbon-draw.is-done {

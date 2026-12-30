@@ -55,7 +55,7 @@ export function NavDropdown({
         className={`flex cursor-pointer items-center gap-1.5 rounded-full px-1 py-1 focus-visible:outline-none focus-visible:ring-2 ${
           light
             ? "text-[#171D21] transition hover:text-brand-deep focus-visible:ring-brand-deep"
-            : "focus-visible:ring-white/80"
+            : "focus-visible:ring-current"
         }`}
       >
         {label}
