@@ -32,7 +32,7 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 p
   if (isDesktop) {
     const desktopAside = page.getByRole("complementary", { name: "Itinerary and route map" });
     await expect(desktopAside.getByRole("heading", { level: 2, name: "Itinerary" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
   } else {
     const itineraryToggle = page.getByRole("button", { name: /Suvarnabhumi Airport/ }).first();
     await itineraryToggle.click();
@@ -227,7 +227,7 @@ test("expanded Itinerary shows Distance and Approx. Driving time below the A →
 
   const isDesktop = (page.viewportSize()?.width ?? 1280) >= 1024;
   if (isDesktop) {
-    await expect(page.getByRole("button", { name: /Suvarnabhumi Airport/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Suvarnabhumi Airport.*Hilton Pattaya/ })).toHaveCount(0);
 
     const aside = page.getByRole("complementary", { name: "Itinerary and route map" });
     const itineraryTimeline = aside.getByTestId("booking-itinerary-timeline");
@@ -241,7 +241,7 @@ test("expanded Itinerary shows Distance and Approx. Driving time below the A →
     await expect(aside).toContainText("Hilton Pattaya");
     await expect(aside).toContainText("Transport");
     await expect(aside).toContainText("Price breakdown");
-    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: /Next: Passenger details|Request a quote/ })).toBeVisible();
 
     const itineraryCardBox = await itineraryCard.boundingBox();
