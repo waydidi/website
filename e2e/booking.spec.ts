@@ -27,10 +27,17 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 p
   expect(await cars.count()).toBeGreaterThan(1);
   await expect(page.getByText(/^(THB [\d,]+|On request)$/).first()).toBeVisible();
 
-  // Expand itinerary drawer on Step 1
-  const itineraryToggle = page.getByRole("button", { name: /Suvarnabhumi Airport/ }).first();
-  await itineraryToggle.click();
-  await expect(page.getByText("Itinerary")).toBeVisible();
+  // Step 1 itinerary check: desktop renders permanent Itinerary card in right aside + Back bar; phone uses top collapsible toggle
+  const isDesktop = (page.viewportSize()?.width ?? 1280) >= 1024;
+  if (isDesktop) {
+    const desktopAside = page.getByRole("complementary", { name: "Itinerary and route map" });
+    await expect(desktopAside.getByRole("heading", { level: 2, name: "Itinerary" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+  } else {
+    const itineraryToggle = page.getByRole("button", { name: /Suvarnabhumi Airport/ }).first();
+    await itineraryToggle.click();
+    await expect(itineraryToggle).toContainText("Itinerary");
+  }
 
   // Step 1 → Step 2: Passenger details (with Flight details visible for airport pickup)
   await page.getByRole("button", { name: /Next: Passenger details|Request a quote/ }).click();
@@ -217,23 +224,50 @@ test("expanded Itinerary shows Distance and Approx. Driving time below the A →
   await page.getByRole("button", { name: "Search" }).click();
 
   await expect(page.getByRole("heading", { level: 1, name: "Select your ride" })).toBeVisible();
-  await page.getByRole("button", { name: /Suvarnabhumi Airport/ }).first().click();
 
-  const timeline = page.getByTestId("itinerary-route-timeline");
-  const metrics = page.getByTestId("itinerary-route-metrics");
-  await expect(timeline).toBeVisible();
-  await expect(metrics).toBeVisible();
+  const isDesktop = (page.viewportSize()?.width ?? 1280) >= 1024;
+  if (isDesktop) {
+    await expect(page.getByRole("button", { name: /Suvarnabhumi Airport/ })).toHaveCount(0);
 
-  await expect(timeline).not.toContainText("124.0 km");
-  await expect(timeline).not.toContainText("~1 hr 35 min");
-  await expect(metrics).toContainText("Distance: 124.0 km");
-  await expect(metrics).toContainText("Approx. Driving time: ~1 hr 35 min");
+    const aside = page.getByRole("complementary", { name: "Itinerary and route map" });
+    const itineraryTimeline = aside.getByTestId("booking-itinerary-timeline");
+    const itineraryCard = aside.locator("> div").first();
+    const mapPanel = aside.locator('[aria-label^="Route map from"]');
 
-  const timelineBox = await timeline.boundingBox();
-  const metricsBox = await metrics.boundingBox();
-  expect(timelineBox).not.toBeNull();
-  expect(metricsBox).not.toBeNull();
-  expect(metricsBox!.y).toBeGreaterThanOrEqual(timelineBox!.y + timelineBox!.height - 1);
+    await expect(aside.getByRole("heading", { level: 2, name: "Itinerary" })).toBeVisible();
+    await expect(itineraryTimeline).toBeVisible();
+    await expect(mapPanel).toBeVisible();
+    await expect(aside).toContainText("Suvarnabhumi Airport (BKK)");
+    await expect(aside).toContainText("Hilton Pattaya");
+    await expect(aside).toContainText("Transport");
+    await expect(aside).toContainText("Price breakdown");
+    await expect(page.getByRole("button", { name: "Back" })).toBeVisible();
+    await expect(page.getByRole("button", { name: /Next: Passenger details|Request a quote/ })).toBeVisible();
+
+    const itineraryCardBox = await itineraryCard.boundingBox();
+    const mapBox = await mapPanel.boundingBox();
+    expect(itineraryCardBox).not.toBeNull();
+    expect(mapBox).not.toBeNull();
+    expect(mapBox!.y).toBeGreaterThanOrEqual(itineraryCardBox!.y + itineraryCardBox!.height - 1);
+  } else {
+    await page.getByRole("button", { name: /Suvarnabhumi Airport/ }).first().click();
+
+    const timeline = page.getByTestId("itinerary-route-timeline");
+    const metrics = page.getByTestId("itinerary-route-metrics");
+    await expect(timeline).toBeVisible();
+    await expect(metrics).toBeVisible();
+
+    await expect(timeline).not.toContainText("124.0 km");
+    await expect(timeline).not.toContainText("~1 hr 35 min");
+    await expect(metrics).toContainText("Distance: 124.0 km");
+    await expect(metrics).toContainText("Approx. Driving time: ~1 hr 35 min");
+
+    const timelineBox = await timeline.boundingBox();
+    const metricsBox = await metrics.boundingBox();
+    expect(timelineBox).not.toBeNull();
+    expect(metricsBox).not.toBeNull();
+    expect(metricsBox!.y).toBeGreaterThanOrEqual(timelineBox!.y + timelineBox!.height - 1);
+  }
 
   const overflow = await page.evaluate(
     () => document.documentElement.scrollWidth - window.innerWidth,
