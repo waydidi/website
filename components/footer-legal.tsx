@@ -105,7 +105,7 @@ export function FooterLegal(props: {
         className="flex flex-col items-center lg:flex-row lg:items-end lg:justify-between lg:gap-6"
       >
         <div className="lg:order-2 lg:flex lg:flex-col lg:items-end">
-          <p className="mb-2 hidden text-[13px] font-medium leading-5 text-white/90 lg:block lg:text-right">
+          <p className="mb-3 text-center text-[15px] font-bold leading-5 text-white lg:mb-2 lg:text-right lg:text-[13px] lg:font-medium lg:text-white/90">
             We accept
           </p>
           {/* Mobile wraps cleanly into 4 card badges + 3 transfer/QR badges (Wise, Revolut, Thai QR); sm+ shows all 7 in one balanced row. */}
@@ -131,7 +131,7 @@ export function FooterLegal(props: {
           </ul>
         </div>
 
-        <div className="mt-5 flex justify-center text-sm text-white/95 lg:order-1 lg:mt-0 lg:justify-start lg:pb-1">
+        <div className="hidden text-sm text-white/95 lg:order-1 lg:flex lg:justify-start lg:pb-1">
           <PrivacyChoices />
         </div>
       </div>
@@ -165,7 +165,13 @@ export function FooterLegal(props: {
               </span>
             ))}
           </nav>
-          <FooterScrollTop />
+          <div className="hidden lg:inline-flex">
+            <FooterScrollTop />
+          </div>
+        </div>
+
+        <div className="flex justify-center pt-1 text-sm text-white/95 lg:hidden">
+          <PrivacyChoices />
         </div>
       </div>
     </div>
