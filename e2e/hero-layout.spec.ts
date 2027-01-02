@@ -262,7 +262,7 @@ test("TripAdvisor top corners (+10px), How it works flat bottom media corners, a
   expect(helpStyle.h1Weight).toBe("600");
 });
 
-test("trust bar shows shield-check cancellation on the left and Tripadvisor on the right on desktop, stacking cleanly on mobile", async ({ page }) => {
+test("trust bar shows shield-check cancellation on the left and Tripadvisor on the right on desktop, hiding the cancellation item on mobile", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await page.waitForLoadState("networkidle");
@@ -291,15 +291,12 @@ test("trust bar shows shield-check cancellation on the left and Tripadvisor on t
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(100);
-  await expect(cancelItem).toBeVisible();
-  await expect(shieldSvg).toBeVisible();
+  await expect(cancelItem).toBeHidden();
+  await expect(shieldSvg).toBeHidden();
   await expect(tripadvisorLink).toBeVisible();
 
-  const mobileCancelBox = await cancelItem.boundingBox();
   const mobileTripadvisorBox = await tripadvisorLink.boundingBox();
-  expect(mobileCancelBox).not.toBeNull();
   expect(mobileTripadvisorBox).not.toBeNull();
-  expect(mobileTripadvisorBox!.y).toBeGreaterThanOrEqual(mobileCancelBox!.y + mobileCancelBox!.height - 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
 

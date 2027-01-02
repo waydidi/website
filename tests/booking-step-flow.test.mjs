@@ -538,6 +538,7 @@ test("homepage hero H1 uses clean two-line English break without trailing period
   assert.match(trustSrc, /aria-label="Waydidi Travel TripAdvisor reviews"/);
   assert.match(trustSrc, /-mt-\[calc\(10pt\+10px\)\] rounded-tl-\[calc\(10pt\+10px\)\] rounded-tr-\[calc\(10pt\+10px\)\]/);
   assert.match(trustSrc, /Cancel for free 24 hours before departure/);
+  assert.match(trustSrc, /data-trust-cancel="true"[\s\S]*hidden md:inline-flex/);
   assert.match(trustSrc, /function ShieldCheckIcon\(\)/);
   assert.match(trustSrc, /fill="#15161C"/);
   assert.match(trustSrc, /stroke="#FFFFFF"/);
