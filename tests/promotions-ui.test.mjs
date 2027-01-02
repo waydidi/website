@@ -123,7 +123,7 @@ test("PromotionsHeader provides LMWN white editorial header, OWN_HEADER excludes
 
   assert.match(promoHeaderSrc, /border-b border-\[#DEE2E4\] bg-white/);
   assert.match(promoHeaderSrc, /h-\[72px\][\s\S]*lg:h-\[81px\]/);
-  assert.match(promoHeaderSrc, /WaydidiLogo/);
+  assert.match(promoHeaderSrc, /<WaydidiLogo className="h-\[38px\] w-\[100px\] sm:h-\[51px\] sm:w-\[134px\]" \/>/);
   assert.match(promoHeaderSrc, /data-mobile-menu-sheet="top"/);
   assert.match(promoHeaderSrc, /mobile-menu-top-sheet/);
   assert.doesNotMatch(promoHeaderSrc, /href:\s*"\/transfers"/, "Must not link to feature-flagged /transfers");

@@ -130,7 +130,7 @@ export function PromotionsHeader({
           aria-label="Waydidi home"
           className="inline-flex shrink-0 text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
         >
-          <WaydidiLogo className="h-[38px] w-[100px] sm:h-[42px] sm:w-[112px]" />
+          <WaydidiLogo className="h-[38px] w-[100px] sm:h-[51px] sm:w-[134px]" />
         </Link>
 
         <nav

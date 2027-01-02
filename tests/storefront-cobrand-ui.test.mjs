@@ -19,6 +19,8 @@ test("SiteHeader and StorefrontCobrandLockup render Waydidi | Store logo left lo
 
   assert.match(lockupSrc, /data-cobrand-store=\{storefront\.slug\}/);
   assert.match(lockupSrc, /<WaydidiLogo/);
+  assert.match(lockupSrc, /min-\[360px\]:h-\[38px\] min-\[360px\]:w-\[100px\] sm:h-\[51px\] sm:w-\[134px\]/);
+  assert.match(lockupSrc, /min-\[360px\]:h-\[50px\] min-\[360px\]:w-\[132px\] sm:h-\[51px\] sm:w-\[134px\]/);
   assert.match(lockupSrc, /isSafeStorefrontLogoUrl/);
   assert.match(lockupSrc, /\/api\/storefront-logos\//);
   assert.match(lockupSrc, /w-px/);
@@ -49,6 +51,7 @@ test("HomePage -> HomeContent -> BookingFlow threads storefront branding to Site
   assert.match(homeContentSrc, /<BookingFlow[\s\S]*storefront=\{storefront\}/);
   assert.match(flowSrc, /<SiteHeader overlay storefront=\{storefront\} \/>/);
   assert.match(flowSrc, /<StorefrontCobrandLockup[\s\S]*storefront=\{storefront\}/);
+  assert.match(flowSrc, /<WaydidiLogo className="h-\[38px\] w-\[100px\] min-\[360px\]:h-\[50px\] min-\[360px\]:w-\[132px\] sm:h-\[51px\] sm:w-\[134px\]" \/>/);
   assert.match(flowSrc, /source:\s*storefront\s*\?\s*storeSource\(storefront\.slug\)/);
 });
 
