@@ -8,6 +8,7 @@ import {
   type BankTransferField,
 } from "@/lib/bank-transfer-details";
 import { SLIP_MAX_BYTES, SLIP_TYPES, type SlipStatus } from "@/lib/payment-slip-rules";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import {
   AlertCircle,
   Building2,
@@ -15,7 +16,6 @@ import {
   Clock3,
   Copy,
   ImagePlus,
-  LoaderCircle,
   Trash2,
   Upload,
   XCircle,
@@ -469,7 +469,7 @@ export function BankTransferPanel({
           <div className="mt-3 space-y-3">
             {loadingSlips ? (
               <p className="flex items-center gap-2 text-[13px] text-slate-500">
-                <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />
+                <FadeArc className="size-[15px]" aria-hidden="true" />
                 <span>Checking uploaded payment pictures…</span>
               </p>
             ) : (
@@ -526,7 +526,7 @@ export function BankTransferPanel({
               >
                 {uploading ? (
                   <>
-                    <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+                    <FadeArc className="size-4 text-current" aria-hidden="true" />
                     <span>Uploading payment picture…</span>
                   </>
                 ) : (

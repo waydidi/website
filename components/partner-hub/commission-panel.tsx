@@ -16,6 +16,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { AnalyticsPanel } from "@/components/partner/analytics-panel";
 import { PartnerListSkeleton, SkeletonReveal } from "@/components/ui/skeleton-reveal";
 import type { PartnerCommissionEntryDto } from "@/lib/partner-hub";
@@ -192,7 +193,7 @@ export function PartnerCommissionPanel() {
           onClick={() => void loadCommissions()}
           className="inline-flex min-h-tap items-center gap-2 rounded-full border border-[var(--ph-border)] bg-[var(--ph-surface)] px-4 text-[14px] font-bold text-[var(--ph-text)] transition hover:border-brand"
         >
-          <RefreshCw size={15} className={loading ? "animate-spin" : ""} aria-hidden="true" />
+          {loading ? <FadeArc className="size-[15px]" aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
           Refresh
         </button>
       </header>

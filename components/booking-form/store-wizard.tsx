@@ -4,7 +4,7 @@ import { DateField } from "@/components/booking-form/date-field";
 import { WaydidiLogo } from "@/components/waydidi-logo";
 import { ArrowLeft, Banknote, Check, CreditCard, Luggage, Store, UsersRound } from "lucide-react";
 import Image from "next/image";
-import { LoaderCircle } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useEffect, useRef, useState } from "react";
 import { smallInput, smallLabel, Stepper, today } from "@/components/booking-form/form-wizard";
 import { PhoneInput } from "@/components/booking-form/phone-input";
@@ -233,12 +233,12 @@ export function StoreWizard({ store, cardEnabled }: { store: { slug: string; nam
 
         {error && <p key={error} role="alert" className="mt-5 flex items-center gap-2 rounded-xl bg-[#FFE9E6] px-4 py-2.5 text-[15px] font-medium text-[#B42318]"><span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#B42318] text-[12px] font-bold text-white">!</span>{error}</p>}
         <div className="mt-8 hidden sm:block">
-          <button type="button" onClick={() => void next()} disabled={busy} className="inline-flex h-14 items-center gap-2 rounded-2xl bg-brand px-8 text-[18px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,138,5,.7)] hover:bg-brand-strong disabled:opacity-60">{busy && <LoaderCircle size={20} className="animate-spin" />}{last ? `Book now${chosen ? ` · ${thb(chosen.price + addons)}` : ""}` : "Continue"}</button>
+          <button type="button" onClick={() => void next()} disabled={busy} className="inline-flex h-14 items-center gap-2 rounded-2xl bg-brand px-8 text-[18px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,138,5,.7)] hover:bg-brand-strong disabled:opacity-60">{busy && <FadeArc className="size-5 text-current" aria-hidden="true" />}{last ? `Book now${chosen ? ` · ${thb(chosen.price + addons)}` : ""}` : "Continue"}</button>
         </div>
       </div>
     </section>
     <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#F0E3D4] bg-white/95 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:hidden">
-      <button type="button" onClick={() => void next()} disabled={busy} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-[18px] font-semibold text-white disabled:opacity-60">{busy && <LoaderCircle size={20} className="animate-spin" />}{last ? `Book now${chosen ? ` · ${thb(chosen.price + addons)}` : ""}` : "Continue"}</button>
+      <button type="button" onClick={() => void next()} disabled={busy} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-[18px] font-semibold text-white disabled:opacity-60">{busy && <FadeArc className="size-5 text-current" aria-hidden="true" />}{last ? `Book now${chosen ? ` · ${thb(chosen.price + addons)}` : ""}` : "Continue"}</button>
     </div>
   </main>;
 }

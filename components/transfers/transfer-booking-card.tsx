@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Minus, Plus, ShieldCheck, X } from "lucide-react";
+import { Minus, Plus, ShieldCheck, X } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useRef, useState, type FormEvent } from "react";
 import { DateTimePicker } from "@/components/home/date-time-picker";
 import { dateFromValue, formatTimeLabel } from "@/components/home/dates";
@@ -330,7 +331,7 @@ export function TransferBookingCard({
           aria-busy={submitting}
           className="mt-4 flex h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-full bg-brand px-5 text-[18px] font-medium leading-[24px] tracking-[-0.1px] text-white transition hover:bg-brand-hover active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 disabled:cursor-wait disabled:opacity-75"
         >
-          {submitting && <Loader2 size={17} className="animate-spin" aria-hidden="true" />}
+          {submitting && <FadeArc className="size-[17px] text-current" aria-hidden="true" />}
           {submitting ? "Checking live prices…" : "View options"}
         </button>
       </form>

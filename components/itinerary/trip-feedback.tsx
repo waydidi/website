@@ -1,6 +1,7 @@
 "use client";
 
-import { ExternalLink, LoaderCircle, Star } from "lucide-react";
+import { ExternalLink, Star } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 import { tripWords, type TripWords } from "@/lib/trip-i18n";
 
@@ -31,7 +32,7 @@ export function TripFeedback({ token, rating: savedRating, reviewUrl, words }: {
         {[1, 2, 3, 4, 5].map((n) => <button key={n} type="button" role="radio" aria-checked={rating === n} aria-label={`${n} star${n > 1 ? "s" : ""}`} onClick={() => setRating(n)} className="p-1"><Star size={34} className={n <= rating ? "fill-brand text-brand" : "text-slate-300"} /></button>)}
       </div>
       <textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={1500} placeholder={w.commentPlaceholder} className="min-h-24 w-full rounded-xl border border-slate-300 p-3 text-[16px] outline-none focus:border-brand" aria-label="Comment" />
-      <button type="submit" disabled={busy} className="flex h-12 items-center justify-center gap-2 rounded-full bg-plum font-bold text-white disabled:opacity-60">{busy && <LoaderCircle size={17} className="animate-spin" />}{w.send}</button>
+      <button type="submit" disabled={busy} className="flex h-12 items-center justify-center gap-2 rounded-full bg-plum font-bold text-white disabled:opacity-60">{busy && <FadeArc className="size-[17px]" aria-hidden="true" />}{w.send}</button>
       {error && <p role="alert" className="text-[14px] font-semibold text-red-600">{error}</p>}
     </form>}
   </section>;

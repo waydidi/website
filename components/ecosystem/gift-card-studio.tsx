@@ -7,11 +7,11 @@ import {
   CheckCircle2,
   Copy,
   Gift,
-  LoaderCircle,
   SearchCheck,
   ShieldCheck,
   Sparkles,
 } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 import { SUPPORT_EMAIL, WHATSAPP_URL } from "@/lib/contact";
 
@@ -486,7 +486,7 @@ export function GiftCardStudio({ denominations }: GiftCardStudioProps) {
                 disabled={createBusy}
                 className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-full bg-brand px-6 text-[16px] font-bold text-ink shadow-[0_8px_22px_rgba(255,138,5,0.3)] transition hover:bg-brand-hover disabled:opacity-60"
               >
-                {createBusy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+                {createBusy && <FadeArc className="size-[18px] text-current" aria-hidden="true" />}
                 {createBusy ? "Reserving gift card…" : `Reserve ${selectedOption.label} Gift Card`}
               </button>
 
@@ -535,7 +535,7 @@ export function GiftCardStudio({ denominations }: GiftCardStudioProps) {
               disabled={lookupBusy}
               className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-full bg-[#15161C] px-6 text-[14.5px] font-bold text-white transition hover:bg-[#2A2D39] disabled:opacity-60"
             >
-              {lookupBusy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+              {lookupBusy && <FadeArc className="size-4" aria-hidden="true" />}
               {lookupBusy ? "Checking…" : "Check balance"}
             </button>
           </form>

@@ -2,30 +2,29 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 
 export function WaydidiBirdLoader({
   fullscreen = false,
-  size = 76,
+  size = 48,
   label = "Loading…",
 }: {
   fullscreen?: boolean;
   size?: number;
   label?: string;
 }) {
-  const bird = (
+  const spinner = (
     <div className="flex flex-col items-center justify-center gap-3">
-      <div className="waydidi-bird-loader-wrap">
-        <span
-          role="img"
-          aria-label={label}
-          className="waydidi-bird-loader"
-          style={{ width: size, height: size }}
-        />
-      </div>
+      <FadeArc
+        className="text-brand"
+        style={{ width: size, height: size }}
+        aria-hidden={fullscreen ? true : undefined}
+        aria-label={fullscreen ? undefined : label}
+      />
     </div>
   );
 
-  if (!fullscreen) return bird;
+  if (!fullscreen) return spinner;
 
   return (
     <div
@@ -35,7 +34,7 @@ export function WaydidiBirdLoader({
       className="fixed inset-0 z-[120] flex items-center justify-center bg-white/85 backdrop-blur-[3px] transition-opacity duration-200"
     >
       <div className="waydidi-progress-bar fixed inset-x-0 top-0 h-[3px]" aria-hidden="true" />
-      {bird}
+      {spinner}
     </div>
   );
 }
@@ -50,8 +49,8 @@ export function triggerPageLoading(durationMs = 380) {
 }
 
 /**
- * Global page-transition loading indicator showing the Waydidi bird with a
- * left-to-right Waydidi orange-to-white gradient sweep on route & step changes.
+ * Global page-transition loading indicator showing the Waydidi Orange FadeArc
+ * spinner with the top orange progress sweep on route & step changes.
  */
 export function PageTransitionLoader() {
   const pathname = usePathname();

@@ -1,6 +1,7 @@
 "use client";
 
-import { LoaderCircle, LogOut } from "lucide-react";
+import { LogOut } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 
 export function PartnerSignOutButton({
@@ -32,7 +33,7 @@ export function PartnerSignOutButton({
         disabled={busy}
         className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full border border-[var(--ph-border)] px-5 text-[14px] font-bold text-[var(--ph-text)] transition hover:bg-[var(--ph-surface-subtle)] disabled:opacity-60"
       >
-        {busy ? <LoaderCircle size={15} className="animate-spin" aria-hidden="true" /> : <LogOut size={15} aria-hidden="true" />}
+        {busy ? <FadeArc className="size-[15px]" aria-hidden="true" /> : <LogOut size={15} aria-hidden="true" />}
         <span>{busy ? "Signing out…" : label}</span>
       </button>
     );
@@ -46,7 +47,7 @@ export function PartnerSignOutButton({
       className="flex min-h-tap w-full items-center justify-between rounded-xl px-3 text-[13px] font-semibold text-[var(--ph-text-muted)] transition hover:bg-[var(--ph-surface-subtle)] hover:text-[var(--ph-text)] disabled:opacity-60"
     >
       <span>{busy ? "Signing out…" : label}</span>
-      {busy ? <LoaderCircle size={14} className="animate-spin" aria-hidden="true" /> : <LogOut size={14} aria-hidden="true" />}
+      {busy ? <FadeArc className="size-3.5" aria-hidden="true" /> : <LogOut size={14} aria-hidden="true" />}
     </button>
   );
 }

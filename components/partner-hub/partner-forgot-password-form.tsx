@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Building2, CheckCircle2, LoaderCircle, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRight, Building2, CheckCircle2, UserRound } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
@@ -155,7 +156,7 @@ export function PartnerForgotPasswordForm() {
                 >
                   {busy ? (
                     <>
-                      <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+                      <FadeArc className="size-[18px] text-current" aria-hidden="true" />
                       <span>Sending reset link…</span>
                     </>
                   ) : (

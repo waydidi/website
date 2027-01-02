@@ -1,6 +1,7 @@
 "use client";
 
-import { Copy, LoaderCircle, MessageSquareText, Share2, X } from "lucide-react";
+import { Copy, MessageSquareText, Share2, X } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { useI18n } from "@/components/i18n-provider";
@@ -64,7 +65,7 @@ export function ShareTripButton({ reference, query }: { reference: string; query
         </div>
         <DialogPrimitive.Description className="px-6 pt-4 text-sm leading-6 text-slate-600 sm:px-8">{t("trip.share.help")}</DialogPrimitive.Description>
         <div className="overflow-y-auto px-6 pb-8 pt-5 sm:px-8">
-          {busy && !url ? <p className="flex items-center gap-2 py-6 text-sm text-slate-500"><LoaderCircle className="animate-spin motion-reduce:animate-none" size={18} aria-hidden="true" />{t("trip.share.create")}…</p>
+          {busy && !url ? <p className="flex items-center gap-2 py-6 text-sm text-slate-500"><FadeArc className="size-[18px]" aria-hidden="true" />{t("trip.share.create")}…</p>
             : url ? <>
               <ul className="grid grid-cols-5 gap-2">
                 {APPS.map((app) => {

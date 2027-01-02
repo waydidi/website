@@ -8,7 +8,6 @@ import {
   CircleAlert,
   Clock,
   ExternalLink,
-  LoaderCircle,
   MapPin,
   Navigation,
   Plane,
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { RouteStopsDetails } from "@/components/route-stops-details";
 import { useI18n } from "@/components/i18n-provider";
 import { WaydidiLogo } from "@/components/waydidi-logo";
@@ -312,7 +312,7 @@ export function TripView({ reference, lang }: { reference: string; lang: SiteLan
   if (!trip) {
     return (
       <main className="grid min-h-screen place-items-center bg-brand text-white" aria-busy="true">
-        <p className="flex items-center gap-3 font-bold"><LoaderCircle className="animate-spin motion-reduce:animate-none" size={28} aria-hidden="true" /> {t("trip.loading")}</p>
+        <p className="flex items-center gap-3 font-bold"><FadeArc className="size-7 text-current" aria-hidden="true" /> {t("trip.loading")}</p>
       </main>
     );
   }

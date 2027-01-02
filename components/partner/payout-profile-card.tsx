@@ -1,6 +1,7 @@
 "use client";
 
-import { Building2, CheckCircle2, CreditCard, Globe, LoaderCircle, ShieldCheck, Wallet } from "lucide-react";
+import { Building2, CheckCircle2, CreditCard, Globe, ShieldCheck, Wallet } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useEffect, useState, type FormEvent } from "react";
 
 export type PayoutMethod = "promptpay" | "thai_bank" | "wise";
@@ -293,7 +294,7 @@ export function PayoutProfileCard({
 
       {loading ? (
         <div className={`flex items-center gap-2 py-6 text-[14px] ${mutedClass}`}>
-          <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />
+          <FadeArc className="size-4" aria-hidden="true" />
           <span>Loading saved payout profile…</span>
         </div>
       ) : (
@@ -506,7 +507,7 @@ export function PayoutProfileCard({
               disabled={busy}
               className="inline-flex min-h-tap cursor-pointer items-center justify-center gap-2 rounded-full bg-brand px-6 text-[14.5px] font-bold text-ink transition hover:bg-brand-hover disabled:opacity-60"
             >
-              {busy && <LoaderCircle size={15} className="animate-spin" aria-hidden="true" />}
+              {busy && <FadeArc className="size-[15px] text-current" aria-hidden="true" />}
               <span>{busy ? "Saving…" : profile?.configured ? "Update payout details" : "Save payout details"}</span>
             </button>
 

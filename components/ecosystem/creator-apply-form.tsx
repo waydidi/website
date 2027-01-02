@@ -1,6 +1,7 @@
 "use client";
 
-import { CheckCircle2, LoaderCircle, Sparkles } from "lucide-react";
+import { CheckCircle2, Sparkles } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 import { useTurnstile } from "@/components/use-turnstile";
 
@@ -256,7 +257,7 @@ export function CreatorApplyForm() {
         disabled={busy}
         className="flex min-h-[50px] items-center justify-center gap-2 rounded-full bg-brand px-6 text-[15.5px] font-bold text-ink shadow-[0_6px_18px_rgba(255,138,5,0.28)] transition hover:bg-brand-hover disabled:opacity-60 sm:col-span-2"
       >
-        {busy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+        {busy && <FadeArc className="size-[18px] text-current" aria-hidden="true" />}
         {busy ? "Submitting application…" : "Apply to Waydidi Creators"}
       </button>
     </form>

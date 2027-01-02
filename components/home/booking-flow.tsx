@@ -10,6 +10,7 @@ import { freeAddonsWithGifts } from "@/lib/gift-rules";
 import { isAirportPickup } from "@/lib/waiting-policy";
 import { routePrefillKey } from "@/lib/route-prefill";
 import { earliestBangkokPickup } from "@/lib/booking-time";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import {
   AlertCircle,
   ArrowLeft,
@@ -18,7 +19,6 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Loader2,
   Luggage,
   MapPin,
   Minus,
@@ -2228,7 +2228,7 @@ export function BookingFlow({
             className="flex h-[50px] w-full cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full bg-brand px-8 text-[16px] font-bold text-white shadow-[0_1px_2px_rgba(33,20,10,0.12),inset_0_1px_0_rgba(255,255,255,0.28)] transition duration-150 hover:bg-brand-hover active:scale-[0.985] disabled:cursor-wait disabled:opacity-75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2 lg:h-[52px] lg:w-auto lg:px-9"
             type="submit"
           >
-            {loading && <Loader2 size={17} className="animate-spin" aria-hidden="true" />}
+            {loading && <FadeArc className="size-[17px] text-current" aria-hidden="true" />}
             {loading ? t("hero.calculating") : t("hero.seePrices")}
           </button>
         </div>
