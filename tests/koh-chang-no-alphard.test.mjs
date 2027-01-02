@@ -435,7 +435,7 @@ test("2. Checkout API & quote-check guard reject vehicle=luxury_minivan on Koh C
           childSeats: 0,
           oversizedLuggage: false,
           vehicle: "luxury_minivan",
-          paymentMethod: "cash",
+          paymentMethod: "transfer",
           customerName: "Test",
           customerSurname: "Traveler",
           customerEmail: "test@example.com",

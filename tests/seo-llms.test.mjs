@@ -180,7 +180,7 @@ test("renderLlmsTxt outputs company facts, fleet, payment methods (no Stripe), p
   assert.match(withoutMcp, /Wise/);
   assert.match(withoutMcp, /Revolut/);
   assert.match(withoutMcp, /Thai bank transfer/);
-  assert.match(withoutMcp, /Pay in cash/);
+  assert.doesNotMatch(withoutMcp, /Pay in cash/);
   assert.doesNotMatch(withoutMcp, /stripe/i);
   assert.match(withoutMcp, /120 minutes free waiting after actual flight landing/);
   assert.match(withoutMcp, /30 minutes free waiting/);

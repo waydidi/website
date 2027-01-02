@@ -27,7 +27,7 @@ const quoteId=crypto.randomUUID();
 await getDb().insert(schema.fareQuotes).values({id:quoteId,pickupPlaceId:'bkk',dropoffPlaceId:'pattaya',pickupText:'Suvarnabhumi Airport',dropoffText:'Pattaya',areaId:'sample-pattaya',areaName:'Pattaya',distanceMeters:125000,durationSeconds:6000,pickupLatitude:13.69,pickupLongitude:100.75,dropoffLatitude:12.93,dropoffLongitude:100.88,vehiclePricesJson:JSON.stringify({economy_sedan:{total:1400,basePrice:1400,distanceSurcharge:0}}),pricingVersion:1,departureDate:date,departureTime:'10:00',timezone:'Asia/Bangkok',expiresAt:new Date(Date.now()+1800000).toISOString(),createdAt:now});
 let seq=0;
 function request(path,body){return new Request('https://example.invalid'+path,{method:'POST',headers:{origin:'https://example.invalid','content-type':'application/json','cf-connecting-ip':'stop-test-'+ ++seq},body:JSON.stringify(body)});}
-function input(overrides={}){return {checkoutAttemptId:crypto.randomUUID(),customerName:'Test',customerSurname:'Passenger',customerEmail:'test@example.invalid',customerPhone:'+66123456789',pickup:'Suvarnabhumi Airport',dropoff:'Pattaya',pickupDate:date,pickupTime:'10:00',timezone:'Asia/Bangkok',passengers:2,luggage:1,vehicle:'economy_sedan',childSeats:1,oversizedLuggage:false,termsAccepted:true,paymentMethod:'cash',fareQuoteId:quoteId,routeStopIds:['paid-stop'],cancellationOption:'flexible',...overrides};}
+function input(overrides={}){return {checkoutAttemptId:crypto.randomUUID(),customerName:'Test',customerSurname:'Passenger',customerEmail:'test@example.invalid',customerPhone:'+66123456789',pickup:'Suvarnabhumi Airport',dropoff:'Pattaya',pickupDate:date,pickupTime:'10:00',timezone:'Asia/Bangkok',passengers:2,luggage:1,vehicle:'economy_sedan',childSeats:1,oversizedLuggage:false,termsAccepted:true,paymentMethod:'transfer',fareQuoteId:quoteId,routeStopIds:['paid-stop'],cancellationOption:'flexible',...overrides};}
 test('snapshot migration and first-use bootstrap are safe to repeat',async()=>{
  const sql=await readFile(root+'/drizzle/0117_booking_route_stops.sql','utf8');for(let i=0;i<2;i++)await d1.batch(migrationStatements(sql).map(s=>d1.prepare(s)));
  await store.ensureBookingRouteStops();await store.ensureBookingRouteStops();assert.deepEqual(await store.loadBookingRouteStops('legacy-without-stops'),[]);
@@ -103,10 +103,14 @@ test('snapshot failure rolls back the booking insert in the same D1 transaction'
 test('checkout started before the stops deploy replays to its booking, not a 409',async()=>{
  const {sha256}=await vite.ssrLoadModule('/lib/security.ts');
  const {checkoutInputSchema}=await vite.ssrLoadModule('/lib/booking-validation.ts');
- const {routeStopIds:_s,cancellationOption:_c,...old}=input({childSeats:0});
+ const old={...input({childSeats:0})};
+ delete old.routeStopIds;
+ delete old.cancellationOption;
  const first=await checkout.POST(request('/api/checkout',old));const body=await first.json();assert.equal(first.status,200,JSON.stringify(body));
  // The pre-deploy build hashed the parsed payload without routeStopIds (and never had cancellationOption).
- const {routeStopIds,funnelId,...legacy}=checkoutInputSchema.parse(old);
+ const legacy={...checkoutInputSchema.parse(old)};
+ delete legacy.routeStopIds;
+ delete legacy.funnelId;
  await d1.prepare('UPDATE bookings SET checkout_payload_hash=? WHERE reference=?').bind(await sha256(JSON.stringify(legacy)),body.reference).run();
  const retry=await checkout.POST(request('/api/checkout',old));const again=await retry.json();
  assert.equal(retry.status,200,JSON.stringify(again));assert.equal(again.reference,body.reference);assert.equal(again.reused,true);

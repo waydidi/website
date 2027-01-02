@@ -137,7 +137,7 @@ export async function POST(request: Request) {
     const durationSeconds = Math.round(
       Number.parseFloat(route.duration.replace("s", "")),
     );
-    // Retired classes (Comfort BMW) and route-restricted vehicles (Alphard on Koh Chang / Koh Kood) are stripped from the quote.
+    // Retired classes (Comfort BMW) and route-restricted vehicles (Alphard on Koh Chang / Koh Kood and Southern Thailand) are stripped from the quote.
     const prices = limitVehicles(await withSeason(await pricesForArea(area.id, route.distanceMeters), input.pickupDate, { service: "transfer", areaId: area.id }), pickup.location, dropoff.location, area.id);
     const inclusions = await loadInclusions(
       { lat: pickup.location.latitude, lng: pickup.location.longitude },
