@@ -393,7 +393,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
         mode: "Waydidi Private Transfer",
         typicalCost: "Fixed upfront fare · Free cancellation",
         waitTime: "0 min wait · driver waiting at Exit 3 / Exit 1",
-        luggageNote: "Guaranteed Fortuner SUV, Commuter Van, or Alphard for hills & surf/golf bags",
+        luggageNote: "Guaranteed Fortuner SUV or Commuter Van for hills & surf/golf bags",
         verdict: "Direct ride to Phuket resorts, Khao Lak and Krabi with no taxi queue.",
         highlight: true,
       },
@@ -544,7 +544,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
       { destination: "Ao Nang & Nopparat Thara Beach", duration: "35–40 min", distance: "27 km", idealFor: "Direct coastal drop-off", href: "/destinations/krabi" },
       { destination: "Ao Nam Mao Pier (for Railay Beach)", duration: "30 min", distance: "24 km", idealFor: "Timed drop-off for longtail boats to Railay", href: "/destinations/krabi" },
       { destination: "Koh Lanta (via Hua Hin Car Ferry)", duration: "2h 00m", distance: "75 km", idealFor: "Stay in your private vehicle across the ferry", href: "/island-ferry-transfers" },
-      { destination: "Klong Muang & Tubkaek Luxury Resorts", duration: "45–50 min", distance: "38 km", idealFor: "Direct SUV or Alphard transfer", href: "/destinations/krabi" },
+      { destination: "Klong Muang & Tubkaek Luxury Resorts", duration: "45–50 min", distance: "38 km", idealFor: "Direct SUV or VIP Commuter transfer", href: "/destinations/krabi" },
     ],
     faq: [
       {
@@ -614,7 +614,7 @@ export const AIRPORT_GUIDES: readonly AirportGuideSpec[] = [
     popularRoutes: [
       { destination: "Chaweng & Choeng Mon Beaches", duration: "15–20 min", distance: "6 km", idealFor: "Fast A/C arrival to beachfront resorts", href: "/destinations/surat-thani" },
       { destination: "Bophut (Fisherman's Village) & Maenam", duration: "20–25 min", distance: "9 km", idealFor: "Family resorts & sunset dining district", href: "/destinations/surat-thani" },
-      { destination: "Lamai & Taling Ngam Luxury Villas", duration: "30–50 min", distance: "18–32 km", idealFor: "Private SUV or Alphard for south-coast villas", href: "/destinations/surat-thani" },
+      { destination: "Lamai & Taling Ngam Luxury Villas", duration: "30–50 min", distance: "18–32 km", idealFor: "Private SUV or VIP Commuter for south-coast villas", href: "/destinations/surat-thani" },
       { destination: "Bangrak / Pralarn Piers (for Koh Phangan & Koh Tao)", duration: "15–25 min", distance: "5–12 km", idealFor: "Timed boat connection drop-off", href: "/island-ferry-transfers" },
     ],
     faq: [

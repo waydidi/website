@@ -5,6 +5,7 @@ import { getWaydidiAdmin } from "@/lib/admin";
 import { HOURLY_AREAS } from "@/lib/hourly-areas-data";
 import { hourlyAreaSettings } from "@/lib/hourly-area-pricing";
 import { VEHICLE_IDS } from "@/lib/pricing";
+import { isVehicleAllowedOnRoute } from "@/lib/vehicle-routes";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 
 export async function GET() {
@@ -25,7 +26,15 @@ export async function POST(request: Request) {
     if (!r) continue;
     const n = r.hourlyRate;
     if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > 20000) return NextResponse.json({ error: "Hourly rates must be positive whole numbers of baht." }, { status: 400 });
-    rows.push({ id: `${input.slug}:${v}`, areaSlug: input.slug, vehicleId: v, hourlyRate: n, active: r.active !== false, sortOrder: 0, updatedAt: now });
+    rows.push({
+      id: `${input.slug}:${v}`,
+      areaSlug: input.slug,
+      vehicleId: v,
+      hourlyRate: n,
+      active: isVehicleAllowedOnRoute(v, { areaId: input.slug }) && r.active !== false,
+      sortOrder: 0,
+      updatedAt: now,
+    });
   }
   const db = getDb();
   const queries = rows.map((row) => db.insert(hourlyAreaRates).values(row).onConflictDoUpdate({ target: hourlyAreaRates.id, set: { ...row, id: undefined } }));
