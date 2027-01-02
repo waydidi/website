@@ -403,7 +403,7 @@ test("unavailablePage: Facebook's 'content isn't available' page is recognised (
 const REPLY_SCRIPT = path.join(process.cwd(), "extensions", "fb-leads", "reply.js");
 
 async function loadReplyTab(page: Page, html: string, opts: {
-  lead: { id: string; comment: string; groupName?: string; auto: boolean };
+  lead: { id: string; comment: string; groupName?: string; auto: boolean; directAutoSubmit?: boolean };
   names?: string[];
 }) {
   await page.setContent(`<!doctype html><html><body>${html}</body></html>`);
@@ -956,6 +956,38 @@ test("reply.js: auto-skips on a comments-off modal DOM without clicking Skip", a
 
   const msg = await page.evaluate(() => document.getElementById("waydidi-reply-bar")?.shadowRoot?.querySelector(".msg")?.textContent ?? "");
   expect(msg).toContain("Comments are turned off on this post. Skipped.");
+});
+
+test("reply.js: guarded directAutoSubmit shows 5–9s countdown with Cancel (review) that aborts auto-submit safely", async ({ page }) => {
+  await loadReplyTab(page, `<div role="article" aria-label="Post">
+    <div dir="auto">Best beach in Phuket?</div>
+    <div role="button" aria-label="Like" aria-pressed="true"><span data-ad-rendering-role="like_button">Like</span></div>
+    <form><div contenteditable="true" role="textbox" aria-label="Write a comment" style="min-height:20px" id="box"></div>
+    <button type="submit" aria-label="Post comment" id="postBtn">Post</button></form>
+  </div>`, {
+    lead: { id: "8888888888888888", comment: "Kata is calmer for families.", groupName: "Phuket Travel", auto: false, directAutoSubmit: true },
+  });
+
+  await page.evaluate(() => {
+    const w = window as unknown as { __submitted: number };
+    w.__submitted = 0;
+    document.getElementById("postBtn")!.addEventListener("click", (e) => { e.preventDefault(); w.__submitted++; });
+  });
+
+  await expect.poll(() =>
+    page.evaluate(() => document.getElementById("waydidi-reply-bar")?.shadowRoot?.querySelector(".msg")?.textContent ?? ""),
+  { timeout: 3000 }).toMatch(/Auto-submitting in [5-9]s…/);
+
+  await page.evaluate(() => {
+    const btns = Array.from(document.getElementById("waydidi-reply-bar")!.shadowRoot!.querySelectorAll("button"));
+    btns.find((b) => b.textContent === "Cancel (review)")!.click();
+  });
+
+  await expect.poll(() =>
+    page.evaluate(() => document.getElementById("waydidi-reply-bar")?.shadowRoot?.querySelector(".msg")?.textContent ?? ""),
+  ).toContain("Auto-submit cancelled.");
+
+  expect(await page.evaluate(() => (window as unknown as { __submitted: number }).__submitted)).toBe(0);
 });
 
 test("sanitizeComment & fillComment: strips Markdown before pasting into Facebook's editor and on execCommand fallback", async ({ page }) => {
