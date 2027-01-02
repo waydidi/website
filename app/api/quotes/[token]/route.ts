@@ -12,6 +12,15 @@ export async function POST(request: Request, { params }: {
         const { token } = await params;
         const body = (await request.json().catch(() => ({}))) as Record<string, unknown> | null;
         if (body && body.action === "checkout") {
+            if (body.paymentMethod === "cash") {
+                return Response.json(
+                    {
+                        code: "CASH_PAYMENT_UNAVAILABLE",
+                        error: "Cash payment is not available on the website. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.",
+                    },
+                    { status: 400, headers: { 'Cache-Control': 'no-store' } },
+                );
+            }
             const cookieAttribution = { refSlug: refFromRequest(request), subId: subIdFromRequest(request) };
             return Response.json(await checkoutQuote(token, body, new URL(request.url).origin, cookieAttribution), { headers: { 'Cache-Control': 'no-store' } });
         }

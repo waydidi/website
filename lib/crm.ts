@@ -426,11 +426,20 @@ export async function checkoutQuote(
         throw new CrmError(parsed.error.issues[0]?.message ?? "Check your booking details and try again.", 400);
     }
     const p = parsed.data;
+    if (p.paymentMethod === "cash") {
+        throw new CrmError(
+            "Cash payment is not available on the website. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.",
+            400,
+        );
+    }
     const q = await publicQuote(token);
     if (!q) throw new CrmError("This quote has expired or been replaced.", 404);
     if (!(q.vehicle in VEHICLES)) throw new CrmError("This quote's vehicle is unavailable.", 400);
     if (p.paymentMethod === "card") {
-        throw new CrmError("Online card payment is unavailable right now. Choose bank transfer or cash to driver.", 503);
+        throw new CrmError(
+            "Online card payment is unavailable right now. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.",
+            503,
+        );
     }
 
     const totalThb = Math.round(q.amount_minor / 100);
@@ -490,7 +499,7 @@ export async function checkoutQuote(
     const bookingServiceType = q.service_type === "hourly" ? "hourly" : "transfer";
     const bookedHours = bookingServiceType === "hourly" ? (q.hours ?? null) : null;
     const bookingStatus = "confirmed";
-    const paymentStatus = p.paymentMethod === "cash" ? "cash_due" : "pending";
+    const paymentStatus = "pending";
 
     // Insert the booking BEFORE updating crm_quotes.booking_reference (DB trigger crm_quote_conversion_guard
     // enforces that only confirmed bookings can set crm_quotes.booking_reference).

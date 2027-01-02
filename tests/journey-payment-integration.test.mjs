@@ -293,7 +293,8 @@ test('transfer summary applies cancellation to the combined server fare and reje
  try{
   const flexible=await send({cancellationOption:'flexible',paymentMethod:'card'});
   assert.equal(flexible.status,200,JSON.stringify(flexible.body));assert.equal(flexible.body.prices.economy_sedan.total,230.23);
-  const cash=await send({cancellationOption:'non_refundable',paymentMethod:'cash'});assert.equal(cash.body.prices.economy_sedan.total,200.2);
+  const cash=await send({cancellationOption:'non_refundable',paymentMethod:'cash'});assert.equal(cash.status,400);assert.equal(cash.body.code,'CASH_PAYMENT_UNAVAILABLE');
+  const transfer=await send({cancellationOption:'non_refundable',paymentMethod:'transfer'});assert.equal(transfer.status,200);assert.equal(transfer.body.prices.economy_sedan.total,200.2);
   assert.equal((await send({cancellationOption:'hacked'})).status,400);
   assert.equal((await send({total:1})).status,400);
   globalThis.__journeyTestEnv.CANCELLATION_OPTIONS='0';
@@ -314,7 +315,7 @@ test('round-trip transfer checkout recomputes the purchased option before promo 
  env.CANCELLATION_OPTIONS='1';env.RATE_LIMIT_SALT='test-only-checkout-secret';
  try{
   for(const [option,total] of [['standard',3000],['flexible',3420],['non_refundable',3000]]){
-   const input={checkoutAttemptId:crypto.randomUUID(),customerName:'Test',customerSurname:'Passenger',customerEmail:'test@example.invalid',customerPhone:'+66123456789',pickup:'Suvarnabhumi Airport',dropoff:'Pattaya',pickupDate:date,pickupTime:'09:00',returnDate:backDate,returnTime:'09:00',timezone:'Asia/Bangkok',passengers:2,luggage:1,vehicle:'economy_sedan',childSeats:1,oversizedLuggage:false,termsAccepted:true,paymentMethod:'cash',fareQuoteId:outId,returnFareQuoteId:backId,cancellationOption:option,promoCode:'TRANSFERTEST'};
+   const input={checkoutAttemptId:crypto.randomUUID(),customerName:'Test',customerSurname:'Passenger',customerEmail:'test@example.invalid',customerPhone:'+66123456789',pickup:'Suvarnabhumi Airport',dropoff:'Pattaya',pickupDate:date,pickupTime:'09:00',returnDate:backDate,returnTime:'09:00',timezone:'Asia/Bangkok',passengers:2,luggage:1,vehicle:'economy_sedan',childSeats:1,oversizedLuggage:false,termsAccepted:true,paymentMethod:'transfer',fareQuoteId:outId,returnFareQuoteId:backId,cancellationOption:option,promoCode:'TRANSFERTEST'};
    const response=await checkout.POST(adminRequest('/api/checkout',input)),body=await response.json();
    assert.equal(response.status,200,JSON.stringify(body));
    const stored=await d1.prepare('SELECT total FROM bookings WHERE reference=?').bind(body.reference).first();
