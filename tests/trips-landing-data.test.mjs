@@ -34,17 +34,27 @@ const serverVite = await createServer({
     {
       name: "trips-landing-server-mocks",
       enforce: "pre",
-      resolveId(id) {
-        if (id === "@/lib/packages" || id.endsWith("/lib/packages") || id.endsWith("/lib/packages.ts")) {
+      resolveId(id, importer) {
+        if (importer === "\0tl-stops") return null;
+        const normalizedId = id.replaceAll("\\", "/");
+        if (
+          normalizedId === "@/lib/packages" ||
+          normalizedId.endsWith("/lib/packages") ||
+          normalizedId.endsWith("/lib/packages.ts")
+        ) {
           return "\0tl-packages";
         }
-        if (id === "@/lib/attractions" || id.endsWith("/lib/attractions") || id.endsWith("/lib/attractions.ts")) {
+        if (
+          normalizedId === "@/lib/attractions" ||
+          normalizedId.endsWith("/lib/attractions") ||
+          normalizedId.endsWith("/lib/attractions.ts")
+        ) {
           return "\0tl-attractions";
         }
         if (
-          id === "@/lib/sightseeing-stops-public" ||
-          id.endsWith("/lib/sightseeing-stops-public") ||
-          id.endsWith("/lib/sightseeing-stops-public.ts")
+          normalizedId === "@/lib/sightseeing-stops-public" ||
+          normalizedId.endsWith("/lib/sightseeing-stops-public") ||
+          normalizedId.endsWith("/lib/sightseeing-stops-public.ts")
         ) {
           return "\0tl-stops";
         }
@@ -57,7 +67,8 @@ const serverVite = await createServer({
           return "export async function listAttractions(){ return globalThis.__tripsServerMock.attractions(); }";
         }
         if (id === "\0tl-stops") {
-          return `import { CURATED_SIGHTSEEING_STOPS } from ${JSON.stringify(path.join(root, "lib", "sightseeing-stops-public.ts"))};
+          const stopsModulePath = path.join(root, "lib", "sightseeing-stops-public.ts").replaceAll("\\", "/");
+          return `import { CURATED_SIGHTSEEING_STOPS } from ${JSON.stringify(stopsModulePath)};
 export { CURATED_SIGHTSEEING_STOPS };
 export async function loadPublicSightseeingStops(){ return globalThis.__tripsServerMock.stops(); }`;
         }
