@@ -298,15 +298,19 @@ export function reliability(d: {
   stale: boolean;
   replyType?: string;
   searched?: boolean;
+  timeSensitive?: boolean;
   priceGuardTriggered?: boolean;
   unverifiedPrices?: readonly number[];
 }): { reliable: true } | { reliable: false; reason: string } {
   if (d.priceGuardTriggered || (d.unverifiedPrices && d.unverifiedPrices.length > 0)) {
     return { reliable: false, reason: "comment contained an unverified THB price (blocked by price guard)" };
   }
-  if (d.stale) return { reliable: false, reason: "the saved facts are time-sensitive and over 3 months old" };
-  // A booking request is answered with the Waydidi offer and one question, without a web search: it has no web facts
-  // to check, so it is ready to post. (The price, if any, comes from Waydidi's own price table.)
+  if (d.stale) return { reliable: false, reason: "the saved facts are time-sensitive and over 30 days old" };
+  if (d.timeSensitive && d.factCount < 1) {
+    return { reliable: false, reason: "time-sensitive question has no verified web facts" };
+  }
+  // A non-time-sensitive booking request is answered with the Waydidi offer and one question, without a web search:
+  // it has no web facts to check, so it is ready to post. (The price, if any, comes from Waydidi's own price table.)
   if (d.replyType === "sales" && d.searched === false && d.factCount < 1) return { reliable: true };
   if (d.factCount < 1) return { reliable: false, reason: "no fact passed the source checks" };
   return { reliable: true };

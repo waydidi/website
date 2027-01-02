@@ -97,6 +97,7 @@
   var quotaBox = document.getElementById("quota"), quotaCount = document.getElementById("quotaCount");
   var quotaBadge = document.getElementById("quotaBadge"), quotaTrack = document.getElementById("quotaTrack"), quotaFill = document.getElementById("quotaFill");
   var modeTelegram = document.getElementById("modeTelegram"), modeDirect = document.getElementById("modeDirect"), modeDesc = document.getElementById("modeDesc");
+  var directAutoSubmitWrap = document.getElementById("directAutoSubmitWrap"), directAutoSubmit = document.getElementById("directAutoSubmit");
   var alwaysSend = document.getElementById("alwaysSend"), countdownEl = document.getElementById("countdown");
   var followupStart = document.getElementById("followupStart"), followupStop = document.getElementById("followupStop"), followupStatus = document.getElementById("followupStatus");
   var Plan = window.WaydidiPlan;
@@ -112,10 +113,11 @@
       always: "Fills the drafted comment in Chrome for direct review and posting (no 4s Telegram wait). Keep this browser open and signed in to the Facebook account that comments.",
     },
   };
+  var DIRECT_AUTO_ALWAYS = "Auto-submits verified reliable comments in Chrome after a 5–9s countdown (Cancel anytime; pauses for manual help if the QR picture fails). Keep this browser open and signed in to the Facebook account that comments.";
   // The group list: saved order and ticks (chrome.storage "replyGroups"), merged with the groups the website says have
   // comments waiting. Changes are saved at once; Start uses what is saved.
   var rows = [], waiting = null, waitingNote = "", running = false, plan = null;
-  var replyMode = "telegram", serverQuota = { postedToday: null, dailyCap: null };
+  var replyMode = "telegram", directAutoSubmitOn = false, serverQuota = { postedToday: null, dailyCap: null };
   var nextAt = null, countdownTimer = null;
   var collectGroups = [], activeTab = null, autoSwitchOn = false;
   var collectOrderMode = "custom", isCollectingNow = false;
@@ -358,8 +360,13 @@
     modeDirect.setAttribute("aria-checked", direct ? "true" : "false");
     modeTelegram.disabled = running;
     modeDirect.disabled = running;
+    if (directAutoSubmitWrap) directAutoSubmitWrap.hidden = !direct;
+    if (directAutoSubmit) {
+      directAutoSubmit.checked = directAutoSubmitOn;
+      directAutoSubmit.disabled = running;
+    }
     modeDesc.textContent = MODE_COPY[replyMode].desc;
-    alwaysSend.textContent = MODE_COPY[replyMode].always;
+    alwaysSend.textContent = direct && directAutoSubmitOn ? DIRECT_AUTO_ALWAYS : MODE_COPY[replyMode].always;
   }
   function setMode(next) {
     if (running) return;
@@ -368,6 +375,17 @@
     replyMode = mode;
     drawMode();
     chrome.storage.local.set({ replyMode: mode });
+  }
+  if (directAutoSubmit) {
+    directAutoSubmit.addEventListener("change", function () {
+      if (running) {
+        directAutoSubmit.checked = directAutoSubmitOn;
+        return;
+      }
+      directAutoSubmitOn = Boolean(directAutoSubmit.checked);
+      drawMode();
+      chrome.storage.local.set({ directAutoSubmit: directAutoSubmitOn });
+    });
   }
   [modeTelegram, modeDirect].forEach(function (btn) {
     btn.addEventListener("click", function () { setMode(btn.getAttribute("data-mode")); });
@@ -478,11 +496,12 @@
   per.addEventListener("change", function () { per.value = Plan.perOf(per.value); saveGroups(); });
 
   function renderReply() {
-    chrome.storage.local.get({ replyRun: {}, replyGroups: {}, replyMode: "telegram" }, function (s) {
+    chrome.storage.local.get({ replyRun: {}, replyGroups: {}, replyMode: "telegram", directAutoSubmit: false }, function (s) {
       var r = s.replyRun || {}, d = new Date(), two = function (x) { return String(x).padStart(2, "0"); };
       var today = d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate());
       running = Boolean(r.active); plan = r.plan && r.plan.groups && r.plan.groups.length ? r.plan : null;
       replyMode = normalizeMode(s.replyMode);
+      directAutoSubmitOn = Boolean(s.directAutoSubmit);
       replyStart.hidden = running; replyStop.hidden = !running;
       per.disabled = running;
       if (document.activeElement !== per) per.value = Plan.perOf((s.replyGroups || {}).per);

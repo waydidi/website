@@ -173,3 +173,53 @@ test('the webhook routes customer replies and job lookups before the assistant, 
   assert.ok(at > route.indexOf('if (!teamMember) {'));
   assert.ok(at > route.indexOf('await answerJobLookup(query'));
 });
+
+test('per-model pricing, reservation, and settlement price Haiku 5.5, Sonnet 5.5, and conservative unknown fallback accurately', async () => {
+  assert.equal(assistant.ASSISTANT_MODEL, 'claude-haiku-5-5');
+  assert.equal(assistant.POST_HELPER_WRITER_MODEL, 'claude-sonnet-5-5');
+
+  const haikuPrice = assistant.priceForModel('claude-haiku-5-5');
+  const sonnetPrice = assistant.priceForModel('claude-sonnet-5-5');
+  const opusPrice = assistant.priceForModel('claude-opus-5-5');
+  assert.deepEqual(haikuPrice, { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 });
+  assert.deepEqual(sonnetPrice, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 });
+  assert.deepEqual(assistant.priceForModel(undefined), haikuPrice, 'omitted model defaults to ASSISTANT_MODEL');
+  assert.deepEqual(assistant.priceForModel('claude-future-custom-9'), opusPrice, 'unknown model falls back conservatively to claude-opus-5-5');
+
+  const sampleUsage = { input_tokens: 1_000_000, output_tokens: 100_000, cache_read_input_tokens: 500_000, cache_creation_input_tokens: 200_000 };
+  // Haiku 5.5: 1*0.1 + 0.1*0.5 + 0.5*0.01 + 0.2*0.125 = 0.1 + 0.05 + 0.005 + 0.025 = 0.18
+  assert.ok(Math.abs(assistant.usageUsd(sampleUsage, 'claude-haiku-5-5') - 0.18) < 1e-9);
+  // Sonnet 5.5: 1*2 + 0.1*10 + 0.5*0.1 + 0.2*2.5 = 2 + 1 + 0.05 + 0.5 = 3.55
+  assert.ok(Math.abs(assistant.usageUsd(sampleUsage, 'claude-sonnet-5-5') - 3.55) < 1e-9);
+  // Unknown model -> Opus 5.5: 1*4 + 0.1*20 + 0.5*0.2 + 0.2*5 = 4 + 2 + 0.1 + 1 = 7.10
+  assert.ok(Math.abs(assistant.usageUsd(sampleUsage, 'custom-unknown-model') - 7.1) < 1e-9);
+
+  // Reserve & settle in D1: Sonnet reserves and settles at 20x Haiku output rate; omitted model remains backwards-compatible.
+  const m = new Date().toISOString().slice(0, 7);
+  await d1.prepare('DELETE FROM telegram_assistant_reservations').run();
+  await d1.prepare('DELETE FROM telegram_assistant_budget').run();
+  await d1.prepare('DELETE FROM app_settings WHERE key=?').bind(`tg_assistant_usage:${m}`).run();
+
+  const haikuRes = await assistant.reserveAssistantCall({ model: 'claude-haiku-5-5', max_tokens: 1000, messages: [{ role: 'user', content: 'hi' }] });
+  const sonnetRes = await assistant.reserveAssistantCall({ model: 'claude-sonnet-5-5', max_tokens: 1000, messages: [{ role: 'user', content: 'hi' }] });
+  const unknownRes = await assistant.reserveAssistantCall({ model: 'custom-unknown-model', max_tokens: 1000, messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(haikuRes.model, 'claude-haiku-5-5');
+  assert.equal(sonnetRes.model, 'claude-sonnet-5-5');
+  assert.equal(unknownRes.model, 'custom-unknown-model');
+  assert.ok(sonnetRes.amount > haikuRes.amount * 15, 'Sonnet reservation is priced at Sonnet rates, not Haiku');
+  assert.ok(unknownRes.amount > sonnetRes.amount, 'unknown model reserves conservatively at Opus rate');
+
+  await assistant.settleAssistantCall({ id: haikuRes.id, month: haikuRes.month, amount: haikuRes.amount }, { input_tokens: 1000, output_tokens: 1000 });
+  await assistant.settleAssistantCall(sonnetRes, { input_tokens: 1000, output_tokens: 1000 });
+  await assistant.settleAssistantCall(unknownRes, { input_tokens: 1000, output_tokens: 1000 });
+
+  const rows = (await d1.prepare('SELECT id, spent_microusd FROM telegram_assistant_reservations WHERE status=\'charged\'').all()).results;
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r.spent_microusd]));
+  // 1000 in + 1000 out: Haiku = 0.0006 USD = 600 microusd; Sonnet = 0.012 USD = 12000 microusd; Unknown/Opus = 0.024 USD = 24000 microusd.
+  assert.equal(byId[haikuRes.id], 600);
+  assert.equal(byId[sonnetRes.id], 12000);
+  assert.equal(byId[unknownRes.id], 24000);
+  const budget = await d1.prepare('SELECT spent_microusd, reserved_microusd FROM telegram_assistant_budget WHERE month=?').bind(m).first();
+  assert.equal(budget.reserved_microusd, 0);
+  assert.equal(budget.spent_microusd, 36600);
+});

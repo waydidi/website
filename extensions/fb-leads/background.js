@@ -100,10 +100,11 @@ async function openNext() {
   opening = true;
   chrome.alarms.clear(ALARM);
   try {
-    var s = await chrome.storage.local.get({ replyRun: {}, replyMode: "telegram" });
+    var s = await chrome.storage.local.get({ replyRun: {}, replyMode: "telegram", directAutoSubmit: false });
     var run = s.replyRun || {};
     if (!run.active) return;
-    var auto = getReplyMode(s.replyMode) === "telegram";
+    var mode = getReplyMode(s.replyMode);
+    var auto = mode === "telegram";
     var plan = run.plan && run.plan.groups && run.plan.groups.length ? run.plan : null;
     var where = function () { return plan ? WaydidiPlan.describe(plan) + ". " : ""; };
     var lastQuota = {};
@@ -118,11 +119,23 @@ async function openNext() {
       if (d.lead) {
         var tab = await chrome.tabs.create({ url: d.lead.url, active: true });
         var preApproved = Boolean(d.lead.preApproved);
-        await setReplyTab(tab.id, { id: d.lead.id, comment: d.lead.comment, groupName: d.lead.groupName || "", auto: auto, preApproved: preApproved });
+        var directAutoSubmit = mode === "direct" && Boolean(s.directAutoSubmit) && d.lead.reliable === true;
+        await setReplyTab(tab.id, {
+          id: d.lead.id,
+          comment: d.lead.comment,
+          groupName: d.lead.groupName || "",
+          auto: auto,
+          preApproved: preApproved,
+          directAutoSubmit: directAutoSubmit,
+        });
         return await setReplyRun(Object.assign({
           plan: plan,
           nextAt: null,
-          message: where() + (auto ? (preApproved ? "The comment is in the open tab. Pre-approved in Telegram — sending shortly." : "The comment is in the open tab. Waiting for ส่ง Comment in Telegram.") : "The comment is in the open tab. Review and press Post on Facebook."),
+          message: where() + (auto
+            ? (preApproved ? "The comment is in the open tab. Pre-approved in Telegram — sending shortly." : "The comment is in the open tab. Waiting for ส่ง Comment in Telegram.")
+            : directAutoSubmit
+              ? "The comment is in the open tab (auto-submit 5–9s)."
+              : "The comment is in the open tab. Review and press Post on Facebook."),
         }, lastQuota));
       }
       if (d.wait === "gap") {
@@ -217,7 +230,7 @@ async function replyStop(tabId) {
     var entry = tabs[tabId];
     if (entry) {
       await setReplyTab(tabId, null);
-      await replyCall({ action: entry.sending ? "auto_failed" : "release", id: entry.id });
+      await replyCall({ action: entry.sending && entry.auto !== false ? "auto_failed" : "release", id: entry.id });
     }
   } else {
     var ids = Object.keys(tabs);
@@ -226,7 +239,7 @@ async function replyStop(tabId) {
       for (var i = 0; i < ids.length; i++) {
         var e = tabs[ids[i]];
         if (e && e.id) {
-          await replyCall({ action: e.sending ? "auto_failed" : "release", id: e.id });
+          await replyCall({ action: e.sending && e.auto !== false ? "auto_failed" : "release", id: e.id });
         }
       }
     }
@@ -244,13 +257,16 @@ async function replyDraft(tabId, id) {
   var q = quotaPatch(r.data);
   if (Object.keys(q).length) await setReplyRun(q);
   if (r.data.lead) {
-    var s = await chrome.storage.local.get({ replyMode: "telegram" });
+    var s = await chrome.storage.local.get({ replyMode: "telegram", directAutoSubmit: false });
+    var mode = getReplyMode(s.replyMode);
+    var directAutoSubmit = mode === "direct" && Boolean(s.directAutoSubmit) && r.data.lead.reliable === true;
     var tabEntry = {
       id: r.data.lead.id,
       comment: r.data.lead.comment,
       groupName: r.data.lead.groupName || "",
-      auto: getReplyMode(s.replyMode) === "telegram",
+      auto: mode === "telegram",
       preApproved: Boolean(r.data.lead.preApproved),
+      directAutoSubmit: directAutoSubmit,
     };
     await setReplyTab(tabId, tabEntry);
     return { lead: tabEntry };
@@ -291,7 +307,7 @@ async function replyStatus(tabId) {
 }
 async function replySending(tabId) {
   var entry = (await replyTabs())[tabId];
-  if (entry) await setReplyTab(tabId, Object.assign({}, entry, { sending: true }));
+  if (entry && entry.auto !== false) await setReplyTab(tabId, Object.assign({}, entry, { sending: true }));
   return { ok: true };
 }
 
@@ -1495,7 +1511,7 @@ chrome.tabs.onRemoved.addListener(async function (tabId) {
   var entry = (await replyTabs())[tabId];
   if (!entry) return;
   await setReplyTab(tabId, null);
-  await replyCall({ action: entry.sending ? "auto_failed" : "release", id: entry.id });
+  await replyCall({ action: entry.sending && entry.auto !== false ? "auto_failed" : "release", id: entry.id });
   chrome.alarms.clear(ALARM);
   await setReplyRun({ active: false, nextAt: null, message: "Paused: a reply tab was closed. The lead went back to the queue." });
 });

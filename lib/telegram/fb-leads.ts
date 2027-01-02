@@ -6,7 +6,7 @@ import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
-import { countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
+import { cleanComment, countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
 // playbook in Admin → Writing assistant, web facts checked), and sent to the Comment group as two messages: the
@@ -273,8 +273,8 @@ async function readTheoryStats(groupKey: string): Promise<{ groupStats: TheorySt
 
 /** Drafts one claimed lead and stores the result. A social post is closed as "not a lead" without a message. */
 async function draftLead(lead: Lead, deps: Deps) {
-  // The cheap way (see DraftOptions in post-helper): social posts stop after sorting, booking requests skip the web
-  // search, everything else gets one search instead of two.
+  // Social posts stop after sorting, non-time-sensitive booking requests skip web search, and time-sensitive / info /
+  // adjacent leads get up to 2 web searches.
   // "No agents, please" posts get a helpful comment with no sales pitch.
   // The group the post came from: the comment answers for its place (a Koh Chang group gets Koh Chang answers).
   // The group's latest comments, archetypes & theories, so closings and 2D (Theory x Archetype) rotate per group.
@@ -283,13 +283,14 @@ async function draftLead(lead: Lead, deps: Deps) {
       .bind(lead.group_key, lead.id).all<{ comment: string; comment_archetype: string | null; psychology_theory: string | null }>(),
     readTheoryStats(lead.group_key),
   ]);
+  const routed = storedRouted(lead.routed_json);
   const options: DraftOptions = {
     leadsOnly: true,
-    maxSearches: 1,
+    maxSearches: 2,
     noSearchForBookings: true,
     noSalesPitch: noSalesPitch(lead.post_text),
     groupName: lead.group_name,
-    routed: storedRouted(lead.routed_json),
+    routed,
     recentComments: recent.map((r) => r.comment),
     recentArchetypes: recent.map((r) => r.comment_archetype).filter((a): a is string => Boolean(a)),
     recentTheories: recent.map((r) => r.psychology_theory).filter((t): t is string => Boolean(t)),
@@ -305,7 +306,7 @@ async function draftLead(lead: Lead, deps: Deps) {
     await db().prepare("UPDATE fb_leads SET status='not_lead',skip_reason=?,reply_type=?,draft_id=?,updated_at=? WHERE id=? AND status='drafting'").bind(skip, skip === "advert" ? "advert" : draft.replyType, draft.id, at, lead.id).run();
     return false;
   }
-  const check = reliability(draft);
+  const check = reliability({ ...draft, timeSensitive: draft.timeSensitive ?? routed?.timeSensitive });
   const commentText = draft.parts[0] ? unescapeHtml(draft.parts[0]) : "";
   const wordCount = typeof draft.wordCount === "number" ? draft.wordCount : countWords(commentText);
   const hasPrice = draft.hasPrice ? 1 : 0;
@@ -575,7 +576,7 @@ export async function handleLeadRerollAngle(
     return;
   }
 
-  const check = reliability(draft);
+  const check = reliability({ ...draft, timeSensitive: draft.timeSensitive ?? routed?.timeSensitive });
   const commentText = draft.parts[0] ? unescapeHtml(draft.parts[0]) : "";
   if (!commentText) return;
   const wordCount = typeof draft.wordCount === "number" ? draft.wordCount : countWords(commentText);
@@ -613,7 +614,7 @@ export async function handleLeadRerollAngle(
   }
 }
 
-export type ReplyLead = { id: string; url: string; comment: string; groupName: string; preApproved: boolean };
+export type ReplyLead = { id: string; url: string; comment: string; groupName: string; preApproved: boolean; reliable: boolean };
 export type ReplyQuota = { postedToday: number; dailyCap: number };
 export type ReplyAnswer =
   | ({ lead: ReplyLead } & ReplyQuota)
@@ -805,7 +806,7 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     .first<{ id: string; post_url: string; comment: string; group_name: string; post_approved_at: string | null }>();
   const posted = await postedStats();
   const postedToday = Number(posted?.n ?? 0);
-  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at) }, postedToday, dailyCap: cap };
+  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: cleanComment(claimed.comment), groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at), reliable: true }, postedToday, dailyCap: cap };
   // Nothing claimed: say why, so the extension waits, switches groups, or stops.
   if (postedToday >= cap) return { wait: "limit", postedToday, dailyCap: cap };
   if (posted?.last && posted.last > crossGapStart) return { wait: "gap", scope: "global", retryAt: new Date(new Date(posted.last).getTime() + crossGroupGapMs).toISOString(), postedToday, dailyCap: cap };

@@ -53,11 +53,20 @@ test('which posts are leads, and when a draft is ready to post', () => {
   assert.deepEqual(['sales', 'adjacent', 'info', 'social'].map(r.isLead), [true, true, true, false]);
   assert.deepEqual(r.reliability({ factCount: 2, stale: false }), { reliable: true });
   assert.equal(r.reliability({ factCount: 0, stale: false }).reliable, false);
-  assert.match(r.reliability({ factCount: 3, stale: true }).reason, /over 3 months old/);
-  // A booking request answered without a web search has no facts to check: ready. Searched and found nothing: not ready.
+  assert.match(r.reliability({ factCount: 3, stale: true }).reason, /over 30 days old/);
+  // Non-time-sensitive booking request answered without a web search has no facts to check: ready.
+  assert.deepEqual(r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: false, timeSensitive: false }), { reliable: true });
   assert.deepEqual(r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: false }), { reliable: true });
   assert.equal(r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: true }).reliable, false);
   assert.equal(r.reliability({ factCount: 0, stale: false, replyType: 'info', searched: false }).reliable, false);
+  // Time-sensitive posts MUST fail closed when factCount === 0, even for sales with searched === false.
+  const tsSales = r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: false, timeSensitive: true });
+  assert.equal(tsSales.reliable, false);
+  assert.match(tsSales.reason, /time-sensitive question has no verified web facts/);
+  const tsInfo = r.reliability({ factCount: 0, stale: false, replyType: 'info', searched: true, timeSensitive: true });
+  assert.equal(tsInfo.reliable, false);
+  assert.match(tsInfo.reason, /time-sensitive question has no verified web facts/);
+  assert.deepEqual(r.reliability({ factCount: 1, stale: false, replyType: 'sales', searched: true, timeSensitive: true }), { reliable: true });
 });
 
 test('which posts ask for something: questions and travel words pass, plain sharing does not',()=>{
