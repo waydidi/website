@@ -187,17 +187,104 @@
 
   // Facebook's note when the author or an admin closed the comments (English, Thai, Chinese, Russian, Korean).
   var COMMENTS_OFF = /turned off commenting for this post|commenting has been turned off|ปิดการแสดงความคิดเห็นสำหรับโพสต์นี้|ปิดการแสดงความคิดเห็น|关闭了(?:此帖的)?评论|已关闭评论|отключил[аи]? комментари|댓글 기능을 해제/i;
-  // Facebook's small "Admin" badge next to a poster's name in a group (not a comment's author). Owner's rule: never
-  // collect the group's own admin posts. A leaf element whose OWN text is exactly this (not a longer sentence that
-  // happens to contain the word), so a post merely mentioning "the admin" in its message is never mistaken for one.
-  var ADMIN_BADGE = /^(?:admin|แอดมิน|ผู้ดูแล(?:กลุ่ม)?|管理员|管理員)$/i;
+  // Minimum visible or reported comments required before drafting (OR rule: skip if admin/moderator OR < 2 comments).
+  var MIN_COMMENTS = 2;
+  // Facebook's small Admin/Moderator badge next to a poster's name in a group (not a comment's author). Owner's rule:
+  // never collect the group's own admin/moderator posts. Checked strictly outside the post message and comments.
+  var ADMIN_BADGE = /^(?:(?:group\s+)?admin|(?:group\s+)?moderator|แอดมิน|ผู้ดูแล(?:กลุ่ม)?|ผู้ช่วยผู้ดูแล|ผู้ควบคุม|管理员|管理員|版主|администратор|модератор|관리자|운영자)$/i;
+  var BLOCK_OR_MSG = MESSAGE + ', [role="article"], article, div, p, h1, h2, h3, h4, ul, ol, blockquote, [contenteditable="true"]';
+
+  function fallbackMessageEl(unit) {
+    if (unit.querySelector(MESSAGE)) return null;
+    var best = null, bestLen = 0;
+    var blocks = unit.querySelectorAll('div[dir="auto"], span[dir="auto"]');
+    for (var i = 0; i < blocks.length; i++) {
+      var el = blocks[i];
+      if (inComment(el, unit)) continue;
+      if (el.closest('a, [role="button"], [role="toolbar"], [role="navigation"]')) continue;
+      var len = (el.innerText || el.textContent || "").trim().length;
+      if (len > bestLen) { bestLen = len; best = el; }
+    }
+    return bestLen >= MIN_TEXT ? best : null;
+  }
+
+  function isInsideMessage(el, fallbackMsg) {
+    if (el.closest(MESSAGE)) return true;
+    return Boolean(fallbackMsg && (el === fallbackMsg || fallbackMsg.contains(el)));
+  }
+
   function isGroupAdminPost(unit) {
-    var header = postHeader(unit).header, nodes = header.querySelectorAll("span, div, a");
+    var header = postHeader(unit).header, fallbackMsg = fallbackMessageEl(unit);
+    var nodes = header.querySelectorAll("span, div, a, strong, b");
     for (var i = 0; i < nodes.length; i++) {
-      if (nodes[i].children.length) continue;
-      if (ADMIN_BADGE.test((nodes[i].textContent || "").trim())) return true;
+      var el = nodes[i];
+      if (isInsideMessage(el, fallbackMsg) || inComment(el, unit)) continue;
+      for (var c = el.firstChild; c; c = c.nextSibling) {
+        if (c.nodeType === 3 && ADMIN_BADGE.test(String(c.nodeValue || "").replace(/\s+/g, " ").trim())) return true;
+      }
+      if (fallbackMsg && el.contains(fallbackMsg)) continue;
+      if (el.querySelector(BLOCK_OR_MSG)) continue;
+      if (ADMIN_BADGE.test((el.textContent || "").replace(/\s+/g, " ").trim())) return true;
     }
     return false;
+  }
+
+  var COMMENT_COUNT_BEFORE = /(?:^|[\s·•(])(\d{1,3}(?:[,\s\u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|m|พัน|หมื่น|แสน|ล้าน|千|万|萬|тыс\.?|млн\.?)?\s*(?:comments?(?=$|[\s·•),.!?;:])|ความคิดเห็น|条评论|條評論|則留言|条回复|條回覆|комментари(?:й|я|ев))/i;
+  var COMMENT_COUNT_AFTER = /댓글\s*(\d{1,3}(?:[,\s\u00a0]\d{3})+|\d+(?:[.,]\d+)?)\s*(k|m|천|만)?\s*개?/i;
+
+  function parseCompactCount(numStr, unitStr) {
+    var raw = String(numStr || "").trim();
+    if (!raw) return 0;
+    var u = String(unitStr || "").trim().toLowerCase();
+    var mult = 1;
+    if (u === "k" || u === "พัน" || u === "千" || u === "천" || /^тыс\.?$/.test(u)) mult = 1000;
+    else if (u === "หมื่น" || u === "万" || u === "萬" || u === "만") mult = 10000;
+    else if (u === "แสน") mult = 100000;
+    else if (u === "m" || u === "ล้าน" || /^млн\.?$/.test(u)) mult = 1000000;
+    var n = mult > 1
+      ? parseFloat(raw.replace(/[\s\u00a0]+/g, "").replace(",", "."))
+      : parseInt(raw.replace(/[,\s\u00a0]/g, ""), 10);
+    if (!Number.isFinite(n) || n < 0) return 0;
+    return Math.round(n * mult);
+  }
+
+  function parseCommentLabel(text) {
+    var s = String(text || "").replace(/\s+/g, " ").trim();
+    if (!s || s.length > 100) return 0;
+    var m = COMMENT_COUNT_BEFORE.exec(s);
+    if (m) return parseCompactCount(m[1], m[2]);
+    m = COMMENT_COUNT_AFTER.exec(s);
+    if (m) return parseCompactCount(m[1], m[2]);
+    return 0;
+  }
+
+  /** Number of comments on a post: max of parsed summary count (outside message/comments) and visible comment articles. */
+  function commentCount(unit) {
+    var parsed = 0, fallbackMsg = fallbackMessageEl(unit);
+    var nodes = unit.querySelectorAll('span, div, a, [role="button"]');
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (isInsideMessage(el, fallbackMsg) || inComment(el, unit)) continue;
+      if (el.querySelector(MESSAGE + ', [role="article"]') || (fallbackMsg && el.contains(fallbackMsg))) continue;
+      var aria = el.getAttribute("aria-label");
+      if (aria) {
+        var fromAria = parseCommentLabel(aria);
+        if (fromAria > parsed) parsed = fromAria;
+      }
+      var text = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (text && text.length <= 60) {
+        var fromText = parseCommentLabel(text);
+        if (fromText > parsed) parsed = fromText;
+      }
+    }
+    var articles = unit.querySelectorAll('[role="article"]'), visible = 0;
+    for (var j = 0; j < articles.length; j++) {
+      var art = articles[j];
+      if (!inComment(art, unit)) continue;
+      if (art.querySelector('[contenteditable="true"]')) continue;
+      visible++;
+    }
+    return Math.max(parsed, visible);
   }
 
   /**
@@ -232,6 +319,7 @@
     var like = unit.querySelector('[data-ad-rendering-role="like_button"]');
     var button = like && like.closest('[role="button"]');
     if (button && liked(button)) return "already_engaged";
+    if (commentCount(unit) < MIN_COMMENTS) return "few_comments";
     return "";
   }
 
@@ -364,6 +452,8 @@
     sample: sample,
     revealLinks: revealLinks,
     expandPosts: expandPosts,
+    isGroupAdminPost: isGroupAdminPost,
+    commentCount: commentCount,
     isLifestyleStoryPost: isLifestyleStoryPost,
   });
 })(typeof window !== "undefined" ? window : globalThis);

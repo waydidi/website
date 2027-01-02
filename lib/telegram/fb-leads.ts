@@ -6,7 +6,7 @@ import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
-import { countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
+import { cleanComment, countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
 // playbook in Admin → Writing assistant, web facts checked), and sent to the Comment group as two messages: the
@@ -123,20 +123,21 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   const at = now.toISOString(), since = new Date(now.getTime() - CROSS_POST_DAYS * 86_400_000).toISOString();
   type Checked = { p: IncomingPost; id: string; hash: string; reason: string | null; routed: Routed | null };
   const withId = await Promise.all(posts.map(async (p) => ({ p, id: await leadId(p.groupKey, p.postKey) })));
-  const existingById = new Map<string, string>();
+  const existingById = new Map<string, { status: string; skipReason: string | null }>();
   const uniqueIds = [...new Set(withId.map((x) => x.id))];
   for (let i = 0; i < uniqueIds.length; i += 80) {
     const chunk = uniqueIds.slice(i, i + 80);
-    const { results } = await db().prepare(`SELECT id, status FROM fb_leads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<{ id: string; status: string }>();
-    for (const row of results) existingById.set(row.id, row.status);
+    const { results } = await db().prepare(`SELECT id, status, skip_reason FROM fb_leads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<{ id: string; status: string; skip_reason: string | null }>();
+    for (const row of results) existingById.set(row.id, { status: row.status, skipReason: row.skip_reason });
   }
   const fresh: Checked[] = [];
   const seenInBatch = new Set<string>();
   for (const { p, id } of withId) {
     if (seenInBatch.has(id)) continue;
     seenInBatch.add(id);
-    const existingStatus = existingById.get(id);
-    if (existingStatus && existingStatus !== "failed") continue; // already here: no AI, counted as a duplicate
+    const existing = existingById.get(id);
+    const promotable = existing?.status === "not_lead" && existing.skipReason === "few_comments" && !p.skip;
+    if (existing && existing.status !== "failed" && !promotable) continue; // already here: no AI, counted as a duplicate
     const screen = screenPost(p.text), hash = await textHash(p.text);
     let reason: string | null = p.skip ?? (screen.queue ? null : screen.reason);
     if (!reason && await db().prepare("SELECT 1 AS x FROM fb_leads WHERE text_hash=? AND group_key<>? AND created_at>=? LIMIT 1").bind(hash, p.groupKey, since).first()) reason = "cross_posted";
@@ -155,7 +156,7 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   let accepted = 0, skipped = 0;
   for (const c of fresh) {
     const p = c.p, routedJson = c.routed ? JSON.stringify(c.routed) : null;
-    const res = await db().prepare("INSERT OR IGNORE INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,skip_reason,priority,text_hash,routed_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(group_key,post_key) DO UPDATE SET status=excluded.status,skip_reason=excluded.skip_reason,routed_json=excluded.routed_json,attempts=0,post_text=excluded.post_text,group_name=excluded.group_name,updated_at=excluded.updated_at WHERE fb_leads.status='failed'")
+    const res = await db().prepare("INSERT OR IGNORE INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,skip_reason,priority,text_hash,routed_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(group_key,post_key) DO UPDATE SET status=excluded.status,skip_reason=excluded.skip_reason,priority=excluded.priority,text_hash=excluded.text_hash,routed_json=excluded.routed_json,attempts=0,post_text=excluded.post_text,group_name=excluded.group_name,updated_at=excluded.updated_at WHERE fb_leads.status='failed' OR (fb_leads.status='not_lead' AND fb_leads.skip_reason='few_comments' AND (excluded.skip_reason IS NULL OR excluded.skip_reason<>'few_comments'))")
       .bind(c.id, p.groupKey, p.groupName, p.postKey, p.url, p.text, c.reason ? "not_lead" : "queued", c.reason, c.reason ? 0 : leadPriority(p.text), c.hash, routedJson, at, at).run();
     accepted += res.meta.changes;
     if (res.meta.changes && c.reason) skipped++;
@@ -272,8 +273,8 @@ async function readTheoryStats(groupKey: string): Promise<{ groupStats: TheorySt
 
 /** Drafts one claimed lead and stores the result. A social post is closed as "not a lead" without a message. */
 async function draftLead(lead: Lead, deps: Deps) {
-  // The cheap way (see DraftOptions in post-helper): social posts stop after sorting, booking requests skip the web
-  // search, everything else gets one search instead of two.
+  // Social posts stop after sorting, non-time-sensitive booking requests skip web search, and time-sensitive / info /
+  // adjacent leads get up to 2 web searches.
   // "No agents, please" posts get a helpful comment with no sales pitch.
   // The group the post came from: the comment answers for its place (a Koh Chang group gets Koh Chang answers).
   // The group's latest comments, archetypes & theories, so closings and 2D (Theory x Archetype) rotate per group.
@@ -282,14 +283,15 @@ async function draftLead(lead: Lead, deps: Deps) {
       .bind(lead.group_key, lead.id).all<{ comment: string; comment_archetype: string | null; psychology_theory: string | null }>(),
     readTheoryStats(lead.group_key),
   ]);
+  const routed = storedRouted(lead.routed_json);
   const options: DraftOptions = {
     leadsOnly: true,
-    maxSearches: 1,
+    maxSearches: 2,
     noSearchForBookings: true,
     noSalesPitch: noSalesPitch(lead.post_text),
     groupKey: lead.group_key,
     groupName: lead.group_name,
-    routed: storedRouted(lead.routed_json),
+    routed,
     recentComments: recent.map((r) => r.comment),
     recentArchetypes: recent.map((r) => r.comment_archetype).filter((a): a is string => Boolean(a)),
     recentTheories: recent.map((r) => r.psychology_theory).filter((t): t is string => Boolean(t)),
@@ -305,7 +307,7 @@ async function draftLead(lead: Lead, deps: Deps) {
     await db().prepare("UPDATE fb_leads SET status='not_lead',skip_reason=?,reply_type=?,draft_id=?,updated_at=? WHERE id=? AND status='drafting'").bind(skip, skip === "advert" ? "advert" : draft.replyType, draft.id, at, lead.id).run();
     return false;
   }
-  const check = reliability(draft);
+  const check = reliability({ ...draft, timeSensitive: draft.timeSensitive ?? routed?.timeSensitive });
   const commentText = draft.parts[0] ? unescapeHtml(draft.parts[0]) : "";
   const wordCount = typeof draft.wordCount === "number" ? draft.wordCount : countWords(commentText);
   const hasPrice = draft.hasPrice ? 1 : 0;
@@ -576,7 +578,7 @@ export async function handleLeadRerollAngle(
     return;
   }
 
-  const check = reliability(draft);
+  const check = reliability({ ...draft, timeSensitive: draft.timeSensitive ?? routed?.timeSensitive });
   const commentText = draft.parts[0] ? unescapeHtml(draft.parts[0]) : "";
   if (!commentText) return;
   const wordCount = typeof draft.wordCount === "number" ? draft.wordCount : countWords(commentText);
@@ -614,7 +616,7 @@ export async function handleLeadRerollAngle(
   }
 }
 
-export type ReplyLead = { id: string; url: string; comment: string; groupName: string; preApproved: boolean };
+export type ReplyLead = { id: string; url: string; comment: string; groupName: string; preApproved: boolean; reliable: boolean };
 export type ReplyQuota = { postedToday: number; dailyCap: number };
 export type ReplyAnswer =
   | ({ lead: ReplyLead } & ReplyQuota)
@@ -806,7 +808,7 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     .first<{ id: string; post_url: string; comment: string; group_name: string; post_approved_at: string | null }>();
   const posted = await postedStats();
   const postedToday = Number(posted?.n ?? 0);
-  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at) }, postedToday, dailyCap: cap };
+  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: cleanComment(claimed.comment), groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at), reliable: true }, postedToday, dailyCap: cap };
   // Nothing claimed: say why, so the extension waits, switches groups, or stops.
   if (postedToday >= cap) return { wait: "limit", postedToday, dailyCap: cap };
   if (posted?.last && posted.last > crossGapStart) return { wait: "gap", scope: "global", retryAt: new Date(new Date(posted.last).getTime() + crossGroupGapMs).toISOString(), postedToday, dailyCap: cap };

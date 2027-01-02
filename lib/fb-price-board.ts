@@ -276,7 +276,6 @@ export type PriceBoardQuoteResult =
       notes: string[];
       matchedRoute: TransferRoute;
       passengers: number;
-      perPersonThb: number | null;
     }
   | { ok: false; reason: string; handover: boolean };
 
@@ -338,7 +337,6 @@ export async function quoteFromPriceBoard(
     return { ok: false, reason: "No single car fits this group and luggage; hand over to staff.", handover: true };
   }
 
-  const perPersonThb = passengers >= 2 ? Math.round(cars[0].price / passengers) : null;
   const driveLabel =
     matched.durationMinutes >= 90
       ? `${Math.round(matched.durationMinutes / 30) / 2} hours`
@@ -346,9 +344,6 @@ export async function quoteFromPriceBoard(
   const notes = [
     "Private car, fixed price per car (not per person), highway tolls included.",
     `About ${driveLabel} drive.`,
-    ...(perPersonThb !== null
-      ? [`About THB ${perPersonThb.toLocaleString("en-US")} per person for ${passengers} passengers in ${cars[0].name}.`]
-      : []),
   ];
 
   return {
@@ -359,6 +354,5 @@ export async function quoteFromPriceBoard(
     notes,
     matchedRoute: matched,
     passengers,
-    perPersonThb,
   };
 }

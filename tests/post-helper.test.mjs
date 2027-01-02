@@ -445,7 +445,7 @@ test('COMPOSE passes dynamic archetype, wordBudget, and mood riskReversal in use
   assert.ok(d.wordCount > 10);
 });
 
-test('priceBoard fallback supplies live D1 fare when defaultQuote fails or router route is null; price guard blocks invented THB', async () => {
+test('priceBoard fallback supplies live D1 fare when defaultQuote fails or router route is null; price guard blocks invented and per-person split THB', async () => {
   const routedNoRoute = routedJson({ replyType: 'sales', kind: 'transport', topic: 'bkk-pattaya-board', mood: 'price', route: null });
   const priceBoard = async () => ({
     ok: true,
@@ -455,23 +455,51 @@ test('priceBoard fallback supplies live D1 fare when defaultQuote fails or route
     notes: [],
   });
 
-  // 1. Price board fallback works even when router returned route: null.
+  // 1. Price board fallback works even when router returned route: null; waydidiQuote omits perPersonApproxThb and COMPOSE bans per-person splits.
+  let composeSystem = '';
   const mOk = model({
     router: routedNoRoute,
-    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. Our fixed private transfer starts from THB 2,100 (about 525 THB each, tolls included).' }),
+    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. Our fixed private transfer starts from THB 2,100 per car, tolls included.' }),
   });
+  const spyOk = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) composeSystem = body.system[0].text;
+      return mOk.create(body);
+    },
+  };
   const okDraft = await ph.draftForPost(
     'How much for a taxi from BKK to Pattaya for 4 adults with 4 suitcases?',
-    { client: mOk, priceBoard, now: () => now },
+    { client: spyOk, priceBoard, now: () => now },
     { leadsOnly: true, noSearchForBookings: true },
   );
-  assert.equal(mOk.calls.composeInputs[0].waydidiQuote.cars[0].priceThb, 2100);
-  assert.equal(mOk.calls.composeInputs[0].waydidiQuote.cars[0].perPersonApproxThb, 525);
+  assert.deepEqual(mOk.calls.composeInputs[0].waydidiQuote.cars[0], { car: 'SUV', seats: 4, priceThb: 2100 });
+  assert.equal('perPersonApproxThb' in mOk.calls.composeInputs[0].waydidiQuote.cars[0], false);
+  assert.match(composeSystem, /NEVER divide the fare or show a split cost per person/);
+  assert.doesNotMatch(composeSystem, /per-person approximate split/i);
+  assert.doesNotMatch(composeSystem, /—/);
   assert.equal(okDraft.hasPrice, true);
   assert.equal(okDraft.priceGuardTriggered, false);
   assert.deepEqual(okDraft.unverifiedPrices, []);
 
-  // 2. Hallucination Price Guard catches and strips unverified THB figure and flags draft not-ready.
+  // 2. Divided per-person THB figure triggers priceGuardTriggered and is stripped even when a live per-car quote is present.
+  const mSplit = model({
+    router: routedNoRoute,
+    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. That works out to around THB 525 per person for four people. Roads take about 2 hours.' }),
+  });
+  const splitDraft = await ph.draftForPost(
+    'How much for a taxi from BKK to Pattaya for 4 adults with 4 suitcases?',
+    { client: mSplit, priceBoard, now: () => now },
+    { leadsOnly: true, noSearchForBookings: true },
+  );
+  assert.equal(splitDraft.priceGuardTriggered, true);
+  assert.deepEqual(splitDraft.unverifiedPrices, [525]);
+  assert.equal(splitDraft.hasPrice, false);
+  assert.doesNotMatch(splitDraft.parts[0], /525|per person/i);
+  assert.match(splitDraft.parts[0], /Four adults with four big suitcases need an SUV\./);
+  assert.match(splitDraft.parts[0], /Roads take about 2 hours\./);
+  assert.match(splitDraft.parts[1], /Price guard:/);
+
+  // 3. Hallucination Price Guard catches and strips unverified THB figure and flags draft not-ready.
   const mBad = model({
     router: routedNoRoute,
     compose: JSON.stringify({ comment: 'Roads take about 2 hours. Our private sedan costs THB 1,299 all-in.' }),
@@ -659,4 +687,149 @@ test('travelthailandgroup private transfer drafts include https://waydidi.com pa
   );
   assert.match(dManual.parts[0], /WhatsApp \+66 63 206 4884/);
   assert.doesNotMatch(dManual.parts[0], /waydidi\.com/i);
+});
+
+test('Hybrid model routing: router uses Haiku 5.5, research & compose use Sonnet 5.5, env overrides validate safely', async () => {
+  const seenModels = { router: [], search: [], compose: [] };
+  const base = model({ router: routedJson({ topic: 'hybrid-models-check', replyType: 'info' }) });
+  const spy = {
+    create: async (body) => {
+      const sys = Array.isArray(body.system) ? body.system[0].text : String(body.system);
+      if (sys.startsWith('You read a post')) seenModels.router.push(body.model);
+      else if (sys.startsWith('You research facts')) seenModels.search.push(body.model);
+      else seenModels.compose.push(body.model);
+      return base.create(body);
+    },
+  };
+  await ph.sortForLead('Which pier for Koh Chang ferry?', 'Koh Chang', { client: spy });
+  await ph.draftForPost('Which pier for Koh Chang ferry?', { client: spy, now: () => now });
+  assert.deepEqual(seenModels.router, ['claude-haiku-5-5', 'claude-haiku-5-5']);
+  assert.deepEqual(seenModels.search, ['claude-sonnet-5-5']);
+  assert.deepEqual(seenModels.compose, ['claude-sonnet-5-5']);
+
+  // Valid env-var overrides take effect; malformed values fall back safely.
+  globalThis.__phTest.env.POST_HELPER_ROUTER_MODEL = 'claude-haiku-4-5';
+  globalThis.__phTest.env.POST_HELPER_WRITER_MODEL = 'claude-opus-5-5';
+  try {
+    assert.equal(ph.routerModel(), 'claude-haiku-4-5');
+    assert.equal(ph.writerModel(), 'claude-opus-5-5');
+    const seenOver = [];
+    await ph.draftForPost('Best ferry pier?', {
+      client: { create: async (body) => { seenOver.push(body.model); return base.create(body); } },
+      now: () => now,
+    });
+    assert.deepEqual(seenOver, ['claude-haiku-4-5', 'claude-opus-5-5', 'claude-opus-5-5']);
+
+    globalThis.__phTest.env.POST_HELPER_ROUTER_MODEL = 'INVALID MODEL!!';
+    globalThis.__phTest.env.POST_HELPER_WRITER_MODEL = '../bad';
+    assert.equal(ph.routerModel(), 'claude-haiku-5-5');
+    assert.equal(ph.writerModel(), 'claude-sonnet-5-5');
+  } finally {
+    delete globalThis.__phTest.env.POST_HELPER_ROUTER_MODEL;
+    delete globalThis.__phTest.env.POST_HELPER_WRITER_MODEL;
+  }
+});
+
+test('time-sensitive sales posts trigger web search even with noSearchForBookings, and COMPOSE gets Thailand today in user JSON with static cacheable system prompt', async () => {
+  const systems = [];
+  const m = model({
+    router: routedJson({
+      replyType: 'sales',
+      kind: 'transport',
+      topic: 'koh-chang-ferry-transfer',
+      question: 'Koh Chang ferry schedule and pier status',
+      timeSensitive: true,
+    }),
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) systems.push(body.system[0]);
+      return m.create(body);
+    },
+  };
+  // 2026-10-21T18:30:00Z is 2026-10-22 01:30 in Thailand (UTC+7).
+  const lateUtc = new Date('2026-10-21T18:30:00Z');
+  const d = await ph.draftForPost(
+    'Need a private van from BKK to Koh Chang ferry tomorrow, what is the last ferry?',
+    { client: spy, now: () => lateUtc },
+    { leadsOnly: true, noSearchForBookings: true, maxSearches: 2 },
+  );
+  assert.equal(m.calls.search, 1, 'timeSensitive sales post must search the web');
+  assert.deepEqual(m.calls.maxUses, [2]);
+  assert.equal(d.searched, true);
+  assert.equal(d.timeSensitive, true);
+  assert.equal(m.calls.composeInputs[0].today, '2026-10-22', 'COMPOSE user JSON carries Thailand YYYY-MM-DD');
+  assert.doesNotMatch(systems[0].text, /2026-10-22/, 'COMPOSE system prompt stays static for prompt caching');
+  assert.deepEqual(systems[0].cache_control, { type: 'ephemeral' });
+  assert.match(systems[0].text, /Treat "today" in the user JSON as today's date in Thailand/);
+  assert.match(systems[0].text, /never recall specific current fees, ferry or pier schedules, visa or TDAC rules/i);
+  assert.doesNotMatch(systems[0].text, /—/);
+
+  // Non-time-sensitive sales post still skips web search cleanly.
+  const mPlain = model({
+    router: routedJson({ replyType: 'sales', kind: 'transport', topic: 'plain-bkk-pattaya', timeSensitive: false }),
+  });
+  const dPlain = await ph.draftForPost(
+    'Looking for a private driver from Bangkok to Pattaya next month',
+    { client: mPlain, now: () => lateUtc },
+    { leadsOnly: true, noSearchForBookings: true, maxSearches: 2 },
+  );
+  assert.equal(mPlain.calls.search, 0);
+  assert.equal(dPlain.searched, false);
+  assert.equal(dPlain.timeSensitive, false);
+});
+
+test('stale time-sensitive saved knowledge (> 30d) is bypassed for a fresh search and picked up by refreshKnowledgeDue', async () => {
+  const staleAt = '2026-09-01T00:00:00.000Z'; // 50 days before 2026-10-21 (> 30d)
+  const freshAt = '2026-10-05T00:00:00.000Z'; // 16 days before 2026-10-21 (<= 30d)
+  await db.prepare(
+    "INSERT OR REPLACE INTO post_helper_knowledge(id,topic_key,question,facts_json,status,time_sensitive,collected_at,refreshed_at) VALUES('ts-stale','ts-ferry-topic','Koh Chang ferry times','[{\"claim\":\"Old 2025 ferry time\",\"category\":\"schedule\",\"sources\":[],\"label\":\"official\",\"risky\":true}]','approved',1,?,?),('ts-fresh','ts-fresh-topic','Visa rule','[{\"claim\":\"Recent rule\",\"category\":\"visa\",\"sources\":[],\"label\":\"official\",\"risky\":true}]','approved',1,?,?)",
+  ).bind(staleAt, staleAt, freshAt, freshAt).run();
+
+  // 1. Stale (> 30d) time-sensitive saved knowledge is bypassed -> fresh search runs.
+  const m1 = model({ router: routedJson({ topic: 'ts-ferry-topic', timeSensitive: true }) });
+  const d1 = await ph.draftForPost('Koh Chang ferry times?', { client: m1, now: () => now });
+  assert.equal(m1.calls.search, 1, 'stale time-sensitive saved knowledge must not be reused');
+  assert.equal(d1.searched, true);
+  assert.equal(d1.stale, false);
+
+  // 2. Fresh (<= 30d) time-sensitive saved knowledge is still reused without searching.
+  const m2 = model({ router: routedJson({ topic: 'ts-fresh-topic', timeSensitive: true }) });
+  const d2 = await ph.draftForPost('Visa rule?', { client: m2, now: () => now });
+  assert.equal(m2.calls.search, 0, 'recent time-sensitive saved knowledge is reused');
+  assert.equal(d2.searched, false);
+
+  // 3. refreshKnowledgeDue refreshes the >30d time-sensitive entry even though 10 July already passed, leaving the 16d entry untouched.
+  const mRef = model();
+  const refreshedCount = await ph.refreshKnowledgeDue(now, { client: mRef }, 5);
+  assert.equal(refreshedCount, 1);
+  const staleRow = await db.prepare("SELECT refreshed_at, collected_at FROM post_helper_knowledge WHERE id='ts-stale'").first();
+  const freshRow = await db.prepare("SELECT refreshed_at FROM post_helper_knowledge WHERE id='ts-fresh'").first();
+  assert.equal(staleRow.refreshed_at, now.toISOString());
+  assert.equal(staleRow.collected_at, now.toISOString());
+  assert.equal(freshRow.refreshed_at, freshAt);
+});
+
+test('COMPOSE bans Markdown formatting (no literal "bold" cue) and draftForPost deterministically strips Markdown from model output', async () => {
+  const systems = [];
+  const mdComment = '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets are much nicer than waiting at HKT.\n\n* Grab coffee on *Thalang Road*\n* Store bags in the trunk';
+  const m = model({
+    router: routedJson({ replyType: 'info', topic: 'phuket-layover-markdown-check' }),
+    compose: JSON.stringify({ comment: mdComment }),
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) systems.push(body.system[0]);
+      return m.create(body);
+    },
+  };
+  const d = await ph.draftForPost('5-hour wait before my flight out of Phuket, where should I go?', { client: spy, now: () => now });
+  assert.match(systems[0].text, /clear, direct, confident local verdict/);
+  assert.doesNotMatch(systems[0].text, /bold, confident local verdict/);
+  assert.match(systems[0].text, /Write plain text only for Facebook comments: never use Markdown formatting/);
+  assert.deepEqual(systems[0].cache_control, { type: 'ephemeral' });
+  assert.doesNotMatch(systems[0].text, /—/);
+  assert.doesNotMatch(d.parts[0], /\*\*|\*Thalang/);
+  assert.match(d.parts[0], /^Head into Phuket Town for your wait, not the airport\./);
+  assert.match(d.parts[0], /- Grab coffee on Thalang Road\n- Store bags in the trunk/);
 });

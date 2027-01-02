@@ -18,8 +18,8 @@ export const TIER2_DOMAINS = ["bangkokpost.com", "nationthailand.com", "thaipbsw
 /** Never used: social posts, forums and Q&A sites (anyone can write anything). */
 export const BLOCKED_DOMAINS = ["facebook.com", "fb.com", "instagram.com", "tiktok.com", "reddit.com", "quora.com", "pinterest.com", "pantip.com", "x.com", "twitter.com", "youtube.com", "tripadvisor.com", "wikitravel.org"];
 
-const BLOG_MAX_DAYS = 365, NEWS_RISKY_MAX_DAYS = 180, NEWS_MAX_DAYS = 365;
-export const REPEATS_TO_SAVE = 3, REPEAT_WINDOW_DAYS = 30, STALE_WARNING_DAYS = 90, DRAFT_KEEP_DAYS = 7;
+export const BLOG_MAX_DAYS = 180, NEWS_RISKY_MAX_DAYS = 90, NEWS_MAX_DAYS = 180;
+export const REPEATS_TO_SAVE = 3, REPEAT_WINDOW_DAYS = 30, STALE_WARNING_DAYS = 30, TIME_SENSITIVE_REFRESH_DAYS = 30, DRAFT_KEEP_DAYS = 7;
 
 /** Each person may draft this many comments a month (Thailand calendar month); the owner can change it in Admin. */
 export const DEFAULT_USER_LIMIT = 500;
@@ -122,8 +122,10 @@ export function lastRefreshDate(now: Date): string {
   const b = new Date(now.getTime() + 7 * 3_600_000), y = b.getUTCFullYear(), md = (b.getUTCMonth() + 1) * 100 + b.getUTCDate();
   return md >= 710 ? `${y}-07-10` : md >= 110 ? `${y}-01-10` : `${y - 1}-07-10`;
 }
-export const refreshDue = (refreshedAt: string, now: Date) => new Date(refreshedAt).getTime() < Date.parse(`${lastRefreshDate(now)}T00:00:00+07:00`);
 export const ageDays = (iso: string, now: Date) => Math.floor((now.getTime() - Date.parse(iso)) / 86_400_000);
+export const refreshDue = (refreshedAt: string, now: Date, timeSensitive = false) =>
+  (timeSensitive && ageDays(refreshedAt, now) >= TIME_SENSITIVE_REFRESH_DAYS) ||
+  new Date(refreshedAt).getTime() < Date.parse(`${lastRefreshDate(now)}T00:00:00+07:00`);
 export const staleWarning = (e: { timeSensitive: boolean; collectedAt: string }, now: Date) => e.timeSensitive && ageDays(e.collectedAt, now) > STALE_WARNING_DAYS;
 
 /** Escapes raw unescaped control chars (0x00–0x1F) inside JSON string literals only. */
@@ -483,8 +485,30 @@ export const SIGNOFFS = [
 export { WHATSAPP as DEFAULT_WHATSAPP } from "./contact";
 export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(seed)) % list.length];
 
-/** Removes em dashes (the playbook never uses them) and tidies spaces. */
-export const cleanComment = (s: string) => s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim();
+/**
+ * Strips Markdown formatting (**bold**, *italic*, __underline__, "* " bullets, "# " headings, `code`, stray **)
+ * and em dashes for plain-text Facebook comments while preserving paragraph breaks, phone numbers, and spaced
+ * arithmetic (e.g. "2 * 3").
+ */
+export function cleanComment(s: string): string {
+  return s
+    .replace(/\r\n?/g, "\n")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]*\*[ \t]+/gm, "- ")
+    .replace(/`+([^`\n]+?)`+/g, "$1")
+    .replace(/\*\*\*([^\n]+?)\*\*\*/g, "$1")
+    .replace(/\*\*([^\n]+?)\*\*/g, "$1")
+    .replace(/\*{2,}/g, "")
+    .replace(/(^|[^A-Za-z0-9_])__([^\s_\n](?:[^\n]*?[^\s_\n])?)__(?![A-Za-z0-9_])/g, "$1$2")
+    .replace(/(^|[^*\w])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?![*\w])/g, "$1$2")
+    .replace(/\s*—\s*/g, ", ")
+    .replace(/ +,/g, ",")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 /** Counts words cleanly across spaces/newlines for word-budget checks and telemetry. */
 export const countWords = (s: string) => {
@@ -730,36 +754,6 @@ function numberAppearsIn(sourceText: string, amount: number): boolean {
   return false;
 }
 
-const PASSENGER_COUNT_RE = /\b(\d{1,2})\s*(?:people|pax|persons?|adults?|travell?ers?|travelers?|passengers?|guests?|of\s+us)\b|\bfamily\s+of\s+(\d{1,2})\b|\bfor\s+(\d{1,2})\b/gi;
-const WORD_COUNTS: [RegExp, number][] = [
-  [/\b(?:two|couple)\b/i, 2],
-  [/\bthree\b/i, 3],
-  [/\bfour\b/i, 4],
-  [/\bfive\b/i, 5],
-  [/\bsix\b/i, 6],
-  [/\bseven\b/i, 7],
-  [/\beight\b/i, 8],
-  [/\bnine\b/i, 9],
-  [/\bten\b/i, 10],
-];
-
-function inferredPassengerCounts(postText: string, comment: string, explicitPassengers?: number): number[] {
-  const counts = new Set<number>();
-  if (explicitPassengers && explicitPassengers >= 2 && explicitPassengers <= 30) counts.add(explicitPassengers);
-  for (const src of [postText, comment]) {
-    PASSENGER_COUNT_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = PASSENGER_COUNT_RE.exec(src)) !== null) {
-      const n = Number(m[1] ?? m[2] ?? m[3]);
-      if (Number.isInteger(n) && n >= 2 && n <= 30) counts.add(n);
-    }
-    for (const [re, n] of WORD_COUNTS) {
-      if (re.test(src)) counts.add(n);
-    }
-  }
-  return [...counts];
-}
-
 export type PriceAuditResult = {
   ok: boolean;
   foundPricesThb: number[];
@@ -769,7 +763,7 @@ export type PriceAuditResult = {
 /**
  * Pure Hallucination Price Guard: audits every THB / Baht / ฿ figure in a drafted comment.
  * Allows a figure ONLY if it matches:
- * - an approved Waydidi quote car price (exact) or per-person split `Math.round(carPrice / passengers)` within ±10 THB,
+ * - an approved Waydidi quote per-car price (exact; divided per-person splits are rejected),
  * - a number appearing verbatim in verifiedFacts, OR
  * - a number appearing verbatim in postText.
  */
@@ -780,24 +774,21 @@ export function auditCommentPrices(
   verifiedFacts: readonly KeptFact[],
   options?: { passengers?: number },
 ): PriceAuditResult {
+  void options;
   const foundPricesThb = extractThbPrices(comment);
   if (foundPricesThb.length === 0) {
     return { ok: true, foundPricesThb: [], unverifiedPrices: [] };
   }
 
   const validAllowed = allowedPricesThb.filter((n) => Number.isFinite(n) && n > 0).map((n) => Math.round(n));
-  const paxCounts = inferredPassengerCounts(postText, comment, options?.passengers);
   const factCorpus = verifiedFacts.map((f) => f.claim).join("\n");
 
   const unverifiedPrices: number[] = [];
   for (const amount of foundPricesThb) {
     const matchesCar = validAllowed.includes(amount);
-    const matchesSplit = !matchesCar && validAllowed.some((carPrice) =>
-      paxCounts.some((pax) => Math.abs(amount - Math.round(carPrice / pax)) <= 10),
-    );
-    const matchesFact = !matchesCar && !matchesSplit && numberAppearsIn(factCorpus, amount);
-    const matchesPost = !matchesCar && !matchesSplit && !matchesFact && numberAppearsIn(postText, amount);
-    if (!matchesCar && !matchesSplit && !matchesFact && !matchesPost) {
+    const matchesFact = !matchesCar && numberAppearsIn(factCorpus, amount);
+    const matchesPost = !matchesCar && !matchesFact && numberAppearsIn(postText, amount);
+    if (!matchesCar && !matchesFact && !matchesPost) {
       unverifiedPrices.push(amount);
     }
   }
@@ -890,10 +881,10 @@ export const PSYCHOLOGY_THEORY_SPECS: Record<PsychologyTheory, PsychologyTheoryS
   },
   value_anchoring: {
     theory: "value_anchoring",
-    label: "Per-Person Value Anchoring",
+    label: "Per-Car Value Anchoring",
     shortLabel: "Value Anchoring",
     lever: "Price framing",
-    instruction: "Anchor the live verified per-car THB quote divided by group size so a private car or van looks clearly fair compared with multiple separate rides or tickets. Use only the verified quote given.",
+    instruction: "Anchor the live verified all-in per-car THB quote as one straightforward vehicle price (tolls and door-to-door convenience included) compared with juggling multiple separate rides or tickets. Use only the verified per-car quote given and NEVER divide or show a per-person split cost.",
   },
 };
 

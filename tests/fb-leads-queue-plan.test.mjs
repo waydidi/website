@@ -182,7 +182,7 @@ test('background.js: concurrency guard, atomic replyDone without 30s delay, repl
   await Promise.all([p1, p2]);
   assert.equal(createdTabs.length, 1, 'opening guard prevents duplicate tabs');
   assert.ok(alarmsCleared >= 2);
-  assert.deepEqual(sessionStore.replyTabs[101], { id: 'aaaaaaaaaaaaaaaa', comment: 'Hi!', groupName: 'Phuket Travel', auto: false, preApproved: false });
+  assert.deepEqual(sessionStore.replyTabs[101], { id: 'aaaaaaaaaaaaaaaa', comment: 'Hi!', groupName: 'Phuket Travel', auto: false, preApproved: false, directAutoSubmit: false });
   assert.equal(localStore.replyRun.nextAt, null);
 
   // 3. replyDone("skipped") immediately calls openNext() directly (no 30s alarm) and schedules exact gap alarm + nextAt when server replies wait:"gap".

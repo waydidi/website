@@ -79,7 +79,7 @@ test('matchTransferRouteFromText prefers explicit router route and rejects ambig
   }
 });
 
-test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor units to THB, filters by capacity, and computes per-person split', async () => {
+test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor units to THB, filters by capacity, and omits per-person splits', async () => {
   const fakeDeps = {
     matchArea: async () => ({ id: 'area-pattaya', pricingType: 'distance' }),
     prices: async () => ({
@@ -90,7 +90,7 @@ test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor uni
     }),
   };
 
-  // 2 adults, 2 bags -> Economy Sedan fits (THB 1,500 -> 750 THB each).
+  // 2 adults, 2 bags -> Economy Sedan fits (THB 1,500 per car, no per-person split).
   const sedan = await pb.quoteFromPriceBoard(
     null,
     'How much is a taxi from BKK to Pattaya for 2 adults with 2 bags?',
@@ -100,10 +100,13 @@ test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor uni
   assert.equal(sedan.matchedRoute.slug, 'bkk-airport-to-pattaya');
   assert.equal(sedan.cars[0].vehicle, 'economy_sedan');
   assert.equal(sedan.cars[0].price, 1500);
-  assert.equal(sedan.perPersonThb, 750);
-  assert.ok(sedan.notes.some((n) => n.includes('750 per person')));
+  assert.equal('perPersonThb' in sedan, false);
+  assert.equal(sedan.notes.length, 2);
+  assert.equal(sedan.notes[0], 'Private car, fixed price per car (not per person), highway tolls included.');
+  assert.match(sedan.notes[1], /^About .+ drive\.$/);
+  assert.ok(sedan.notes.every((n) => !/About THB .* per person/i.test(n)));
 
-  // 3 adults, 2 bags -> Economy Sedan carries 1-2, so the Comfort Sedan is the first fit (THB 1,800 -> 600 THB each).
+  // 3 adults, 2 bags -> Economy Sedan carries 1-2, so the Comfort Sedan is the first fit (THB 1,800 per car).
   const comfort = await pb.quoteFromPriceBoard(
     null,
     'How much is a taxi from BKK to Pattaya for 3 adults with 2 bags?',
@@ -112,9 +115,11 @@ test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor uni
   assert.equal(comfort.ok, true);
   assert.equal(comfort.cars[0].vehicle, 'comfort_sedan');
   assert.equal(comfort.cars[0].price, 1800);
-  assert.equal(comfort.perPersonThb, 600);
+  assert.equal('perPersonThb' in comfort, false);
+  assert.equal(comfort.notes.length, 2);
+  assert.ok(comfort.notes.every((n) => !/About THB .* per person/i.test(n)));
 
-  // 4 adults, 4 large suitcases -> sedan excluded, SUV (2100) fits first (~525 THB each).
+  // 4 adults, 4 large suitcases -> sedan excluded, SUV (2100) fits first with no per-person split.
   const suv = await pb.quoteFromPriceBoard(
     null,
     'How much from BKK to Pattaya for 4 adults with 4 large suitcases?',
@@ -123,7 +128,9 @@ test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor uni
   assert.equal(suv.ok, true);
   assert.equal(suv.cars[0].vehicle, 'comfort_suv');
   assert.equal(suv.cars[0].price, 2100);
-  assert.equal(suv.perPersonThb, 525);
+  assert.equal('perPersonThb' in suv, false);
+  assert.equal(suv.notes.length, 2);
+  assert.ok(suv.notes.every((n) => !/About THB .* per person/i.test(n)));
 
   // Manual area or missing D1 prices -> fail closed, zero hardcoded fallback fares.
   const manual = await pb.quoteFromPriceBoard(null, 'BKK to Pattaya for 2 people', {
@@ -147,14 +154,14 @@ test('quoteFromPriceBoard prices strictly from live D1 rules, converts minor uni
   assert.equal(tooMany.ok, false);
 });
 
-test('Hallucination Price Guard permits live quote + per-person split + post/fact prices, and blocks invented THB figures', () => {
+test('Hallucination Price Guard permits exact live car fares + post/fact prices, and blocks per-person splits and invented THB figures', () => {
   const verifiedFacts = [
     { claim: 'Airport Rail Link costs 45 baht to Phaya Thai', category: 'fees', sources: [], label: 'official', risky: true },
   ];
 
-  // Approved car fare + per-person split (within ±10 THB) + verified fact + post-mentioned price -> ok.
+  // Approved exact car fare + verified fact + post-mentioned price -> ok.
   const okAudit = rules.auditCommentPrices(
-    'Solo with a backpack, the Airport Rail Link at 45 baht works great, though a taxi at 2,000 baht feels steep. For 3 people, our sedan starts from THB 1,500 (about 500 THB each, tolls included).',
+    'Solo with a backpack, the Airport Rail Link at 45 baht works great, though a taxi at 2,000 baht feels steep. For 3 people, our private sedan starts from THB 1,500 per car, tolls included.',
     [1500, 2100],
     'Someone quoted me 2,000 baht for BKK to Pattaya for 3 people, is that normal?',
     verifiedFacts,
@@ -163,11 +170,37 @@ test('Hallucination Price Guard permits live quote + per-person split + post/fac
   assert.equal(okAudit.ok, true);
   assert.deepEqual(okAudit.unverifiedPrices, []);
 
-  // Per-person rounding within ±10 THB (2100 / 4 = 525 -> 530 allowed, 560 blocked).
-  assert.equal(
-    rules.auditCommentPrices('About 530 THB each for 4 people in our SUV (THB 2,100).', [2100], '4 adults BKK to Pattaya', [], { passengers: 4 }).ok,
-    true,
+  // Per-person divided splits are strictly blocked (1500/3 = 500, 2100/4 = 525, rounded 530).
+  const split500 = rules.auditCommentPrices(
+    'For 3 people, our sedan starts from THB 1,500 (about 500 THB per person, tolls included).',
+    [1500, 2100],
+    'How much for BKK to Pattaya for 3 people?',
+    verifiedFacts,
+    { passengers: 3 },
   );
+  assert.equal(split500.ok, false);
+  assert.deepEqual(split500.unverifiedPrices, [500]);
+
+  const split525 = rules.auditCommentPrices(
+    'Our SUV is THB 2,100 (about THB 525 per person for 4 people).',
+    [2100],
+    '4 adults BKK to Pattaya',
+    [],
+    { passengers: 4 },
+  );
+  assert.equal(split525.ok, false);
+  assert.deepEqual(split525.unverifiedPrices, [525]);
+
+  const split530 = rules.auditCommentPrices(
+    'About 530 THB each for 4 people in our SUV (THB 2,100).',
+    [2100],
+    '4 adults BKK to Pattaya',
+    [],
+    { passengers: 4 },
+  );
+  assert.equal(split530.ok, false);
+  assert.deepEqual(split530.unverifiedPrices, [530]);
+
   const badSplit = rules.auditCommentPrices('About 560 THB each for 4 people.', [2100], '4 adults BKK to Pattaya', [], { passengers: 4 });
   assert.equal(badSplit.ok, false);
   assert.deepEqual(badSplit.unverifiedPrices, [560]);

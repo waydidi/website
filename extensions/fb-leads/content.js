@@ -13,7 +13,7 @@
 
   var BATCH = 25, MAX_REMEMBERED = 5000, RETRY_MS = 60000, SETTLE_MS = 1500, MAX_TEXT = 4000, MAX_RUNS_PER_DAY = 20, PRE_RUN_WINDOW_MS = 15000;
   var REMOTE_CMD_ID_RE = /^[a-f0-9]{16}$/;
-  var seen = {}, loaded = false, timer = null, retryAt = 0, chain = Promise.resolve(), runAbort = null;
+  var seen = {}, deferredSeen = {}, loaded = false, timer = null, retryAt = 0, chain = Promise.resolve(), runAbort = null;
   var resolveSentLoaded;
   var sentLoaded = new Promise(function (resolve) { resolveSentLoaded = resolve; });
   var DEFAULT_NAMES = ["Waydidi Travel"], names = DEFAULT_NAMES;
@@ -107,7 +107,12 @@
     var waited = window.WaydidiLeads.revealLinks(document) + (expand === true ? window.WaydidiLeads.expandPosts(document) : 0);
     if (waited) await new Promise(function (r) { setTimeout(r, 700); });
     var all = window.WaydidiLeads.findPosts(document, { names: names }), visible = all.length;
-    var fresh = all.filter(function (p) { return !seen[key(p.url)]; });
+    var fresh = all.filter(function (p) {
+      var k = key(p.url);
+      if (seen[k]) return false;
+      if (p.skip === "few_comments" && deferredSeen[k]) return false;
+      return true;
+    });
     if (!fresh.length) return { posts: 0, leads: 0, visible: visible };
     // Never send personal life-update, travel-diary, family-adventure, vlog, or trip-recap storytelling posts to the
     // backend: mark them seen locally and keep visible = all.length so runner.js knows the feed is readable.
@@ -135,8 +140,18 @@
         var batch = fresh.slice(i, i + BATCH).map(function (p) { return { url: p.url, text: p.text.slice(0, MAX_TEXT), groupName: p.groupName, skip: p.skip }; });
         var res = await chrome.runtime.sendMessage({ type: "posts", posts: batch });
         if (!res || !res.ok) { retryAt = Date.now() + RETRY_MS; return posts ? { posts: posts, leads: leads, visible: visible } : null; }
-        batch.forEach(function (p) { seen[key(p.url)] = true; });
-        remember();
+        var persistCount = 0;
+        batch.forEach(function (p) {
+          var k = key(p.url);
+          if (p.skip === "few_comments") {
+            deferredSeen[k] = true;
+          } else {
+            seen[k] = true;
+            delete deferredSeen[k];
+            persistCount++;
+          }
+        });
+        if (persistCount) remember();
         var batchLeads = Math.max(0, (res.accepted || 0) - (res.skipped || 0));
         posts += batch.length;
         leads += batchLeads;
