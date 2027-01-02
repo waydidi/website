@@ -291,7 +291,7 @@ test("WhatsApp media helpers enforce safeMediaUrl, raster-only inline images, pa
 
 test("Quote 1-tap checkout payload builder trims, normalizes, and matches POST /api/quotes/[token] contract", () => {
   const payload = buildQuoteCheckoutPayload({
-    paymentMethod: "card",
+    paymentMethod: "transfer",
     leadName: "  Sarah Chen  ",
     leadEmail: " sarah@example.com ",
     leadPhone: " +65 9123 4567 ",
@@ -302,7 +302,7 @@ test("Quote 1-tap checkout payload builder trims, normalizes, and matches POST /
 
   assert.deepEqual(payload, {
     action: "checkout",
-    paymentMethod: "card",
+    paymentMethod: "transfer",
     leadName: "Sarah Chen",
     leadEmail: "sarah@example.com",
     leadPhone: "+65 9123 4567",
@@ -311,18 +311,18 @@ test("Quote 1-tap checkout payload builder trims, normalizes, and matches POST /
     luggage: 2,
   });
 
-  const cashPayload = buildQuoteCheckoutPayload({
-    paymentMethod: "cash",
+  const clampedPayload = buildQuoteCheckoutPayload({
+    paymentMethod: "transfer",
     leadName: "Marcus",
     leadEmail: "m@example.de",
     leadPhone: "+49 170 5550192",
     passengers: 0,
     luggage: -1,
   });
-  assert.equal(cashPayload.paymentMethod, "cash");
-  assert.equal(cashPayload.passengers, 1);
-  assert.equal(cashPayload.luggage, 0);
-  assert.equal(cashPayload.flightNumber, "");
+  assert.equal(clampedPayload.paymentMethod, "transfer");
+  assert.equal(clampedPayload.passengers, 1);
+  assert.equal(clampedPayload.luggage, 0);
+  assert.equal(clampedPayload.flightNumber, "");
 });
 
 test("Wave 2 Admin Inbox, Quote, and Chat-Pay UIs enforce WCAG AAA orange contrast and contracts", () => {
@@ -358,7 +358,9 @@ test("Wave 2 Admin Inbox, Quote, and Chat-Pay UIs enforce WCAG AAA orange contra
   assert.match(quotePageSrc, /Free airport Meet &amp; Greet/);
   assert.match(quotePageSrc, /Flight tracking included/);
   assert.match(quotePageSrc, /No hidden fees/);
-  assert.match(quoteAcceptSrc, /type QuotePaymentMethod = "transfer" \| "cash"/);
+  assert.match(quoteAcceptSrc, /type QuotePaymentMethod = "transfer";/);
+  assert.doesNotMatch(quoteAcceptSrc, /data-payment-option="cash"/);
+  assert.doesNotMatch(quoteAcceptSrc, /Pay cash to driver|Confirm Ride \(Pay Cash\)/);
   assert.doesNotMatch(quoteAcceptSrc, /stripe/i);
   assert.doesNotMatch(quotePageSrc, /stripe/i);
   assert.match(quoteAcceptSrc, /Use the full booking form →/);

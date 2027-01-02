@@ -206,7 +206,7 @@ type QuoteJourney = {
   durationSeconds: number;
 };
 
-type CheckoutPaymentChoice = "wise" | "revolut" | "thai_bank" | "cash";
+type CheckoutPaymentChoice = "wise" | "revolut" | "thai_bank";
 
 const CHECKOUT_PAYMENT_CHOICES: {
   id: CheckoutPaymentChoice;
@@ -243,18 +243,10 @@ const CHECKOUT_PAYMENT_CHOICES: {
       "Transfer via Thai bank or PromptPay using the Krung Thai Bank details below and attach your payment slip picture before checkout. Your booking will stay pending until the Waydidi team confirms your payment.",
     railNote: "Preferred bank transfer: Thai bank / PromptPay.",
   },
-  {
-    id: "cash",
-    title: "Pay in cash",
-    subtitle: "Pay in Thai baht at pickup — no prepayment",
-    summaryLabel: "Pay in cash",
-    helperNote:
-      "Your booking is confirmed immediately. Pay your driver in Thai baht (THB) at pickup.",
-  },
 ];
 
 function parseCheckoutPaymentChoice(raw: unknown): CheckoutPaymentChoice {
-  if (raw === "wise" || raw === "revolut" || raw === "thai_bank" || raw === "cash") return raw;
+  if (raw === "wise" || raw === "revolut" || raw === "thai_bank") return raw;
   return "wise";
 }
 
@@ -265,7 +257,7 @@ type BookingRecoveryDraft = {
   serviceType: ServiceType;
   booking: Booking;
   vehicle: string;
-  payment: CheckoutPaymentChoice | "card";
+  payment: CheckoutPaymentChoice | "card" | "cash";
   routeInfo: RouteInfo | null;
   fareQuote: FareQuote | null;
   returnFareQuote: FareQuote | null;
@@ -418,13 +410,12 @@ export function BookingFlow({
     if (next !== "thai_bank") setPaymentSlipFile(null);
   };
   const isWhatsAppPaymentChoice = paymentChoice === "wise" || paymentChoice === "revolut";
-  const apiPaymentMethod: "transfer" | "cash" = paymentChoice === "cash" ? "cash" : "transfer";
+  const apiPaymentMethod = "transfer" as const;
   const selectedPaymentOption =
     CHECKOUT_PAYMENT_CHOICES.find((opt) => opt.id === paymentChoice) ?? CHECKOUT_PAYMENT_CHOICES[0];
   const [cancellationSettings,setCancellationSettings] = useState<CancellationConfig>(()=>cancellationConfig({}));
   const [cancellationOption,setCancellationOption] = useState<CancellationOption>("standard");
   useEffect(()=>{fetch("/api/booking/cancellation-options",{cache:"no-store"}).then(r=>r.ok?r.json():null).then(c=>{if(c) setCancellationSettings(c);}).catch(()=>undefined);},[]);
-  // Cash never retains an online-only discounted policy.
   const cancellationNoticeHours = (Date.parse(`${booking.date}T${booking.time}:00+07:00`) - Date.now()) / 3600000;
   const effectiveCancellationOption = displayCancellationOption(cancellationOption,cancellationSettings,cancellationNoticeHours,apiPaymentMethod);
   const [routeInfo, setRouteInfo] = useState<RouteInfo | null>(null);
@@ -1688,9 +1679,7 @@ export function BookingFlow({
           taxInvoice: booking.taxInvoice ? { name: (booking.taxName ?? "").trim(), taxId: (booking.taxId ?? "").replace(/[\s-]/g, ""), branch: (booking.taxBranch ?? "").trim() || "Head office", address: (booking.taxAddress ?? "").trim() } : undefined,
           oversizedLuggage: booking.oversizedLuggage,
           specialRequests: joinSpecialRequests([
-            apiPaymentMethod === "transfer" && selectedPaymentOption.railNote
-              ? selectedPaymentOption.railNote
-              : "",
+            selectedPaymentOption.railNote ?? "",
             exchangeStop ? "Currency exchange stop requested." : "",
             ferryHotel > 0 ? `Ferry & hotel transfer requested for ${ferryHotel}.` : "",
             booking.specialRequests,
@@ -1704,7 +1693,7 @@ export function BookingFlow({
           passengers: booking.passengers,
           luggage: booking.luggage,
           vehicle,
-          paymentMethod: payable === 0 ? "cash" : apiPaymentMethod,
+          paymentMethod: apiPaymentMethod,
           ...(cancellationSettings.enabled ? { cancellationOption:effectiveCancellationOption } : {}),
           fareQuoteId: fareQuote?.quoteId,
           routeStopIds,
@@ -3006,11 +2995,6 @@ export function BookingFlow({
                                 PromptPay
                               </span>
                             )}
-                            {opt.id === "cash" && (
-                              <span className="grid size-8 shrink-0 place-items-center rounded-full bg-emerald-100 text-[15px] font-black text-emerald-800 ring-1 ring-emerald-200" aria-hidden="true">
-                                ฿
-                              </span>
-                            )}
                           </button>
                           {on && (
                             <div className="border-t border-black/8 px-4 pb-4 pt-3 sm:px-5 sm:pb-5">
@@ -3040,7 +3024,7 @@ export function BookingFlow({
                   </div>
                   <p className="mt-4 flex items-start gap-2 rounded-xl bg-slate-50 px-3.5 py-2.5 text-[12.5px] leading-5 text-slate-600">
                     <ShieldCheck size={16} className="mt-0.5 shrink-0 text-brand-deep" aria-hidden="true" />
-                    <span>Online card checkout via Payso is coming soon. Zero hidden fees on Wise, Revolut, PromptPay, and cash.</span>
+                    <span>Online card checkout via Payso is coming soon. Zero hidden fees on Wise, Revolut, and Thai bank transfer / PromptPay.</span>
                   </p>
                 </>
               )}

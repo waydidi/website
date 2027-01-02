@@ -530,13 +530,12 @@ test("Priority 3 + Hourly 6-city idempotent D1 publish SQL quotes exact transfer
     }
   }
 
-  // 4) Phuket HKT <-> Patong / Kata updated: comfort_sedan = 1000, luxury_minivan = 2800 (all 5 active, BMW off)
+  // 4) Phuket HKT <-> Patong / Kata updated: comfort_sedan = 1000 (4 regular classes active; BMW & Southern Alphard stripped)
   const expectedPhuket = {
     economy_sedan: 800,
     comfort_sedan: 1000,
     comfort_suv: 1000,
     premium_minivan: 1300,
-    luxury_minivan: 2800,
   };
   for (const dest of ["patong", "kata"]) {
     for (const [a, b] of [["hkt", dest], [dest, "hkt"]]) {
@@ -544,6 +543,7 @@ test("Priority 3 + Hourly 6-city idempotent D1 publish SQL quotes exact transfer
       assert.equal(res.status, 200, `${a} -> ${b}`);
       assert.deepEqual(totalsOf(res.body), expectedPhuket, `${a} -> ${b}`);
       assert.equal("comfort_bmw" in res.body.prices, false);
+      assert.equal("luxury_minivan" in res.body.prices, false);
     }
   }
 
@@ -577,14 +577,21 @@ test("Priority 3 + Hourly 6-city idempotent D1 publish SQL quotes exact transfer
     liveBody.hourlyAreas.map((a) => a.slug),
     EXPECTED_HOURLY_CITIES.map((c) => c.slug),
   );
+  const activeRatesForCity = (city) =>
+    city.slug === "phuket"
+      ? Object.fromEntries(Object.entries(city.rates).filter(([veh]) => veh !== "luxury_minivan"))
+      : city.rates;
+
   for (const city of EXPECTED_HOURLY_CITIES) {
+    const expectedRates = activeRatesForCity(city);
     const liveCity = liveBody.hourlyAreas.find((a) => a.slug === city.slug);
-    assert.deepEqual(liveCity?.hourlyRateThb, city.rates, `live /api/pricing/live hourly rates for ${city.slug}`);
+    assert.deepEqual(liveCity?.hourlyRateThb, expectedRates, `live /api/pricing/live hourly rates for ${city.slug}`);
     assert.equal(liveCity?.minHourlyRateThb, city.rates.economy_sedan);
   }
 
   // Verify all 6 hourly cities at 4h, 8h, 10h via areaHourlyPrices + live /api/hourly-quote
   for (const city of EXPECTED_HOURLY_CITIES) {
+    const expectedRates = activeRatesForCity(city);
     assert.ok(
       city.rates.comfort_sedan < city.rates.comfort_suv,
       `${city.slug} must satisfy Comfort < SUV`,
@@ -598,7 +605,10 @@ test("Priority 3 + Hourly 6-city idempotent D1 publish SQL quotes exact transfer
       const prices = await hourlyAreaPricing.areaHourlyPrices(city.slug, hours);
       assert.ok(prices, `${city.slug} ${hours}h must return prices`);
       assert.equal("comfort_bmw" in prices, false, `${city.slug} must omit BMW`);
-      for (const [veh, rate] of Object.entries(city.rates)) {
+      if (city.slug === "phuket") {
+        assert.equal("luxury_minivan" in prices, false, "phuket hourly must omit Southern Alphard");
+      }
+      for (const [veh, rate] of Object.entries(expectedRates)) {
         assert.equal(prices[veh].total, rate * hours, `${city.slug} ${veh} ${hours}h total`);
         assert.equal(prices[veh].extraHourRate, rate, `${city.slug} ${veh} extraHourRate must match city rate`);
       }
@@ -610,7 +620,10 @@ test("Priority 3 + Hourly 6-city idempotent D1 publish SQL quotes exact transfer
       assert.equal(res.status, 200, `/api/hourly-quote ${city.slug} ${hours}h: ${JSON.stringify(res.body)}`);
       assert.equal(res.body.bookedHours, hours);
       assert.equal("comfort_bmw" in res.body.prices, false);
-      for (const [veh, rate] of Object.entries(city.rates)) {
+      if (city.slug === "phuket") {
+        assert.equal("luxury_minivan" in res.body.prices, false, "route phuket hourly must omit Southern Alphard");
+      }
+      for (const [veh, rate] of Object.entries(expectedRates)) {
         assert.equal(res.body.prices[veh].total, rate * hours, `route ${city.slug} ${veh} ${hours}h`);
         assert.equal(res.body.prices[veh].extraHourRate, rate, `route ${city.slug} ${veh} extraHourRate`);
       }

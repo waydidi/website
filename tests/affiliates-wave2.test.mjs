@@ -594,7 +594,7 @@ test("WhatsApp/chat text extraction, chat-pay link attribution, and /api/quotes/
   assert.equal(mailJson.includes("891110000"), false, "must NOT leak customer phone");
   assert.ok(mailJson.includes("wa-promo"), "should include SubID");
 
-  // 2) /api/quotes/[token] 1-tap cash checkout attributes via request wd_ref + wd_ref_sub cookies
+  // 2) /api/quotes/[token] 1-tap transfer checkout attributes via request wd_ref + wd_ref_sub cookies
   const now = new Date().toISOString();
   const expiresAt = new Date(Date.now() + 7 * 86_400_000).toISOString();
   const tripDate = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
@@ -636,7 +636,7 @@ test("WhatsApp/chat text extraction, chat-pay link attribution, and /api/quotes/
       },
       body: JSON.stringify({
         action: "checkout",
-        paymentMethod: "cash",
+        paymentMethod: "transfer",
         leadName: "Bob Quote",
         leadEmail: "bob.quote@example.com",
         leadPhone: "+66892223333",

@@ -1124,7 +1124,7 @@
     "status": "machine"
   },
   "faq.payment.1.a": {
-    "text": "可通过银行卡、PromptPay、Apple Pay 或 Google Pay 在线支付，也可选择当天向司机支付现金。",
+    "text": "可通过 Wise、Revolut 或泰国银行转账 / PromptPay 付款。",
     "status": "machine"
   },
   "faq.payment.2.q": {

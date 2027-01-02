@@ -26,7 +26,7 @@ export const publicPages: PublicPage[] = [
       { title:"What Waydidi does", body:"We run private A-to-B transfers and hourly car hire. Live fares cover Bangkok and both Bangkok airports, Pattaya, Hua Hin, Ayutthaya, Kanchanaburi, Khao Yai, Rayong and the Koh Samet pier, Trat with Koh Chang and Koh Kood, Phuket, Khao Lak, Krabi, Chiang Mai, Chiang Rai and Pai. Hourly drivers are available in Bangkok, Pattaya, Hua Hin, Phuket, Ayutthaya and Chiang Mai." },
       { title:"How booking works", body:"You choose a route or a number of hours, pick a vehicle that fits your passengers and bags, and receive one booking reference. Fares are fixed in Thai baht; other currencies on screen are a guide only.", bullets:[
         "Five vehicle classes, from an Economy Sedan for 1–2 passengers to a Toyota Commuter minivan for 10",
-        "Payment by Wise, Revolut, Thai bank transfer / PromptPay, or cash to the driver where offered",
+        "Payment by Wise, Revolut, or Thai bank transfer / PromptPay",
         "Each ride is assigned to one driver and followed from standby to drop-off",
       ] },
       { title:"The rules we publish up front", body:"Before you pay, the booking shows what is included and how changes work.", bullets:[
@@ -55,7 +55,7 @@ export const publicPages: PublicPage[] = [
       { title:"How a fixed-price transfer works", body:"Search your pickup and drop-off, choose a vehicle that fits your passengers and bags, and book. The fare is per car, not per person, and it does not change with traffic.", bullets:[
         "Airport pickups include 120 minutes of free waiting from your flight's actual landing time",
         "Hotel, pier and address pickups include 30 minutes of free waiting",
-        "Pay by Wise, Revolut, Thai bank transfer / PromptPay, or cash to the driver where cash is offered at checkout",
+        "Pay by Wise, Revolut, or Thai bank transfer / PromptPay",
         "You receive one booking reference for the whole ride",
       ] },
       { title:"Popular routes and starting fares", body:"Starting fares are for an Economy Sedan (1–2 passengers, 2 large suitcases). Larger vehicles cost more; the booking form shows every class for your exact address.", bullets:[
@@ -84,7 +84,7 @@ export const publicPages: PublicPage[] = [
       { q:"Is the price per car or per person?", a:"Per car. The fixed fare covers everyone in the vehicle, up to its passenger and luggage limits." },
       { q:"Are tolls included in my transfer?", a:"On routes to or from Pattaya and on Bangkok routes to Rayong, Chanthaburi, Chachoengsao, Trat and the islands, motorway tolls are included. On other routes, such as an airport to central Bangkok, expressway tolls are paid at cost. Your quote shows which applies." },
       { q:"What if my flight is late?", a:"Add your flight number when you book. Airport pickups include 120 minutes of free waiting counted from your flight's actual landing time, so a delayed flight does not cost extra." },
-      { q:"How do I pay?", a:"Waydidi accepts Wise, Revolut, Thai bank transfer / PromptPay, or cash to the driver where cash is offered at checkout. Every booking is charged in Thai baht." },
+      { q:"How do I pay?", a:"Waydidi accepts Wise, Revolut, and Thai bank transfer / PromptPay. Every booking is charged in Thai baht." },
       { q:"Can I cancel?", a:`Yes. More than ${FULL_REFUND_HOURS} hours before pickup: full refund. ${PARTIAL_REFUND_HOURS}–${FULL_REFUND_HOURS} hours: ${PARTIAL_REFUND_PERCENT}% refund. Less than ${PARTIAL_REFUND_HOURS} hours or a no-show: non-refundable.` },
     ] },
   { slug:"long-journeys", seoTitle:"Long-Distance Private Car Transfers in Thailand | Waydidi", seoDescription:"One private car for long Thai routes: Bangkok to Koh Chang, Kanchanaburi or Khao Yai, Phuket to Krabi, Chiang Mai to Pai. Fixed THB fares from 2,000 THB.", eyebrow:"Long journeys", title:"Cross Thailand in one car, with no changes on the way.", intro:"For trips of two to six hours, one private car keeps your group and luggage together from the first door to the last. Fares are fixed per vehicle, and island routes are planned around the ferry.", icon:Route,

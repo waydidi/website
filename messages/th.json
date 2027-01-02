@@ -1124,7 +1124,7 @@
     "status": "machine"
   },
   "faq.payment.1.a": {
-    "text": "ชำระออนไลน์ด้วยบัตร พร้อมเพย์ Apple Pay หรือ Google Pay หรือเลือกเงินสดแล้วจ่ายคนขับในวันเดินทาง",
+    "text": "ชำระผ่าน Wise, Revolut หรือโอนผ่านธนาคารไทย / พร้อมเพย์",
     "status": "machine"
   },
   "faq.payment.2.q": {

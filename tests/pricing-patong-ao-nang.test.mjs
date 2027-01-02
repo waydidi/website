@@ -389,12 +389,12 @@ test("Patong <-> Ao Nang D1 publish SQL is idempotent, quotes strictly 3 vehicle
     }
   }
 
-  // Existing HKT <-> Ao Nang, KBV <-> Ao Nang, and HKT <-> Patong remain completely unaffected
+  // Existing HKT <-> Ao Nang, KBV <-> Ao Nang, and HKT <-> Patong remain unaffected (Alphard excluded across Southern Thailand)
   const unaffectedChecks = [
-    ["hkt", "aoNangBeach", "hkt-airport-krabi-ao-nang", { economy_sedan: 2600, comfort_sedan: 2900, comfort_suv: 3100, premium_minivan: 3600, luxury_minivan: 6800 }],
-    ["aoNangBeach", "hkt", "hkt-airport-krabi-ao-nang", { economy_sedan: 2600, comfort_sedan: 2900, comfort_suv: 3100, premium_minivan: 3600, luxury_minivan: 6800 }],
-    ["kbv", "aoNangBeach", "kbv-airport-ao-nang", { economy_sedan: 700, comfort_sedan: 850, comfort_suv: 950, premium_minivan: 1100, luxury_minivan: 2800 }],
-    ["klongMuang", "kbv", "kbv-airport-ao-nang", { economy_sedan: 700, comfort_sedan: 850, comfort_suv: 950, premium_minivan: 1100, luxury_minivan: 2800 }],
+    ["hkt", "aoNangBeach", "hkt-airport-krabi-ao-nang", { economy_sedan: 2600, comfort_sedan: 2900, comfort_suv: 3100, premium_minivan: 3600 }],
+    ["aoNangBeach", "hkt", "hkt-airport-krabi-ao-nang", { economy_sedan: 2600, comfort_sedan: 2900, comfort_suv: 3100, premium_minivan: 3600 }],
+    ["kbv", "aoNangBeach", "kbv-airport-ao-nang", { economy_sedan: 700, comfort_sedan: 850, comfort_suv: 950, premium_minivan: 1100 }],
+    ["klongMuang", "kbv", "kbv-airport-ao-nang", { economy_sedan: 700, comfort_sedan: 850, comfort_suv: 950, premium_minivan: 1100 }],
     ["hkt", "patongBeach", "hkt-airport-phuket", null],
     ["patongBeach", "hkt", "hkt-airport-phuket", null],
   ];
