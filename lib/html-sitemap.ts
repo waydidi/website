@@ -152,8 +152,8 @@ function buildDynamicHref(basePath: string, rawSlug: string | null | undefined):
 
 /**
  * Pure builder producing Waydidi's HTML sitemap sections from already-loaded data.
- * Deduplicates by `href` across all sections, enforces private-route exclusions, and fails closed
- * on conditional sections (`transfer-routes`, `day-trips`) when their backing lists are empty.
+ * Deduplicates by `href` across all sections, enforces private-route exclusions, keeps `/trips`
+ * always indexed, and fails closed on conditional `transfer-routes` when its backing list is empty.
  */
 export function buildHtmlSitemapSections(input: HtmlSitemapInput = {}): HtmlSitemapSection[] {
   const seenHrefs = new Set<string>();
@@ -250,24 +250,22 @@ export function buildHtmlSitemapSections(input: HtmlSitemapInput = {}): HtmlSite
     ],
   );
 
-  // 6. Private Day Trips (conditional — fail-closed)
+  // 6. Private Day Trips (/trips landing is always live; published /trips/[slug] items append cleanly)
   const validPackages = (input.packages ?? []).filter(
     (pkg) => Boolean(buildDynamicHref("/trips", pkg.slug)) && Boolean(pkg.name?.trim()),
   );
-  if (validPackages.length > 0) {
-    pushSection(
-      "day-trips",
-      "Private Day Trips",
-      "Full-day, half-day, and multi-day private itineraries planned around your schedule.",
-      [
-        { label: "All private day trips", href: "/trips" },
-        ...validPackages.flatMap((pkg) => {
-          const href = buildDynamicHref("/trips", pkg.slug);
-          return href ? [{ label: pkg.name.trim(), href }] : [];
-        }),
-      ],
-    );
-  }
+  pushSection(
+    "day-trips",
+    "Private Day Trips",
+    "Full-day, half-day, and multi-day private itineraries planned around your schedule.",
+    [
+      { label: "All private day trips", href: "/trips" },
+      ...validPackages.flatMap((pkg) => {
+        const href = buildDynamicHref("/trips", pkg.slug);
+        return href ? [{ label: pkg.name.trim(), href }] : [];
+      }),
+    ],
+  );
 
   // 7. Travel Guides & Promotions
   const categoryLinks: HtmlSitemapLink[] = [];
