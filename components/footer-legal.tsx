@@ -131,8 +131,10 @@ export function FooterLegal(props: {
           </ul>
         </div>
 
-        <div className="hidden text-sm text-white/95 lg:order-1 lg:flex lg:justify-start lg:pb-1">
-          <PrivacyChoices />
+        <div className="hidden lg:order-1 lg:flex lg:justify-start lg:pb-1">
+          <p className="shrink-0 text-[13.5px] leading-6 text-white/90 sm:text-[14px]">
+            {legalLine}
+          </p>
         </div>
       </div>
 
@@ -140,9 +142,9 @@ export function FooterLegal(props: {
         data-footer-copyright="true"
         className="mt-7 flex flex-col items-center gap-3.5 border-t border-white/15 pt-5 text-center lg:flex-row lg:items-center lg:justify-between lg:gap-6 lg:text-left"
       >
-        <p className="shrink-0 text-[13.5px] leading-6 text-white/90 sm:text-[14px]">
-          {legalLine}
-        </p>
+        <div className="flex shrink-0 justify-center text-sm text-white/95 lg:justify-start">
+          <PrivacyChoices />
+        </div>
 
         <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-[13px] leading-6 text-white/90 sm:text-[13.5px] lg:justify-end">
           <nav
@@ -170,9 +172,9 @@ export function FooterLegal(props: {
           </div>
         </div>
 
-        <div className="flex justify-center pt-1 text-sm text-white/95 lg:hidden">
-          <PrivacyChoices />
-        </div>
+        <p className="shrink-0 pt-1 text-[13.5px] leading-6 text-white/90 sm:text-[14px] lg:hidden">
+          {legalLine}
+        </p>
       </div>
     </div>
   );
