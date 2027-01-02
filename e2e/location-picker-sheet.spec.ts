@@ -14,7 +14,7 @@ for (const [label, width, height] of [
     const beforeFromY = await page.evaluate(() => window.scrollY);
     expect(beforeFromY).toBe(0);
 
-    await page.getByRole("textbox", { name: "Pickup location" }).click();
+    await page.getByRole("combobox", { name: "Pickup location" }).click();
     const fromDialog = page.getByRole("dialog", { name: "Where from?" });
     await expect(fromDialog).toBeVisible();
 
@@ -40,7 +40,7 @@ for (const [label, width, height] of [
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
     // Repeat for "To" ("Where to?").
-    await page.getByRole("textbox", { name: "Drop-off location" }).click();
+    await page.getByRole("combobox", { name: "Drop-off location" }).click();
     const toDialog = page.getByRole("dialog", { name: "Where to?" });
     await expect(toDialog).toBeVisible();
 
@@ -65,3 +65,55 @@ for (const [label, width, height] of [
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
   });
 }
+
+test("desktop (1440x900) From and To highlight the active pill, open the floating dropdown with Thailand popular cities/airports and custom route footer, and populate on selection", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  await closeDevNotice(page);
+
+  const pickup = page.getByRole("combobox", { name: "Pickup location" });
+  const dropoff = page.getByRole("combobox", { name: "Drop-off location" });
+  const dropdown = page.getByTestId("desktop-location-dropdown");
+
+  await pickup.click();
+  await expect(page.locator('[data-location-active="pickup"]')).toBeVisible();
+  await expect(page.locator('[data-active-pill="true"]').getByRole("combobox", { name: "Pickup location" })).toBeVisible();
+  await expect(dropdown).toBeVisible();
+  await expect(dropdown).toHaveAttribute("data-dropdown-field", "pickup");
+  await expect(dropdown.getByRole("option", { name: /Chiang Mai/ })).toBeVisible();
+  await expect(dropdown.getByRole("option", { name: /Bangkok/ }).first()).toBeVisible();
+  await expect(dropdown.getByRole("option", { name: /Bangkok Suvarnabhumi International Airport/ })).toBeAttached();
+  await expect(dropdown.getByText("Can't find it or need a round trip?")).toBeVisible();
+  const customRouteLink = dropdown.getByRole("link", { name: /Request a custom route/ });
+  await expect(customRouteLink).toBeVisible();
+  const footerBox = await customRouteLink.boundingBox();
+  expect(footerBox).not.toBeNull();
+  expect(footerBox!.y + footerBox!.height).toBeLessThanOrEqual(900);
+
+  await dropdown.getByRole("option", { name: /^Bangkok\s*Thailand$/ }).click();
+  await expect(pickup).toHaveValue("Bangkok");
+  await expect(dropdown).toHaveCount(0);
+
+  await dropoff.click();
+  await expect(page.locator('[data-location-active="dropoff"]')).toBeVisible();
+  await expect(page.locator('[data-active-pill="true"]').getByRole("combobox", { name: "Drop-off location" })).toBeVisible();
+  await expect(dropdown).toBeVisible();
+  await expect(dropdown).toHaveAttribute("data-dropdown-field", "dropoff");
+
+  await dropdown.getByRole("option", { name: /^Pattaya\s*Thailand$/ }).click();
+  await expect(dropoff).toHaveValue("Pattaya");
+  await expect(dropdown).toHaveCount(0);
+
+  // Re-opening a pre-filled field immediately shows the curated popular list (not a loading spinner).
+  await pickup.click();
+  await expect(dropdown).toBeVisible();
+  await expect(dropdown.getByRole("option", { name: /Chiang Mai/ })).toBeVisible();
+  await expect(dropdown.getByText("Searching places")).toHaveCount(0);
+
+  await page.keyboard.press("Escape");
+  await expect(dropdown).toHaveCount(0);
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+});

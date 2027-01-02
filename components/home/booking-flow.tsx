@@ -368,6 +368,7 @@ export function BookingFlow({
     if (multiCity && new URLSearchParams(window.location.search).get("tripType") === "multiCity") setMultiCityOpen(true);
   }, [multiCity]);
   const [peopleOpen, setPeopleOpen] = useState(false);
+  const [activeLocationField, setActiveLocationField] = useState<"pickup" | "dropoff" | null>(null);
   const [dateOpen, setDateOpen] = useState(false);
   const [departureSelected, setDepartureSelected] = useState(false);
   const [returnDateOpen, setReturnDateOpen] = useState(false);
@@ -2021,10 +2022,13 @@ export function BookingFlow({
     );
     return (
       <div
+        data-location-active={activeLocationField ?? undefined}
         className={
           compact
             ? "overflow-visible rounded-[20px] bg-white px-1 pb-2 pt-1 text-[#15161C]"
-            : `overflow-visible rounded-[22px] bg-white px-5 pb-5 pt-2 text-[#15161C] shadow-xl shadow-orange-950/15 lg:grid lg:items-center lg:gap-0 lg:rounded-full lg:px-3 lg:py-2 ${
+            : `overflow-visible rounded-[22px] bg-white px-5 pb-5 pt-2 text-[#15161C] shadow-xl shadow-orange-950/15 transition-colors duration-150 lg:grid lg:items-center lg:gap-0 lg:rounded-full lg:px-3 lg:py-2 ${
+                activeLocationField ? "lg:bg-[#F0F2F6]" : "lg:bg-white"
+              } ${
                 isHourly
                   ? "lg:grid-cols-[1.45fr_1.35fr_1fr_1.2fr_auto]"
                   : "lg:grid-cols-[1.35fr_1fr_2fr_1.15fr_auto]"
@@ -2066,6 +2070,8 @@ export function BookingFlow({
             onPickupPlaceChange={(id, loc) => { setPickupPlaceId(id); if (loc !== undefined) setPickupLoc(loc); setHourlyQuote(null); }}
             prefill={routePrefill}
             connectedMobile
+            desktopDropdown={!compact}
+            onActiveFieldChange={!compact ? setActiveLocationField : undefined}
           />
           {isHourly ? (
             <>

@@ -247,8 +247,8 @@ test("Transfer hero uses upward object-position crop and clicking the header log
   });
   expect(objectPosition).toBe("50% 12%");
 
-  await page.getByRole("textbox", { name: "Pickup location" }).fill("Grande Centre Point Sukhumvit 55, Bangkok");
-  await page.getByRole("textbox", { name: "Drop-off location" }).fill("Hilton Pattaya");
+  await page.getByRole("combobox", { name: "Pickup location" }).fill("Grande Centre Point Sukhumvit 55, Bangkok");
+  await page.getByRole("combobox", { name: "Drop-off location" }).fill("Hilton Pattaya");
   await page.getByRole("button", { name: /Departure/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Search" }).click();
