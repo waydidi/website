@@ -30,6 +30,7 @@ const secret = globalThis.__funnelEnv.RATE_LIMIT_SALT;
 const event = (stage = "quote", journeyId = crypto.randomUUID(), service = "transfer") => ({ journeyId, eventId: crypto.randomUUID(), stage, service });
 const request = (body, headers = {}, method = "POST") => new Request("https://example.invalid/api/funnel", { method, headers: { origin: "https://example.invalid", "content-type": "application/json", cookie: "waydidi_consent=analytics", "cf-connecting-ip": crypto.randomUUID(), ...headers }, body: JSON.stringify(body) });
 const total = async () => (await db.prepare("SELECT (SELECT COUNT(*) FROM booking_funnel_events)+(SELECT COUNT(*) FROM booking_funnel_tour_events) AS n").first()).n;
+const DAY_MS = 86400000;
 
 test("consent parsing fails closed and never admits dynamic private paths", () => {
   for (const cookie of ["", "waydidi_consent=%", "waydidi_consent=analytics; waydidi_consent=necessary", "waydidi_consent=analytics,unknown"]) assert.equal(privacy.permitsAnalytics(cookie), false);
@@ -104,15 +105,17 @@ test("withdrawal deletes active events and links and prevents later events or co
 });
 
 test("report uses quote cohorts and sequential observations rather than inventing missing stages", async () => {
-  const first = event(), second = event(), at = "2026-10-01T18:00:00.000Z";
+  const cohortStart = Date.now() - 10 * DAY_MS;
+  const start = new Date(cohortStart).toISOString(), end = new Date(cohortStart + DAY_MS).toISOString(), at = new Date(cohortStart + 3600000).toISOString();
+  const first = event(), second = event();
   await data.recordFunnelEvent(db, secret, first, at);
   await data.recordFunnelEvent(db, secret, event("payment", first.journeyId), at);
   await data.recordFunnelEvent(db, secret, second, at);
   await data.recordFunnelEvent(db, secret, event("details", second.journeyId), at);
   await data.recordFunnelEvent(db, secret, event("payment", second.journeyId), at);
-  const report = await data.funnelReport(db, "2026-10-01T17:00:00.000Z", "2026-10-02T17:00:00.000Z", "all");
+  const report = await data.funnelReport(db, start, end, "all");
   assert.deepEqual(report, { quote: 2, details: 1, payment: 1, confirmed: 0, incomplete: 1 });
-  assert.equal((await data.funnelReport(db, "2026-10-01T17:00:00.000Z", "2026-10-02T17:00:00.000Z", "hourly")).quote, 0);
+  assert.equal((await data.funnelReport(db, start, end, "hourly")).quote, 0);
 });
 
 test("aggregate report checks roles independently of the Worker gate and validates dates", async () => {
@@ -128,13 +131,21 @@ test("runtime bootstrap and migration match, and retention removes whole expired
   const migrated = (await db.prepare("SELECT name,sql FROM sqlite_master WHERE name LIKE 'booking_funnel_%' ORDER BY name").all()).results;
   const boot = (await bootstrap.prepare("SELECT name,sql FROM sqlite_master WHERE name LIKE 'booking_funnel_%' ORDER BY name").all()).results;
   assert.deepEqual(boot, migrated);
-  const old = event(); await data.recordFunnelEvent(db, secret, old, "2020-01-01T00:00:00.000Z");
-  await data.recordFunnelEvent(db, secret, event("payment", old.journeyId));
+  const purgeAt = new Date();
+  const expiredAt = new Date(purgeAt.getTime() - (rules.FUNNEL_RETENTION_DAYS + 1) * DAY_MS).toISOString();
+  const retainedAt = new Date(purgeAt.getTime() - (rules.FUNNEL_RETENTION_DAYS - 1) * DAY_MS).toISOString();
+  const old = event(), recent = event();
+  await data.recordFunnelEvent(db, secret, old, expiredAt);
+  await data.recordFunnelEvent(db, secret, event("payment", old.journeyId), purgeAt.toISOString());
+  await data.recordFunnelEvent(db, secret, recent, retainedAt);
   const before = await total();
-  await data.forgetFunnel(db, secret, crypto.randomUUID(), "2020-01-01T00:00:00.000Z");
-  await data.purgeBookingFunnel(db);
+  await data.forgetFunnel(db, secret, crypto.randomUUID(), expiredAt);
+  await data.forgetFunnel(db, secret, crypto.randomUUID(), retainedAt);
+  await data.purgeBookingFunnel(db, purgeAt);
   assert.equal(await total(), before - 2);
-  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM booking_funnel_optouts WHERE created_at<'2021'").first()).n, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM booking_funnel_events WHERE event_id=?").bind(recent.eventId).first()).n, 1);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM booking_funnel_optouts WHERE created_at=?").bind(expiredAt).first()).n, 0);
+  assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM booking_funnel_optouts WHERE created_at=?").bind(retainedAt).first()).n, 1);
 });
 
 test("additive tour bootstrap preserves existing schemas and records, rolls back failure and supports repeated migration", async () => {
@@ -192,7 +203,8 @@ test("tour checkout retries can link multiple attempts to one journey but confir
   await data.confirmFunnelBooking(db, secret, "FN0004");
   assert.equal((await data.funnelReport(db, "2020-01-01T00:00:00.000Z", "2099-01-01T00:00:00.000Z", "tour")).confirmed, 0);
   const expired = event("quote", crypto.randomUUID(), "tour");
-  await data.recordFunnelEvent(db, secret, expired, "2020-01-01T00:00:00.000Z");
+  const tourExpiredAt = new Date(Date.now() - (rules.FUNNEL_RETENTION_DAYS + 1) * DAY_MS).toISOString();
+  await data.recordFunnelEvent(db, secret, expired, tourExpiredAt);
   await data.recordFunnelEvent(db, secret, event("payment", expired.journeyId, "tour"));
   await data.purgeBookingFunnel(db);
   assert.equal((await db.prepare("SELECT COUNT(*) AS n FROM booking_funnel_tour_events").first()).n, 0);
