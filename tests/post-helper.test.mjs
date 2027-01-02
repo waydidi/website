@@ -715,3 +715,27 @@ test('stale time-sensitive saved knowledge (> 30d) is bypassed for a fresh searc
   assert.equal(staleRow.collected_at, now.toISOString());
   assert.equal(freshRow.refreshed_at, freshAt);
 });
+
+test('COMPOSE bans Markdown formatting (no literal "bold" cue) and draftForPost deterministically strips Markdown from model output', async () => {
+  const systems = [];
+  const mdComment = '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets are much nicer than waiting at HKT.\n\n* Grab coffee on *Thalang Road*\n* Store bags in the trunk';
+  const m = model({
+    router: routedJson({ replyType: 'info', topic: 'phuket-layover-markdown-check' }),
+    compose: JSON.stringify({ comment: mdComment }),
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) systems.push(body.system[0]);
+      return m.create(body);
+    },
+  };
+  const d = await ph.draftForPost('5-hour wait before my flight out of Phuket, where should I go?', { client: spy, now: () => now });
+  assert.match(systems[0].text, /clear, direct, confident local verdict/);
+  assert.doesNotMatch(systems[0].text, /bold, confident local verdict/);
+  assert.match(systems[0].text, /Write plain text only for Facebook comments: never use Markdown formatting/);
+  assert.deepEqual(systems[0].cache_control, { type: 'ephemeral' });
+  assert.doesNotMatch(systems[0].text, /—/);
+  assert.doesNotMatch(d.parts[0], /\*\*|\*Thalang/);
+  assert.match(d.parts[0], /^Head into Phuket Town for your wait, not the airport\./);
+  assert.match(d.parts[0], /- Grab coffee on Thalang Road\n- Store bags in the trunk/);
+});

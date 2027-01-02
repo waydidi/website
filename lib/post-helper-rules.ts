@@ -411,8 +411,30 @@ export const SIGNOFFS = [
 export { WHATSAPP as DEFAULT_WHATSAPP } from "./contact";
 export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(seed)) % list.length];
 
-/** Removes em dashes (the playbook never uses them) and tidies spaces. */
-export const cleanComment = (s: string) => s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim();
+/**
+ * Strips Markdown formatting (**bold**, *italic*, __underline__, "* " bullets, "# " headings, `code`, stray **)
+ * and em dashes for plain-text Facebook comments while preserving paragraph breaks, phone numbers, and spaced
+ * arithmetic (e.g. "2 * 3").
+ */
+export function cleanComment(s: string): string {
+  return s
+    .replace(/\r\n?/g, "\n")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]*\*[ \t]+/gm, "- ")
+    .replace(/`+([^`\n]+?)`+/g, "$1")
+    .replace(/\*\*\*([^\n]+?)\*\*\*/g, "$1")
+    .replace(/\*\*([^\n]+?)\*\*/g, "$1")
+    .replace(/\*{2,}/g, "")
+    .replace(/(^|[^A-Za-z0-9_])__([^\s_\n](?:[^\n]*?[^\s_\n])?)__(?![A-Za-z0-9_])/g, "$1$2")
+    .replace(/(^|[^*\w])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?![*\w])/g, "$1$2")
+    .replace(/\s*—\s*/g, ", ")
+    .replace(/ +,/g, ",")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
 
 /** Counts words cleanly across spaces/newlines for word-budget checks and telemetry. */
 export const countWords = (s: string) => {

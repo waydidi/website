@@ -461,3 +461,47 @@ test('jsonObject and parseComposed handle raw newlines, markdown fences with tra
   assert.equal(r.parseComposed('{"other":"hello"}'), null);
   assert.equal(r.parseComposed('{"comment":"truncated without closing'), null);
 });
+
+test('cleanComment strips Markdown formatting for plain-text Facebook comments while preserving paragraphs, phone numbers, and spaced arithmetic', () => {
+  // Exact user example with multi-paragraph body and WhatsApp phone number.
+  const phuketRaw = [
+    '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets and cafes make a 5-hour layover fly by.',
+    '',
+    '* Grab coffee on *Thalang Road*',
+    '  * Keep your bags in the trunk with a private driver',
+    '',
+    "Drop your arrival date here or message WhatsApp +66 63 206 4884 and we'll confirm the exact all-in fare.",
+  ].join('\n');
+  assert.equal(
+    r.cleanComment(phuketRaw),
+    [
+      'Head into Phuket Town for your wait, not the airport. The Sino-Portuguese streets and cafes make a 5-hour layover fly by.',
+      '',
+      '- Grab coffee on Thalang Road',
+      '- Keep your bags in the trunk with a private driver',
+      '',
+      "Drop your arrival date here or message WhatsApp +66 63 206 4884 and we'll confirm the exact all-in fare.",
+    ].join('\n'),
+  );
+
+  // Headings, underline, bold+italic, inline code, unmatched **, and em dashes.
+  const mixed = [
+    '# Phuket Layover Guide',
+    '## Quick tips',
+    'Take the *early* ferry, book __door to door__, and check `Grab` — no hassle.',
+    '***Important:*** avoid rush hour **unclosed bold',
+  ].join('\n');
+  assert.equal(
+    r.cleanComment(mixed),
+    [
+      'Phuket Layover Guide',
+      'Quick tips',
+      'Take the early ferry, book door to door, and check Grab, no hassle.',
+      'Important: avoid rush hour unclosed bold',
+    ].join('\n'),
+  );
+
+  // Non-Markdown preservation: spaced arithmetic, star ratings, hashtags, snake_case, phone numbers, paragraph breaks.
+  const keep = 'Budget 2 * 3 = 6 or 5 * 100 = 500 THB for 4* and 5* hotels in #Phuket.\n\nRef code_foo__bar, WhatsApp +66 63 206 4884.';
+  assert.equal(r.cleanComment(keep), keep);
+});

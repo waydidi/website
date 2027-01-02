@@ -6,7 +6,7 @@ import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
-import { countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
+import { cleanComment, countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
 // playbook in Admin → Writing assistant, web facts checked), and sent to the Comment group as two messages: the
@@ -805,7 +805,7 @@ export async function replyQueue(req: ReplyRequest, now = new Date()): Promise<R
     .first<{ id: string; post_url: string; comment: string; group_name: string; post_approved_at: string | null }>();
   const posted = await postedStats();
   const postedToday = Number(posted?.n ?? 0);
-  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: claimed.comment, groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at) }, postedToday, dailyCap: cap };
+  if (claimed) return { lead: { id: claimed.id, url: replyTabUrl(claimed.post_url, claimed.id), comment: cleanComment(claimed.comment), groupName: claimed.group_name, preApproved: Boolean(claimed.post_approved_at) }, postedToday, dailyCap: cap };
   // Nothing claimed: say why, so the extension waits, switches groups, or stops.
   if (postedToday >= cap) return { wait: "limit", postedToday, dailyCap: cap };
   if (posted?.last && posted.last > crossGapStart) return { wait: "gap", scope: "global", retryAt: new Date(new Date(posted.last).getTime() + crossGroupGapMs).toISOString(), postedToday, dailyCap: cap };

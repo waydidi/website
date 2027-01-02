@@ -1341,3 +1341,33 @@ test('draftLead allows maxSearches: 2 and fails closed (reliable=0) on unverifie
   assert.equal(afterReroll.reliable, 0, 'reroll must keep unverified time-sensitive lead reliable=0');
   assert.match(afterReroll.details_html, /time-sensitive question has no verified web facts/);
 });
+
+test('replyQueue action next cleans legacy Markdown stored in fb_leads.comment at the output boundary', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  await sentLeads(1);
+  const row = await lead(1);
+  const legacyMarkdown = [
+    '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets are 45 mins away.',
+    '',
+    '* Grab coffee on *Thalang Road*',
+    '* Budget 2 * 3 = 6 hours total',
+    '',
+    'Drop your arrival date here or message WhatsApp +66 63 206 4884.',
+  ].join('\n');
+  await db.prepare('UPDATE fb_leads SET comment=? WHERE id=?').bind(legacyMarkdown, row.id).run();
+
+  const claimed = await fl.replyQueue({ action: 'next' }, now);
+  assert.ok(claimed.lead);
+  assert.equal(
+    claimed.lead.comment,
+    [
+      'Head into Phuket Town for your wait, not the airport. The Sino-Portuguese streets are 45 mins away.',
+      '',
+      '- Grab coffee on Thalang Road',
+      '- Budget 2 * 3 = 6 hours total',
+      '',
+      'Drop your arrival date here or message WhatsApp +66 63 206 4884.',
+    ].join('\n'),
+  );
+  assert.doesNotMatch(claimed.lead.comment, /\*\*/);
+});
