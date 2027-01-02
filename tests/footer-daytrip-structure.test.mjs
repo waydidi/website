@@ -114,7 +114,7 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   assert.match(legal, /© Copyright 2026 Waydidi Travel, all rights reserved/);
   assert.doesNotMatch(legal, /DBD Registration No\.|16912020130/, "FooterLegal removes DBD Registration No. from footer");
   assert.match(legal, /data-footer-copyright="true"[\s\S]*border-t border-white\/15/);
-  assert.match(legal, /lg:flex-row[\s\S]*lg:justify-between/, "Bottom bar places copyright left and policy links right on desktop");
+  assert.match(legal, /lg:flex-row[\s\S]*lg:justify-between/, "Bottom bar places PrivacyChoices left and policy links right on desktop");
   assert.match(legal, /<FooterScrollTop\s*\/>/, "Bottom bar renders accessible scroll-to-top control on far right");
 
   const defaultPolicyBlock = legal.match(/const DEFAULT_POLICY_LINKS[\s\S]*?=\s*\[([\s\S]*?)\];/);
@@ -130,19 +130,26 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   assert.deepEqual(foundPolicyHrefs, expectedPolicyHrefs, "FooterLegal keeps exact 5 policy links in order");
 
   const paymentIdx = legal.indexOf('aria-label="Accepted payment methods"');
-  const desktopChoicesIdx = legal.indexOf("<PrivacyChoices");
-  const copyrightIdx = legal.indexOf('data-footer-copyright="true"');
+  const desktopCopyrightIdx = legal.indexOf("{legalLine}");
+  const copyrightBandIdx = legal.indexOf('data-footer-copyright="true"');
+  const privacyChoicesIdx = legal.indexOf("<PrivacyChoices");
   const policyNavIdx = legal.indexOf('aria-label="Legal policies"');
   const scrollTopIdx = legal.indexOf("<FooterScrollTop");
-  const mobileChoicesIdx = legal.lastIndexOf("<PrivacyChoices");
+  const mobileCopyrightIdx = legal.lastIndexOf("{legalLine}");
+  assert.equal(
+    (legal.match(/<PrivacyChoices\b/g) ?? []).length,
+    1,
+    "FooterLegal renders a single PrivacyChoices button shared across mobile and desktop",
+  );
   assert.ok(
     paymentIdx > -1 &&
-      desktopChoicesIdx > paymentIdx &&
-      copyrightIdx > desktopChoicesIdx &&
-      policyNavIdx > copyrightIdx &&
+      desktopCopyrightIdx > paymentIdx &&
+      copyrightBandIdx > desktopCopyrightIdx &&
+      privacyChoicesIdx > copyrightBandIdx &&
+      policyNavIdx > privacyChoicesIdx &&
       scrollTopIdx > policyNavIdx &&
-      mobileChoicesIdx > scrollTopIdx,
-    "FooterLegal orders payment methods -> desktop PrivacyChoices -> bottom bar (copyright -> 5 policy links -> desktop scroll-to-top -> mobile PrivacyChoices)",
+      mobileCopyrightIdx > scrollTopIdx,
+    "FooterLegal orders payment methods -> desktop copyright -> bottom bar (PrivacyChoices -> 5 policy links -> desktop scroll-to-top -> mobile copyright)",
   );
   assert.match(
     legal,
@@ -151,8 +158,8 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   );
   assert.match(
     legal,
-    /data-footer-copyright="true"[\s\S]*?aria-label="Legal policies"[\s\S]*?lg:hidden[\s\S]*?<PrivacyChoices\s*\/>/,
-    "FooterLegal places mobile Your Privacy Choices at the very bottom of the copyright band below the policy links",
+    /data-footer-copyright="true"[\s\S]*?<PrivacyChoices\s*\/>[\s\S]*?aria-label="Legal policies"[\s\S]*?lg:hidden[\s\S]*?\{legalLine\}/,
+    "FooterLegal places PrivacyChoices first and mobile copyright at the very bottom of the bottom legal band below the policy links",
   );
 
   for (const rel of FOOTER_FILES) {
@@ -160,7 +167,7 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   }
 });
 
-test("FooterLegal places PrivacyChoices left and 10% smaller payment logos with We accept right on desktop, including Thai QR Payment after Revolut", () => {
+test("FooterLegal places copyright left and 10% smaller payment logos with We accept right on desktop, including Thai QR Payment after Revolut", () => {
   const legal = read("components/footer-legal.tsx");
   const logoBlock = legal.match(/const PAYMENT_LOGOS[\s\S]*?=\s*\[([\s\S]*?)\];/);
   assert.ok(logoBlock, "FooterLegal defines PAYMENT_LOGOS");
@@ -177,7 +184,7 @@ test("FooterLegal places PrivacyChoices left and 10% smaller payment logos with 
   assert.match(
     legal,
     /data-footer-payments-row="true"[\s\S]*?lg:flex-row[\s\S]*?lg:justify-between/,
-    "Desktop splits PrivacyChoices and payment logos across one horizontal row",
+    "Desktop splits copyright and payment logos across one horizontal row",
   );
   assert.match(
     legal,
@@ -186,8 +193,8 @@ test("FooterLegal places PrivacyChoices left and 10% smaller payment logos with 
   );
   assert.match(
     legal,
-    /hidden[^\n"]*lg:order-1 lg:flex lg:justify-start[\s\S]*?<PrivacyChoices\s*\/>/,
-    "Desktop aligns Your Privacy Choices to the left and hides that upper slot on mobile",
+    /hidden[^\n"]*lg:order-1 lg:flex lg:justify-start[\s\S]*?\{legalLine\}/,
+    "Desktop aligns copyright to the left and hides that upper slot on mobile",
   );
   assert.match(
     legal,
