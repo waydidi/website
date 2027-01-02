@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowRight, Building2, Eye, EyeOff, KeyRound, LoaderCircle, UserRound } from "lucide-react";
+import { ArrowRight, Building2, Eye, EyeOff, KeyRound, UserRound } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
@@ -182,7 +183,7 @@ export function PartnerSignInForm({ nextPath }: { nextPath: string }) {
             >
               {busy ? (
                 <>
-                  <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+                  <FadeArc className="size-[18px] text-current" aria-hidden="true" />
                   <span>Signing in…</span>
                 </>
               ) : (

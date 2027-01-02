@@ -1,13 +1,10 @@
-import { Loader2Icon } from "lucide-react"
-
+import { FadeArc } from "@/components/loading-ui/fade-arc"
 import { cn } from "@/lib/utils"
 
 function Spinner({ className, ...props }: React.ComponentProps<"svg">) {
   return (
-    <Loader2Icon
-      role="status"
-      aria-label="Loading"
-      className={cn("size-4 animate-spin", className)}
+    <FadeArc
+      className={cn("size-4 text-brand", className)}
       {...props}
     />
   )

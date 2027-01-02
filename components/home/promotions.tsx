@@ -3,7 +3,8 @@
 import { useI18n } from "@/components/i18n-provider";
 
 import Link from "next/link";
-import { Check, LoaderCircle, Plus } from "lucide-react";
+import { Check, Plus } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useCallback, useEffect, useState } from "react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { FULL_REFUND_HOURS, PARTIAL_REFUND_HOURS, PARTIAL_REFUND_PERCENT } from "@/lib/refund-policy";
@@ -66,7 +67,7 @@ function PromoCard({ promo, onTerms, state, onCollect }: { promo: Promotion; onT
             <Check size={17} strokeWidth={3} aria-hidden="true" />{t("promo.collected")}
           </Link>
         : <button type="button" onClick={onCollect} disabled={state === "busy"} className="inline-flex h-11 min-w-[104px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-brand px-4 text-[15px] font-semibold text-white transition hover:bg-brand-hover active:scale-[.97] disabled:opacity-70">
-            {state === "busy" ? <LoaderCircle size={17} className="animate-spin" aria-hidden="true" /> : <Plus size={17} strokeWidth={2.75} aria-hidden="true" />}{t("promo.collect")}
+            {state === "busy" ? <FadeArc className="size-[17px] text-current" aria-hidden="true" /> : <Plus size={17} strokeWidth={2.75} aria-hidden="true" />}{t("promo.collect")}
           </button>}
     </div>
   </li>;

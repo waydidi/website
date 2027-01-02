@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Copy, ImageDown, LoaderCircle, Smartphone } from "lucide-react";
+import { Check, Copy, ImageDown, Smartphone } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import QRCode from "qrcode";
 import { useState } from "react";
 import { KIT_ROUTES, kitCaption, type KitLang, type KitRoute } from "@/lib/partner-kit";
@@ -484,7 +485,7 @@ export function ContentKit({
                     }`}
                   >
                     {jpegBusy ? (
-                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                      <FadeArc className="size-3.5" aria-hidden="true" />
                     ) : (
                       <ImageDown size={14} aria-hidden="true" />
                     )}
@@ -503,7 +504,7 @@ export function ContentKit({
                     }`}
                   >
                     {storyBusy ? (
-                      <LoaderCircle size={14} className="animate-spin" aria-hidden="true" />
+                      <FadeArc className="size-3.5" aria-hidden="true" />
                     ) : (
                       <Smartphone size={14} aria-hidden="true" />
                     )}

@@ -1,6 +1,7 @@
 "use client";
 
-import { Languages, LoaderCircle, MessageSquare, SendHorizontal, Sparkles } from "lucide-react";
+import { Languages, MessageSquare, SendHorizontal, Sparkles } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState, type FormEvent } from "react";
 import type { ArrivalQuickChip, TripChatMessage } from "@/lib/modules/trip-chat";
 import { tripApiQuery } from "@/lib/trip-api-query";
@@ -241,7 +242,7 @@ export function TranslatedTripChat({
             className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full bg-brand px-4 font-extrabold text-ink transition hover:bg-brand-hover disabled:opacity-50"
           >
             {sending ? (
-              <LoaderCircle size={16} className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+              <FadeArc className="size-4 text-current" aria-hidden="true" />
             ) : (
               <SendHorizontal size={16} aria-hidden="true" />
             )}

@@ -9,8 +9,8 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  LoaderCircle,
 } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { WaydidiLogo } from "@/components/waydidi-logo";
@@ -256,7 +256,7 @@ export function PartnerResetPasswordForm({ token }: { token: string }) {
                 >
                   {busy ? (
                     <>
-                      <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />
+                      <FadeArc className="size-[18px] text-current" aria-hidden="true" />
                       <span>Updating password…</span>
                     </>
                   ) : (

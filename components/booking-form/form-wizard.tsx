@@ -2,7 +2,8 @@
 
 import { DateField } from "@/components/booking-form/date-field";
 import { WaydidiLogo } from "@/components/waydidi-logo";
-import { ArrowLeft, Check, Clock3, Lock, LoaderCircle, Luggage, Minus, Pencil, Plus, UsersRound } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
+import { ArrowLeft, Check, Clock3, Lock, Luggage, Minus, Pencil, Plus, UsersRound } from "lucide-react";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { CHILD_SEAT_THB, EXCHANGE_STOP_THB, FERRY_HOTEL_THB } from "@/lib/addons";
@@ -302,7 +303,7 @@ export function FormWizard({ token, service, prefill = {} }: { token: string; se
 
         <div className="mt-8 hidden items-center gap-3 sm:flex">
           <button type="button" onClick={() => void next()} disabled={busy} className="inline-flex h-14 items-center gap-2 rounded-2xl bg-brand px-8 text-[18px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,138,5,.7)] transition hover:bg-brand-strong active:scale-[.98] disabled:opacity-60">
-            {busy && <LoaderCircle size={20} className="animate-spin" />}{last ? "Send my details" : "Continue"}{!last && !busy && <Check size={20} strokeWidth={3} />}
+            {busy && <FadeArc className="size-5 text-current" aria-hidden="true" />}{last ? "Send my details" : "Continue"}{!last && !busy && <Check size={20} strokeWidth={3} />}
           </button>
           {!last && <span className="text-[13px] text-[#9A8F86]">or press <b>Enter ↵</b></span>}
         </div>
@@ -311,7 +312,7 @@ export function FormWizard({ token, service, prefill = {} }: { token: string; se
 
     <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#F0E3D4] bg-white/95 px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3 backdrop-blur sm:hidden">
       <button type="button" onClick={() => void next()} disabled={busy} className="flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-brand text-[18px] font-semibold text-white shadow-[0_8px_20px_-6px_rgba(255,138,5,.7)] transition active:scale-[.98] disabled:opacity-60">
-        {busy && <LoaderCircle size={20} className="animate-spin" />}{last ? "Send my details" : "Continue"}
+        {busy && <FadeArc className="size-5 text-current" aria-hidden="true" />}{last ? "Send my details" : "Continue"}
       </button>
     </div>
   </main>;

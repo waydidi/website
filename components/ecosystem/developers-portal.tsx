@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, CheckCircle2, Code2, Copy, KeyRound, LoaderCircle, ShieldCheck, Terminal, Webhook } from "lucide-react";
+import { Check, CheckCircle2, Code2, Copy, KeyRound, ShieldCheck, Terminal, Webhook } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 import { useTurnstile } from "@/components/use-turnstile";
 import { AIRPORT_FREE_WAIT_MINUTES } from "@/lib/waiting-policy";
@@ -688,7 +689,7 @@ export function DevelopersPortal() {
                 disabled={keyBusy}
                 className="flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-brand px-6 text-[15px] font-bold text-ink transition hover:bg-brand-hover disabled:opacity-60 sm:col-span-2"
               >
-                {keyBusy && <LoaderCircle size={17} className="animate-spin" aria-hidden="true" />}
+                {keyBusy && <FadeArc className="size-[17px] text-current" aria-hidden="true" />}
                 {keyBusy ? "Submitting request…" : "Request Sandbox API Key"}
               </button>
             </form>

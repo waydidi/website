@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Copy, LoaderCircle, Plus, X } from "lucide-react";
+import { Check, Copy, Plus, X } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useState } from "react";
 
 type Service = "transfer" | "hourly" | "tour";
@@ -43,7 +44,7 @@ export function NewRideRequest() {
         {([["transfer", "Transfer"], ["hourly", "By the hour"], ["tour", "Tour"]] as const).map(([id, text]) => <button key={id} type="button" role="tab" aria-selected={service === id} onClick={() => setService(id)} className={`h-9 rounded-lg px-4 text-[14px] ${service === id ? "bg-white font-medium shadow-sm" : "text-slate-600"}`}>{text}</button>)}
       </div>
       <label className="block text-[13px] font-medium text-slate-600">Your reference or note (optional)<input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. Group SMITH-1012" className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-[15px] outline-none focus:border-brand" /></label>
-      <div className="flex items-center gap-3"><button type="button" onClick={() => void create()} disabled={busy} className="inline-flex h-11 items-center gap-2 rounded-full bg-brand px-5 font-semibold text-white disabled:opacity-60">{busy && <LoaderCircle size={16} className="animate-spin" />}Create request</button>{error && <span className="text-[14px] text-red-600">{error}</span>}</div>
+      <div className="flex items-center gap-3"><button type="button" onClick={() => void create()} disabled={busy} className="inline-flex h-11 items-center gap-2 rounded-full bg-brand px-5 font-semibold text-white disabled:opacity-60">{busy && <FadeArc className="size-4 text-current" aria-hidden="true" />}Create request</button>{error && <span className="text-[14px] text-red-600">{error}</span>}</div>
     </div>}
   </div>;
 }

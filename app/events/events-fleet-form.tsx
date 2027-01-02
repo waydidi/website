@@ -5,7 +5,6 @@ import { useState } from "react";
 import {
   CalendarDays,
   CheckCircle2,
-  LoaderCircle,
   Luggage,
   MapPin,
   MessageCircle,
@@ -13,6 +12,7 @@ import {
   Plus,
   Users,
 } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { WHATSAPP, WHATSAPP_URL } from "@/lib/contact";
 import type { EventType, EventVehicleMix } from "@/lib/modules/corporate";
 
@@ -629,7 +629,7 @@ export function EventsFleetForm() {
           disabled={busy}
           className="inline-flex min-h-[52px] shrink-0 cursor-pointer items-center justify-center gap-2 rounded-full bg-brand px-8 text-[15.5px] font-black text-ink shadow-[0_6px_20px_rgba(255,138,5,0.28)] transition hover:bg-brand-hover disabled:opacity-60"
         >
-          {busy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+          {busy && <FadeArc className="size-[18px] text-current" aria-hidden="true" />}
           {busy ? "Sending fleet brief…" : `Request ${totalVehicles || 1}-Vehicle Fleet Quote`}
         </button>
       </div>

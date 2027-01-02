@@ -4,11 +4,11 @@ import {
   Building2,
   CheckCircle2,
   KeyRound,
-  LoaderCircle,
   Lock,
   Store,
   X,
 } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useEffect, useState } from "react";
 import { PayoutProfileCard } from "@/components/partner/payout-profile-card";
 import type { PartnerMeDto } from "@/lib/partner-hub";
@@ -328,7 +328,7 @@ export function PartnerSettingsPanel({ initialPartner }: { initialPartner: Partn
                   disabled={pwBusy}
                   className="inline-flex min-h-tap items-center justify-center gap-2 rounded-full bg-brand px-6 text-[14px] font-bold text-ink transition hover:bg-brand-hover disabled:opacity-60"
                 >
-                  {pwBusy && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+                  {pwBusy && <FadeArc className="size-4 text-current" aria-hidden="true" />}
                   {pwBusy ? "Updating…" : "Reset password"}
                 </button>
               </div>

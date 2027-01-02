@@ -1,6 +1,7 @@
 "use client";
 
-import { Building2, CheckCircle2, Eye, EyeOff, LoaderCircle, Store } from "lucide-react";
+import { Building2, CheckCircle2, Eye, EyeOff, Store } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import Link from "next/link";
 import { useState } from "react";
 import { useTurnstile } from "@/components/use-turnstile";
@@ -329,7 +330,7 @@ export function PartnerApplyForm({ initialCategory = "hotel" }: { initialCategor
         disabled={busy}
         className="flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-brand px-6 text-[16px] font-bold text-ink transition hover:bg-brand-hover disabled:opacity-60 sm:col-span-2"
       >
-        {busy && <LoaderCircle size={18} className="animate-spin" aria-hidden="true" />}
+        {busy && <FadeArc className="size-[18px] text-current" aria-hidden="true" />}
         {busy ? "Submitting application…" : "Become our partner"}
       </button>
     </form>

@@ -4,9 +4,9 @@ import {
   BarChart3,
   Download,
   FileSpreadsheet,
-  LoaderCircle,
   TrendingUp,
 } from "lucide-react";
+import { FadeArc } from "@/components/loading-ui/fade-arc";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 export type AnalyticsRange = "7d" | "30d" | "90d" | "all";
@@ -211,7 +211,7 @@ export function AnalyticsPanel({
           <div className="flex items-center gap-2">
             <TrendingUp size={18} className={`shrink-0 ${accentTextClass}`} aria-hidden="true" />
             <h2 className={headingClass}>Performance analytics</h2>
-            {loading && <LoaderCircle size={15} className={`animate-spin ${mutedClass}`} aria-hidden="true" />}
+            {loading && <FadeArc className="size-[15px]" aria-hidden="true" />}
           </div>
           <p className={`mt-1 text-[13.5px] ${mutedClass}`}>
             Track click-to-booking conversion, earnings per click, campaign funnel, and monthly statements.
