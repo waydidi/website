@@ -56,7 +56,7 @@ globalThis.fetch = async (url) => {
 };
 function request(path, payload) { return new Request('https://example.invalid' + path, { method: 'POST', headers: { origin: 'https://example.invalid', 'content-type': 'application/json', 'cf-connecting-ip': 'test-' + ++seq }, body: JSON.stringify(payload) }); }
 async function quote(payload = {}) { const r = await quoteRoute.POST(request('/api/hourly-quote', { ...dates, areaSlug: 'bangkok', pickupPlaceId: 'bangkok', dropoffPlaceId: 'pattaya', bookedHours: 6, ...payload })); return { status: r.status, body: await r.json() }; }
-function checkoutInput(q, overrides = {}) { return { ...dates, checkoutAttemptId: crypto.randomUUID(), customerName: 'Test', customerSurname: 'Passenger', customerEmail: 'test@example.invalid', customerPhone: '+66123456789', pickup: 'Bangkok', dropoff: 'Pattaya', passengers: 1, luggage: 0, vehicle: 'economy_sedan', childSeats: 0, oversizedLuggage: false, termsAccepted: true, paymentMethod: 'cash', serviceType: 'hourly', hourlyQuoteId: q.quoteId, bookedHours: q.bookedHours, ...overrides }; }
+function checkoutInput(q, overrides = {}) { return { ...dates, checkoutAttemptId: crypto.randomUUID(), customerName: 'Test', customerSurname: 'Passenger', customerEmail: 'test@example.invalid', customerPhone: '+66123456789', pickup: 'Bangkok', dropoff: 'Pattaya', passengers: 1, luggage: 0, vehicle: 'economy_sedan', childSeats: 0, oversizedLuggage: false, termsAccepted: true, paymentMethod: 'transfer', serviceType: 'hourly', hourlyQuoteId: q.quoteId, bookedHours: q.bookedHours, ...overrides }; }
 
 test('approved pairs quote identical prices in both directions, including market and park areas', async () => {
   for (const destination of ['pattaya', 'ayutthaya', 'ratchaburi', 'maeklong', 'khao-yai', 'kanchanaburi']) {
@@ -147,7 +147,7 @@ test('checkout stores destination coordinates, route and fixed overtime rates', 
   assert.equal(row.route_distance_meters, 90000); assert.equal(row.extra_hour_rate, 300); assert.equal(row.extra_distance_rate, 0);
 });
 
-test('cancellation choices are server priced, cash resets non-refundable, and tampering is denied', async () => {
+test('cancellation choices are server priced, transfer resets non-refundable, and tampering is denied', async () => {
  const q=(await quote()).body;
  const submit=async overrides=>{const r=await checkout.POST(request('/api/checkout',checkoutInput(q,overrides)));return {status:r.status,body:await r.json()};};
  const env=globalThis.__hourlyTestEnv;
@@ -320,5 +320,5 @@ test('overtime assessment and partial cash receipts are bounded, idempotent and 
   const dashboard = await (await payments.GET()).json(); const row = dashboard.rows.find(r => r.reference === b.reference);
   assert.equal(row.overtimeReceivedMinor, 30000); assert.equal(row.overtimeDueMinor, 0); assert.equal(row.receivedMinor, 30000); assert.equal(row.cashDueMinor, 180000);
   const stored = await d1.prepare('SELECT total,amount_paid,payment_status FROM bookings WHERE reference=?').bind(b.reference).first();
-  assert.equal(stored.total, 1800); assert.equal(stored.amount_paid, 0); assert.equal(stored.payment_status, 'cash_due');
+  assert.equal(stored.total, 1800); assert.equal(stored.amount_paid, 0); assert.equal(stored.payment_status, 'pending');
 });

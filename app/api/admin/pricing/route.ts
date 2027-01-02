@@ -200,8 +200,15 @@ export async function POST(request: Request) {
       .values(values)
       .onConflictDoUpdate({ target: pricingAreas.id, set: values });
     await getDb().delete(pricingRules).where(eq(pricingRules.areaId, id));
-    const allowedRules = input.rules.filter((rule) =>
-      isVehicleAllowedOnRoute(rule.vehicleId, { areaId: id }),
+    const allowedRules = input.rules.filter(
+      (rule) =>
+        isVehicleAllowedOnRoute(rule.vehicleId, {
+          areaId: id,
+          pickupText: input.name,
+        }) &&
+        !input.polygons.some((ring) =>
+          ring.some((pt) => !isVehicleAllowedOnRoute(rule.vehicleId, { from: pt })),
+        ),
     );
     if (allowedRules.length > 0) {
       await getDb()

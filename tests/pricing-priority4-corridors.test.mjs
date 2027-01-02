@@ -631,25 +631,25 @@ test("Priority 4 idempotent D1 SQL publishes 10 corridor areas alongside 24 live
       areaId: "hkt-airport-khao-lak",
       origins: ["hkt"],
       dests: ["khaoLak", "bangNiang"],
-      expected: { economy_sedan: 2000, comfort_sedan: 2200, comfort_suv: 2300, premium_minivan: 2700, luxury_minivan: 5500 },
+      expected: { economy_sedan: 2000, comfort_sedan: 2200, comfort_suv: 2300, premium_minivan: 2700 },
     },
     {
       areaId: "hkt-airport-krabi-ao-nang",
       origins: ["hkt"],
       dests: ["aoNangBeach", "krabiTown", "klongMuang"],
-      expected: { economy_sedan: 2600, comfort_sedan: 2900, comfort_suv: 3100, premium_minivan: 3600, luxury_minivan: 6800 },
+      expected: { economy_sedan: 2600, comfort_sedan: 2900, comfort_suv: 3100, premium_minivan: 3600 },
     },
     {
       areaId: "kbv-airport-ao-nang",
       origins: ["kbv"],
       dests: ["aoNangBeach", "aoNang", "klongMuang", "tubKaek"],
-      expected: { economy_sedan: 700, comfort_sedan: 850, comfort_suv: 950, premium_minivan: 1100, luxury_minivan: 2800 },
+      expected: { economy_sedan: 700, comfort_sedan: 850, comfort_suv: 950, premium_minivan: 1100 },
     },
     {
       areaId: "kbv-airport-krabi-town",
       origins: ["kbv"],
       dests: ["krabiTown", "klongJiladPier"],
-      expected: { economy_sedan: 600, comfort_sedan: 750, comfort_suv: 850, premium_minivan: 1000, luxury_minivan: 2600 },
+      expected: { economy_sedan: 600, comfort_sedan: 750, comfort_suv: 850, premium_minivan: 1000 },
     },
     {
       areaId: "cnx-airport-chiang-mai",
@@ -681,7 +681,8 @@ test("Priority 4 idempotent D1 SQL publishes 10 corridor areas alongside 24 live
 
     const direct = await pricesForArea(corridor.areaId, 120000);
     assert.equal("comfort_bmw" in direct, false, `${corridor.areaId} pricesForArea must omit BMW`);
-    assert.equal(Object.keys(direct).length, 5, `${corridor.areaId} must have 5 active vehicles`);
+    const expectedCount = Object.keys(corridor.expected).length;
+    assert.equal(Object.keys(direct).length, expectedCount, `${corridor.areaId} must have ${expectedCount} active vehicles`);
 
     for (const origin of corridor.origins) {
       for (const dest of corridor.dests) {
@@ -753,16 +754,16 @@ test("Priority 4 idempotent D1 SQL publishes 10 corridor areas alongside 24 live
       ["laem-chabang-to-bangkok", 200000, 520000],
       ["bkk-airport-to-laem-chabang", 200000, 520000],
       ["laem-chabang-to-bkk-airport", 200000, 520000],
-      ["phuket-airport-to-khao-lak", 200000, 550000],
-      ["khao-lak-to-phuket-airport", 200000, 550000],
-      ["phuket-airport-to-krabi", 260000, 680000],
-      ["krabi-to-phuket-airport", 260000, 680000],
-      ["phuket-airport-to-ao-nang", 260000, 680000],
-      ["ao-nang-to-phuket-airport", 260000, 680000],
-      ["krabi-airport-to-ao-nang", 70000, 280000],
-      ["ao-nang-to-krabi-airport", 70000, 280000],
-      ["krabi-airport-to-krabi", 60000, 260000],
-      ["krabi-to-krabi-airport", 60000, 260000],
+      ["phuket-airport-to-khao-lak", 200000, undefined],
+      ["khao-lak-to-phuket-airport", 200000, undefined],
+      ["phuket-airport-to-krabi", 260000, undefined],
+      ["krabi-to-phuket-airport", 260000, undefined],
+      ["phuket-airport-to-ao-nang", 260000, undefined],
+      ["ao-nang-to-phuket-airport", 260000, undefined],
+      ["krabi-airport-to-ao-nang", 70000, undefined],
+      ["ao-nang-to-krabi-airport", 70000, undefined],
+      ["krabi-airport-to-krabi", 60000, undefined],
+      ["krabi-to-krabi-airport", 60000, undefined],
       ["chiang-mai-airport-to-chiang-mai", 55000, 240000],
       ["chiang-mai-to-chiang-mai-airport", 55000, 240000],
       ["chiang-mai-to-chiang-rai", 280000, 750000],

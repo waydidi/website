@@ -44,7 +44,7 @@ async function book(extra = {}) {
   customer++;
   const body = { checkoutAttemptId: crypto.randomUUID(), customerName: 'Test', customerSurname: `Traveller${customer}`, customerEmail: `traveller${customer}@example.invalid`, customerPhone: `+668123${String(customer).padStart(5, '0')}`,
     pickup: 'Suvarnabhumi Airport', dropoff: 'Pattaya', pickupDate: date, pickupTime: '09:00', timezone: 'Asia/Bangkok', passengers: 2, luggage: 1, vehicle: 'economy_sedan', childSeats: 0, exchangeStop: false,
-    oversizedLuggage: false, termsAccepted: true, paymentMethod: 'cash', fareQuoteId: await quote(), ...extra };
+    oversizedLuggage: false, termsAccepted: true, paymentMethod: 'transfer', fareQuoteId: await quote(), ...extra };
   const response = await checkout.POST(new Request('https://example.invalid/api/checkout', { method: 'POST', headers: { origin: 'https://example.invalid', 'content-type': 'application/json', 'cf-connecting-ip': `198.51.100.${customer % 250}` }, body: JSON.stringify(body) }));
   const json = await response.json();
   return { status: response.status, json, email: body.customerEmail, reference: json.reference };

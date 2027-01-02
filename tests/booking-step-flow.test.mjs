@@ -60,7 +60,7 @@ test("route map and booking results remove traffic color overlays, omit driving 
   assert.match(mapSrc, /waydidiDropoffPin/);
 });
 
-test("3-step booking flow offers selectable Wise, Revolut, Thai bank/PromptPay, and Cash checkout choices and redirects legacy flight draft stage to details", async () => {
+test("3-step booking flow offers selectable Wise, Revolut, and Thai bank/PromptPay checkout choices (no Pay in cash) and redirects legacy flight draft stage to details", async () => {
   const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
   assert.doesNotMatch(flowSrc, /Checkout · Payso/);
   assert.match(flowSrc, /role="radiogroup"/);
@@ -68,13 +68,15 @@ test("3-step booking flow offers selectable Wise, Revolut, Thai bank/PromptPay, 
   assert.match(flowSrc, /title: "Wise"/);
   assert.match(flowSrc, /title: "Revolut"/);
   assert.match(flowSrc, /title: "Thai bank transfer \/ PromptPay"/);
-  assert.match(flowSrc, /title: "Pay in cash"/);
-  assert.match(flowSrc, /summaryLabel: "Pay in cash"/);
+  assert.doesNotMatch(flowSrc, /title:\s*"Pay in cash"/);
+  assert.doesNotMatch(flowSrc, /summaryLabel:\s*"Pay in cash"/);
+  assert.doesNotMatch(flowSrc, /id:\s*"cash"/);
   assert.doesNotMatch(flowSrc, /Cash to driver/);
   assert.match(flowSrc, /\/payments\/wise\.webp/);
   assert.match(flowSrc, /\/payments\/revolut\.webp/);
-  assert.match(flowSrc, /const apiPaymentMethod: "transfer" \| "cash" = paymentChoice === "cash" \? "cash" : "transfer";/);
-  assert.match(flowSrc, /paymentMethod: payable === 0 \? "cash" : apiPaymentMethod/);
+  assert.match(flowSrc, /const apiPaymentMethod = "transfer" as const;/);
+  assert.match(flowSrc, /paymentMethod: apiPaymentMethod/);
+  assert.doesNotMatch(flowSrc, /payable === 0 \? "cash"/);
   assert.match(flowSrc, /onlinePayment=\{false\}/);
   assert.equal(existsSync(`${root}/components/home/flight-details-step.tsx`), false);
   assert.doesNotMatch(flowSrc, /FlightDetailsStep/);
