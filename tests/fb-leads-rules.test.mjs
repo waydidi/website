@@ -125,16 +125,20 @@ test('"no agents" posts are answered without a sales pitch; strong leads get a h
   assert.equal(r.normalisedText(' Hello,  WORLD!! '), 'hello world');
 });
 
-test('the collector may mark a post commenting_disabled, already_engaged or group_admin; any other value is ignored', () => {
+test('the collector may mark a post commenting_disabled, already_engaged, group_admin, lifestyle_story or few_comments; any other value is ignored', () => {
   const url = 'https://www.facebook.com/groups/g1/posts/1234567/';
   const out = r.readIngest({ posts: [
     { url, text: 'Need a driver tomorrow', skip: 'already_engaged' },
     { url: url.replace('1234567', '7654321'), text: 'Need a driver tomorrow', skip: 'group_admin' },
+    { url: url.replace('1234567', '2222222'), text: 'Need a driver tomorrow', skip: 'commenting_disabled' },
+    { url: url.replace('1234567', '3333333'), text: 'Need a driver tomorrow', skip: 'few_comments' },
     { url: url.replace('1234567', '1111111'), text: 'Need a driver tomorrow', skip: 'drop table' },
   ] });
   assert.equal(out.posts[0].skip, 'already_engaged');
   assert.equal(out.posts[1].skip, 'group_admin');
-  assert.equal('skip' in out.posts[2], false);
+  assert.equal(out.posts[2].skip, 'commenting_disabled');
+  assert.equal(out.posts[3].skip, 'few_comments');
+  assert.equal('skip' in out.posts[4], false);
   const storySkip = r.readIngest({ posts: [{ url, text: 'Some story post', skip: 'lifestyle_story' }] });
   assert.equal(storySkip.posts[0].skip, 'lifestyle_story');
 });

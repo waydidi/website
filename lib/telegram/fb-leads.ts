@@ -123,20 +123,21 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   const at = now.toISOString(), since = new Date(now.getTime() - CROSS_POST_DAYS * 86_400_000).toISOString();
   type Checked = { p: IncomingPost; id: string; hash: string; reason: string | null; routed: Routed | null };
   const withId = await Promise.all(posts.map(async (p) => ({ p, id: await leadId(p.groupKey, p.postKey) })));
-  const existingById = new Map<string, string>();
+  const existingById = new Map<string, { status: string; skipReason: string | null }>();
   const uniqueIds = [...new Set(withId.map((x) => x.id))];
   for (let i = 0; i < uniqueIds.length; i += 80) {
     const chunk = uniqueIds.slice(i, i + 80);
-    const { results } = await db().prepare(`SELECT id, status FROM fb_leads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<{ id: string; status: string }>();
-    for (const row of results) existingById.set(row.id, row.status);
+    const { results } = await db().prepare(`SELECT id, status, skip_reason FROM fb_leads WHERE id IN (${chunk.map(() => "?").join(",")})`).bind(...chunk).all<{ id: string; status: string; skip_reason: string | null }>();
+    for (const row of results) existingById.set(row.id, { status: row.status, skipReason: row.skip_reason });
   }
   const fresh: Checked[] = [];
   const seenInBatch = new Set<string>();
   for (const { p, id } of withId) {
     if (seenInBatch.has(id)) continue;
     seenInBatch.add(id);
-    const existingStatus = existingById.get(id);
-    if (existingStatus && existingStatus !== "failed") continue; // already here: no AI, counted as a duplicate
+    const existing = existingById.get(id);
+    const promotable = existing?.status === "not_lead" && existing.skipReason === "few_comments" && !p.skip;
+    if (existing && existing.status !== "failed" && !promotable) continue; // already here: no AI, counted as a duplicate
     const screen = screenPost(p.text), hash = await textHash(p.text);
     let reason: string | null = p.skip ?? (screen.queue ? null : screen.reason);
     if (!reason && await db().prepare("SELECT 1 AS x FROM fb_leads WHERE text_hash=? AND group_key<>? AND created_at>=? LIMIT 1").bind(hash, p.groupKey, since).first()) reason = "cross_posted";
@@ -155,7 +156,7 @@ export async function queueLeads(posts: IncomingPost[], now = new Date(), deps: 
   let accepted = 0, skipped = 0;
   for (const c of fresh) {
     const p = c.p, routedJson = c.routed ? JSON.stringify(c.routed) : null;
-    const res = await db().prepare("INSERT OR IGNORE INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,skip_reason,priority,text_hash,routed_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(group_key,post_key) DO UPDATE SET status=excluded.status,skip_reason=excluded.skip_reason,routed_json=excluded.routed_json,attempts=0,post_text=excluded.post_text,group_name=excluded.group_name,updated_at=excluded.updated_at WHERE fb_leads.status='failed'")
+    const res = await db().prepare("INSERT OR IGNORE INTO fb_leads(id,group_key,group_name,post_key,post_url,post_text,status,skip_reason,priority,text_hash,routed_json,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(group_key,post_key) DO UPDATE SET status=excluded.status,skip_reason=excluded.skip_reason,priority=excluded.priority,text_hash=excluded.text_hash,routed_json=excluded.routed_json,attempts=0,post_text=excluded.post_text,group_name=excluded.group_name,updated_at=excluded.updated_at WHERE fb_leads.status='failed' OR (fb_leads.status='not_lead' AND fb_leads.skip_reason='few_comments' AND (excluded.skip_reason IS NULL OR excluded.skip_reason<>'few_comments'))")
       .bind(c.id, p.groupKey, p.groupName, p.postKey, p.url, p.text, c.reason ? "not_lead" : "queued", c.reason, c.reason ? 0 : leadPriority(p.text), c.hash, routedJson, at, at).run();
     accepted += res.meta.changes;
     if (res.meta.changes && c.reason) skipped++;
