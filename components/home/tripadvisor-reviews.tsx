@@ -58,7 +58,7 @@ export function TripadvisorReviewsBar() {
       <div className="mx-auto flex max-w-[1180px] flex-col items-center justify-center gap-3 md:flex-row md:items-center md:justify-between md:gap-6">
         <p
           data-trust-cancel="true"
-          className="inline-flex items-center justify-center gap-2 text-center text-[15px] font-medium leading-[1.35] text-[#15161C] sm:gap-2.5 sm:text-[16px] md:justify-start md:text-left"
+          className="hidden md:inline-flex items-center justify-center gap-2 text-center text-[15px] font-medium leading-[1.35] text-[#15161C] sm:gap-2.5 sm:text-[16px] md:justify-start md:text-left"
         >
           <ShieldCheckIcon />
           <span>Cancel for free 24 hours before departure</span>
