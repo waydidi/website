@@ -58,6 +58,17 @@ export async function POST(request: Request) {
   if (!parsed.success) {
     return NextResponse.json(validationError(parsed), { status: 400 });
   }
+  if (parsed.data.paymentMethod === "cash") {
+    return NextResponse.json(
+      {
+        code: "CASH_PAYMENT_UNAVAILABLE",
+        error:
+          "Cash payment is not available on the website. Please choose Wise, Revolut, or Thai bank transfer / PromptPay.",
+        field: "paymentMethod",
+      },
+      { status: 400 },
+    );
+  }
 
   const outbound = await getDb().query.fareQuotes.findFirst({
     where: eq(fareQuotes.id, parsed.data.outboundQuoteId),
