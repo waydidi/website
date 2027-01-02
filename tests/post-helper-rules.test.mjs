@@ -297,6 +297,9 @@ test('all 6 psychology theories have complete specs with zero em dashes and sani
     assert.ok(spec.label.length >= 10 && spec.shortLabel.length >= 6 && spec.lever.length >= 5 && spec.instruction.length >= 40, t);
     assert.doesNotMatch(`${spec.label} ${spec.shortLabel} ${spec.lever} ${spec.instruction}`, /—/, t);
   }
+  assert.equal(r.PSYCHOLOGY_THEORY_SPECS.value_anchoring.label, 'Per-Car Value Anchoring');
+  assert.match(r.PSYCHOLOGY_THEORY_SPECS.value_anchoring.instruction, /per-car/i);
+  assert.match(r.PSYCHOLOGY_THEORY_SPECS.value_anchoring.instruction, /NEVER divide or show a per-person split cost/);
 
   // Defaults & bad inputs
   assert.deepEqual(r.sanitizePsychologyConfig(null), r.DEFAULT_PSYCHOLOGY_CONFIG);
