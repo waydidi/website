@@ -130,17 +130,29 @@ test("FooterLinkGroup renders open Daytrip-style lists with mobile-only hairline
   assert.deepEqual(foundPolicyHrefs, expectedPolicyHrefs, "FooterLegal keeps exact 5 policy links in order");
 
   const paymentIdx = legal.indexOf('aria-label="Accepted payment methods"');
-  const choicesIdx = legal.indexOf("<PrivacyChoices");
+  const desktopChoicesIdx = legal.indexOf("<PrivacyChoices");
   const copyrightIdx = legal.indexOf('data-footer-copyright="true"');
   const policyNavIdx = legal.indexOf('aria-label="Legal policies"');
   const scrollTopIdx = legal.indexOf("<FooterScrollTop");
+  const mobileChoicesIdx = legal.lastIndexOf("<PrivacyChoices");
   assert.ok(
     paymentIdx > -1 &&
-      choicesIdx > paymentIdx &&
-      copyrightIdx > choicesIdx &&
+      desktopChoicesIdx > paymentIdx &&
+      copyrightIdx > desktopChoicesIdx &&
       policyNavIdx > copyrightIdx &&
-      scrollTopIdx > policyNavIdx,
-    "FooterLegal orders Accepted payment methods -> PrivacyChoices -> bottom bar (copyright -> 5 policy links -> scroll-to-top)",
+      scrollTopIdx > policyNavIdx &&
+      mobileChoicesIdx > scrollTopIdx,
+    "FooterLegal orders payment methods -> desktop PrivacyChoices -> bottom bar (copyright -> 5 policy links -> desktop scroll-to-top -> mobile PrivacyChoices)",
+  );
+  assert.match(
+    legal,
+    /hidden lg:inline-flex[\s\S]*?<FooterScrollTop\s*\/>/,
+    "FooterLegal hides Back to top arrow on mobile (< lg) and shows it on desktop (lg+)",
+  );
+  assert.match(
+    legal,
+    /data-footer-copyright="true"[\s\S]*?aria-label="Legal policies"[\s\S]*?lg:hidden[\s\S]*?<PrivacyChoices\s*\/>/,
+    "FooterLegal places mobile Your Privacy Choices at the very bottom of the copyright band below the policy links",
   );
 
   for (const rel of FOOTER_FILES) {
@@ -169,13 +181,13 @@ test("FooterLegal places PrivacyChoices left and 10% smaller payment logos with 
   );
   assert.match(
     legal,
-    /lg:order-2 lg:flex lg:flex-col lg:items-end[\s\S]*?hidden[^\n"]*lg:block lg:text-right[\s\S]*?We accept/,
-    "Desktop shows right-aligned 'We accept' label above payment logos",
+    /lg:order-2 lg:flex lg:flex-col lg:items-end[\s\S]*?text-center[^\n"]*font-bold[^\n"]*lg:text-right[^\n"]*lg:font-medium[\s\S]*?We accept/,
+    "Shows bold centered 'We accept' above payment logos on mobile and right-aligned medium label on desktop",
   );
   assert.match(
     legal,
-    /lg:order-1[^\n"]*lg:justify-start[\s\S]*?<PrivacyChoices\s*\/>/,
-    "Desktop aligns Your Privacy Choices to the left",
+    /hidden[^\n"]*lg:order-1 lg:flex lg:justify-start[\s\S]*?<PrivacyChoices\s*\/>/,
+    "Desktop aligns Your Privacy Choices to the left and hides that upper slot on mobile",
   );
   assert.match(
     legal,

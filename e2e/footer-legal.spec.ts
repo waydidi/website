@@ -16,17 +16,23 @@ test("footer shows payment badges, Your Privacy Choices, and bottom bar with cop
   const footer = page.locator("footer#support");
   await footer.scrollIntoViewIfNeeded();
 
+  const weAccept = footer.getByText("We accept", { exact: true });
   const paymentList = footer.getByRole("list", { name: "Accepted payment methods" });
   const privacyChoices = footer.getByRole("button", { name: "Your Privacy Choices" });
   const copyrightSection = footer.locator('[data-footer-copyright="true"]');
   const copyright = copyrightSection.getByText(/^© Copyright 2026 Waydidi Travel, all rights reserved$/);
   const scrollTopBtn = copyrightSection.getByRole("button", { name: "Back to top" });
 
+  await expect(weAccept).toBeVisible();
+  const mobileWeAcceptWeight = await weAccept.evaluate((el) => Number(getComputedStyle(el).fontWeight));
+  expect(mobileWeAcceptWeight, "We accept is bold on mobile").toBeGreaterThanOrEqual(700);
   await expect(paymentList).toBeVisible();
+  await expect(privacyChoices).toHaveCount(1);
   await expect(privacyChoices).toBeVisible();
+  await expect(copyrightSection.getByRole("button", { name: "Your Privacy Choices" })).toBeVisible();
   await expect(copyrightSection).toBeVisible();
   await expect(copyright).toBeVisible();
-  await expect(scrollTopBtn).toBeVisible();
+  await expect(scrollTopBtn).toBeHidden();
   await expect(footer.getByText(/DBD Registration No\.:?\s*16912020130/i)).toHaveCount(0);
 
   for (const item of EXPECTED_POLICY_LINKS) {
@@ -36,20 +42,33 @@ test("footer shows payment badges, Your Privacy Choices, and bottom bar with cop
     await expect(footer.getByRole("link", { name: item.name, exact: true })).toHaveCount(1);
   }
 
+  const weAcceptBox = await weAccept.boundingBox();
   const paymentBox = await paymentList.boundingBox();
-  const choicesBox = await privacyChoices.boundingBox();
   const copyrightSectionBox = await copyrightSection.boundingBox();
+  const policyNavBox = await copyrightSection.getByRole("navigation", { name: "Legal policies" }).boundingBox();
+  const choicesBox = await privacyChoices.boundingBox();
 
   expect(
-    choicesBox!.y,
-    "Your Privacy Choices sits below the payment logos",
-  ).toBeGreaterThan(paymentBox!.y + paymentBox!.height - 2);
+    weAcceptBox!.y + weAcceptBox!.height,
+    "We accept sits above mobile payment logos",
+  ).toBeLessThanOrEqual(paymentBox!.y + 2);
   expect(
     copyrightSectionBox!.y,
-    "Bottom legal bar sits below Your Privacy Choices",
-  ).toBeGreaterThan(choicesBox!.y + choicesBox!.height - 2);
+    "Bottom legal bar sits below the payment logos on mobile",
+  ).toBeGreaterThan(paymentBox!.y + paymentBox!.height - 2);
+  expect(
+    choicesBox!.y,
+    "Your Privacy Choices sits at the very end of the mobile footer below the legal policy links",
+  ).toBeGreaterThan(policyNavBox!.y + policyNavBox!.height - 2);
   const dividerWidth = await copyrightSection.evaluate((el) => getComputedStyle(el).borderTopWidth);
   expect(dividerWidth, "Bottom legal bar has a top divider line").toBe("1px");
+
+  // Clicking Your Privacy Choices on mobile opens the consent preferences dialog cleanly
+  await privacyChoices.click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Customize Consent Preferences" })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
 
   const mobileOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
@@ -119,8 +138,10 @@ test("footer shows payment badges, Your Privacy Choices, and bottom bar with cop
   expect(dWise.x, "Wise sits on the left side of Revolut on desktop").toBeLessThan(dRevolut.x);
   expect(dRevolut.x, "Thai QR Payment sits on the right side of Revolut on desktop").toBeLessThan(dThaiQr.x);
 
-  const weAccept = footer.getByText("We accept", { exact: true });
   await expect(weAccept).toBeVisible();
+  await expect(privacyChoices).toHaveCount(1);
+  await expect(privacyChoices).toBeVisible();
+  await expect(scrollTopBtn).toBeVisible();
   const dWeAcceptBox = await weAccept.boundingBox();
   const dPaymentBox = await paymentList.boundingBox();
   const dChoicesBox = await privacyChoices.boundingBox();
