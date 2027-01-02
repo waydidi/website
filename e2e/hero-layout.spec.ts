@@ -33,6 +33,33 @@ for (const [width, height] of [[1440, 900], [1280, 800], [1024, 768]]) {
     await page.waitForLoadState("networkidle");
     const g = await layout(page);
     expect(g.fontSize).toBeCloseTo(37.33, 0);
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: "Private transfers with English-speaking drivers in Thailand",
+      }),
+    ).toBeVisible();
+    const h1Lines = await page.evaluate(() => {
+      const h1 = document.querySelector("h1")!;
+      const range = document.createRange();
+      const lines: { top: number; text: string }[] = [];
+      for (const node of h1.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE) continue;
+        const text = (node.textContent ?? "").trim();
+        if (!text) continue;
+        range.selectNodeContents(node);
+        const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+        for (const r of rects) {
+          lines.push({ top: Math.round(r.top), text });
+        }
+      }
+      return lines;
+    });
+    expect(h1Lines.map((l) => l.text)).toEqual([
+      "Private transfers with English-speaking drivers",
+      "in Thailand",
+    ]);
+    expect(h1Lines[1].top).toBeGreaterThan(h1Lines[0].top + 20);
     expect(g.hero.h, "hero height is 141px shorter than viewport").toBeGreaterThanOrEqual(height - 143);
     expect(g.hero.h, "hero bottom sits 141px above viewport bottom").toBeLessThanOrEqual(height - 139);
     expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);
@@ -235,6 +262,47 @@ test("TripAdvisor top corners (+10px), How it works flat bottom media corners, a
   expect(helpStyle.h1Weight).toBe("600");
 });
 
+test("trust bar shows shield-check cancellation on the left and Tripadvisor on the right on desktop, stacking cleanly on mobile", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+
+  const section = page.locator('section[aria-label="Waydidi Travel TripAdvisor reviews"]');
+  const cancelItem = section.locator('[data-trust-cancel="true"]');
+  const shieldSvg = cancelItem.locator("svg");
+  const tripadvisorLink = section.getByRole("link", { name: /Tripadvisor/i });
+
+  await expect(cancelItem).toBeVisible();
+  await expect(cancelItem).toHaveText("Cancel for free 24 hours before departure");
+  await expect(shieldSvg).toBeVisible();
+  await expect(tripadvisorLink).toBeVisible();
+  await expect(section).not.toContainText("Trustpilot");
+  await expect(section).not.toContainText("5,314");
+
+  const cancelBox = await cancelItem.boundingBox();
+  const tripadvisorBox = await tripadvisorLink.boundingBox();
+  expect(cancelBox).not.toBeNull();
+  expect(tripadvisorBox).not.toBeNull();
+  expect(cancelBox!.x + cancelBox!.width).toBeLessThan(tripadvisorBox!.x);
+  const cancelCenterY = cancelBox!.y + cancelBox!.height / 2;
+  const tripadvisorCenterY = tripadvisorBox!.y + tripadvisorBox!.height / 2;
+  expect(Math.abs(cancelCenterY - tripadvisorCenterY)).toBeLessThanOrEqual(8);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(100);
+  await expect(cancelItem).toBeVisible();
+  await expect(shieldSvg).toBeVisible();
+  await expect(tripadvisorLink).toBeVisible();
+
+  const mobileCancelBox = await cancelItem.boundingBox();
+  const mobileTripadvisorBox = await tripadvisorLink.boundingBox();
+  expect(mobileCancelBox).not.toBeNull();
+  expect(mobileTripadvisorBox).not.toBeNull();
+  expect(mobileTripadvisorBox!.y).toBeGreaterThanOrEqual(mobileCancelBox!.y + mobileCancelBox!.height - 1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test("Transfer hero uses upward object-position crop and clicking the header logo from Step 2 returns to the homepage hero", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
@@ -258,6 +326,6 @@ test("Transfer hero uses upward object-position crop and clicking the header log
   await expect(page.getByRole("heading", { level: 1, name: "Passenger details" })).toBeVisible();
 
   await page.locator("header").getByRole("link", { name: /Waydidi/i }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Private transfers with English-speaking drivers in Thailand." })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Private transfers with English-speaking drivers in Thailand" })).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/");
 });

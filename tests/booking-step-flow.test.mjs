@@ -521,3 +521,27 @@ test("Step 1 keeps mobile itinerary and sticky bar unchanged while scoping Itine
   assert.match(resultsHtml, />Back</);
   assert.match(resultsHtml, />Next: Passenger details</);
 });
+
+test("homepage hero H1 uses clean two-line English break without trailing period and trust bar pairs left cancellation shield with right Tripadvisor badge", async () => {
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+  const enMessages = JSON.parse(await readFile(`${root}/messages/en.json`, "utf8"));
+  const trustSrc = await readFile(`${root}/components/home/tripadvisor-reviews.tsx`, "utf8");
+
+  assert.equal(enMessages["hero.title"], "Private transfers with English-speaking drivers in Thailand");
+  assert.match(flowSrc, /md:max-w-\[960px\]/);
+  assert.match(
+    flowSrc,
+    /Private transfers with English-speaking drivers\{" "\}\s*<br \/>\s*in Thailand/,
+  );
+  assert.match(flowSrc, /t\("hero\.title"\)/);
+
+  assert.match(trustSrc, /aria-label="Waydidi Travel TripAdvisor reviews"/);
+  assert.match(trustSrc, /-mt-\[calc\(10pt\+10px\)\] rounded-tl-\[calc\(10pt\+10px\)\] rounded-tr-\[calc\(10pt\+10px\)\]/);
+  assert.match(trustSrc, /Cancel for free 24 hours before departure/);
+  assert.match(trustSrc, /function ShieldCheckIcon\(\)/);
+  assert.match(trustSrc, /fill="#15161C"/);
+  assert.match(trustSrc, /stroke="#FFFFFF"/);
+  assert.match(trustSrc, /md:flex-row md:items-center md:justify-between/);
+  assert.match(trustSrc, /WAYDIDI_TRIPADVISOR_URL/);
+  assert.doesNotMatch(trustSrc, /Trustpilot|5,314/);
+});

@@ -2385,10 +2385,19 @@ export function BookingFlow({
                   : "pb-[30px] pt-[93px] md:pb-[29px] md:pt-[120px] lg:pb-[45px]"
             }`}
           >
-            <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]"}>
+            <div className={hero ? "mb-5 max-w-2xl md:mb-8 md:max-w-[820px]" : "mb-5 max-w-2xl md:mb-8 md:max-w-[960px]"}>
               {hero?.top}
               <h1 className={`${locale === "en" ? "" : "text-balance "}${hero ? "font-semibold tracking-[-.03em] md:tracking-[-.02em]" : "font-semibold tracking-[-.02em] [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]"} ${hero ? "mt-3 text-[32px] leading-[1.1] sm:text-[44px]" : "text-[calc(26px-0.5pt)] leading-[1.2] sm:text-[calc(32px-0.5pt)] md:text-[calc(38px-0.5pt)]"}`}>
-                {hero?.title ?? t("hero.title")}
+                {hero?.title ??
+                  (locale === "en" ? (
+                    <>
+                      Private transfers with English-speaking drivers{" "}
+                      <br />
+                      in Thailand
+                    </>
+                  ) : (
+                    t("hero.title")
+                  ))}
               </h1>
               {hero?.subtitle && (
                 <p className="mt-3 text-[14px]/[1.33] font-medium text-white sm:text-[20px]/[1.15] md:mt-8 md:font-normal md:text-white/90 lg:mt-10">
