@@ -1287,3 +1287,55 @@ test('Phase 2 & 3: draftLead passes 2D history + theory stats, persists psycholo
   await fl.handleLeadRerollAngle(l3.id, team, 'qa4', '-200', l3.link_message_id, at(4));
   assert.match(answers().at(-1), /ถูกทำเครื่องหมาย posted/);
 });
+
+test('cleanupQueuedSignoffs cleans drafted/sent rows idempotently without touching posted/skipped or sales CTAs, and replyQueue sanitizes at output boundary', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  await fl.queueLeads([
+    { groupKey: 'g', postKey: '1000001', url: post(1).url, text: post(1).text, groupName: 'G' },
+    { groupKey: 'g', postKey: '1000002', url: post(2).url, text: post(2).text, groupName: 'G' },
+    { groupKey: 'g', postKey: '1000003', url: post(3).url, text: post(3).text, groupName: 'G' },
+    { groupKey: 'g', postKey: '1000004', url: post(4).url, text: post(4).text, groupName: 'G' },
+    { groupKey: 'g', postKey: '1000005', url: post(5).url, text: post(5).text, groupName: 'G' },
+  ], now, { sort: null });
+
+  const oldTs = '2026-11-01T00:00:00.000Z';
+  const draftedLegacy = 'Karon Beach is calmer for families.\n\nMore honest Thailand route tips and local travel notes at Waydidi Travel.';
+  const sentSimilar = 'Take the morning ferry before 10am. Check out Waydidi Travel for more local Thailand tips!';
+  const postedLegacy = 'Kata is great.\n\nFor more real local Thailand tips and easy route ideas, check out Waydidi Travel.';
+  const skippedLegacy = 'Ao Nang has boats.\n\nAlways happy to share local Thailand shortcuts like this over at Waydidi Travel.';
+  const sentSales = 'Private van takes 2 hours.\n\nCheck out Waydidi Travel on WhatsApp +66 63 206 4884 or https://waydidi.com for fixed rates.';
+
+  await db.prepare("UPDATE fb_leads SET status='drafted',reliable=1,comment=?,comment_word_count=99,updated_at=? WHERE post_key='1000001'").bind(draftedLegacy, oldTs).run();
+  await db.prepare("UPDATE fb_leads SET status='sent',reliable=1,comment=?,comment_word_count=99,updated_at=? WHERE post_key='1000002'").bind(sentSimilar, oldTs).run();
+  await db.prepare("UPDATE fb_leads SET status='posted',reliable=1,comment=?,comment_word_count=99,updated_at=? WHERE post_key='1000003'").bind(postedLegacy, oldTs).run();
+  await db.prepare("UPDATE fb_leads SET status='skipped',reliable=1,comment=?,comment_word_count=99,updated_at=? WHERE post_key='1000004'").bind(skippedLegacy, oldTs).run();
+  await db.prepare("UPDATE fb_leads SET status='sent',reliable=1,comment=?,comment_word_count=17,updated_at=? WHERE post_key='1000005'").bind(sentSales, oldTs).run();
+
+  const first = await fl.cleanupQueuedSignoffs(now);
+  assert.deepEqual(first, { scanned: 3, cleaned: 2 });
+
+  const r1 = await lead(1);
+  assert.equal(r1.comment, 'Karon Beach is calmer for families.');
+  assert.equal(r1.comment_word_count, 6);
+  assert.equal(r1.updated_at, now.toISOString());
+
+  const r2 = await lead(2);
+  assert.equal(r2.comment, 'Take the morning ferry before 10am.');
+  assert.equal(r2.comment_word_count, 6);
+  assert.equal(r2.updated_at, now.toISOString());
+
+  // Posted, skipped, and sales WhatsApp/waydidi.com rows are completely untouched.
+  assert.equal((await lead(3)).comment, postedLegacy);
+  assert.equal((await lead(4)).comment, skippedLegacy);
+  assert.equal((await lead(5)).comment, sentSales);
+  assert.equal((await lead(5)).updated_at, oldTs);
+
+  // Idempotent on second run.
+  const second = await fl.cleanupQueuedSignoffs(at(1));
+  assert.equal(second.cleaned, 0);
+
+  // Output boundary in replyQueue() also cleans any signoff/em-dash before handing to Chrome.
+  await db.prepare("UPDATE fb_leads SET comment=? WHERE post_key='1000002'").bind('Take the ferry — it is smooth.\n\nMore honest Thailand route tips and local travel notes at Waydidi Travel.').run();
+  const claimed = await fl.replyQueue({ action: 'next', id: r2.id }, at(2));
+  assert.equal(claimed.lead.comment, 'Take the ferry, it is smooth.');
+});

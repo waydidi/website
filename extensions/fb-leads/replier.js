@@ -7,6 +7,48 @@
   "use strict";
 
   var BOX_LABEL = /comment|answer|reply|ความคิดเห็น|ตอบกลับ|评论|回复|留言|комментар|댓글/i;
+  var PROMO_SIGNOFF_CTA_GUARD_RE = /whats\s?app|waydidi\.com|\+66\b|\+?\d[\d\s-]{7,}\d/i;
+  var PROMO_SIGNOFF_BRAND_RE = /\bwaydidi(?:\s+travel)?\b/i;
+  var PROMO_SIGNOFF_PHRASE_RE = /\b(?:for\s+more\b[\s\S]{0,120}\b(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)|more\s+(?:honest|real|local|thailand|travel|route)\b[\s\S]{0,120}\b(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)|always\s+happy\s+to\s+share\b|(?:check\s+out|over\s+at|visit|follow|head\s+over\s+to|find\s+us\s+(?:at|on))\s+waydidi\b|(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)\b[\s\S]{0,80}\b(?:at|on|over\s+at|from|with)\s+waydidi\b)/i;
+  var PROMO_SIGNOFF_ENDING_BRAND_RE = /\b(?:at|over\s+at|from|by)\s+waydidi\s+travel$/i;
+
+  function isPromotionalSignoff(segment) {
+    var trimmed = String(segment || "").trim();
+    if (!trimmed || trimmed.length > 260) return false;
+    if (PROMO_SIGNOFF_CTA_GUARD_RE.test(trimmed)) return false;
+    if (!PROMO_SIGNOFF_BRAND_RE.test(trimmed)) return false;
+    if (PROMO_SIGNOFF_PHRASE_RE.test(trimmed)) return true;
+    var strippedEnd = trimmed.replace(/[^\p{L}\p{N}]+$/u, "");
+    return PROMO_SIGNOFF_ENDING_BRAND_RE.test(strippedEnd);
+  }
+
+  /** Strips trailing promotional Waydidi Travel info signoffs without touching WhatsApp/phone/waydidi.com CTAs. */
+  function stripPromotionalSignoff(s) {
+    var out = String(s || "").trim();
+    if (!out) return "";
+    for (var guard = 0; guard < 6; guard++) {
+      var nlMatch = /\n+([^\n]+)$/.exec(out);
+      if (nlMatch) {
+        var nlTail = nlMatch[1].trim();
+        var nlHead = out.slice(0, nlMatch.index).trim();
+        if (nlHead && !/[.!?]\s+[\p{L}\p{N}]/u.test(nlTail) && isPromotionalSignoff(nlTail)) {
+          out = nlHead;
+          continue;
+        }
+      }
+      var sentMatch = /^([\s\S]*[.!?])\s+([^.!?\n]*[\p{L}\p{N}][^.!?\n]*(?:[.!?]+[^\p{L}\p{N}\n]*)?)$/u.exec(out);
+      if (sentMatch) {
+        var sentTail = sentMatch[2].trim();
+        var sentHead = sentMatch[1].trim();
+        if (sentHead && isPromotionalSignoff(sentTail)) {
+          out = sentHead;
+          continue;
+        }
+      }
+      break;
+    }
+    return out;
+  }
 
   function norm(s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); }
   function shown(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
@@ -30,6 +72,7 @@
    * Resolves "filled", "busy" or "failed".
    */
   function fillComment(doc, box, text) {
+    text = stripPromotionalSignoff(text);
     if (norm(box.textContent)) return Promise.resolve("busy");
     box.focus();
     var taken = false;
@@ -715,5 +758,5 @@
     return clicked;
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, commentsDisabled: commentsDisabled, loginRequiredPage: loginRequiredPage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, stripPromotionalSignoff: stripPromotionalSignoff, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, commentsDisabled: commentsDisabled, loginRequiredPage: loginRequiredPage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -83,9 +83,18 @@ test('a sales post gets the real quote in the comment, one WhatsApp line and no 
  const inputs=m.calls.composeInputs;assert.equal(inputs.length,1);
 });
 
-test('an information post gets a light sign-off and no WhatsApp; a social post gets no promotion; the number can be changed',async()=>{
- const info=await ph.draftForPost('Kata or Karon for a family?',{client:model({router:routedJson({replyType:'info',topic:'kata-or-karon'})}),now:()=>now});
- assert.match(text(info),/Information only/);assert.match(text(info),/Waydidi Travel/);assert.doesNotMatch(text(info),/WhatsApp/);
+test('an information post gets no promotional sign-off and no WhatsApp; a social post gets no promotion; the number can be changed',async()=>{
+ let infoSystem='';
+ const infoModel=model({
+  router:routedJson({replyType:'info',topic:'kata-or-karon'}),
+  compose:JSON.stringify({comment:'Karon is quieter for families.\n\nMore honest Thailand route tips and local travel notes at Waydidi Travel.'}),
+ });
+ const spy={create:async(b)=>{if(Array.isArray(b.system))infoSystem=b.system[0].text;return infoModel.create(b);}};
+ const info=await ph.draftForPost('Kata or Karon for a family?',{client:spy,now:()=>now});
+ assert.match(text(info),/Information only/);
+ assert.equal(info.parts[0],'Karon is quieter for families.','promotional signoff stripped and never appended');
+ assert.doesNotMatch(info.parts[0],/WhatsApp|Waydidi Travel/);
+ assert.match(infoSystem,/Never add a promotional sign-off or brand tagline at the end/);
  const social=await ph.draftForPost('First time in Thailand, anyone around?',{client:model({router:routedJson({replyType:'social',topic:'first-time-hello'})}),now:()=>now});
  assert.doesNotMatch(text(social),/WhatsApp|Waydidi Travel|check out Waydidi|shortcuts like this|local travel notes/);
  await db.prepare("INSERT INTO app_settings(key,value,updated_at) VALUES('post_helper_whatsapp','+66 99 000 0000','x')").run();

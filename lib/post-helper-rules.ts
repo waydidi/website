@@ -401,16 +401,59 @@ export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, r
   const oldest = Math.max(...lines.map(lastUse));
   return pick(lines.filter((l) => lastUse(l) === oldest), seed);
 }
-export const SIGNOFFS = [
-  "For more real local Thailand tips and easy route ideas, check out Waydidi Travel.",
-  "Always happy to share local Thailand shortcuts like this over at Waydidi Travel.",
-  "More honest Thailand route tips and local travel notes at Waydidi Travel.",
-];
 export { WHATSAPP as DEFAULT_WHATSAPP } from "./contact";
 export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(seed)) % list.length];
 
-/** Removes em dashes (the playbook never uses them) and tidies spaces. */
-export const cleanComment = (s: string) => s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim();
+const PROMO_SIGNOFF_CTA_GUARD_RE = /whats\s?app|waydidi\.com|\+66\b|\+?\d[\d\s-]{7,}\d/i;
+const PROMO_SIGNOFF_BRAND_RE = /\bwaydidi(?:\s+travel)?\b/i;
+const PROMO_SIGNOFF_PHRASE_RE = /\b(?:for\s+more\b[\s\S]{0,120}\b(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)|more\s+(?:honest|real|local|thailand|travel|route)\b[\s\S]{0,120}\b(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)|always\s+happy\s+to\s+share\b|(?:check\s+out|over\s+at|visit|follow|head\s+over\s+to|find\s+us\s+(?:at|on))\s+waydidi\b|(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)\b[\s\S]{0,80}\b(?:at|on|over\s+at|from|with)\s+waydidi\b)/i;
+const PROMO_SIGNOFF_ENDING_BRAND_RE = /\b(?:at|over\s+at|from|by)\s+waydidi\s+travel$/i;
+
+function isPromotionalSignoff(segment: string): boolean {
+  const trimmed = segment.trim();
+  if (!trimmed || trimmed.length > 260) return false;
+  if (PROMO_SIGNOFF_CTA_GUARD_RE.test(trimmed)) return false;
+  if (!PROMO_SIGNOFF_BRAND_RE.test(trimmed)) return false;
+  if (PROMO_SIGNOFF_PHRASE_RE.test(trimmed)) return true;
+  const strippedEnd = trimmed.replace(/[^\p{L}\p{N}]+$/u, "");
+  return PROMO_SIGNOFF_ENDING_BRAND_RE.test(strippedEnd);
+}
+
+/**
+ * Strips trailing promotional Waydidi Travel info signoffs (legacy templates and similar LLM-generated brand taglines)
+ * from the end of a comment without ever touching real sales CTAs (WhatsApp, phone numbers, or waydidi.com) or
+ * leaving an empty string.
+ */
+export function stripPromotionalSignoff(s: string): string {
+  let out = String(s ?? "").trim();
+  if (!out) return "";
+  for (let guard = 0; guard < 6; guard++) {
+    const nlMatch = /\n+([^\n]+)$/.exec(out);
+    if (nlMatch) {
+      const tail = nlMatch[1].trim();
+      const head = out.slice(0, nlMatch.index).trim();
+      if (head && !/[.!?]\s+[\p{L}\p{N}]/u.test(tail) && isPromotionalSignoff(tail)) {
+        out = head;
+        continue;
+      }
+    }
+    const sentMatch = /^([\s\S]*[.!?])\s+([^.!?\n]*[\p{L}\p{N}][^.!?\n]*(?:[.!?]+[^\p{L}\p{N}\n]*)?)$/u.exec(out);
+    if (sentMatch) {
+      const tail = sentMatch[2].trim();
+      const head = sentMatch[1].trim();
+      if (head && isPromotionalSignoff(tail)) {
+        out = head;
+        continue;
+      }
+    }
+    break;
+  }
+  return out;
+}
+
+/** Removes em dashes (the playbook never uses them), strips promotional info signoffs, and tidies spaces. */
+export const cleanComment = (s: string) =>
+  stripPromotionalSignoff(s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim());
 
 /** Counts words cleanly across spaces/newlines for word-budget checks and telemetry. */
 export const countWords = (s: string) => {
@@ -457,12 +500,12 @@ export function stripTrailingQualifyingQuestion(body: string): string {
 export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[] } = {}): string {
   const body = cleanComment(comment);
   if (type === "sales" || type === "adjacent") {
-    if (/whatsapp/i.test(body)) return body;
+    if (/whatsapp/i.test(body)) return stripPromotionalSignoff(body);
     const trimmed = stripTrailingQualifyingQuestion(body);
-    return `${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`;
+    return stripPromotionalSignoff(`${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`);
   }
-  if (type === "info") return /waydidi/i.test(body) ? body : `${body}\n\n${pick(SIGNOFFS, seed)}`;
-  return body;
+  if (type === "info") return stripPromotionalSignoff(body);
+  return stripPromotionalSignoff(body);
 }
 
 // ---- P1: 4-Archetype Silhouette Rotator ----

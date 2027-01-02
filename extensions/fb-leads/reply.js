@@ -89,6 +89,9 @@
       return;
     }
     var lead = res.lead, names = (await chrome.storage.local.get({ names: ["Waydidi Travel"] })).names || [];
+    if (lead.comment && window.WaydidiLeads && typeof window.WaydidiLeads.stripPromotionalSignoff === "function") {
+      lead.comment = window.WaydidiLeads.stripPromotionalSignoff(lead.comment);
+    }
     currentGroupName = lead.groupName || "";
     // What happened in this tab (Like, tag, QR), for "Copy details" when something did not work on the real page.
     var results = {};

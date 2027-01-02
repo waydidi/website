@@ -83,7 +83,7 @@ test('the model replies are read into checked values; bad replies are refused', 
   assert.equal(r.parseComposed('{"comment":""}'), null);
 });
 
-test('closings follow the playbook: sales get one WhatsApp line (stripping trailing qualifying questions to prevent Two-Voice Seam), info gets a sign-off, social gets nothing; em dashes are removed', () => {
+test('closings follow the playbook: sales get one WhatsApp line (stripping trailing qualifying questions to prevent Two-Voice Seam), info and social get no promotional sign-off; em dashes are removed', () => {
   const wa = '+66 63 206 4884';
   const sales = r.withClosing('sales', 'Four suitcases need an SUV — roads take 2 hours. When do you land?', wa, 0);
   assert.doesNotMatch(sales, /When do you land\?/, 'dangling qualifying question stripped before SALES_CLOSINGS');
@@ -93,7 +93,8 @@ test('closings follow the playbook: sales get one WhatsApp line (stripping trail
   assert.equal(paraSeam.includes('Drop your dates and hotel here or message WhatsApp +66 63 206 4884'), true);
   assert.equal(r.withClosing('sales', 'Message us on WhatsApp +66 63 206 4884', wa, 0), 'Message us on WhatsApp +66 63 206 4884', 'no second WhatsApp line');
   const info = r.withClosing('info', 'Karon is quieter.', wa, 2);
-  assert.match(info, /More honest Thailand route tips and local travel notes at Waydidi Travel\.$/); assert.doesNotMatch(info, /WhatsApp/);
+  assert.equal(info, 'Karon is quieter.');
+  assert.doesNotMatch(info, /WhatsApp|Waydidi Travel/);
   assert.equal(r.withClosing('social', 'Welcome!', wa, 0), 'Welcome!');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"sales"}').replyType, 'sales');
   assert.equal(r.parseRouted('{"topic":"a","question":"b","replyType":"weird"}').replyType, 'info');
@@ -124,12 +125,69 @@ test('sales closings: five per mood, 1 crisp sentence (12-24 words), all differe
   }
   assert.equal(new Set(all).size, 25, 'no line used for two moods');
   for (const mood of [...r.MOODS, 'none', undefined, 'angry']) assert.equal(qrSales(r.withClosing('sales', 'Sure.', wa, 3, { mood })), true, String(mood));
-  assert.equal(r.SIGNOFFS.length, 3);
-  assert.equal(new Set(r.SIGNOFFS).size, 3);
-  for (const s of r.SIGNOFFS) {
-    assert.match(s, /Waydidi Travel/);
-    assert.doesNotMatch(s, /whats\s?app|\+?\d[\d\s-]{7,}\d|—/i);
+  assert.equal(r.SIGNOFFS, undefined, 'legacy promotional info SIGNOFFS removed');
+});
+
+test('stripPromotionalSignoff and cleanComment remove legacy and LLM promotional Waydidi Travel signoffs while preserving sales CTAs and real content', () => {
+  const legacy = [
+    'For more real local Thailand tips and easy route ideas, check out Waydidi Travel.',
+    'Always happy to share local Thailand shortcuts like this over at Waydidi Travel.',
+    'More honest Thailand route tips and local travel notes at Waydidi Travel.',
+  ];
+  for (const line of legacy) {
+    assert.equal(r.stripPromotionalSignoff(`Kata is calmer for kids.\n\n${line}`), 'Kata is calmer for kids.', `paragraph: ${line}`);
+    assert.equal(r.stripPromotionalSignoff(`Kata is calmer for kids. ${line}`), 'Kata is calmer for kids.', `inline: ${line}`);
+    assert.equal(r.stripPromotionalSignoff(`Kata is calmer for kids.\n\n${line.toLowerCase().replace(/\.$/, '')} 😊`), 'Kata is calmer for kids.', `case/emoji: ${line}`);
   }
+
+  // Similar LLM-phrased promotional signoffs (paragraph and inline)
+  const similar = [
+    'Check out Waydidi Travel for more local Thailand tips!',
+    'Follow Waydidi Travel for more Phuket route ideas and local advice.',
+    'Visit Waydidi Travel for honest Thailand travel guides.',
+    'Always happy to share more Phuket shortcuts at Waydidi Travel.',
+    'More local island notes over at Waydidi Travel',
+  ];
+  for (const line of similar) {
+    assert.equal(r.cleanComment(`Go early before 9am.\n\n${line}`), 'Go early before 9am.', `similar para: ${line}`);
+    assert.equal(r.cleanComment(`Go early before 9am. ${line}`), 'Go early before 9am.', `similar inline: ${line}`);
+  }
+
+  // Multi-sentence trailing paragraph keeps the earlier helpful sentence intact.
+  assert.equal(
+    r.stripPromotionalSignoff('Para 1.\n\nPara 2 has a useful tip. More honest Thailand route tips and local travel notes at Waydidi Travel.'),
+    'Para 1.\n\nPara 2 has a useful tip.',
+  );
+
+  // Duplicate trailing signoff lines are all stripped.
+  assert.equal(
+    r.stripPromotionalSignoff('Kata is great.\n\nCheck out Waydidi Travel for more tips.\n\nMore honest Thailand route tips and local travel notes at Waydidi Travel.'),
+    'Kata is great.',
+  );
+
+  // Never strips down to an empty string.
+  assert.equal(
+    r.stripPromotionalSignoff('More honest Thailand route tips and local travel notes at Waydidi Travel.'),
+    'More honest Thailand route tips and local travel notes at Waydidi Travel.',
+  );
+
+  // Preserves sales WhatsApp CTAs, phone numbers, waydidi.com links, and mid-comment Waydidi mentions.
+  const preserved = [
+    'Private car takes 2 hours.\n\nDrop your dates here or message WhatsApp +66 63 206 4884 and we\'ll confirm the exact all-in fare.',
+    'Check out Waydidi Travel on WhatsApp +66 63 206 4884 for an instant quote.',
+    'Check out Waydidi Travel rates at https://waydidi.com for fixed private transfers.',
+    'Waydidi Travel has drivers across Phuket. The ferry from Rassada Pier takes 2 hours.',
+    'Waydidi Travel can help plan and arrange the full multi-day route for your family.',
+  ];
+  for (const text of preserved) {
+    assert.equal(r.stripPromotionalSignoff(text), text, `must preserve: ${text}`);
+  }
+
+  // Sales comment with an accidental trailing info signoff after the WhatsApp line strips only the info signoff.
+  assert.equal(
+    r.stripPromotionalSignoff('Private car takes 2 hours.\n\nMessage WhatsApp +66 63 206 4884 for a fixed quote.\n\nMore honest Thailand route tips and local travel notes at Waydidi Travel.'),
+    'Private car takes 2 hours.\n\nMessage WhatsApp +66 63 206 4884 for a fixed quote.',
+  );
 });
 
 test('sales closings match the mood; no clear mood gets a line that suits anyone', () => {
