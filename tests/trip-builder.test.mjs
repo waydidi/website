@@ -112,11 +112,17 @@ test('the same /trip delivered twice makes one draft; two taps (or two people at
   assert.match(answers().join('\n'), /กำลังสร้างหรือสร้างแล้ว/);
 });
 
-test('"/trip", "/trip help" and "/trip create a new trip" reply with the guide: nothing is read or created', async () => {
+test('"/trip", "/trip help" and "/trip create a new trip" reply with the numbered 1-6 guide and dynamic date: nothing is read or created', async () => {
   const m = model(), before = (await trips()).length;
   for (const text of ['/trip create a new trip', '/trip', '/trip help']) {
     await tb.handleTripBuilder(message(text), anna, deps(m));
-    assert.match(replies().at(-1), /วิธีสร้างทริปผ่าน Telegram[\s\S]*แบบอิสระ[\s\S]*สรุปให้ตรวจก่อน[\s\S]*ต้องมี[\s\S]*จำนวนคน[\s\S]*วันที่[\s\S]*จุดรับและเวลารับ[\s\S]*1–2 คน Sedan, 3–4 คน SUV, 5–10 คน Van[\s\S]*<code>\/add_trip 4 people, pickup graceland resort patong/, text);
+    const reply = replies().at(-1);
+    assert.match(
+      reply,
+      /วิธีสร้างทริปผ่าน Telegram[\s\S]*1\. วันที่ เช่น 29\/10\/2026[\s\S]*2\. เวลารับ[\s\S]*3\. จำนวนผู้โดยสาร[\s\S]*4\. จุดรับ[\s\S]*5\. สถานที่ที่จะไป[\s\S]*6\. จุดส่ง \/ ชั่วโมง \/ ราคา[\s\S]*1–2 คน Sedan, 3–4 คน SUV, 5–10 คน Van[\s\S]*<code>\/add_trip 4 people, pickup graceland resort patong[\s\S]*29\/10\/2026/,
+      text,
+    );
+    assert.doesNotMatch(reply, /20\/12\/2026/, 'no hardcoded stale date in guide');
   }
   assert.equal(m.calls, 0);
   assert.equal((await trips()).length, before);
@@ -155,7 +161,7 @@ test('no price typed: the hourly rate is shown and charged; two unclear prices a
 test('no price and no hourly rate for the area: the price is asked for before anything is built', async () => {
   await tb.handleTripBuilder(message('/add_trip 12 Dec, Hilton Sukhumvit 08:00, Grand Palace, Wat Pho, 2 people'), anna, deps(model()));
   const s = summary();
-  assert.match(s.body.text, /Missing:<\/b>.*ราคา/);
+  assert.match(s.body.text, /Missing:<\/b>\n1\. ราคา/);
   assert.equal(button(s), undefined);
 });
 
@@ -221,12 +227,120 @@ test('missing date, people, pickup time or pickup are asked; a reply fills them 
   const m = model(empty, plan());
   await tb.handleTripBuilder(message('/add_trip Grand Palace, Wat Pho, THB 3,000'), anna, deps(m));
   let s = summary();
-  assert.match(s.body.text, /Missing:<\/b>.*วันที่.*จำนวนคน.*เวลารับ.*จุดรับ/);
+  assert.match(s.body.text, /Missing:<\/b>\n1\. วันที่ \(เช่น 29\/10\/2026\)\n2\. เวลารับ[\s\S]*\n3\. จำนวนผู้โดยสาร[\s\S]*\n4\. จุดรับ/);
   assert.equal(button(s), undefined);
   await tb.handleTripBuilder(replyTo(s, '12 Dec, 2 people, pickup Hilton Sukhumvit 08:00'), anna, deps(m));
   s = summary();
   assert.match(m.prompts[1], /Grand Palace, Wat Pho, THB 3,000\nCorrection: 12 Dec, 2 people, pickup Hilton Sukhumvit 08:00/, 'the reply is read with the first message');
   assert.ok(button(s));
+});
+
+test('direct reply to the 1-6 /add_trip prompt creates a draft without needing /add_trip prefix', async () => {
+  const d2027 = {
+    ...deps(
+      model(
+        plan({
+          area: 'Phuket',
+          date: '2027-01-09',
+          startTime: '09:00',
+          hours: 8,
+          adults: 4,
+          pickup: 'Graceland Resort Patong',
+          stops: [
+            { placeId: 'grand-palace', name: 'Grand Palace', priority: 'must' },
+            { placeId: 'wat-pho', name: 'Wat Pho', priority: 'must' },
+          ],
+        }),
+      ),
+      undefined,
+      async () => 2800,
+    ),
+    today: '2027-01-02',
+  };
+
+  await tb.handleTripBuilder(message('/add_trip'), anna, d2027);
+  const promptMsg = sent.findLast((x) => x.method === 'sendMessage');
+  assert.ok(promptMsg);
+  assert.match(promptMsg.body.text, /1\. วันที่ เช่น 09\/01\/2027[\s\S]*2\. เวลารับ[\s\S]*3\. จำนวนผู้โดยสาร[\s\S]*4\. จุดรับ[\s\S]*5\. สถานที่ที่จะไป[\s\S]*6\. จุดส่ง \/ ชั่วโมง \/ ราคา/);
+
+  const numberedReply = [
+    '1. 09/01/2027',
+    '2. 09:00',
+    '3. 4 people',
+    '4. Graceland Resort Patong',
+    '5. Grand Palace, Wat Pho',
+    '6. trip 8 hours',
+  ].join('\n');
+
+  // Non-team member replying to the intake prompt is refused.
+  assert.equal(await tb.handleTripBuilder(replyTo(promptMsg, numberedReply), null, d2027), true);
+  assert.match(replies().at(-1), /เฉพาะทีม Waydidi/);
+
+  // Verified team member replying directly launches the check-first summary.
+  assert.equal(await tb.handleTripBuilder(replyTo(promptMsg, numberedReply), anna, d2027), true);
+  const s = summary();
+  assert.ok(s, 'direct reply to 1-6 prompt posts a draft summary');
+  assert.match(s.body.text, /Date: Saturday, 09\/01\/2027\nTime: 09:00\nNo\. of passenger: 4 adults\nOrigin: Graceland Resort Patong/);
+  assert.ok(button(s), 'ready draft has สร้างทริป button');
+});
+
+test('screenshot repro (20/12/2026 on 2027-01-02): reports past date clearly instead of missing date, and reply with new date recovers', async () => {
+  const pastPlan = plan({
+    area: 'Phuket',
+    date: '2026-12-20',
+    startTime: '09:00',
+    hours: 8,
+    adults: 4,
+    pickup: 'Graceland Resort Patong',
+  });
+  const updatedPlan = plan({
+    area: 'Phuket',
+    date: '2027-01-09',
+    startTime: '09:00',
+    hours: 8,
+    adults: 4,
+    pickup: 'Graceland Resort Patong',
+  });
+  const m = model(pastPlan, updatedPlan);
+  const d2027 = { ...deps(m, undefined, async () => 2800), today: '2027-01-02' };
+
+  await tb.handleTripBuilder(
+    message('/add_trip 4 people, pickup graceland resort patong, grand palace, wat pho, pickup 9:00 am, 20/12/2026, trip 8 hours'),
+    anna,
+    d2027,
+  );
+  let s = summary();
+  assert.match(s.body.text, /Date: Sunday, 20\/12\/2026 ⚠️ past date/);
+  assert.match(s.body.text, /วันที่ 20\/12\/2026 ผ่านมาแล้ว \(วันนี้คือ 02\/01\/2027\) — ตอบกลับด้วยวันที่ใหม่ \(เช่น 09\/01\/2027\)/);
+  assert.doesNotMatch(s.body.text, /❓ <b>Missing:<\/b>/, 'must NOT falsely say date is missing');
+  assert.equal(button(s), undefined, 'past date holds back สร้างทริป button');
+
+  await tb.handleTripBuilder(replyTo(s, '09/01/2027'), anna, d2027);
+  s = summary();
+  assert.match(s.body.text, /Date: Saturday, 09\/01\/2027/);
+  assert.ok(button(s), 'replying with a future date unlocks สร้างทริป button');
+});
+
+test('valid future date recovery: deterministic fallback recovers tripDate when AI returns date: null', async () => {
+  const aiDroppedDate = plan({
+    area: 'Phuket',
+    date: null,
+    startTime: '09:00',
+    hours: 8,
+    adults: 4,
+    pickup: 'Graceland Resort Patong',
+  });
+  const d2027 = { ...deps(model(aiDroppedDate), undefined, async () => 2800), today: '2027-01-02' };
+
+  await tb.handleTripBuilder(
+    message('/add_trip 4 people, pickup graceland resort patong, grand palace, wat pho, pickup 9:00 am, 20/02/2027, trip 8 hours'),
+    anna,
+    d2027,
+  );
+  const s = summary();
+  assert.match(s.body.text, /Date: Saturday, 20\/02\/2027/);
+  assert.doesNotMatch(s.body.text, /Missing:/);
+  assert.ok(button(s), 'recovered future date marks draft ready');
 });
 
 test("the car follows the owner's rule: 3–4 people SUV, 5–10 van; a named car too small or more than 10 people is asked", async () => {

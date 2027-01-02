@@ -66,10 +66,11 @@ const ready = (over = {}) => ({ title: 't', area: 'Phuket', language: 'en', note
 
 test('the summary is ready only when nothing is missing or unsure', () => {
   assert.equal(rules.tripDraftReady(ready()), true);
-  assert.deepEqual(rules.tripDraftMissing(ready({ tripDate: null, peopleGiven: false, startTime: null, pickup: null, places: [] })), ['date', 'people', 'startTime', 'pickup', 'places']);
+  assert.deepEqual(rules.tripDraftMissing(ready({ tripDate: null, peopleGiven: false, startTime: null, pickup: null, places: [] })), ['date', 'startTime', 'people', 'pickup', 'places']);
   assert.deepEqual(rules.tripDraftMissing(ready({ rate: null })), ['price'], 'no price and no hourly rate: the price is asked');
   assert.equal(rules.tripDraftMissing(ready({ rate: null, price: 3500 })).length, 0);
   for (const bad of [{ pickup: { text: 'x', found: false } }, { car: { ok: false, vehicle: null } }, { priceAmbiguous: [3000, 1000] }, { unsure: ['?'] }, { suggested: true },
+    { tripDate: null, pastDate: '2026-12-20', today: '2027-01-02' },
     { places: [{ stopId: 's2', name: 'Nowhere', attractionId: null, lat: null, lng: null, durationMin: 45, priority: 'must', notFound: true }] }])
     assert.equal(rules.tripDraftReady(ready(bad)), false, JSON.stringify(bad));
 });
@@ -138,11 +139,23 @@ test('the summary matches the owner English template cleanly and appends optiona
   assert.match(withNotes, /⚠️ <b>Check first:<\/b>\n• Big Buddha closes at 17:30/);
   assert.doesNotMatch(withNotes, /Reply to this message/);
 
-  const incomplete = rules.tripDraftSummary(ready({ tripDate: null, startTime: null, peopleGiven: false, pickup: null }));
+  const incomplete = rules.tripDraftSummary(ready({ tripDate: null, startTime: null, peopleGiven: false, pickup: null, today: '2027-01-02' }));
   assert.match(incomplete, /Date: ❓\nTime: ❓\nNo\. of passenger: ❓\nOrigin: ❓/);
   assert.match(incomplete, /Destination: ❓/);
-  assert.match(incomplete, /❓ <b>Missing:<\/b>.*จำนวนคน.*จุดรับ/);
+  assert.match(incomplete, /❓ <b>Missing:<\/b>\n1\. วันที่ \(เช่น 09\/01\/2027\)\n2\. เวลารับ.*\n3\. จำนวนผู้โดยสาร.*\n4\. จุดรับ/);
+  assert.doesNotMatch(incomplete, /20\/12\/2026/);
   assert.match(incomplete, /Reply to this message to add or edit details\.$/);
+
+  const past = ready({ tripDate: null, pastDate: '2026-12-20', today: '2027-01-02' });
+  assert.equal(rules.tripDraftReady(past), false);
+  assert.deepEqual(rules.tripDraftMissing(past), []);
+  assert.deepEqual(rules.tripDraftProblems(past), [
+    'วันที่ 20/12/2026 ผ่านมาแล้ว (วันนี้คือ 02/01/2027) — ตอบกลับด้วยวันที่ใหม่ (เช่น 09/01/2027)',
+  ]);
+  const pastSummary = rules.tripDraftSummary(past);
+  assert.match(pastSummary, /Date: Sunday, 20\/12\/2026 ⚠️ past date/);
+  assert.doesNotMatch(pastSummary, /❓ <b>Missing:<\/b>/);
+  assert.match(pastSummary, /วันที่ 20\/12\/2026 ผ่านมาแล้ว \(วันนี้คือ 02\/01\/2027\) — ตอบกลับด้วยวันที่ใหม่ \(เช่น 09\/01\/2027\)/);
 
   assert.match(rules.tripDraftSummary(ready({ places: [{ stopId: 's1', name: '<b>x</b>', attractionId: 'bb', lat: 1, lng: 1, durationMin: 60, priority: 'must' }] })), /&lt;b&gt;x&lt;\/b&gt;/, 'names are escaped');
 });
@@ -167,6 +180,10 @@ test('the AI reader keeps a drop-off only when it is another place, and says whi
   assert.deepEqual(read({}).given, { startTime: false, people: false });
   assert.equal(read({}).startTime, '08:00', 'the default is kept for Admin → Trip from chat, but marked as not given');
   assert.deepEqual(read({ startTime: '25:99' }).given, { startTime: false, people: false });
+  assert.equal(read({ date: '2026-10-01' }).tripDate, null);
+  assert.equal(read({ date: '2026-10-01' }).pastDate, '2026-10-01');
+  assert.equal(read({ date: '2026-12-20' }).pastDate, null);
+  assert.match(chat.SYSTEM_PROMPT, /DD\/MM\/YYYY/);
 });
 
 test('enriched existing attractions show the 📍 summary note, stay ready, and never invent coordinates from AI hints', () => {

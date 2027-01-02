@@ -304,33 +304,57 @@ export function tripText(staffLine: string, repliedChat: string): string {
   return chat ? `${chat}\n\n(Staff note: ${staffLine.trim() || "none"})` : staffLine.trim();
 }
 
-/** What staff need to type after /add_trip (Thai, for the Admin group). */
-export const TRIP_HELP = [
-  "📝 <b>วิธีสร้างทริปผ่าน Telegram</b>",
-  "พิมพ์ /add_trip แล้วพิมพ์รายละเอียดแบบอิสระ เรียงแบบไหนก็ได้ บอทจะสรุปให้ตรวจก่อนทุกครั้ง",
-  "",
-  "<b>ต้องมี</b>",
-  "• จำนวนคน เช่น 4 people หรือ 2 adults 1 child",
-  "• วันที่ เช่น 20/12/2026 หรือ 20 Dec (วันก่อนเดือน)",
-  "• จุดรับและเวลารับ เช่น pickup Graceland Resort Patong 9:00 am",
-  "• สถานที่ที่จะไป (บอทเรียงให้ ใกล้ที่สุดก่อน)",
-  "",
-  "<b>ใส่เพิ่มได้</b>",
-  "• จุดส่ง ถ้าไม่ใช่ที่เดียวกับจุดรับ เช่น drop off Phuket Airport",
-  "• ชั่วโมง เช่น trip 8 hours (ไม่ใส่ = คิดจากจำนวนสถานที่)",
-  "• ราคา เช่น THB 3,500 (ไม่ใส่ = ราคาตามเรทรายชั่วโมง)",
-  "• รถ (ไม่ใส่ = 1–2 คน Sedan, 3–4 คน SUV, 5–10 คน Van)",
-  "",
-  "<b>ตัวอย่าง</b>",
-  "<code>/add_trip 4 people, pickup graceland resort patong, big buddha, wat chalong, phuket old town, pickup 9:00 am, 20/12/2026, trip 8 hours</code>",
-  "<code>/add_trip Bangkok</code> — ดูรายการทริปในกรุงเทพแล้วกดเลือกสร้างได้เลย",
-  "",
-  "บอทหาจุดรับ/จุดส่งใน Google Maps แล้วส่งสรุปให้ตรวจ ตอบกลับสรุปเพื่อแก้ไข แล้วกด <b>สร้างทริป</b>",
-  "สถานที่ที่มีแพ็กเกจ บอทจะถามให้เลือกแพ็กเกจก่อนสร้างทริป",
-  "",
-  "<b>หรือวางแชตลูกค้า</b>",
-  "วางหรือส่งต่อแชตของลูกค้าในกลุ่ม แล้วกดตอบกลับข้อความนั้นด้วย <code>/add_trip</code> (ใส่ราคาได้ เช่น <code>/add_trip THB 3,500</code> บอทไม่อ่านราคาจากแชตลูกค้า)",
-].join("\n");
+const bangkokTodayIso = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+
+/** Formats an ISO YYYY-MM-DD date as DD/MM/YYYY (Thailand convention). */
+export function formatDdMmYyyy(iso: string | null | undefined): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso ?? "").trim());
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : String(iso ?? "");
+}
+
+/** Returns an upcoming example trip date (today + 7 days) formatted DD/MM/YYYY so prompts never go stale. */
+export function exampleTripDate(today?: string | null): string {
+  const base = typeof today === "string" && /^\d{4}-\d{2}-\d{2}$/.test(today) ? today : bangkokTodayIso();
+  const [y, m, d] = base.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const valid = dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+  const target = valid
+    ? new Date(Date.UTC(y, m - 1, d + 7))
+    : new Date(Date.now() + 7 * 3600_000 + 7 * 86_400_000);
+  return formatDdMmYyyy(target.toISOString().slice(0, 10));
+}
+
+/** What staff need to type after /add_trip (numbered 1–6 request, dynamic upcoming example date). */
+export function tripHelpMessage(today?: string | null): string {
+  const exDate = exampleTripDate(today);
+  return [
+    "📝 <b>วิธีสร้างทริปผ่าน Telegram</b>",
+    "ตอบกลับข้อความนี้ด้วยข้อมูลตามข้อ 1–6 (หรือพิมพ์ <code>/add_trip ...</code> แบบอิสระก็ได้) บอทจะสรุปให้ตรวจก่อนทุกครั้ง",
+    "",
+    "<b>กรุณาส่งข้อมูลตามลำดับ 1–6</b>",
+    `1. วันที่ เช่น ${exDate} หรือ 20 Dec (วันก่อนเดือน)`,
+    "2. เวลารับ เช่น 09:00 หรือ 9:00 am",
+    "3. จำนวนผู้โดยสาร เช่น 4 people หรือ 2 adults 1 child",
+    "4. จุดรับ (โรงแรมหรือสถานที่) เช่น Graceland Resort Patong",
+    "5. สถานที่ที่จะไป เช่น Big Buddha, Wat Chalong, Phuket Old Town (บอทเรียงใกล้ที่สุดก่อน)",
+    "6. จุดส่ง / ชั่วโมง / ราคา (ใส่เพิ่มได้) เช่น drop off Phuket Airport, trip 8 hours, THB 3,500",
+    "",
+    "• ไม่ใส่ราคา = ราคาตามเรทรายชั่วโมง · ไม่ใส่รถ = 1–2 คน Sedan, 3–4 คน SUV, 5–10 คน Van",
+    "",
+    "<b>ตัวอย่าง</b>",
+    `<code>/add_trip 4 people, pickup graceland resort patong, big buddha, wat chalong, phuket old town, pickup 9:00 am, ${exDate}, trip 8 hours</code>`,
+    "<code>/add_trip Bangkok</code> — ดูรายการทริปในกรุงเทพแล้วกดเลือกสร้างได้เลย",
+    "",
+    "บอทหาจุดรับ/จุดส่งใน Google Maps แล้วส่งสรุปให้ตรวจ ตอบกลับสรุปเพื่อแก้ไข แล้วกด <b>สร้างทริป</b>",
+    "สถานที่ที่มีแพ็กเกจ บอทจะถามให้เลือกแพ็กเกจก่อนสร้างทริป",
+    "",
+    "<b>หรือวางแชตลูกค้า</b>",
+    "วางหรือส่งต่อแชตของลูกค้าในกลุ่ม แล้วกดตอบกลับข้อความนั้นด้วย <code>/add_trip</code> (ใส่ราคาได้ เช่น <code>/add_trip THB 3,500</code> บอทไม่อ่านราคาจากแชตลูกค้า)",
+  ].join("\n");
+}
+
+/** Backward-compatible static export using a live upcoming example date. */
+export const TRIP_HELP = tripHelpMessage();
 const categoryNamesTh = () => PLACE_TYPES.map((t) => t).join(", ");
 export const PLACE_HELP = [
   "เพิ่มสถานที่: <code>/add_attraction ชื่อสถานที่ | หมวด | พื้นที่ | 09:00-17:00 | 90 นาที #sunset #instagram</code>",
@@ -415,25 +439,89 @@ const take = (text: string, re: RegExp, found: (m: RegExpExecArray) => void) => 
 
 /** The car words /add_trip knows (the same as pickVehicle): a part that is only a car is not a place. */
 const CAR_ONLY = /^(?:by\s+)?(?:an?\s+)?(?:mini\s*van|minivan|van|commuter|alphard|suv|fortuner|pajero|economy|sedan|camry|altis|รถตู้|ฟอร์จูนเนอร์|รถเก๋ง)(?:\s+car)?$/iu;
-const FILLER = /^(?:and|then|to|&|และ|date|วันที่|price|ราคา|total|รวม|people|pax)$/iu;
+const FILLER = /^(?:and|then|to|&|และ|date|วันที่|price|ราคา|total|รวม|people|pax|trip)$/iu;
 const CLOCK = /\b([01]?\d|2[0-3])[:.]([0-5]\d)\s*(am|pm|น\.?)?|\b(1[0-2]|0?[1-9])\s*(am|pm)\b/iu;
+const NUMBERED_LINE_RE = /^\s*([1-6])[.)]\s*(.*)$/;
+const FIELD_LABEL_RE = /^(?:(?:date|trip\s+date|วันที่|pick\s*-?\s*up\s+time|start\s+time|time|เวลารับ|เวลา|no\.?\s*of\s*passengers?|passengers?|people|pax|จำนวนผู้โดยสาร|จำนวนคน|ผู้โดยสาร|attractions?(?:\s+list)?|places?|stops?|สถานที่ที่จะไป|สถานที่)\s*[:：-]\s*|(?:date|trip\s+date|วันที่|เวลารับ|จำนวนผู้โดยสาร|จำนวนคน|สถานที่ที่จะไป)\s+)/iu;
+const ORIGIN_LABEL_RE = /^(?:origin|จุดรับ(?:\s*\([^)]*\))?)\s*[:：-]?\s*/iu;
+const DROPOFF_PART_RE = /^(?:destination|drop\s*-?\s*off(?:\s+(?:at|to))?|จุดส่ง(?:\s*\/\s*ชั่วโมง\s*\/\s*ราคา)?)\s*[:：-]?\s*/iu;
 
-/** Reads a typed /add_trip (the text after the command). Pure; `today` is the Thailand date (YYYY-MM-DD). */
-export function parseTypedTrip(details: string, today: string): { ok: true; trip: TypedTrip } | { ok: false; problem: TypedTripProblem } {
-  // Prices first (they hold commas, "THB 3,500"); the price itself is read by parseStaffPrice.
+function preprocessTypedLines(details: string): string {
+  const rawLines = details.split(/\r?\n/);
+  const numberedNums = new Set<number>();
+  for (const line of rawLines) {
+    const m = NUMBERED_LINE_RE.exec(line);
+    if (m) numberedNums.add(Number(m[1]));
+  }
+  const isNumberedIntake = numberedNums.has(1) && numberedNums.has(2) && numberedNums.has(3) && numberedNums.has(4);
+  return rawLines
+    .map((line) => {
+      const m = NUMBERED_LINE_RE.exec(line);
+      const num = m ? Number(m[1]) : null;
+      let body = m ? m[2].trim() : line.trim();
+      if (!body) return "";
+      if (ORIGIN_LABEL_RE.test(body)) {
+        body = `pickup ${body.replace(ORIGIN_LABEL_RE, "").trim()}`;
+      } else {
+        body = body.replace(FIELD_LABEL_RE, "").trim();
+      }
+      if (isNumberedIntake && num === 4 && body && !/^(?:pick\s*-?\s*up|รับที่|รับ)\b/iu.test(body)) {
+        body = `pickup ${body}`;
+      }
+      return body;
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function stripPricesAndDateLabels(input: string): string {
   const NUM = "(?<![\\d:.,])(?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?";
-  let text = details.replace(new RegExp(`(?:\\b(?:price|total|cost|car|tickets?)\\b|ราคา|รวม)?\\s*:?\\s*(?:(?:THB|฿)\\s*${NUM}|${NUM}\\s*(?:THB|บาท|baht|฿))`, "giu"), SEP)
+  return input
+    .replace(new RegExp(`(?:\\b(?:price|total|cost|car|tickets?)\\b|ราคา|รวม)?\\s*:?\\s*(?:(?:THB|฿)\\s*${NUM}|${NUM}\\s*(?:THB|บาท|baht|฿))`, "giu"), SEP)
     .replace(/\b(?:date|on)\s*:?\s*(?=\d)|วันที่\s*(?=\d)/giu, " ");
+}
 
-  // Dates, anywhere: 2026-11-29, 29/11(/2026), 29 Nov (2026), Nov 29 (2026), 29 พ.ย. (2569).
+function extractDatesFromText(input: string, today: string): { text: string; distinct: { iso: string; yearGiven: boolean }[] } {
   const dates: { iso: string; yearGiven: boolean }[] = [];
   const add = (y: string | undefined, mo: number, d: string) => { const r = isoDate(y ? Number(y) : null, mo, Number(d), today); if (r) dates.push(r); };
-  text = take(text, /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, (m) => add(m[1], Number(m[2]), m[3]));
+  let text = take(input, /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g, (m) => add(m[1], Number(m[2]), m[3]));
   text = take(text, /\b(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?\b/g, (m) => add(m[3], Number(m[2]), m[1]));
   text = take(text, new RegExp(`\\b(\\d{1,2})(?:st|nd|rd|th)?\\s*(?:of\\s+)?${EN_MONTH}\\.?(?:\\s*,?\\s*(\\d{4}))?(?![\\p{L}])`, "giu"), (m) => add(m[3], EN_MONTHS.indexOf(m[2].slice(0, 3).toLowerCase()) + 1, m[1]));
   text = take(text, new RegExp(`\\b${EN_MONTH}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:\\s*,?\\s*(\\d{4}))?\\b`, "giu"), (m) => add(m[3], EN_MONTHS.indexOf(m[1].slice(0, 3).toLowerCase()) + 1, m[2]));
   text = take(text, new RegExp(`(\\d{1,2})\\s*${TH_MONTH}(?:\\s*(\\d{4}))?`, "gu"), (m) => add(m[3], thMonthIndex(m[2]) + 1, m[1]));
-  const distinct = [...new Map(dates.map((d) => [d.iso, d])).values()];
+  return { text, distinct: [...new Map(dates.map((d) => [d.iso, d])).values()] };
+}
+
+/**
+ * Scans lines from newest to oldest for an unambiguous calendar date using the exact same rules as `parseTypedTrip`.
+ * Returns `{ date, pastDate: null }` when >= today, `{ date: null, pastDate }` when < today, or both null.
+ */
+export function extractLatestDateFromLines(
+  lines: readonly string[],
+  today: string,
+): { date: string | null; pastDate: string | null } {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const raw = lines[i];
+    if (!raw || !raw.trim()) continue;
+    const cleaned = stripPricesAndDateLabels(preprocessTypedLines(raw));
+    const { distinct } = extractDatesFromText(cleaned, today);
+    if (distinct.length === 1) {
+      const iso = distinct[0].iso;
+      return iso >= today ? { date: iso, pastDate: null } : { date: null, pastDate: iso };
+    }
+  }
+  return { date: null, pastDate: null };
+}
+
+/** Reads a typed /add_trip (the text after the command). Pure; `today` is the Thailand date (YYYY-MM-DD). */
+export function parseTypedTrip(details: string, today: string): { ok: true; trip: TypedTrip } | { ok: false; problem: TypedTripProblem } {
+  // Strip optional 1.–6. list prefixes/labels, then prices first (they hold commas, "THB 3,500").
+  const preprocessed = stripPricesAndDateLabels(preprocessTypedLines(details));
+
+  // Dates, anywhere: 2026-11-29, 29/11(/2026), 29 Nov (2026), Nov 29 (2026), 29 พ.ย. (2569).
+  const extracted = extractDatesFromText(preprocessed, today);
+  let text = extracted.text;
+  const { distinct } = extracted;
   if (distinct.length > 1) return { ok: false, problem: { code: "two_dates", dates: distinct.map((d) => d.iso) } };
   if (!distinct.length) return { ok: false, problem: { code: "no_date" } };
   if (distinct[0].iso < today) return { ok: false, problem: { code: "past_date", date: distinct[0].iso } };
@@ -451,23 +539,31 @@ export function parseTypedTrip(details: string, today: string): { ok: true; trip
   text = take(text, /(\d{1,2})\s*(?:hours?|hrs?|ชม\.?|ชั่วโมง)(?![\p{L}])/giu, (m) => { extra.hours = Number(m[1]); });
 
   // What is left, part by part: the pickup (a part starting "pickup" / "รับ", or with a clock time: a place to visit
-  // has no time), a plain number (people), a car word or filler (skipped), else a place.
+  // has no time), a drop-off part (never an attraction stop), a plain number (people), a car word or filler (skipped), else a place.
   let pickupText = "", startTime: string | null = null;
   const places: string[] = [], seen = new Set<string>();
   for (const raw of text.split(/[\n,;]+/)) {
     const part = raw.replace(/^[\s.&\-–—:]+|[\s.&\-–—:]+$/g, "").replace(/\s+/g, " ").replace(/^(?:and|then|to|และ)\s+/i, "");
     if (!part || FILLER.test(part) || CAR_ONLY.test(part)) continue;
+    if (DROPOFF_PART_RE.test(part)) continue;
     if (/^\d{1,2}$/.test(part)) { groups.push(Number(part)); continue; }
     const keyword = /^(?:pick\s*-?\s*up|รับที่|รับ)(?:\s*(?:at|from|ที่))?\s*:?\s*/iu.exec(part);
     const clock = CLOCK.exec(part);
-    if (!pickupText && !startTime && (keyword || clock)) {
-      if (clock) {
+    if ((keyword && !pickupText) || (clock && !startTime) || (keyword && clock)) {
+      if (clock && !startTime) {
         let h = Number(clock[1] ?? clock[4]); const min = Number(clock[2] ?? 0), ap = (clock[3] ?? clock[5] ?? "").toLowerCase();
         if (ap === "pm" && h < 12) h += 12;
         if (ap === "am" && h === 12) h = 0;
         startTime = `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
       }
-      pickupText = part.replace(keyword?.[0] ?? "", "").replace(CLOCK, "").replace(/\s+(?:at|@)\s*$/i, "").replace(/\s+/g, " ").trim().slice(0, 300);
+      const cleanedPickup = part
+        .replace(keyword?.[0] ?? "", "")
+        .replace(CLOCK, "")
+        .replace(/\s+(?:at|@)\s*$/i, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 300);
+      if (cleanedPickup && !pickupText) pickupText = cleanedPickup;
       continue;
     }
     const key = placeKey(part);
