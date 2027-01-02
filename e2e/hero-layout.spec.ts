@@ -99,6 +99,41 @@ test("hero at 390px: mobile compact stage (-95px), heading, no subtitle, stacked
   await page.waitForLoadState("networkidle");
   const g = await layout(page);
   expect(g.fontSize).toBeCloseTo(25.33, 0);
+  const mobileH1 = await page.evaluate(() => {
+    const h1 = document.querySelector("h1")!;
+    const br = h1.querySelector("br");
+    const brDisplay = br ? getComputedStyle(br).display : "none";
+    const textNodes = [...h1.childNodes].filter(
+      (n): n is Text => n.nodeType === Node.TEXT_NODE && Boolean(n.textContent?.trim()),
+    );
+    const range = document.createRange();
+    const firstNode = textNodes[0];
+    const lastNode = textNodes[textNodes.length - 1];
+    const driversIdx = firstNode?.textContent?.lastIndexOf("drivers") ?? -1;
+    let driversTop = -1;
+    if (firstNode && driversIdx >= 0) {
+      range.setStart(firstNode, driversIdx);
+      range.setEnd(firstNode, driversIdx + "drivers".length);
+      driversTop = Math.round(range.getBoundingClientRect().top);
+    }
+    let thailandTop = -1;
+    if (lastNode) {
+      range.selectNodeContents(lastNode);
+      thailandTop = Math.round(range.getBoundingClientRect().top);
+    }
+    return {
+      height: Math.round(h1.getBoundingClientRect().height),
+      brDisplay,
+      driversTop,
+      thailandTop,
+    };
+  });
+  expect(mobileH1.brDisplay).toBe("none");
+  expect(mobileH1.height, "mobile H1 wraps cleanly in 2 lines, not 3").toBeLessThan(75);
+  expect(
+    Math.abs(mobileH1.thailandTop - mobileH1.driversTop),
+    '"in Thailand" shares the same vertical line as "drivers"',
+  ).toBeLessThanOrEqual(4);
   expect(g.hero.h, "mobile hero height is 95px shorter than viewport").toBeGreaterThanOrEqual(844 - 97);
   expect(g.hero.h, "mobile hero bottom sits 95px above viewport bottom").toBeLessThanOrEqual(844 - 93);
   expect(g.h1.y, "heading clears overlay header").toBeGreaterThanOrEqual(g.header.h + 24);

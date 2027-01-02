@@ -2392,7 +2392,7 @@ export function BookingFlow({
                   (locale === "en" ? (
                     <>
                       Private transfers with English-speaking drivers{" "}
-                      <br />
+                      <br className="hidden md:inline" />
                       in Thailand
                     </>
                   ) : (
