@@ -51,7 +51,7 @@ export function sitemapEntries(input: {
     page("/destinations", "monthly", .9),
     ...input.pageSlugs.map((slug) => page(`/${slug}`, "monthly", .75)),
     ...input.destinationSlugs.map((slug) => page(`/destinations/${slug}`, "monthly", .8)),
-    ...(packages.length ? [page("/trips", "weekly", .8, latest(packages.map((p) => day(p.updatedAt))))] : []),
+    page("/trips", "weekly", .8, latest(packages.map((p) => day(p.updatedAt)))),
     ...packages.map((p) => page(`/trips/${p.slug}`, "monthly", .75, day(p.updatedAt))),
     page("/drivers", "monthly", .6),
     page("/agencies", "monthly", .6),

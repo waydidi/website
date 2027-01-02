@@ -120,7 +120,7 @@ test("all 18 Track 1–6 routes are present and every static href resolves to a 
     assert.equal(routeExistsInRepo(href), true, `Static HTML sitemap href does not resolve to a real route: ${href}`);
   }
 
-  // Verify expected static section counts (7 base sections when conditional transfers/packages are empty)
+  // Verify expected static section counts (8 base sections when conditional transfers are empty; /trips is always live)
   assert.deepEqual(
     sections.map((s) => s.id),
     [
@@ -128,6 +128,7 @@ test("all 18 Track 1–6 routes are present and every static href resolves to a 
       "destinations",
       "airports",
       "sightseeing-stops",
+      "day-trips",
       "guides-and-promotions",
       "business-and-partners",
       "company-and-policies",
@@ -137,15 +138,16 @@ test("all 18 Track 1–6 routes are present and every static href resolves to a 
   assert.equal(sections.find((s) => s.id === "destinations").links.length, 1 + destinations.length);
   assert.equal(sections.find((s) => s.id === "airports").links.length, 1 + AIRPORT_GUIDES.length);
   assert.equal(sections.find((s) => s.id === "sightseeing-stops").links.length, 1 + CURATED_SIGHTSEEING_STOPS.length);
+  assert.deepEqual(sections.find((s) => s.id === "day-trips").links, [{ label: "All private day trips", href: "/trips" }]);
   assert.equal(sections.find((s) => s.id === "business-and-partners").links.length, 9);
   assert.equal(sections.find((s) => s.id === "company-and-policies").links.length, 15);
 });
 
-test("conditional transfer-routes and day-trips sections fail closed when empty and populate cleanly when present", () => {
+test("transfer-routes fails closed when empty while /trips stays live and packages deduplicate cleanly", () => {
   const empty = buildHtmlSitemapSections({ transfers: [], packages: [], posts: [], promotions: [] });
   assert.equal(empty.some((s) => s.id === "transfer-routes"), false, "transfer-routes must be omitted when transfers is empty");
-  assert.equal(empty.some((s) => s.id === "day-trips"), false, "day-trips must be omitted when packages is empty");
-  assert.equal(empty.flatMap((s) => s.links).some((l) => l.href === "/transfers" || l.href === "/trips"), false);
+  assert.equal(empty.flatMap((s) => s.links).some((l) => l.href === "/transfers"), false);
+  assert.deepEqual(empty.find((s) => s.id === "day-trips")?.links, [{ label: "All private day trips", href: "/trips" }]);
 
   const sampleTransfer = TRANSFER_ROUTES.find((r) => r.slug === "bkk-airport-to-pattaya");
   assert.ok(sampleTransfer);
@@ -271,9 +273,9 @@ test("strictly excludes embed, admin, account, token, and private paths even whe
     ],
   });
 
-  // Conditional sections must omit themselves when no valid dynamic items survive filtering
+  // Conditional transfer-routes omits itself when no valid transfers survive; day-trips retains only safe /trips
   assert.equal(sections.some((s) => s.id === "transfer-routes"), false);
-  assert.equal(sections.some((s) => s.id === "day-trips"), false);
+  assert.deepEqual(sections.find((s) => s.id === "day-trips")?.links, [{ label: "All private day trips", href: "/trips" }]);
 
   const hrefs = sections.flatMap((s) => s.links.map((l) => l.href));
   assert.ok(hrefs.includes("/blog/clean-guide"));
@@ -285,9 +287,9 @@ test("strictly excludes embed, admin, account, token, and private paths even whe
 
 test("loadHtmlSitemapSections fails soft when D1 loaders reject", async () => {
   const sections = await loadFailingSections();
-  assert.ok(sections.length >= 7, "Static sections still render when D1 fails");
+  assert.ok(sections.length >= 8, "Static sections still render when D1 fails");
   assert.equal(sections.some((s) => s.id === "transfer-routes"), false);
-  assert.equal(sections.some((s) => s.id === "day-trips"), false);
+  assert.deepEqual(sections.find((s) => s.id === "day-trips")?.links, [{ label: "All private day trips", href: "/trips" }]);
   assert.ok(sections.some((s) => s.id === "services"));
   assert.ok(sections.some((s) => s.id === "company-and-policies"));
 });

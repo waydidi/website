@@ -59,3 +59,18 @@ test("every URL is on the live origin and listed once", () => {
   assert.ok(entries.every((e) => e.url.startsWith("https://waydidi.com")));
   assert.equal(new Set(entries.map((e) => e.url)).size, entries.length);
 });
+
+test("/trips stays indexed without a fabricated lastModified when no published packages exist", () => {
+  const emptyEntries = sitemapEntries({
+    siteUrl: "https://waydidi.com",
+    pageSlugs: ["faq"],
+    destinationSlugs: ["bangkok"],
+    posts: [],
+    packages: [],
+    categorySlug: (c) => c.toLowerCase(),
+  });
+  const tripsEntry = emptyEntries.find((e) => e.url === "https://waydidi.com/trips");
+  assert.ok(tripsEntry, "/trips must remain in XML sitemap even when packages is empty");
+  assert.equal(tripsEntry.lastModified, undefined);
+  assert.equal(emptyEntries.some((e) => e.url.startsWith("https://waydidi.com/trips/")), false);
+});
