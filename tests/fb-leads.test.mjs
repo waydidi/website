@@ -1312,3 +1312,87 @@ test('replyQueue action next explicitly returns reliable: true on claimed leads 
   assert.equal(byId.lead.id, l1.id);
   assert.equal(byId.lead.reliable, true);
 });
+
+test('draftLead allows maxSearches: 2 and fails closed (reliable=0) on unverified time-sensitive leads across initial draft and fl_angle reroll', async () => {
+  const tsRouted = routedOf({
+    replyType: 'sales',
+    kind: 'transport',
+    topic: 'koh-chang-ferry-van',
+    question: 'Koh Chang ferry times and van transfer',
+    timeSensitive: true,
+  });
+  await fl.queueLeads(
+    [{ groupKey: 'kohchang', postKey: '1000001', url: post(1).url, text: 'Need a van to Koh Chang ferry tomorrow, what time is the last boat?', groupName: 'Koh Chang' }],
+    now,
+    { sort: async () => ({ routed: tsRouted, skipReason: '' }) },
+  );
+
+  const seenOpts = [];
+  const s = sender();
+  await fl.processLeads({
+    draft: async (text, options) => {
+      seenOpts.push(options);
+      return draftOf({
+        id: 'ts-draft-1',
+        replyType: 'sales',
+        factCount: 0,
+        searched: true,
+        timeSensitive: true,
+      })(text);
+    },
+    send: s.send,
+    now: () => now,
+  });
+
+  assert.equal(seenOpts[0].maxSearches, 2, 'draftLead raises maxSearches to 2');
+  assert.equal(seenOpts[0].noSearchForBookings, true);
+  const row = await lead(1);
+  assert.equal(row.reliable, 0, 'time-sensitive lead with 0 verified facts must fail closed');
+  assert.match(s.sent[1].text, /⚠️ Not ready to post: time-sensitive question has no verified web facts/);
+
+  // Rerolling an unverified time-sensitive draft keeps reliable = 0 (cannot accidentally become reliable = 1).
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(row.id, team, 'qa-ts', '-200', row.link_message_id, at(1), {
+    draft: async (text) => draftOf({
+      id: 'ts-draft-2',
+      replyType: 'sales',
+      factCount: 0,
+      searched: false,
+      timeSensitive: true,
+      parts: ['Rerolled time-sensitive comment', '<b>Check before posting</b> · Sales (wants to hire)'],
+    })(text),
+  });
+  const afterReroll = await lead(1);
+  assert.equal(afterReroll.reliable, 0, 'reroll must keep unverified time-sensitive lead reliable=0');
+  assert.match(afterReroll.details_html, /time-sensitive question has no verified web facts/);
+});
+
+test('replyQueue action next cleans legacy Markdown stored in fb_leads.comment at the output boundary', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  await sentLeads(1);
+  const row = await lead(1);
+  const legacyMarkdown = [
+    '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets are 45 mins away.',
+    '',
+    '* Grab coffee on *Thalang Road*',
+    '* Budget 2 * 3 = 6 hours total',
+    '',
+    'Drop your arrival date here or message WhatsApp +66 63 206 4884.',
+  ].join('\n');
+  await db.prepare('UPDATE fb_leads SET comment=? WHERE id=?').bind(legacyMarkdown, row.id).run();
+
+  const claimed = await fl.replyQueue({ action: 'next' }, now);
+  assert.ok(claimed.lead);
+  assert.equal(
+    claimed.lead.comment,
+    [
+      'Head into Phuket Town for your wait, not the airport. The Sino-Portuguese streets are 45 mins away.',
+      '',
+      '- Grab coffee on Thalang Road',
+      '- Budget 2 * 3 = 6 hours total',
+      '',
+      'Drop your arrival date here or message WhatsApp +66 63 206 4884.',
+    ].join('\n'),
+  );
+  assert.doesNotMatch(claimed.lead.comment, /\*\*/);
+});

@@ -989,3 +989,57 @@ test("reply.js: guarded directAutoSubmit shows 5–9s countdown with Cancel (rev
 
   expect(await page.evaluate(() => (window as unknown as { __submitted: number }).__submitted)).toBe(0);
 });
+
+test("sanitizeComment & fillComment: strips Markdown before pasting into Facebook's editor and on execCommand fallback", async ({ page }) => {
+  const raw = "**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets are great.\n\n* Coffee on *Thalang Road*\n* Budget 2 * 3 = 6 hrs\n\nWhatsApp +66 63 206 4884";
+  const clean = "Head into Phuket Town for your wait, not the airport. The Sino-Portuguese streets are great.\n\n- Coffee on Thalang Road\n- Budget 2 * 3 = 6 hrs\n\nWhatsApp +66 63 206 4884";
+
+  await load(page, postPage({ pasteAware: true }));
+  const pasteOut = await page.evaluate(`(async () => {
+    const h = window.WaydidiLeads, box = h.findCommentBox(document);
+    let clipboardSeen = "";
+    box.addEventListener("paste", (e) => { clipboardSeen = e.clipboardData ? e.clipboardData.getData("text/plain") : ""; }, true);
+    const r = await h.fillComment(document, box, ${JSON.stringify(raw)});
+    return { r, clipboardSeen, text: box.innerText, direct: h.sanitizeComment(${JSON.stringify(raw)}), pressed: window.pressed };
+  })()`) as { r: string; clipboardSeen: string; text: string; direct: string; pressed: string[] };
+  expect(pasteOut.r).toBe("filled");
+  expect(pasteOut.direct).toBe(clean);
+  expect(pasteOut.clipboardSeen).toBe(clean);
+  expect(pasteOut.text).toBe(clean);
+  expect(pasteOut.pressed).toEqual([]);
+
+  // Fallback editor (paste ignored): execCommand receives sanitized plain text with newlines collapsed to spaces.
+  await load(page, postPage());
+  const fallbackOut = await page.evaluate(`(async () => {
+    const h = window.WaydidiLeads, box = h.findCommentBox(document);
+    const r = await h.fillComment(document, box, ${JSON.stringify(raw)});
+    return { r, text: box.textContent, pressed: window.pressed };
+  })()`) as { r: string; text: string; pressed: string[] };
+  expect(fallbackOut.r).toBe("filled");
+  expect(fallbackOut.text).toBe(clean.replace(/\s*\n+\s*/g, " "));
+  expect(fallbackOut.text).not.toContain("**");
+  expect(fallbackOut.pressed).toEqual([]);
+});
+
+test("reply.js: sanitizes lead.comment on receipt so manual Copy draft and pre-paste fill use clean plain text", async ({ page }) => {
+  const raw = "**Head into Phuket Town for your wait, not the airport.**\n\n* Coffee on *Thalang Road*\n\nWhatsApp +66 63 206 4884";
+  const clean = "Head into Phuket Town for your wait, not the airport.\n\n- Coffee on Thalang Road\n\nWhatsApp +66 63 206 4884";
+  await loadReplyTab(page, postPage({ pasteAware: true, boxText: "existing draft" }), {
+    lead: { id: "6666666666666666", comment: raw, groupName: "Phuket Travel", auto: false },
+  });
+
+  // Busy comment box shows Copy draft button; clicking it copies sanitized plain text (zero Markdown).
+  await expect.poll(() =>
+    page.evaluate(() => {
+      const btns = document.getElementById("waydidi-reply-bar")?.shadowRoot?.querySelectorAll("button") ?? [];
+      return Array.from(btns).map((b) => b.textContent);
+    }),
+  { timeout: 6000 }).toContain("Copy draft");
+
+  await page.evaluate(() => {
+    const btns = Array.from(document.getElementById("waydidi-reply-bar")!.shadowRoot!.querySelectorAll("button"));
+    btns.find((b) => b.textContent === "Copy draft")!.click();
+  });
+
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)).toEqual([clean]);
+});
