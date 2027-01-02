@@ -13,8 +13,9 @@ import { limitVehicles } from "@/lib/vehicle-routes";
 import { isJsonRequest, sameOrigin } from "@/lib/security";
 import { allowHourlyRequest } from "@/lib/hourly-request-limit";
 import { logOperationalError, monitoredHeaders, requestIdFor } from "@/lib/observability";
+import { formatPlaceLabel } from "@/lib/place-display-name";
 
-type Place = { id: string; formattedAddress?: string; addressComponents?: { longText?: string; shortText?: string; types?: string[] }[]; location: { latitude: number; longitude: number } };
+type Place = { id: string; displayName?: { text?: string }; formattedAddress?: string; addressComponents?: { longText?: string; shortText?: string; types?: string[] }[]; location: { latitude: number; longitude: number } };
 function operationsQuote(reason: string) {
   return NextResponse.json({ code: "HOURLY_OPERATIONS_QUOTE", error: reason, manualReview: true }, { status: 422 });
 }
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     // An unresolved typed destination must never disappear from the quote.
     if (input.dropoffText?.trim() && !input.dropoffPlaceId) return operationsQuote("Please select your destination from the suggestions, or request an operations quote.");
     const lookup = async (placeId: string): Promise<Place> => {
-      const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, { headers: { "X-Goog-Api-Key": env.GOOGLE_MAPS_SERVER_KEY!, "X-Goog-FieldMask": "id,formattedAddress,location,addressComponents" }, signal: AbortSignal.timeout(8000) });
+      const response = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`, { headers: { "X-Goog-Api-Key": env.GOOGLE_MAPS_SERVER_KEY!, "X-Goog-FieldMask": "id,displayName,formattedAddress,location,addressComponents" }, signal: AbortSignal.timeout(8000) });
       if (!response.ok) throw new Error("PLACE_LOOKUP_FAILED");
       const place = await response.json() as Place;
       if (!place.location || !Number.isFinite(place.location.latitude) || !Number.isFinite(place.location.longitude)) throw new Error("PLACE_LOCATION_MISSING");
@@ -88,15 +89,17 @@ export async function POST(request: Request) {
     if (!prices || !Object.keys(prices).length) return operationsQuote("Operations will confirm vehicle availability for this itinerary.");
     const id = crypto.randomUUID(), now = new Date(), expiresAt = new Date(now.getTime() + HOURLY_QUOTE_MINUTES * 60000).toISOString();
     const areaName = pair?.name ?? HOURLY_AREAS.find((a) => a.slug === origin)?.name ?? origin;
-    await getDb().insert(hourlyQuotes).values({ id, pickupPlaceId: pickup.id, pickupText: pickup.formattedAddress ?? "Pickup", pickupLatitude: pickup.location.latitude, pickupLongitude: pickup.location.longitude,
+    const pickupText = formatPlaceLabel({ displayName: pickup.displayName, formattedAddress: pickup.formattedAddress, fallback: "Pickup" });
+    const dropoffText = dropoff ? formatPlaceLabel({ displayName: dropoff.displayName, formattedAddress: dropoff.formattedAddress, fallback: "Destination" }) : null;
+    await getDb().insert(hourlyQuotes).values({ id, pickupPlaceId: pickup.id, pickupText, pickupLatitude: pickup.location.latitude, pickupLongitude: pickup.location.longitude,
       areaId: selected.slug, areaName, pricingAreaSlug: origin, cityPairId: pair?.id ?? null, bookedHours: hours,
-      dropoffText: dropoff?.formattedAddress ?? null, dropoffLatitude: dropoff?.location.latitude ?? null, dropoffLongitude: dropoff?.location.longitude ?? null,
+      dropoffText, dropoffLatitude: dropoff?.location.latitude ?? null, dropoffLongitude: dropoff?.location.longitude ?? null,
       vehiclePricesJson: JSON.stringify(prices), pricingVersion: HOURLY_POLICY_VERSION, departureDate: input.pickupDate, departureTime: input.pickupTime, timezone: input.timezone,
       routeDistanceMeters: distanceMeters, routeDurationSeconds: durationSeconds, routePolyline, expiresAt, createdAt: now.toISOString() });
     return NextResponse.json({ quoteId: id, area: { id: selected.slug, name: areaName, color: "#FF8A05" }, serviceArea: selected.name, cityPairId: pair?.id ?? null, bookedHours: hours, cityToCity, prices, expiresAt,
       inclusions: { unlimitedKilometres: true, tollsIncluded: true, overtimeGraceMinutes: 15 }, distanceMeters, averageDurationMinutes: durationSeconds ? Math.max(5, Math.round(durationSeconds / 300) * 5) : null,
-      pickup: { lat: pickup.location.latitude, lng: pickup.location.longitude, text: pickup.formattedAddress ?? "Pickup" },
-      dropoff: dropoff ? { lat: dropoff.location.latitude, lng: dropoff.location.longitude, text: dropoff.formattedAddress ?? "Destination" } : null });
+      pickup: { lat: pickup.location.latitude, lng: pickup.location.longitude, text: pickupText },
+      dropoff: dropoff ? { lat: dropoff.location.latitude, lng: dropoff.location.longitude, text: dropoffText! } : null });
   } catch (error) {
     logOperationalError("hourly_quote.failed", requestId, error);
     return NextResponse.json({ code: "HOURLY_QUOTE_UNAVAILABLE", error: "We could not price this hourly booking. Please try again.", retryable: true, requestId }, { status: 503, headers: monitoredHeaders(requestId, startedAt) });

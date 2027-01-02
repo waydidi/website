@@ -11,6 +11,8 @@ type Leg = {
   time: string;
   from: string;
   to: string;
+  fromRaw?: string | null;
+  toRaw?: string | null;
   fromMapUrl?: string | null;
   toMapUrl?: string | null;
   fromHasExactPin?: boolean;
@@ -20,11 +22,12 @@ type Leg = {
   vehicle: string;
 };
 
-function legLocationValue(address: string, mapUrl?: string | null, hasExactPin?: boolean) {
-  if (!mapUrl) return address;
+function legLocationValue(address: string, mapUrl?: string | null, hasExactPin?: boolean, raw?: string | null) {
+  const title = raw ?? address;
+  if (!mapUrl) return <span title={title}>{address}</span>;
   return (
     <span className="flex flex-col items-end gap-0.5">
-      <span>{address}</span>
+      <span title={title}>{address}</span>
       <a
         href={mapUrl}
         target="_blank"
@@ -53,8 +56,8 @@ export function RoundtripPill({ leg, label }: { leg: Leg; label: "First trip" | 
     ["Vehicle", vehicleName(leg.vehicle)],
     ["Date", dateTime(leg.date, leg.time).split(" — ")[0]],
           ["Time", dateTime(leg.date, leg.time).split(" — ")[1]],
-    ["From", legLocationValue(leg.from, leg.fromMapUrl, leg.fromHasExactPin)],
-    ["To", legLocationValue(leg.to, leg.toMapUrl, leg.toHasExactPin)],
+    ["From", legLocationValue(leg.from, leg.fromMapUrl, leg.fromHasExactPin, leg.fromRaw)],
+    ["To", legLocationValue(leg.to, leg.toMapUrl, leg.toHasExactPin, leg.toRaw)],
   ];
   return <>
     <button type="button" onClick={() => setOpen(true)} aria-label={`${label}: see the ${leg.title.toLowerCase()} for ${leg.reference}`} className="mt-1 inline-flex rounded-full bg-line-green px-2.5 py-0.5 text-[12px] font-bold text-white hover:brightness-95">{label}</button>

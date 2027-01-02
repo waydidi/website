@@ -18,13 +18,14 @@ import { EvidenceSheet } from "@/components/drivers/evidence-sheet";
 import type { EditableBooking } from "@/components/bookings-admin/booking-edit";
 import { CopyTextButton } from "@/components/bookings-admin/copy-text";
 
-export type UpcomingRide = { routeStopsJson?: string | null; reference: string; pickupDate: string; pickupTime: string; pickup: string; dropoff: string; fromMapUrl?: string | null; toMapUrl?: string | null; fromHasExactPin?: boolean; toHasExactPin?: boolean; name: string; vehicle: string; passengers: number; luggage: number; total?: number; paymentStatus?: string; status: string; driver: string | null; driverId: string | null; driverStatus?: string | null; flightNumber?: string | null; flightStatus?: string | null; customerEmail?: string | null; emailStatus?: string | null; lastEmailSentAt?: string | null; roundtrip?: boolean; leg?: "outbound" | "return"; /** Round trip: false for the booking's other journey, listed only by the Completed filter. */ primary?: boolean; /** This journey is done (its Drop is confirmed). */ legDone?: boolean; /** Round trip paid in two parts: the price to collect for each trip; `total` is then this trip's part. */ split?: { first: number; second: number } | null; /** The booking's whole price. */ bookingTotal?: number; /** The customer's ride-status page. */ rideUrl?: string | null; /** The assigned driver's job page. */ driverUrl?: string | null; /** Driver cost set in Telegram ("Set cost"); null until then. */ cost?: number | null; /** What "Edit" on the card changes (booking cards). */ edit?: EditableBooking };
+export type UpcomingRide = { routeStopsJson?: string | null; reference: string; pickupDate: string; pickupTime: string; pickup: string; dropoff: string; pickupRaw?: string | null; dropoffRaw?: string | null; fromMapUrl?: string | null; toMapUrl?: string | null; fromHasExactPin?: boolean; toHasExactPin?: boolean; name: string; vehicle: string; passengers: number; luggage: number; total?: number; paymentStatus?: string; status: string; driver: string | null; driverId: string | null; driverStatus?: string | null; flightNumber?: string | null; flightStatus?: string | null; customerEmail?: string | null; emailStatus?: string | null; lastEmailSentAt?: string | null; roundtrip?: boolean; leg?: "outbound" | "return"; /** Round trip: false for the booking's other journey, listed only by the Completed filter. */ primary?: boolean; /** This journey is done (its Drop is confirmed). */ legDone?: boolean; /** Round trip paid in two parts: the price to collect for each trip; `total` is then this trip's part. */ split?: { first: number; second: number } | null; /** The booking's whole price. */ bookingTotal?: number; /** The customer's ride-status page. */ rideUrl?: string | null; /** The assigned driver's job page. */ driverUrl?: string | null; /** Driver cost set in Telegram ("Set cost"); null until then. */ cost?: number | null; /** What "Edit" on the card changes (booking cards). */ edit?: EditableBooking };
 
-function rideLocationValue(address: string, mapUrl?: string | null, hasExactPin?: boolean) {
-  if (!mapUrl) return address;
+function rideLocationValue(address: string, mapUrl?: string | null, hasExactPin?: boolean, rawAddress?: string | null) {
+  const title = rawAddress ?? address;
+  if (!mapUrl) return <span title={title}>{address}</span>;
   return (
     <span className="flex flex-col items-end gap-0.5">
-      <span>{address}</span>
+      <span title={title}>{address}</span>
       <a
         href={mapUrl}
         target="_blank"
@@ -111,7 +112,7 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
       {actions && <div className="-mr-2 -mt-2 shrink-0">{actions}</div>}
       </div>
       <p className="mt-1 truncate text-[15px] font-black">{r.name}</p>
-      <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-slate-700"><span className="truncate">{r.pickup}</span><ArrowRight size={14} className="shrink-0 text-slate-400" aria-hidden="true" /><span className="truncate">{r.dropoff}</span></p>
+      <p className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[14px] font-semibold text-slate-700"><span className="truncate" title={r.pickupRaw ?? r.pickup}>{r.pickup}</span><ArrowRight size={14} className="shrink-0 text-slate-400" aria-hidden="true" /><span className="truncate" title={r.dropoffRaw ?? r.dropoff}>{r.dropoff}</span></p>
       <div className="mt-1.5 flex items-center gap-4 text-[13px] text-slate-600">
         <span className="inline-flex items-center gap-1.5" aria-label={`${r.passengers} passengers`}><Users size={16} className="shrink-0 text-slate-500" aria-hidden="true" />{r.passengers}</span>
         <span className="inline-flex items-center gap-1.5" aria-label={`${r.luggage} bags`}><Luggage size={16} className="shrink-0 text-slate-500" aria-hidden="true" />{r.luggage}</span>
@@ -124,8 +125,8 @@ export function RideCard({ r, drivers, open, onToggle, onAddDriver, actions, noA
           ["Vehicle", vehicleName(r.vehicle)],
           ["Date", dateTime(r.pickupDate, r.pickupTime).split(" — ")[0]],
           ["Time", dateTime(r.pickupDate, r.pickupTime).split(" — ")[1]],
-          ["From", rideLocationValue(r.pickup, r.fromMapUrl, r.fromHasExactPin)],
-          ["To", rideLocationValue(r.dropoff, r.toMapUrl, r.toHasExactPin)],
+          ["From", rideLocationValue(r.pickup, r.fromMapUrl, r.fromHasExactPin, r.pickupRaw)],
+          ["To", rideLocationValue(r.dropoff, r.toMapUrl, r.toHasExactPin, r.dropoffRaw)],
           ["Price", null],
           ...(r.cost !== undefined ? [["Cost", r.cost != null ? `THB ${r.cost.toLocaleString("en-US")}` : <span key="cost" className="font-normal text-slate-400">Not set</span>] as [string, React.ReactNode]] : []),
           ["Payment", <span key="pay" className={`rounded-full px-2.5 py-0.5 text-[12px] font-bold ${payment(r.paymentStatus)[1]}`}>{payment(r.paymentStatus)[0]}</span>],
