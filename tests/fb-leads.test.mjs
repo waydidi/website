@@ -1287,3 +1287,28 @@ test('Phase 2 & 3: draftLead passes 2D history + theory stats, persists psycholo
   await fl.handleLeadRerollAngle(l3.id, team, 'qa4', '-200', l3.link_message_id, at(4));
   assert.match(answers().at(-1), /ถูกทำเครื่องหมาย posted/);
 });
+
+test('replyQueue action next explicitly returns reliable: true on claimed leads and never claims reliable=0 leads', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  await sentLeads(2);
+  const l1 = await lead(1);
+  const l2 = await lead(2);
+  await db.prepare('UPDATE fb_leads SET reliable=0 WHERE id=?').bind(l2.id).run();
+
+  const first = await fl.replyQueue({ action: 'next' }, now);
+  assert.ok(first.lead);
+  assert.equal(first.lead.id, l1.id);
+  assert.equal(first.lead.reliable, true);
+
+  // Explicit id claim on a reliable=0 lead must not return a lead.
+  const unreliable = await fl.replyQueue({ action: 'next', id: l2.id }, now);
+  assert.equal(unreliable.lead, undefined);
+  assert.equal(unreliable.wait, 'empty');
+
+  // Explicit id claim on a reliable=1 lead returns reliable: true.
+  await fl.replyQueue({ action: 'release', id: l1.id }, now);
+  const byId = await fl.replyQueue({ action: 'next', id: l1.id }, now);
+  assert.ok(byId.lead);
+  assert.equal(byId.lead.id, l1.id);
+  assert.equal(byId.lead.reliable, true);
+});

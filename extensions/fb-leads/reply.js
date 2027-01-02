@@ -14,6 +14,7 @@
   var hashId = hash ? hash[1] : "";
   var FIND_MS = 20000, WATCH_MS = 1500, POSTED_MS = 30000, POLL_MS = 1500, SEND_DELAY_MS = 4000; // 4 s after approval
   var LIKE_GAP_S = [2, 5]; // seconds between the Like and the comment, at random
+  var AUTO_SUBMIT_GAP_S = [5, 9]; // guarded direct auto-submit countdown in seconds (random 5..9 inclusive)
   var LIKE_SETTLE_MS = 800; // short settle when post was already liked or Like button was unavailable
 
   function ask(message) {
@@ -106,7 +107,7 @@
     ];
     var box = null, baseline = 0, sendBy = 0, lastText = "", likeBase = 0, sending = false;
 
-    function waitCountdown(totalMs, onTick) {
+    function waitCountdown(totalMs, onTick, onCancel) {
       if (finished) return Promise.resolve();
       return new Promise(function (resolve) {
         var endAt = Date.now() + totalMs, tick = null, end = null, settled = false;
@@ -116,6 +117,7 @@
           if (!settled) { settled = true; resolve(); }
         }
         onCleanup(clear);
+        if (typeof onCancel === "function") onCancel(clear);
         function render() {
           if (finished || settled) return clear();
           onTick(Math.max(0, Math.ceil((endAt - Date.now()) / 1000)));
@@ -215,6 +217,42 @@
         onCleanup(function () { clearTimeout(t); doneSettle(); });
       });
     }
+    function startDirectAutoSubmit(note) {
+      // Guardrail 2: duplicate check before starting countdown (never double-post).
+      if (baseline > 0 || window.WaydidiLeads.commentsLike(document, lead.comment) > 0) return done("posted");
+      var seconds = AUTO_SUBMIT_GAP_S[0] + Math.floor(Math.random() * (AUTO_SUBMIT_GAP_S[1] - AUTO_SUBMIT_GAP_S[0] + 1));
+      var cancelled = false, cancelTimer = null;
+      function cancelAuto() {
+        if (finished || cancelled) return;
+        cancelled = true;
+        sending = false;
+        sendBy = 0;
+        if (cancelTimer) { cancelTimer(); cancelTimer = null; }
+        manualBar("filled", "Auto-submit cancelled.");
+      }
+      sending = true;
+      var prefix = note ? note + " " : "";
+      waitCountdown(seconds * 1000, function (left) {
+        if (finished || cancelled) return;
+        bar(prefix + "Auto-submitting in " + left + "s…", [
+          { text: "Cancel (review)", main: true, run: cancelAuto },
+          { text: "Stop queue", run: stop },
+        ]);
+      }, function (clearFn) { cancelTimer = clearFn; }).then(function () {
+        cancelTimer = null;
+        if (finished || cancelled) return;
+        // Guardrail 2 (re-check right before submit): never double-post.
+        if (baseline > 0 || window.WaydidiLeads.commentsLike(document, lead.comment) > 0) return done("posted");
+        var how = window.WaydidiLeads.submitComment(document, window.WaydidiLeads.findCommentBox(document) || box);
+        if (how === "none") {
+          sending = false;
+          sendBy = 0;
+          return manualBar("filled", "Auto-submit could not find the Post button. Press Post on Facebook yourself.");
+        }
+        sendBy = Date.now() + POSTED_MS;
+        bar("Submitting comment… Waiting for Facebook to show it.", common);
+      });
+    }
     function carryOn(r, extra) {
       // A sales comment without its QR picture is never sent by Chrome: the person adds it and presses Post. With Send
       // from Telegram on, the team is also told in Telegram (under the lead), since nobody may be watching this tab.
@@ -225,8 +263,13 @@
           bar(extra.note + " Add it, then press Post on Facebook yourself. " + (h && h.ok ? "The team was told in Telegram." : "Telegram could not be told: " + ((h && h.message) || "no answer from the extension. Reload it in chrome://extensions.")), common);
         });
       }
-      if (lead.auto) sendFromTelegram(r, extra.note);
-      else manualBar(r, extra.note);
+      if (lead.auto) return sendFromTelegram(r, extra.note);
+      if (lead.directAutoSubmit === true) {
+        // Guardrail 1: only auto-submit when fill succeeded AND tag/QR checks passed.
+        if (r !== "filled" || !extra.ok) return manualBar(r, extra.note);
+        return startDirectAutoSubmit(extra.note);
+      }
+      manualBar(r, extra.note);
     }
     function askForQr(r, note) {
       var pick = function () {
@@ -326,7 +369,12 @@
       // Facebook name it was posted under, so a staff member's own profile works too).
       if (window.WaydidiLeads.ourComments(document, names, box) > baseline) return done("posted");
       if (lastText && window.WaydidiLeads.commentsLike(document, lastText) > likeBase) return done("posted");
-      if (sendBy && Date.now() > sendBy) done("auto_failed"); // sent, but the comment never appeared
+      if (sendBy && Date.now() > sendBy) {
+        if (lead.auto) return done("auto_failed"); // sent, but the comment never appeared
+        sending = false;
+        sendBy = 0;
+        manualBar("filled", "Auto-submit could not confirm posting within 30s. Check Facebook and press Post or Posted yourself.");
+      }
     }
 
     // Keyboard shortcuts on the reply tab: Alt+P (Posted), Alt+S (Skip), Alt+C (Copy draft).

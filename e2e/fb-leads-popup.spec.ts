@@ -824,3 +824,27 @@ test("daily free-run copy reflects 20-group cap and completed runs render per-gr
   });
   await expect(page.locator("#runGroups")).toBeHidden();
 });
+
+test("directAutoSubmit checkbox defaults off, hides in Telegram mode, toggles and persists in Direct mode, updates Always on copy, and disables while running", async ({ page }) => {
+  await open(page, {}, [{ key: "khaolak", name: "Khao Lak Community", waiting: 5 }]);
+  await expect(page.locator("#directAutoSubmitWrap")).toBeHidden();
+  await expect(page.locator("#directAutoSubmit")).not.toBeChecked();
+
+  await page.locator("#modeDirect").click();
+  await expect(page.locator("#directAutoSubmitWrap")).toBeVisible();
+  await expect(page.locator("#directAutoSubmit")).not.toBeChecked();
+  await expect(page.locator("#alwaysSend")).toContainText("direct review and posting");
+
+  await page.locator("#directAutoSubmit").check();
+  await expect(page.locator("#directAutoSubmit")).toBeChecked();
+  await expect(page.locator("#alwaysSend")).toContainText("5–9s countdown");
+  await expect(page.locator("#alwaysSend")).toContainText("Cancel anytime");
+  await expect.poll(() => page.evaluate(() => (window as unknown as { data: { directAutoSubmit?: boolean } }).data.directAutoSubmit)).toBe(true);
+
+  // Disabled while reply queue is running.
+  await page.evaluate(() => {
+    const w = window as unknown as { chrome: { storage: { local: { set: (v: Record<string, unknown>) => void } } } };
+    w.chrome.storage.local.set({ replyMode: "direct", directAutoSubmit: true, replyRun: { active: true, message: "Running…" } });
+  });
+  await expect(page.locator("#directAutoSubmit")).toBeDisabled();
+});
