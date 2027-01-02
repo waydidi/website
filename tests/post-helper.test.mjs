@@ -623,6 +623,72 @@ test('COMPOSE retries once on unreadable reply (preserving cached system block) 
   assert.equal(mFail.calls.compose, 2);
 });
 
+test('travelthailandgroup private transfer drafts include https://waydidi.com paired with WhatsApp; omitted for noSalesPitch, itinerary-only, other groups, and manual /c', async () => {
+  const transferRouted = routedJson({
+    replyType: 'sales',
+    kind: 'transport',
+    topic: 'bkk-to-pattaya-transfer-cta',
+    question: 'Private transfer from BKK airport to Pattaya',
+    mood: 'price',
+    route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 3, bags: 3 },
+  });
+  let composeSystem = '';
+  const m = model({
+    router: transferRouted,
+    compose: JSON.stringify({ comment: 'A private car takes about 2 hours door to door with tolls included.' }),
+  });
+  const spy = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) composeSystem = body.system[0].text;
+      return m.create(body);
+    },
+  };
+
+  // 1. travelthailandgroup transfer lead -> gets both https://waydidi.com and WhatsApp, and COMPOSE stays static/cacheable.
+  const dGroup = await ph.draftForPost(
+    'Looking for a private transfer from BKK airport to Pattaya for 3 people',
+    { client: spy, now: () => now },
+    { leadsOnly: true, noSearchForBookings: true, groupKey: 'TravelThailandGroup', groupName: 'Travel Thailand' },
+  );
+  assert.match(dGroup.parts[0], /https:\/\/waydidi\.com/);
+  assert.match(dGroup.parts[0], /WhatsApp \+66 63 206 4884/);
+  assert.doesNotMatch(composeSystem, /travelthailandgroup|https:\/\/waydidi\.com/i, 'COMPOSE stays static and cacheable');
+
+  // 2. noSalesPitch: true -> omits both WhatsApp and https://waydidi.com.
+  const dNoPitch = await ph.draftForPost(
+    'Need a private transfer from BKK to Pattaya, no agents please',
+    { client: model({ router: transferRouted, compose: JSON.stringify({ comment: 'The expressway takes about 2 hours.' }) }), now: () => now },
+    { leadsOnly: true, noSearchForBookings: true, noSalesPitch: true, groupKey: 'travelthailandgroup', groupName: 'Travel Thailand' },
+  );
+  assert.doesNotMatch(dNoPitch.parts[0], /waydidi\.com|WhatsApp/i);
+
+  // 3. Pure itinerary / sightseeing ask in travelthailandgroup -> WhatsApp closing without https://waydidi.com.
+  const dItin = await ph.draftForPost(
+    'We have 5 days in Phuket with kids, what should we do?',
+    { client: model({ router: routedJson({ replyType: 'adjacent', kind: 'transport', topic: 'phuket-5-day-itin-cta', question: '5 day Phuket itinerary with kids', mood: 'family', route: null }), compose: JSON.stringify({ comment: 'Day 1: Kata Beach and Old Town.' }) }), now: () => now },
+    { leadsOnly: true, noSearchForBookings: true, groupKey: 'travelthailandgroup', groupName: 'Travel Thailand' },
+  );
+  assert.match(dItin.parts[0], /WhatsApp \+66 63 206 4884/);
+  assert.doesNotMatch(dItin.parts[0], /waydidi\.com/i);
+
+  // 4. Other Facebook group -> WhatsApp closing without https://waydidi.com.
+  const dOther = await ph.draftForPost(
+    'Looking for a private transfer from BKK airport to Pattaya',
+    { client: model({ router: transferRouted, compose: JSON.stringify({ comment: 'A private car takes about 2 hours door to door.' }) }), now: () => now },
+    { leadsOnly: true, noSearchForBookings: true, groupKey: 'kohchangcommunity', groupName: 'Koh Chang Community' },
+  );
+  assert.match(dOther.parts[0], /WhatsApp \+66 63 206 4884/);
+  assert.doesNotMatch(dOther.parts[0], /waydidi\.com/i);
+
+  // 5. Manual /c (no groupKey) -> WhatsApp closing without https://waydidi.com.
+  const dManual = await ph.draftForPost(
+    'Looking for a private transfer from BKK airport to Pattaya',
+    { client: model({ router: transferRouted, compose: JSON.stringify({ comment: 'A private car takes about 2 hours door to door.' }) }), now: () => now },
+  );
+  assert.match(dManual.parts[0], /WhatsApp \+66 63 206 4884/);
+  assert.doesNotMatch(dManual.parts[0], /waydidi\.com/i);
+});
+
 test('Hybrid model routing: router uses Haiku 5.5, research & compose use Sonnet 5.5, env overrides validate safely', async () => {
   const seenModels = { router: [], search: [], compose: [] };
   const base = model({ router: routedJson({ topic: 'hybrid-models-check', replyType: 'info' }) });

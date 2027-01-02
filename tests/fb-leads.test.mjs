@@ -1288,6 +1288,91 @@ test('Phase 2 & 3: draftLead passes 2D history + theory stats, persists psycholo
   assert.match(answers().at(-1), /ถูกทำเครื่องหมาย posted/);
 });
 
+test('draftLead and handleLeadRerollAngle pass groupKey so travelthailandgroup transfer leads get https://waydidi.com + WhatsApp while other groups do not', async () => {
+  const ph = await vite.ssrLoadModule('/lib/telegram/post-helper.ts');
+  const transferRouted = routedOf({
+    kind: 'transport',
+    replyType: 'sales',
+    topic: 'bkk-pattaya-private-transfer',
+    question: 'Private transfer from BKK airport to Pattaya',
+    route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 2, bags: 2 },
+    mood: 'price',
+  });
+  const fakeClient = {
+    create: async () => ({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify({ comment: 'Private door-to-door transfer takes about 2 hours with tolls included.' }) }],
+    }),
+  };
+
+  await fl.queueLeads([
+    {
+      groupKey: 'travelthailandgroup',
+      postKey: '1000001',
+      url: 'https://www.facebook.com/groups/travelthailandgroup/posts/1000001/',
+      text: 'Need a private transfer from BKK airport to Pattaya for 2 people',
+      groupName: 'Travel Thailand Group',
+    },
+    {
+      groupKey: 'thaitravel',
+      postKey: '1000002',
+      url: 'https://www.facebook.com/groups/thaitravel/posts/1000002/',
+      text: 'Need a private transfer from BKK airport to Hua Hin for 2 people',
+      groupName: 'Thai Travel',
+    },
+  ], now, {
+    sort: async () => ({ routed: transferRouted, skipReason: '' }),
+  });
+
+  const seenGroupKeys = [];
+  const s = sender();
+  await fl.processLeads({
+    draft: async (text, options) => {
+      seenGroupKeys.push(options.groupKey);
+      return ph.draftForPost(text, { client: fakeClient, now: () => now }, options);
+    },
+    send: s.send,
+    now: () => now,
+    batch: 5,
+  });
+
+  assert.deepEqual(seenGroupKeys.slice().sort(), ['thaitravel', 'travelthailandgroup']);
+  const ttLead = await lead(1);
+  const otherLead = await lead(2);
+  assert.match(ttLead.comment, /https:\/\/waydidi\.com/);
+  assert.match(ttLead.comment, /WhatsApp \+66 63 206 4884/);
+  assert.doesNotMatch(otherLead.comment, /waydidi\.com/i);
+  assert.match(otherLead.comment, /WhatsApp \+66 63 206 4884/);
+
+  // Reroll in travelthailandgroup preserves groupKey and keeps https://waydidi.com + WhatsApp.
+  let rerollGroupKey;
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(ttLead.id, team, 'q-cta-1', '-200', ttLead.link_message_id, at(1), {
+    draft: async (text, options) => {
+      rerollGroupKey = options.groupKey;
+      return ph.draftForPost(text, { client: fakeClient, now: () => at(1) }, options);
+    },
+  });
+  assert.equal(rerollGroupKey, 'travelthailandgroup');
+  const ttAfter = await lead(1);
+  assert.match(ttAfter.comment, /https:\/\/waydidi\.com/);
+  assert.match(ttAfter.comment, /WhatsApp \+66 63 206 4884/);
+
+  // Reroll in another group passes its groupKey and never adds https://waydidi.com.
+  let otherRerollGroupKey;
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(otherLead.id, team, 'q-cta-2', '-200', otherLead.link_message_id, at(2), {
+    draft: async (text, options) => {
+      otherRerollGroupKey = options.groupKey;
+      return ph.draftForPost(text, { client: fakeClient, now: () => at(2) }, options);
+    },
+  });
+  assert.equal(otherRerollGroupKey, 'thaitravel');
+  const otherAfter = await lead(2);
+  assert.doesNotMatch(otherAfter.comment, /waydidi\.com/i);
+  assert.match(otherAfter.comment, /WhatsApp \+66 63 206 4884/);
+});
+
 test('OR-rule pre-draft skips: group_admin and few_comments cost zero AI/Telegram; only few_comments promotes to queued once comments reach 2+', async () => {
   const sortCalls = [];
   const sort = async (text, groupName) => {
