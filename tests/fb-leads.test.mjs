@@ -1288,6 +1288,79 @@ test('Phase 2 & 3: draftLead passes 2D history + theory stats, persists psycholo
   assert.match(answers().at(-1), /ถูกทำเครื่องหมาย posted/);
 });
 
+test('OR-rule pre-draft skips: group_admin and few_comments cost zero AI/Telegram; only few_comments promotes to queued once comments reach 2+', async () => {
+  const sortCalls = [];
+  const sort = async (text, groupName) => {
+    sortCalls.push([text, groupName]);
+    return /just chatting/i.test(text)
+      ? { routed: routedOf({ replyType: 'social', postType: 'chat' }), skipReason: 'chat' }
+      : { routed: routedOf({ replyType: 'sales', area: 'Pattaya' }), skipReason: '' };
+  };
+  const highIntentText = 'Need a van from Bangkok to Pattaya on 3 Jan for 6 people';
+
+  // 1. Initial ingest with skip: group_admin and skip: few_comments -> not_lead, zero AI calls, zero Telegram messages.
+  const first = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000001', url: post(1).url, text: highIntentText, groupName: 'Thai Travel', skip: 'group_admin' },
+    { groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: highIntentText, groupName: 'Thai Travel', skip: 'few_comments' },
+    { groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: 'Just chatting — anyone around Phuket tonight?', groupName: 'Thai Travel', skip: 'few_comments' },
+  ], now, { sort });
+  assert.deepEqual(first, { accepted: 3, duplicates: 0, skipped: 3 });
+  assert.equal(sortCalls.length, 0, 'skipped posts never call AI sorter');
+  const s = sender();
+  let draftCalls = 0;
+  assert.deepEqual(await fl.processLeads({ draft: async (t) => { draftCalls++; return draftOf()(t); }, send: s.send, now: () => now }), { drafted: 0, sent: 0 });
+  assert.equal(draftCalls, 0);
+  assert.equal(s.sent.length, 0);
+  assert.deepEqual([(await lead(1)).status, (await lead(1)).skip_reason, (await lead(1)).priority], ['not_lead', 'group_admin', 0]);
+  assert.deepEqual([(await lead(2)).status, (await lead(2)).skip_reason, (await lead(2)).priority], ['not_lead', 'few_comments', 0]);
+
+  // 2. Re-ingesting few_comments still with skip: few_comments stays not_lead with zero AI calls.
+  const stillFew = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: highIntentText, groupName: 'Thai Travel', skip: 'few_comments' },
+  ], at(5), { sort });
+  assert.deepEqual(stillFew, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(sortCalls.length, 0);
+
+  // 3. Re-ingesting group_admin WITHOUT skip stays not_lead with zero AI calls.
+  const retryAdmin = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000001', url: post(1).url, text: highIntentText, groupName: 'Thai Travel' },
+  ], at(10), { sort });
+  assert.deepEqual(retryAdmin, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(sortCalls.length, 0);
+  assert.deepEqual([(await lead(1)).status, (await lead(1)).skip_reason], ['not_lead', 'group_admin']);
+
+  // 4. Re-ingesting few_comments WITHOUT skip runs AI sorter and promotes real lead to queued with priority + routed_json;
+  //    a post the AI rejects as chat records its true skip_reason ('chat') so future re-ingests never repeat AI sort.
+  const promoted = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: highIntentText, groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: 'Just chatting — anyone around Phuket tonight?', groupName: 'Thai Travel' },
+  ], at(15), { sort });
+  assert.equal(sortCalls.length, 2, 'promotable few_comments posts are sorted by AI');
+  assert.deepEqual(promoted, { accepted: 2, duplicates: 0, skipped: 1 });
+
+  const l2 = await lead(2);
+  assert.equal(l2.status, 'queued');
+  assert.equal(l2.skip_reason, null);
+  assert.ok(l2.priority > 0, `expected non-zero priority, got ${l2.priority}`);
+  assert.equal(JSON.parse(l2.routed_json).area, 'Pattaya');
+
+  const l3 = await lead(3);
+  assert.equal(l3.status, 'not_lead');
+  assert.equal(l3.skip_reason, 'chat');
+
+  // Re-ingesting the now-rejected post without skip must be a duplicate with zero repeat AI sorter calls.
+  const repeatChat = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: 'Just chatting — anyone around Phuket tonight?', groupName: 'Thai Travel' },
+  ], at(16), { sort });
+  assert.deepEqual(repeatChat, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(sortCalls.length, 2, 'no repeat AI sorter calls after true skip_reason is recorded');
+
+  // 5. Promoted lead can now be drafted and delivered normally.
+  assert.deepEqual(await fl.processLeads({ draft: async (t) => { draftCalls++; return draftOf()(t); }, send: s.send, now: () => at(16) }), { drafted: 1, sent: 1 });
+  assert.equal(draftCalls, 1);
+  assert.equal(s.sent.length, 2);
+});
+
 test('replyQueue action next explicitly returns reliable: true on claimed leads and never claims reliable=0 leads', async () => {
   env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
   await sentLeads(2);

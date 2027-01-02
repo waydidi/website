@@ -181,10 +181,10 @@ const leadsOn = (page: import("@playwright/test").Page, names: string[]) =>
 test("page checks: comments turned off, a comment by one of our names, or our reaction already pressed", async ({ page }) => {
   await openReal(page, [
     unitWith("9000001", msg("Need a driver from Trat airport tomorrow for 3 people") + `<div><span>The author turned off commenting for this post.</span></div>`),
-    unitWith("9000002", msg("Which ferry pier is best for Koh Chang with a car?") + `<div role="article" aria-label="Comment by Waydidi Travel 1 hour ago"><a href="/groups/111/user/1/">Waydidi Travel</a><div dir="auto">The Centrepoint pier is easiest.</div></div>`),
-    unitWith("9000003", msg("Any tips for a family day trip to Koh Wai please?") + `<div role="article"><a href="/groups/111/user/2/">Narubordee Naowarat</a><div dir="auto">Go early, the sea is calmer in the morning.</div></div>`),
-    unitWith("9000004", msg("Best seafood restaurant near Lonely Beach anyone?") + `<div><div role="button" aria-label="Remove Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
-    unitWith("9000005", msg("Looking for a taxi from Koh Chang ferry to Bangkok on Friday") + `<div role="article" aria-label="Comment by Somebody"><a href="/groups/111/user/3/">Somebody</a><div dir="auto">Try the minibus at the pier.</div></div><div><div role="button" aria-label="Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9000002", msg("Which ferry pier is best for Koh Chang with a car?") + `<div><span>2 comments</span></div><div role="article" aria-label="Comment by Waydidi Travel 1 hour ago"><a href="/groups/111/user/1/">Waydidi Travel</a><div dir="auto">The Centrepoint pier is easiest.</div></div>`),
+    unitWith("9000003", msg("Any tips for a family day trip to Koh Wai please?") + `<div><span>2 comments</span></div><div role="article"><a href="/groups/111/user/2/">Narubordee Naowarat</a><div dir="auto">Go early, the sea is calmer in the morning.</div></div>`),
+    unitWith("9000004", msg("Best seafood restaurant near Lonely Beach anyone?") + `<div><span>2 comments</span></div><div><div role="button" aria-label="Remove Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9000005", msg("Looking for a taxi from Koh Chang ferry to Bangkok on Friday") + `<div><span>2 comments</span></div><div role="article" aria-label="Comment by Somebody"><a href="/groups/111/user/3/">Somebody</a><div dir="auto">Try the minibus at the pier.</div></div><div><div role="button" aria-label="Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
   ].join(""));
   const posts = await leadsOn(page, ["Waydidi Travel", "Narubordee Naowarat"]);
   expect(posts.map((p) => [p.url.split("/posts/")[1], p.skip ?? ""])).toEqual([
@@ -195,20 +195,56 @@ test("page checks: comments turned off, a comment by one of our names, or our re
   expect((await leadsOn(page, [])).map((p) => p.skip ?? "")).toEqual(["commenting_disabled", "", "", "already_engaged", ""]);
 });
 
-test("page checks: a post by the group's own Admin is skipped, in English, Thai and Chinese; mentioning \"admin\" in the text is not", async ({ page }) => {
-  const adminUnit = (id: string, badge: string) => `<div><div aria-posinset="1"><div>
-    <span dir="ltr"><div data-ad-rendering-role="profile_name"><h2><a href="/groups/111/user/5/"><span>Group Owner</span></a></h2></div><span>${badge}</span></span>
+test("page checks: a post by the group's own Admin or Moderator is skipped across languages (even with 10+ comments); mentioning \"admin\" in the text is not", async ({ page }) => {
+  const adminUnit = (id: string, badgeHtml: string) => `<div><div aria-posinset="1"><div>
+    <span dir="ltr"><div data-ad-rendering-role="profile_name"><h2><a href="/groups/111/user/5/"><span>Group Owner</span></a></h2></div>${badgeHtml}</span>
     <span dir="ltr"><div><a class="ts" href="https://www.facebook.com/groups/111/posts/${id}/">1h</a></div></span>
-    ${msg("Reminder: the monthly meetup is this Saturday at the pier")}</div></div></div>`;
+    ${msg("Reminder: the monthly meetup is this Saturday at the pier")}
+    <div><span>10 comments</span></div></div></div></div>`;
   await openReal(page, [
-    adminUnit("9500001", "Admin"),
-    adminUnit("9500002", "แอดมิน"),
-    adminUnit("9500003", "管理员"),
-    unitWith("9500004", msg("Please contact the admin team if your post was removed, otherwise any tips for Bang Bao?")),
+    adminUnit("9500001", "<span>Admin</span>"),
+    adminUnit("9500002", "<span>แอดมิน</span>"),
+    adminUnit("9500003", "<span>管理员</span>"),
+    adminUnit("9500005", `<span><svg aria-hidden="true" width="12" height="12"><path d="M0 0"></path></svg>Group moderator</span>`),
+    adminUnit("9500006", "<span>ผู้ช่วยผู้ดูแล</span>"),
+    adminUnit("9500007", "<span>модератор</span>"),
+    adminUnit("9500008", "<span>관리자</span>"),
+    unitWith("9500004", msg("Please contact the admin or moderator team if your post was removed, otherwise any tips for Bang Bao?") + `<div><span>5 comments</span></div>`),
   ].join(""));
   const posts = await leadsOn(page, []);
   expect(posts.map((p) => [p.url.split("/posts/")[1], p.skip ?? ""])).toEqual([
-    ["9500001/", "group_admin"], ["9500002/", "group_admin"], ["9500003/", "group_admin"], ["9500004/", ""],
+    ["9500001/", "group_admin"],
+    ["9500002/", "group_admin"],
+    ["9500003/", "group_admin"],
+    ["9500005/", "group_admin"],
+    ["9500006/", "group_admin"],
+    ["9500007/", "group_admin"],
+    ["9500008/", "group_admin"],
+    ["9500004/", ""],
+  ]);
+});
+
+test("page checks: posts with fewer than 2 comments skip as few_comments; 2+ comments or 2+ visible comment articles pass", async ({ page }) => {
+  await openReal(page, [
+    unitWith("9510001", msg("Looking for a private driver from Phuket airport to Kata tomorrow") + `<div><div role="button">Comment</div></div>`),
+    unitWith("9510002", msg("Looking for a private driver from Phuket airport to Karon tomorrow") + `<div><span>1 comment</span></div>`),
+    unitWith("9510003", msg("แนะนำคนขับรถจากสนามบินภูเก็ตไปป่าตองหน่อยค่ะ") + `<div><span>1 ความคิดเห็น</span></div>`),
+    unitWith("9510004", msg("Need a minivan from BKK airport to Pattaya on Friday") + `<div><span>2 comments</span></div>`),
+    unitWith("9510005", msg("แนะนำรถตู้จากสนามบินไปพัทยาหน่อยครับ") + `<div><span>2 ความคิดเห็น</span></div>`),
+    unitWith("9510006", msg("Best ferry from Krabi to Koh Lanta with kids?") + `<div><span>1.2K comments</span></div>`),
+    unitWith("9510007", msg("Any good seafood spots near White Sand Beach?") +
+      `<div role="article" aria-label="Comment by A"><div dir="auto">Try Nong Bua!</div></div>` +
+      `<div role="article" aria-label="Comment by B"><div dir="auto">Yes, Nong Bua is great.</div></div>`),
+  ].join(""));
+  const posts = await leadsOn(page, []);
+  expect(posts.map((p) => [p.url.split("/posts/")[1], p.skip ?? ""])).toEqual([
+    ["9510001/", "few_comments"],
+    ["9510002/", "few_comments"],
+    ["9510003/", "few_comments"],
+    ["9510004/", ""],
+    ["9510005/", ""],
+    ["9510006/", ""],
+    ["9510007/", ""],
   ]);
 });
 
@@ -315,11 +351,11 @@ test("collector: a tab opened from Telegram's Open in Chrome (#waydidi-reply) se
 
 test("pageSkip: unliked button with 'change reaction' / Thai label is NOT marked already_engaged; aria-pressed decides when present", async ({ page }) => {
   await openReal(page, [
-    unitWith("9600001", msg("Need a private taxi from Phuket airport to Kata Beach for 2 people") + `<div><div role="button" aria-label="Like, press and hold to change reaction"><div data-ad-rendering-role="like_button"></div></div></div>`),
-    unitWith("9600002", msg("Looking for a van from Bangkok to Pattaya this weekend") + `<div><div role="button" aria-label="ถูกใจ กดค้างไว้เพื่อเปลี่ยนความรู้สึก"><div data-ad-rendering-role="like_button"></div></div></div>`),
-    unitWith("9600003", msg("Any driver recommendations from Krabi airport to Ao Nang?") + `<div><div role="button" aria-pressed="false" aria-label="Remove Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
-    unitWith("9600004", msg("Private car from Suvarnabhumi to Hua Hin next Tuesday") + `<div><div role="button" aria-pressed="true" aria-label="Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
-    unitWith("9600005", msg("Transfer from Don Mueang to Koh Chang pier please") + `<div><div role="button" aria-label="เลิกถูกใจ"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600001", msg("Need a private taxi from Phuket airport to Kata Beach for 2 people") + `<div><span>3 comments</span></div><div><div role="button" aria-label="Like, press and hold to change reaction"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600002", msg("Looking for a van from Bangkok to Pattaya this weekend") + `<div><span>3 comments</span></div><div><div role="button" aria-label="ถูกใจ กดค้างไว้เพื่อเปลี่ยนความรู้สึก"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600003", msg("Any driver recommendations from Krabi airport to Ao Nang?") + `<div><span>3 comments</span></div><div><div role="button" aria-pressed="false" aria-label="Remove Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600004", msg("Private car from Suvarnabhumi to Hua Hin next Tuesday") + `<div><span>3 comments</span></div><div><div role="button" aria-pressed="true" aria-label="Like"><div data-ad-rendering-role="like_button"></div></div></div>`),
+    unitWith("9600005", msg("Transfer from Don Mueang to Koh Chang pier please") + `<div><span>3 comments</span></div><div><div role="button" aria-label="เลิกถูกใจ"><div data-ad-rendering-role="like_button"></div></div></div>`),
   ].join(""));
   const posts = await leadsOn(page, ["Waydidi Travel"]);
   expect(posts.map((p) => [p.url.split("/posts/")[1], p.skip ?? ""])).toEqual([
@@ -437,8 +473,8 @@ test("collector: lifestyle story posts are never sent to backend, are remembered
   const realLeadText = "Family of 4 heading from Koh Lipe to Koh Lanta tomorrow — how do we get from the pier to our hotel or recommend a reliable private driver?";
   await openReal(
     page,
-    unitWith("9700001", msg(BODELLS_STORY.replace(/\n/g, "<br>"))) +
-      unitWith("9700002", msg(realLeadText)),
+    unitWith("9700001", msg(BODELLS_STORY.replace(/\n/g, "<br>")) + `<div><span>4 comments</span></div>`) +
+      unitWith("9700002", msg(realLeadText) + `<div><span>4 comments</span></div>`),
   );
   for (const f of ["runner.js", "content.js"]) await page.addScriptTag({ path: path.join(process.cwd(), "extensions", "fb-leads", f) });
   await page.waitForTimeout(2500);
@@ -556,4 +592,81 @@ test("collector + runner: screen with only lifestyle stories sends 0 backend pos
   expect(runRes.scanResults[0]).toEqual({ posts: 0, leads: 0, visible: 1 });
   expect(runRes.run?.reason).toBe("end");
   expect(runRes.run?.free).toBe(false);
+});
+
+test("collector: few_comments posts are not persisted to chrome.storage.local.sent and are deduplicated within the same session", async ({ page }) => {
+  await page.addInitScript(() => {
+    const w = window as unknown as {
+      __msgs: { type: string; posts?: { url: string; skip?: string }[] }[];
+      __store: { sent: string[]; names: string[] };
+      chrome: unknown;
+    };
+    w.__msgs = [];
+    w.__store = { sent: [], names: ["Waydidi Travel"] };
+    w.chrome = {
+      runtime: {
+        id: "x",
+        onMessage: { addListener() {} },
+        sendMessage: (m: { type: string; posts?: { url: string; skip?: string }[] }) => {
+          w.__msgs.push(JSON.parse(JSON.stringify(m)));
+          if (m.type === "is-reply-tab") return Promise.resolve({ reply: false });
+          if (m.type === "is-followup-tab") return Promise.resolve({ followup: false });
+          if (m.type === "is-collect-tab") return Promise.resolve({ collect: false });
+          if (m.type === "posts") {
+            const skipped = (m.posts || []).filter((p) => Boolean(p.skip)).length;
+            return Promise.resolve({ ok: true, accepted: (m.posts || []).length, skipped });
+          }
+          return Promise.resolve({ ok: true });
+        },
+      },
+      storage: {
+        local: {
+          get: (d: object, cb?: (r: object) => void) => {
+            const r = Object.assign({}, d, JSON.parse(JSON.stringify(w.__store)));
+            if (cb) cb(r);
+            return Promise.resolve(r);
+          },
+          set: (patch: Record<string, unknown>) => {
+            Object.assign(w.__store, JSON.parse(JSON.stringify(patch)));
+            return Promise.resolve();
+          },
+        },
+        onChanged: { addListener() {} },
+      },
+    };
+  });
+
+  await openReal(
+    page,
+    unitWith("9900001", msg("Looking for a private van from Krabi airport to Ao Nang tomorrow") + `<div><span>1 comment</span></div>`) +
+      unitWith("9900002", msg("Need a driver from Phuket airport to Kata Beach on Friday") + `<div><span>3 comments</span></div>`),
+  );
+  for (const f of ["runner.js", "content.js"]) await page.addScriptTag({ path: path.join(process.cwd(), "extensions", "fb-leads", f) });
+  await page.waitForTimeout(2200);
+  // Trigger a DOM mutation to force a second scan within the same tab session.
+  await page.evaluate(() => {
+    const d = document.createElement("div");
+    d.textContent = "ping";
+    document.body.appendChild(d);
+  });
+  await page.waitForTimeout(2200);
+
+  const out = await page.evaluate(() => {
+    const w = window as unknown as {
+      __msgs: { type: string; posts?: { url: string; skip?: string }[] }[];
+      __store: { sent: string[] };
+    };
+    const sentPosts = w.__msgs.filter((m) => m.type === "posts").flatMap((m) => m.posts || []);
+    return {
+      sentPairs: sentPosts.map((p) => [p.url, p.skip ?? ""]),
+      remembered: w.__store.sent,
+    };
+  });
+
+  expect(out.sentPairs).toEqual([
+    ["https://www.facebook.com/groups/111/posts/9900001/", "few_comments"],
+    ["https://www.facebook.com/groups/111/posts/9900002/", ""],
+  ]);
+  expect(out.remembered).not.toContain("https://www.facebook.com/groups/111/posts/9900001/");
+  expect(out.remembered).toContain("https://www.facebook.com/groups/111/posts/9900002/");
 });
