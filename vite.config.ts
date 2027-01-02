@@ -1,7 +1,43 @@
+import { execSync } from "node:child_process";
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
 import { sites } from "./build/sites-vite-plugin";
+
+// Unique per-build identifier injected into the Worker bundle (`__WD_BUILD_ID__`)
+// so a new deploy immediately busts pre-deploy HTML in Cloudflare `caches.default`.
+function resolveBuildId(command: "build" | "serve"): string {
+  if (command !== "build") return "dev";
+  const explicit = (process.env.WD_BUILD_ID ?? "")
+    .trim()
+    .replace(/[^a-zA-Z0-9._-]/g, "")
+    .slice(0, 64);
+  if (explicit) return explicit;
+  let gitSha = (
+    process.env.WORKERS_CI_COMMIT_SHA ||
+    process.env.CF_PAGES_COMMIT_SHA ||
+    process.env.GITHUB_SHA ||
+    ""
+  )
+    .trim()
+    .replace(/[^a-fA-F0-9]/g, "")
+    .slice(0, 12);
+  if (!gitSha) {
+    try {
+      gitSha = execSync("git rev-parse --short=12 HEAD", {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+        .trim()
+        .replace(/[^a-fA-F0-9]/g, "")
+        .slice(0, 12);
+    } catch {
+      gitSha = "";
+    }
+  }
+  const stamp = Date.now().toString(36);
+  return `${gitSha || "nogit"}-${stamp}`;
+}
 
 // Must match the Worker connected to this repo in Cloudflare Workers Builds,
 // or every Git build fails before it deploys. Set WAYDIDI_ENV=staging for
@@ -72,8 +108,12 @@ export default defineConfig(async ({ command }) => {
 
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
+  const buildId = resolveBuildId(command);
 
   return {
+    define: {
+      __WD_BUILD_ID__: JSON.stringify(buildId),
+    },
     server: {
       host: "0.0.0.0",
       allowedHosts: ["terminal.local"],

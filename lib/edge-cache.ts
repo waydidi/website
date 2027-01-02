@@ -46,3 +46,67 @@ export function mayFillEdgeCache(request: Request) {
   const cookies = request.headers.get("cookie") ?? "";
   return !SESSION_COOKIES.some((name) => new RegExp(`(?:^|;\\s*)${name}=[^;]+`).test(cookies));
 }
+
+/** Build-scoped cache version injected at Vite build time; safely falls back in dev/esbuild tests. */
+export function currentBuildId(): string {
+  return typeof __WD_BUILD_ID__ === "string" && __WD_BUILD_ID__.length > 0 ? __WD_BUILD_ID__ : "dev";
+}
+
+export interface EdgeCacheKeyOptions {
+  buildId?: string;
+  languagesEnabled?: boolean;
+  sitemapLanguageUrls?: boolean;
+  rawLanguageCodes?: string;
+  activeLangs?: readonly string[];
+  transferRoutePages?: boolean;
+}
+
+/**
+ * Builds the `caches.default` lookup URL scoped to the current Worker build and active feature flags
+ * so a new deploy never serves stale pre-deploy HTML referencing deleted `/assets/index-*.css` files.
+ */
+export function buildEdgeCacheUrl(url: URL, options: EdgeCacheKeyOptions = {}): URL {
+  const cacheUrl = new URL(url);
+  cacheUrl.searchParams.set("__wd_build", options.buildId ?? currentBuildId());
+  if (options.languagesEnabled) {
+    cacheUrl.searchParams.set("__wd_language_version", "2");
+    cacheUrl.searchParams.set("__wd_sitemap_langs", options.sitemapLanguageUrls ? "1" : "0");
+    if (options.rawLanguageCodes && options.activeLangs?.length) {
+      cacheUrl.searchParams.set("__wd_language_codes", options.activeLangs.join(","));
+    }
+  }
+  if (url.pathname === "/sitemap.xml") {
+    cacheUrl.searchParams.set("__wd_sitemap_langs", options.sitemapLanguageUrls ? "1" : "0");
+  }
+  if (url.pathname === "/sitemap.xml" || /^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) {
+    cacheUrl.searchParams.set("__wd_transfer_pages", options.transferRoutePages ? "1" : "0");
+  }
+  return cacheUrl;
+}
+
+export function isHtmlContentType(contentType: string | null): boolean {
+  return typeof contentType === "string" && /^text\/html\b/i.test(contentType.trim());
+}
+
+/**
+ * Computes the client-facing `Cache-Control` header for edge-cached responses.
+ * HTML always gets `no-store, must-revalidate` so Cloudflare's Zone Browser Cache TTL (4h default)
+ * never rewrites `max-age=0` into `max-age=14400` and traps returning browsers on pre-deploy CSS.
+ * Non-HTML feeds keep `must-revalidate` so browsers revalidate cleanly.
+ */
+export function clientCacheControlForEdgeResponse(
+  contentType: string | null,
+  ttl: number,
+  upstreamCacheControl: string | null,
+  source: "HIT" | "MISS",
+): string {
+  if (isHtmlContentType(contentType)) {
+    return "no-store, must-revalidate";
+  }
+  if (source === "MISS" && upstreamCacheControl && upstreamCacheControl.trim().length > 0) {
+    const trimmed = upstreamCacheControl.trim();
+    if (/\b(?:no-store|no-cache|must-revalidate)\b/i.test(trimmed)) return trimmed;
+    return `${trimmed}, must-revalidate`;
+  }
+  return `public, max-age=0, s-maxage=${ttl}, must-revalidate`;
+}
