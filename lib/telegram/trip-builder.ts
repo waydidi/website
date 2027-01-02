@@ -19,13 +19,13 @@ import { VEHICLES } from "@/lib/vehicles";
 import { esc } from "./cards";
 import { downloadFile, editIn, sendDocument, sendTo, tg, telegramChatId, type InlineKeyboard, type TelegramMessage } from "./client";
 import {
-  FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh, TRIP_HELP,
+  FAR_APART_KM, PLACE_HELP, placeFiledTh, placeUnknownTh,
   VEHICLE_CANONICAL_LINE, VEHICLE_ORDER,
   attractionNeedsGoogleEnrichment, buildAttractionEnrichment, detectImageMagic, extractCustomerContact,
-  farApartTh, farthestPair, hoursFromGoogle, matchPlace, namedVehicle, nextTripLanguage,
+  extractLatestDateFromLines, farApartTh, farthestPair, hoursFromGoogle, matchPlace, namedVehicle, nextTripLanguage,
   packageOptions, parseNumericPriceReply, parsePlaceCommand, parsePlaceDetails, parseStaffPrice,
   parseTripCommand, parseTypedTrip, pickVehicle, placeHoursLineTh, tripBuilderOn, tripChargeHours,
-  tripMultidayOn, tripText, validateGooglePhotoName, validateGooglePhotoUri, wantsTripGuide,
+  tripHelpMessage, tripMultidayOn, tripText, validateGooglePhotoName, validateGooglePhotoUri, wantsTripGuide,
   type GooglePeriod, type PlaceHours,
 } from "./trip-builder-rules";
 import {
@@ -320,6 +320,13 @@ const ensureDrafts = () => (draftReady ??= (async () => {
     created_at TEXT NOT NULL,
     PRIMARY KEY (trip_id, version))`).bind().run();
   await db().prepare("CREATE INDEX IF NOT EXISTS idx_telegram_trip_emails_created ON telegram_trip_emails(created_at)").bind().run();
+  await db().prepare(`CREATE TABLE IF NOT EXISTS telegram_trip_intake_prompts (
+    chat_id TEXT NOT NULL,
+    message_id INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (chat_id, message_id))`).bind().run();
+  await db().prepare("CREATE INDEX IF NOT EXISTS idx_telegram_trip_intake_created ON telegram_trip_intake_prompts(created_at)").bind().run();
 })().catch((e) => { draftReady = null; throw e; }));
 
 const MAX_LINES = 12;
@@ -351,6 +358,7 @@ async function pruneExpiredDraftData(now: Date) {
     db().prepare("DELETE FROM telegram_trip_draft_messages WHERE draft_id NOT IN (SELECT id FROM telegram_trip_drafts)").bind(),
     db().prepare("DELETE FROM telegram_trip_pending WHERE created_at < ?").bind(draftCutoff),
     db().prepare("DELETE FROM telegram_trip_prompts WHERE created_at < ?").bind(promptCutoff),
+    db().prepare("DELETE FROM telegram_trip_intake_prompts WHERE created_at < ?").bind(promptCutoff),
   ]);
 }
 
@@ -523,6 +531,7 @@ async function createDraftFromResolvedTemplate(
     farApart: null,
     multiday: null,
     suggested: false,
+    today: deps.today ?? bangkokToday(),
   };
   const state = places.some((p) => !p.notFound) ? await planTripDraft(baseState, deps) : baseState;
   await db().prepare("UPDATE telegram_trip_drafts SET state_json=?,updated_at=? WHERE id=?").bind(JSON.stringify(state), new Date().toISOString(), id).run();
@@ -530,7 +539,7 @@ async function createDraftFromResolvedTemplate(
   return { ok: true, draftId: id };
 }
 
-async function sendCityTripList(area: PlaceArea, m: TelegramMessage) {
+async function sendCityTripList(area: PlaceArea, m: TelegramMessage, deps: BuilderDeps = {}) {
   const chatId = String(m.chat.id);
   const [packages, templates, activeById] = await Promise.all([
     listInternalTripPackages(),
@@ -542,7 +551,7 @@ async function sendCityTripList(area: PlaceArea, m: TelegramMessage) {
     templates,
     activeAttractionsById: activeById,
   });
-  const formatted = formatCityTripListTh(area, items, availableAreas);
+  const formatted = formatCityTripListTh(area, items, availableAreas, deps.today ?? bangkokToday());
   await sendTo(chatId, formatted.text, formatted.keyboard, m.message_id).catch(() => undefined);
 }
 
@@ -618,11 +627,22 @@ async function buildTrip(details: string, m: TelegramMessage, member: { display_
   if (!replied) {
     const cityArea = parseCityBrowseCommand(details);
     if (cityArea) {
-      await sendCityTripList(cityArea, m);
+      await sendCityTripList(cityArea, m, deps);
       return;
     }
   }
-  if (!replied && wantsTripGuide(details)) { await reply(TRIP_HELP); return; } // "/add_trip", "/add_trip help", "/add_trip create a new trip"
+  if (!replied && wantsTripGuide(details)) {
+    const today = deps.today ?? bangkokToday();
+    const sent = await sendTo(chatId, tripHelpMessage(today), undefined, m.message_id).catch(() => null);
+    if (sent?.message_id) {
+      await ensureDrafts();
+      await db()
+        .prepare("INSERT OR REPLACE INTO telegram_trip_intake_prompts(chat_id,message_id,created_by,created_at) VALUES(?,?,?,?)")
+        .bind(chatId, sent.message_id, String(m.from?.id ?? ""), new Date().toISOString())
+        .run();
+    }
+    return;
+  } // "/add_trip", "/add_trip help", "/add_trip create a new trip"
   if (!deps.call && !chatPlanConfigured()) { await reply("ยังไม่ได้เปิดผู้ช่วย AI (ANTHROPIC_API_KEY) จึงอ่าน /add_trip ไม่ได้"); return; }
   if (details.length > MAX_TRIP_LINE) { await reply(`ยาวเกินไป (ไม่เกิน ${MAX_TRIP_LINE.toLocaleString("en-US")} ตัวอักษร)`); return; }
   await ensureDrafts();
@@ -713,7 +733,17 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
   const d = drafted.draft;
   const people = d.adults + d.children;
   const typed = !replied && lines.length === 1 ? parseTypedTrip(lines[0], today) : null;
-  const unsure = crossCheck({ tripDate: d.tripDate, people, peopleGiven: d.given.people }, typed?.ok ? { tripDate: typed.trip.tripDate, people: typed.trip.adults + typed.trip.children } : null);
+  const extractedDates = extractLatestDateFromLines(replied ? [replied, ...lines] : lines, today);
+  let tripDate = d.tripDate;
+  let pastDate: string | null = null;
+  if (!tripDate) {
+    if (extractedDates.date) {
+      tripDate = extractedDates.date;
+    } else {
+      pastDate = d.pastDate ?? extractedDates.pastDate ?? null;
+    }
+  }
+  const unsure = crossCheck({ tripDate, people, peopleGiven: d.given.people }, typed?.ok ? { tripDate: typed.trip.tripDate, people: typed.trip.adults + typed.trip.children } : null);
 
   // Resolve pickup + dropoff first in parallel so resolvedArea disambiguates stop names before stop lookups.
   const [pickup, dropoff] = await Promise.all([
@@ -819,7 +849,7 @@ async function readTripDraft(lines: string[], replied: string, previous: TripDra
   const langOverride = languageOverrideFrom(lines);
 
   const state: TripDraftState = {
-    title: d.title, area: d.area || resolvedArea, language: langOverride ?? d.language, notes: d.notes, tripDate: d.tripDate, startTime: d.given.startTime ? d.startTime : null,
+    title: d.title, area: d.area || resolvedArea, language: langOverride ?? d.language, notes: d.notes, tripDate, pastDate, today, startTime: d.given.startTime ? d.startTime : null,
     hours: d.durationHours, hoursGiven: d.hoursGiven, adults: d.adults, children: d.children, peopleGiven: d.given.people, bags: d.bags,
     pickup, dropoff, car, price, priceAmbiguous: ambiguous, rate: null, places, times: [], endAt: null, moved: [], warnings: [], unsure,
     farApart: far && far.km > FAR_APART_KM ? farApartTh(far).replace(/^⚠️ ยังไม่ได้สร้างทริป: /, "") : null, multiday, suggested: d.suggested,
@@ -1053,7 +1083,22 @@ async function handleTripDraftReply(m: TelegramMessage, member: { display_name: 
   if (!repliedTo || chatId !== telegramChatId() || !tripBuilderOn(vars())) return false;
   await ensureDrafts();
   const link = await db().prepare("SELECT draft_id FROM telegram_trip_draft_messages WHERE chat_id=? AND message_id=?").bind(chatId, repliedTo).first<{ draft_id: string }>();
-  if (!link) return false;
+  if (!link) {
+    const intake = await db()
+      .prepare("SELECT created_at FROM telegram_trip_intake_prompts WHERE chat_id=? AND message_id=?")
+      .bind(chatId, repliedTo)
+      .first<{ created_at: string }>();
+    if (!intake) return false;
+    const reply = (text: string) => sendTo(chatId, text, undefined, m.message_id).catch(() => undefined);
+    if (!member) {
+      await reply(`เฉพาะทีม Waydidi ใน Telegram เท่านั้นที่ใช้ /add_trip ได้ Telegram ID ของคุณคือ <code>${m.from?.id ?? "unknown"}</code>`);
+      return true;
+    }
+    const text = (m.text ?? m.caption ?? "").trim();
+    if (!text) return true;
+    await buildTrip(text, { ...m, reply_to_message: undefined }, member, reply, deps);
+    return true;
+  }
   const reply = (text: string) => sendTo(chatId, text, undefined, m.message_id).catch(() => undefined);
   if (!member) { await reply(`เฉพาะทีม Waydidi ใน Telegram เท่านั้นที่แก้ทริปได้ Telegram ID ของคุณคือ <code>${m.from?.id ?? "unknown"}</code>`); return true; }
   const text = (m.text ?? m.caption ?? "").trim();

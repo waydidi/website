@@ -106,7 +106,28 @@ test('/place finds the existing place by its name, ignoring case, "The" and a br
 test('"/trip create a new trip" and other text with no date, time or price asks for the guide, not a trip', () => {
   for (const ask of ['', 'help', 'create a new trip', 'How do I make a trip?', '?', 'สร้างทริปใหม่', 'วิธีสร้างทริป', 'Grand Palace, Wat Pho, SUV']) assert.equal(r.wantsTripGuide(ask), true, ask);
   for (const trip of ['12 Dec, Hilton 08:00, Grand Palace, THB 3,500', 'tomorrow Hilton 8am Grand Palace 3500 baht', '๑๒ ธ.ค. รับ Hilton', 'Helping hands tour 12 Dec THB 2,000']) assert.equal(r.wantsTripGuide(trip), false, trip);
-  for (const line of ['วันที่', 'สถานที่ที่จะไป', 'Google Maps', 'ราคาตามเรทรายชั่วโมง', 'จุดรับและเวลารับ', 'สรุปให้ตรวจก่อน', '/add_trip 4 people', 'แพ็กเกจ', 'ใกล้ที่สุดก่อน']) assert.ok(r.TRIP_HELP.includes(line), line);
+  const help = r.tripHelpMessage('2027-01-02');
+  for (const line of [
+    '1. วันที่ เช่น 09/01/2027',
+    '2. เวลารับ',
+    '3. จำนวนผู้โดยสาร',
+    '4. จุดรับ',
+    '5. สถานที่ที่จะไป',
+    '6. จุดส่ง / ชั่วโมง / ราคา',
+    'Google Maps',
+    'ราคาตามเรทรายชั่วโมง',
+    'สรุปให้ตรวจก่อน',
+    '/add_trip 4 people',
+    '/add_trip Bangkok',
+    'แพ็กเกจ',
+    'ใกล้ที่สุดก่อน',
+  ]) assert.ok(help.includes(line), line);
+  assert.equal(help.includes('20/12/2026'), false, 'no stale hardcoded 20/12/2026 date');
+  assert.equal(r.TRIP_HELP.includes('20/12/2026'), false, 'TRIP_HELP never hardcodes 20/12/2026');
+  assert.equal(r.exampleTripDate('2027-01-02'), '09/01/2027');
+  assert.equal(r.exampleTripDate('2026-12-28'), '04/01/2027');
+  assert.match(r.exampleTripDate('not-a-date'), /^\d{2}\/\d{2}\/\d{4}$/);
+  assert.equal(r.formatDdMmYyyy('2026-12-20'), '20/12/2026');
 });
 
 test('paste a chat: the AI reads the replied chat with the staff line as a note; without a chat, just the staff line', () => {
@@ -236,4 +257,84 @@ test('places more than 200 km apart are found (Wat Pho in Bangkok, Big Buddha in
 
 test('a pickup time just before the price is not read as a second price', () => {
   assert.deepEqual(r.parseStaffPrice('2, 29 Nov, Big Buddha, Hilton 08:30, THB 3,500'), { ok: true, thb: 3500 });
+});
+
+test('numbered 1-6 replies parse cleanly without list numbers corrupting passenger count or stops', () => {
+  const plain = [
+    '1. 09/01/2027',
+    '2. 09:00',
+    '3. 4 people',
+    '4. Graceland Resort Patong',
+    '5. Big Buddha, Wat Chalong, Phuket Old Town',
+    '6. trip 8 hours',
+  ].join('\n');
+  const res = r.parseTypedTrip(plain, '2027-01-02');
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.deepEqual(res.trip, {
+    adults: 4,
+    children: 0,
+    tripDate: '2027-01-09',
+    places: ['Big Buddha', 'Wat Chalong', 'Phuket Old Town'],
+    bags: null,
+    days: null,
+    hours: 8,
+    pickupText: 'Graceland Resort Patong',
+    startTime: '09:00',
+  });
+
+  const labelled = [
+    '1) Date: 20/02/2027',
+    '2) เวลารับ: 9:00 am',
+    '3) Passengers: 2 adults 1 child',
+    '4) จุดรับ: Hilton Patong',
+    '5) สถานที่ที่จะไป: Big Buddha, Wat Chalong',
+    '6) Drop off Phuket Airport, trip 8 hours, THB 3,500',
+  ].join('\n');
+  const res2 = r.parseTypedTrip(labelled, '2027-01-02');
+  assert.equal(res2.ok, true, JSON.stringify(res2));
+  assert.deepEqual(res2.trip, {
+    adults: 2,
+    children: 1,
+    tripDate: '2027-02-20',
+    places: ['Big Buddha', 'Wat Chalong'],
+    bags: null,
+    days: null,
+    hours: 8,
+    pickupText: 'Hilton Patong',
+    startTime: '09:00',
+  });
+
+  // Screenshot repro with future year: pickup hotel and pickup time in separate comma segments both parse cleanly.
+  const futureScreenshot = r.parseTypedTrip(
+    '4 people, pickup graceland resort patong, big buddha, wat chalong, phuket old town, pickup 9:00 am, 20/12/2027, trip 8 hours',
+    '2027-01-02',
+  );
+  assert.equal(futureScreenshot.ok, true, JSON.stringify(futureScreenshot));
+  assert.equal(futureScreenshot.trip.tripDate, '2027-12-20');
+  assert.equal(futureScreenshot.trip.startTime, '09:00');
+  assert.equal(futureScreenshot.trip.pickupText, 'graceland resort patong');
+  assert.deepEqual(futureScreenshot.trip.places, ['big buddha', 'wat chalong', 'phuket old town']);
+});
+
+test('extractLatestDateFromLines detects past dates, recovers future dates, and lets newer replies override earlier dates', () => {
+  assert.deepEqual(
+    r.extractLatestDateFromLines(
+      ['4 people, pickup graceland resort patong, big buddha, wat chalong, phuket old town, pickup 9:00 am, 20/12/2026, trip 8 hours'],
+      '2027-01-02',
+    ),
+    { date: null, pastDate: '2026-12-20' },
+  );
+  assert.deepEqual(
+    r.extractLatestDateFromLines(['pickup hotel, 20/12/2026', '09/01/2027'], '2027-01-02'),
+    { date: '2027-01-09', pastDate: null },
+  );
+  assert.deepEqual(
+    r.extractLatestDateFromLines(['pickup hotel, 20/12/2026', 'make it 5 people'], '2027-01-02'),
+    { date: null, pastDate: '2026-12-20' },
+  );
+  assert.deepEqual(
+    r.extractLatestDateFromLines(['1. 20/02/2027\n2. 09:00\n3. 4 people'], '2027-01-02'),
+    { date: '2027-02-20', pastDate: null },
+  );
+  assert.deepEqual(r.extractLatestDateFromLines(['Grand Palace, Wat Pho'], '2027-01-02'), { date: null, pastDate: null });
 });

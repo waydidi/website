@@ -6,6 +6,7 @@
 import type { BestTime, HoursMove } from "@/lib/trip-plan";
 import type { VehicleId } from "@/lib/vehicles";
 import { VEHICLES } from "@/lib/vehicles";
+import { exampleTripDate, formatDdMmYyyy } from "./trip-builder-rules";
 
 /** `noMaps`: Google Maps is not set up (no GOOGLE_MAPS_SERVER_KEY), so the place is kept as typed, without a map location. */
 export type Located = { text: string; found: true; name: string; address: string; lat: number; lng: number } | { text: string; found: false; noMaps?: true };
@@ -72,20 +73,52 @@ export type TripDraftState = {
   customerName?: string | null;
   customerEmail?: string | null;
   customerPhone?: string | null;
+  /** Valid calendar date typed by staff that is strictly before today, shown clearly instead of "missing". */
+  pastDate?: string | null;
+  /** Thailand date (YYYY-MM-DD) when the draft was read, used for dynamic example dates and past-date feedback. */
+  today?: string | null;
 };
+
+const bangkokTodayIso = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+
+export function missingLabelTh(key: string, today?: string | null): string {
+  switch (key) {
+    case "date":
+      return `วันที่ (เช่น ${exampleTripDate(today)})`;
+    case "startTime":
+      return "เวลารับ (เช่น 09:00 หรือ 9:00 am)";
+    case "people":
+      return "จำนวนผู้โดยสาร (เช่น 4 people หรือ 2 adults 1 child)";
+    case "pickup":
+      return "จุดรับ (ชื่อโรงแรมหรือสถานที่)";
+    case "places":
+      return "สถานที่ที่จะไป";
+    case "price":
+      return "ราคา (ไม่มีเรทรายชั่วโมงของพื้นที่นี้ ใส่ เช่น THB 3,500)";
+    default:
+      return key;
+  }
+}
 
 export const MISSING_LABEL_TH: Record<string, string> = {
-  date: "วันที่ (เช่น 20/12/2026)", people: "จำนวนคน (เช่น 4 people)", startTime: "เวลารับ (เช่น pickup 9:00)",
-  pickup: "จุดรับ (ชื่อโรงแรมหรือสถานที่)", places: "สถานที่ที่จะไป", price: "ราคา (ไม่มีเรทรายชั่วโมงของพื้นที่นี้ ใส่ เช่น THB 3,500)",
+  date: missingLabelTh("date"),
+  startTime: missingLabelTh("startTime"),
+  people: missingLabelTh("people"),
+  pickup: missingLabelTh("pickup"),
+  places: missingLabelTh("places"),
+  price: missingLabelTh("price"),
 };
 
-/** What must be answered before the trip can be built, in the order staff are asked. */
+/** What must be answered before the trip can be built, in the exact 1–6 summary order. */
 export function tripDraftMissing(s: TripDraftState): string[] {
   const missingSingleRate = s.price == null && s.rate == null && !s.multiday && s.car.ok && s.places.length > 0;
   const missingMultidayRate = s.price == null && Boolean(s.multiday?.unratedDays?.length) && s.car.ok && s.places.length > 0;
   return [
-    ...(s.tripDate ? [] : ["date"]), ...(s.peopleGiven ? [] : ["people"]), ...(s.startTime ? [] : ["startTime"]),
-    ...(s.pickup ? [] : ["pickup"]), ...(s.places.length ? [] : ["places"]),
+    ...(s.tripDate || s.pastDate ? [] : ["date"]),
+    ...(s.startTime ? [] : ["startTime"]),
+    ...(s.peopleGiven ? [] : ["people"]),
+    ...(s.pickup ? [] : ["pickup"]),
+    ...(s.places.length ? [] : ["places"]),
     ...(missingSingleRate || missingMultidayRate ? ["price"] : []),
   ];
 }
@@ -93,6 +126,10 @@ export function tripDraftMissing(s: TripDraftState): string[] {
 /** Problems that also hold the button back (each says what to reply). */
 export function tripDraftProblems(s: TripDraftState): string[] {
   const out: string[] = [];
+  if (!s.tripDate && s.pastDate) {
+    const todayIso = s.today && /^\d{4}-\d{2}-\d{2}$/.test(s.today) ? s.today : bangkokTodayIso();
+    out.push(`วันที่ ${formatDdMmYyyy(s.pastDate)} ผ่านมาแล้ว (วันนี้คือ ${formatDdMmYyyy(todayIso)}) — ตอบกลับด้วยวันที่ใหม่ (เช่น ${exampleTripDate(todayIso)})`);
+  }
   if (s.suggested) out.push("ใส่ชื่อสถานที่ที่จะไป (บอทไม่เลือกสถานที่ให้เอง)");
   if (s.pickup && !s.pickup.found && !s.pickup.noMaps) out.push(`ไม่พบจุดรับ “${s.pickup.text}” ใน Google Maps: ตอบกลับด้วยชื่อที่ชัดขึ้น เช่น ชื่อโรงแรมเต็มและหาด/อำเภอ`);
   if (s.dropoff && !s.dropoff.found && !s.dropoff.noMaps) out.push(`ไม่พบจุดส่ง “${s.dropoff.text}” ใน Google Maps: ตอบกลับด้วยชื่อที่ชัดขึ้น`);
@@ -146,10 +183,16 @@ export function tripDraftSummary(s: TripDraftState): string {
         : s.multiday ? "Calculated per day"
           : "❓";
 
+  const dateLine = s.tripDate
+    ? formatTripDate(s.tripDate)
+    : s.pastDate
+      ? `${formatTripDate(s.pastDate)} ⚠️ past date`
+      : "❓";
+
   const lines = [
     "❗️<b>New trip requested</b>",
     "",
-    `Date: ${s.tripDate ? formatTripDate(s.tripDate) : "❓"}`,
+    `Date: ${dateLine}`,
     `Time: ${s.startTime ? esc(s.startTime) : "❓"}`,
     `No. of passenger: ${s.peopleGiven ? passengerCount(s.adults, s.children) : "❓"}`,
     `Origin: ${origin}`,
@@ -180,7 +223,10 @@ export function tripDraftSummary(s: TripDraftState): string {
 
   if (missing.length || problems.length) {
     lines.push("");
-    if (missing.length) lines.push(`❓ <b>Missing:</b> ${missing.map((k) => esc(MISSING_LABEL_TH[k] ?? k)).join(", ")}`);
+    if (missing.length) {
+      lines.push("❓ <b>Missing:</b>");
+      missing.forEach((k, i) => lines.push(`${i + 1}. ${esc(missingLabelTh(k, s.today))}`));
+    }
     for (const p of problems) lines.push(`❓ ${esc(p)}`);
     lines.push("Reply to this message to add or edit details.");
   }

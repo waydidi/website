@@ -4,6 +4,7 @@ import type { VehicleId } from "@/lib/vehicles";
 import { VEHICLES } from "@/lib/vehicles";
 import { esc } from "./cards";
 import type { InlineKeyboard } from "./client";
+import { exampleTripDate } from "./trip-builder-rules";
 
 export type TripTemplateStop = {
   name: string;
@@ -501,6 +502,7 @@ export function formatCityTripListTh(
   area: PlaceArea,
   items: readonly CityTripItem[],
   availableAreas: readonly PlaceArea[],
+  today?: string | null,
 ): { text: string; keyboard?: InlineKeyboard } {
   if (!items.length) {
     const lines = [`🗺 <b>ยังไม่มีรายการทริปใน ${esc(area)}</b>`];
@@ -510,7 +512,7 @@ export function formatCityTripListTh(
     lines.push(
       "",
       "สร้างทริปใหม่ได้เลย เช่น:",
-      `<code>/add_trip 2 people, pickup Hotel ${esc(area)} 9:00 am, 20/12/2026, trip 8 hours</code>`,
+      `<code>/add_trip 2 people, pickup Hotel ${esc(area)} 9:00 am, ${exampleTripDate(today)}, trip 8 hours</code>`,
     );
     return { text: lines.join("\n") };
   }
