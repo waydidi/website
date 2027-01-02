@@ -11,6 +11,31 @@
   function norm(s) { return String(s || "").replace(/\s+/g, " ").trim().toLowerCase(); }
   function shown(el) { var r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
 
+  /**
+   * Strips Markdown formatting (**bold**, *italic*, __underline__, "* " bullets, "# " headings, `code`, stray **)
+   * and em dashes before pasting into Facebook's plain-text comment box, keeping paragraph breaks, phone numbers,
+   * and spaced arithmetic (e.g. "2 * 3") intact. Mirrors lib/post-helper-rules.ts cleanComment().
+   */
+  function sanitizeComment(text) {
+    return String(text || "")
+      .replace(/\r\n?/g, "\n")
+      .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+      .replace(/^[ \t]*\*[ \t]+/gm, "- ")
+      .replace(/`+([^`\n]+?)`+/g, "$1")
+      .replace(/\*\*\*([^\n]+?)\*\*\*/g, "$1")
+      .replace(/\*\*([^\n]+?)\*\*/g, "$1")
+      .replace(/\*{2,}/g, "")
+      .replace(/(^|[^A-Za-z0-9_])__([^\s_\n](?:[^\n]*?[^\s_\n])?)__(?![A-Za-z0-9_])/g, "$1$2")
+      .replace(/(^|[^*\w])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?![*\w])/g, "$1$2")
+      .replace(/\s*—\s*/g, ", ")
+      .replace(/ +,/g, ",")
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
   /** The first visible comment box on the page (Facebook's editor: a contenteditable textbox labelled "Comment…"). */
   function findCommentBox(doc) {
     var boxes = doc.querySelectorAll('[contenteditable="true"]');
@@ -31,19 +56,20 @@
    */
   function fillComment(doc, box, text) {
     if (norm(box.textContent)) return Promise.resolve("busy");
+    var clean = sanitizeComment(text);
     box.focus();
     var taken = false;
     try {
       var data = new DataTransfer();
-      data.setData("text/plain", text);
+      data.setData("text/plain", clean);
       var paste = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
       box.dispatchEvent(paste);
       taken = paste.defaultPrevented;
     } catch { /* no paste support: typed in below */ }
     if (!taken && !norm(box.textContent)) {
-      try { doc.execCommand("insertText", false, String(text).replace(/\s*\n+\s*/g, " ")); } catch { /* reported below */ }
+      try { doc.execCommand("insertText", false, clean.replace(/\s*\n+\s*/g, " ")); } catch { /* reported below */ }
     }
-    var want = norm(text).slice(0, 20), tries = 0;
+    var want = norm(clean).slice(0, 20), tries = 0;
     return new Promise(function (resolve) {
       (function check() {
         if (want && norm(box.textContent).indexOf(want) !== -1) return resolve("filled");
@@ -715,5 +741,5 @@
     return clicked;
   }
 
-  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, commentsDisabled: commentsDisabled, loginRequiredPage: loginRequiredPage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
+  root.WaydidiLeads = Object.assign(root.WaydidiLeads || {}, { sanitizeComment: sanitizeComment, findCommentBox: findCommentBox, fillComment: fillComment, ourComments: ourComments, commentsLike: commentsLike, submitComment: submitComment, tagName: tagName, isSalesComment: isSalesComment, unavailablePage: unavailablePage, commentsDisabled: commentsDisabled, loginRequiredPage: loginRequiredPage, attachPicture: attachPicture, likePost: likePost, details: details, findFollowupReplies: findFollowupReplies, expandWaydidiReplies: expandWaydidiReplies });
 })(typeof window !== "undefined" ? window : globalThis);

@@ -48,8 +48,10 @@ test('risky facts need an official page or two recent news sites; blogs only sup
   assert.match(kept[1].sources[0].dateLabel, /^\d\d\/\d\d\/2026$/);
 });
 
-test('saved knowledge is due after each 10 January and 10 July (Thailand date)', () => {
+test('saved knowledge is due after each 10 January and 10 July (Thailand date), and every 30 days when timeSensitive', () => {
   const d = (s) => new Date(s);
+  assert.equal(r.TIME_SENSITIVE_REFRESH_DAYS, 30);
+  assert.equal(r.STALE_WARNING_DAYS, 30);
   assert.equal(r.lastRefreshDate(d('2026-01-09T10:00:00Z')), '2025-07-10');
   assert.equal(r.lastRefreshDate(d('2026-01-09T18:00:00Z')), '2026-01-10'); // already 10 Jan in Thailand
   assert.equal(r.lastRefreshDate(d('2026-07-09T10:00:00Z')), '2026-01-10');
@@ -57,12 +59,23 @@ test('saved knowledge is due after each 10 January and 10 July (Thailand date)',
   assert.equal(r.refreshDue('2026-07-01T00:00:00Z', d('2026-10-21T00:00:00Z')), true);
   assert.equal(r.refreshDue('2026-07-11T00:00:00Z', d('2026-10-21T00:00:00Z')), false);
   assert.equal(r.refreshDue('2026-07-11T00:00:00Z', d('2027-01-10T01:00:00Z')), true);
+  // Time-sensitive entries become due at >= 30 days even between 10 Jan and 10 Jul.
+  assert.equal(r.refreshDue('2026-09-22T00:00:00Z', d('2026-10-21T00:00:00Z'), true), false, '29 days old not yet due');
+  assert.equal(r.refreshDue('2026-09-21T00:00:00Z', d('2026-10-21T00:00:00Z'), true), true, '30 days old is due when timeSensitive');
+  assert.equal(r.refreshDue('2026-09-21T00:00:00Z', d('2026-10-21T00:00:00Z'), false), false, 'evergreen waits until 10 Jan / 10 Jul');
 });
 
-test('time-sensitive saved answers over 3 months old carry a warning', () => {
-  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-06-01T00:00:00Z' }, now), true);
-  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-09-01T00:00:00Z' }, now), false);
+test('time-sensitive saved answers over 30 days old carry a warning, and source freshness windows are tightened (90d risky news, 180d news/blog)', () => {
+  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-09-19T00:00:00Z' }, now), true, '32 days old is stale');
+  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-09-25T00:00:00Z' }, now), false, '26 days old is fresh');
   assert.equal(r.staleWarning({ timeSensitive: false, collectedAt: '2025-01-01T00:00:00Z' }, now), false);
+  // Tightened source max ages: risky news <= 90d, non-risky news <= 180d, blog tips <= 180d.
+  assert.equal(r.sourceUsable(2, 90, true), true);
+  assert.equal(r.sourceUsable(2, 91, true), false);
+  assert.equal(r.sourceUsable(2, 180, false), true);
+  assert.equal(r.sourceUsable(2, 181, false), false);
+  assert.equal(r.sourceUsable(3, 180, false), true);
+  assert.equal(r.sourceUsable(3, 181, false), false);
 });
 
 test('the model replies are read into checked values; bad replies are refused', () => {
@@ -450,4 +463,48 @@ test('jsonObject and parseComposed handle raw newlines, markdown fences with tra
   assert.equal(r.parseComposed('{"comment":"   "}'), null);
   assert.equal(r.parseComposed('{"other":"hello"}'), null);
   assert.equal(r.parseComposed('{"comment":"truncated without closing'), null);
+});
+
+test('cleanComment strips Markdown formatting for plain-text Facebook comments while preserving paragraphs, phone numbers, and spaced arithmetic', () => {
+  // Exact user example with multi-paragraph body and WhatsApp phone number.
+  const phuketRaw = [
+    '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets and cafes make a 5-hour layover fly by.',
+    '',
+    '* Grab coffee on *Thalang Road*',
+    '  * Keep your bags in the trunk with a private driver',
+    '',
+    "Drop your arrival date here or message WhatsApp +66 63 206 4884 and we'll confirm the exact all-in fare.",
+  ].join('\n');
+  assert.equal(
+    r.cleanComment(phuketRaw),
+    [
+      'Head into Phuket Town for your wait, not the airport. The Sino-Portuguese streets and cafes make a 5-hour layover fly by.',
+      '',
+      '- Grab coffee on Thalang Road',
+      '- Keep your bags in the trunk with a private driver',
+      '',
+      "Drop your arrival date here or message WhatsApp +66 63 206 4884 and we'll confirm the exact all-in fare.",
+    ].join('\n'),
+  );
+
+  // Headings, underline, bold+italic, inline code, unmatched **, and em dashes.
+  const mixed = [
+    '# Phuket Layover Guide',
+    '## Quick tips',
+    'Take the *early* ferry, book __door to door__, and check `Grab` — no hassle.',
+    '***Important:*** avoid rush hour **unclosed bold',
+  ].join('\n');
+  assert.equal(
+    r.cleanComment(mixed),
+    [
+      'Phuket Layover Guide',
+      'Quick tips',
+      'Take the early ferry, book door to door, and check Grab, no hassle.',
+      'Important: avoid rush hour unclosed bold',
+    ].join('\n'),
+  );
+
+  // Non-Markdown preservation: spaced arithmetic, star ratings, hashtags, snake_case, phone numbers, paragraph breaks.
+  const keep = 'Budget 2 * 3 = 6 or 5 * 100 = 500 THB for 4* and 5* hotels in #Phuket.\n\nRef code_foo__bar, WhatsApp +66 63 206 4884.';
+  assert.equal(r.cleanComment(keep), keep);
 });

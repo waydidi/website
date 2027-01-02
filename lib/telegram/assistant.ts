@@ -14,11 +14,22 @@ import { sendCard, tg, telegramChatId } from "@/lib/telegram/client";
 
 // Haiku 5.5: the low-cost model (owner's choice). Prompts stay far under 100K tokens, so the base rate applies.
 export const ASSISTANT_MODEL = "claude-haiku-5-5";
-const PRICE = { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }; // US$ per million tokens
+export const POST_HELPER_WRITER_MODEL = "claude-sonnet-5-5";
+
+export type ModelPrice = { input: number; output: number; cacheRead: number; cacheWrite: number };
+// US$ per million tokens. Unknown custom models fall back conservatively to the highest known rate (claude-opus-5-5).
+export const ASSISTANT_MODEL_PRICES: Record<string, ModelPrice> = {
+  "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 },
+  "claude-haiku-4-5": { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 },
+  "claude-sonnet-5-5": { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 },
+  "claude-sonnet-4-6": { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+  "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 },
+};
+const CONSERVATIVE_PRICE: ModelPrice = ASSISTANT_MODEL_PRICES["claude-opus-5-5"];
 const MAX_STEPS = 6;
 const DEFAULT_MONTHLY_USD = 20;
 
-type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | undefined;
+export type Usage = { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | undefined;
 type Block = { type: string; [k: string]: unknown };
 export type AssistantClient = { beta: { messages: { create: (body: Record<string, unknown>) => Promise<{ content: Block[]; stop_reason: string | null; usage?: Usage }> } } };
 export type ToolRunner = (name: string, input: Record<string, unknown>, role: StaffRole) => Promise<string>;
@@ -27,7 +38,26 @@ type Db = { prepare: (sql: string) => { bind: (...v: unknown[]) => { first: <T>(
 const db = () => env.DB as unknown as Db;
 const vars = () => env as unknown as Record<string, string | undefined>;
 const month = () => new Date().toISOString().slice(0, 7);
-const usd = (u: Usage) => ((u?.input_tokens ?? 0) * PRICE.input + (u?.output_tokens ?? 0) * PRICE.output + (u?.cache_read_input_tokens ?? 0) * PRICE.cacheRead + (u?.cache_creation_input_tokens ?? 0) * PRICE.cacheWrite) / 1e6;
+
+export function priceForModel(model?: unknown): ModelPrice {
+  if (model === undefined || model === null || model === "") return ASSISTANT_MODEL_PRICES[ASSISTANT_MODEL];
+  if (typeof model === "string") {
+    const hit = ASSISTANT_MODEL_PRICES[model.trim()];
+    if (hit) return hit;
+  }
+  return CONSERVATIVE_PRICE;
+}
+
+export function usageUsd(usage: Usage, model?: unknown): number {
+  const p = priceForModel(model);
+  return (
+    ((usage?.input_tokens ?? 0) * p.input +
+      (usage?.output_tokens ?? 0) * p.output +
+      (usage?.cache_read_input_tokens ?? 0) * p.cacheRead +
+      (usage?.cache_creation_input_tokens ?? 0) * p.cacheWrite) /
+    1e6
+  );
+}
 
 export const monthlyCapUsd = () => { const v = Number(vars().TELEGRAM_ASSISTANT_MONTHLY_USD); return Number.isFinite(v) && v >= 0 ? v : DEFAULT_MONTHLY_USD; };
 
@@ -57,8 +87,10 @@ async function recordSpend() {
 export async function reserveAssistantCall(body:Record<string,unknown>) {
   await ensureReliabilityTables();
   const db=reliabilityDb(),m=month(),id=crypto.randomUUID(),at=new Date().toISOString();
+  const model=typeof body.model==="string"&&body.model.trim()?body.model.trim():ASSISTANT_MODEL;
+  const price=priceForModel(model);
   const bytes=new TextEncoder().encode(JSON.stringify(body)).length;
-  const amount=Math.ceil(bytes*Math.max(PRICE.input,PRICE.cacheWrite)+Number(body.max_tokens??4000)*PRICE.output);
+  const amount=Math.ceil(bytes*Math.max(price.input,price.cacheWrite)+Number(body.max_tokens??4000)*price.output);
   const cap=Math.floor(monthlyCapUsd()*1e6);
   const [reserved]=await db.batch([
     db.prepare(`INSERT OR IGNORE INTO telegram_assistant_budget(month,spent_microusd,questions) SELECT ?,CAST(ROUND(COALESCE((SELECT json_extract(value,'$.usd') FROM app_settings WHERE key=?),0)*1000000) AS INTEGER),COALESCE((SELECT json_extract(value,'$.questions') FROM app_settings WHERE key=?),0)`).bind(m,`tg_assistant_usage:${m}`,`tg_assistant_usage:${m}`),
@@ -66,10 +98,10 @@ export async function reserveAssistantCall(body:Record<string,unknown>) {
     db.prepare("UPDATE telegram_assistant_budget SET reserved_microusd=reserved_microusd+? WHERE month=? AND EXISTS(SELECT 1 FROM telegram_assistant_reservations WHERE id=?)").bind(amount,m,id),
   ]).then(rows=>[rows[1]]);
   if (!reserved.meta.changes) throw new Error("ASSISTANT_BUDGET_REACHED");
-  return {id,month:m,amount};
+  return {id,month:m,amount,model};
 }
-export async function settleAssistantCall(reservation:{id:string;month:string;amount:number},usage:Usage) {
-  const db=reliabilityDb(),spent=Math.ceil(usd(usage)*1e6),claim=`settling:${crypto.randomUUID()}`;
+export async function settleAssistantCall(reservation:{id:string;month:string;amount:number;model?:string},usage:Usage) {
+  const db=reliabilityDb(),spent=Math.ceil(usageUsd(usage,reservation.model)*1e6),claim=`settling:${crypto.randomUUID()}`;
   await db.batch([
     db.prepare("UPDATE telegram_assistant_reservations SET status=?,spent_microusd=? WHERE id=? AND status='reserved'").bind(claim,spent,reservation.id),
     db.prepare("UPDATE telegram_assistant_budget SET spent_microusd=spent_microusd+?,reserved_microusd=MAX(0,reserved_microusd-?) WHERE month=? AND EXISTS(SELECT 1 FROM telegram_assistant_reservations WHERE id=? AND status=?)").bind(spent,reservation.amount,reservation.month,reservation.id,claim),
@@ -112,7 +144,7 @@ export async function assistantTurn(question: string, context: { role: StaffRole
       // Haiku 5.5 has no server-side refusal fallback; a refusal is answered politely below.
       output_config: { effort: "medium" },
     });
-    out.requests++; out.usd += usd(res.usage);
+    out.requests++; out.usd += usageUsd(res.usage, ASSISTANT_MODEL);
     const text = res.content.filter((b) => b.type === "text").map((b) => String(b.text)).join("\n").trim();
     if (res.stop_reason === "refusal") return { ...out, text: "Sorry, I can't answer that one." };
     const uses = res.content.filter((b) => b.type === "tool_use") as unknown as Array<{ id: string; name: string; input: Record<string, unknown> }>;
