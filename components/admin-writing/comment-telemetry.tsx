@@ -116,8 +116,8 @@ export const PSYCHOLOGY_THEORIES: readonly PsychologyTheoryMeta[] = [
   },
   {
     key: "value_anchoring",
-    label: "Per-Person Value Anchoring",
-    subtitle: "Price framing · live D1 per-car split for groups",
+    label: "Per-Car Value Anchoring",
+    subtitle: "Price framing · live D1 all-in per-car quote",
   },
 ];
 

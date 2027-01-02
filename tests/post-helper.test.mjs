@@ -445,7 +445,7 @@ test('COMPOSE passes dynamic archetype, wordBudget, and mood riskReversal in use
   assert.ok(d.wordCount > 10);
 });
 
-test('priceBoard fallback supplies live D1 fare when defaultQuote fails or router route is null; price guard blocks invented THB', async () => {
+test('priceBoard fallback supplies live D1 fare when defaultQuote fails or router route is null; price guard blocks invented and per-person split THB', async () => {
   const routedNoRoute = routedJson({ replyType: 'sales', kind: 'transport', topic: 'bkk-pattaya-board', mood: 'price', route: null });
   const priceBoard = async () => ({
     ok: true,
@@ -455,23 +455,51 @@ test('priceBoard fallback supplies live D1 fare when defaultQuote fails or route
     notes: [],
   });
 
-  // 1. Price board fallback works even when router returned route: null.
+  // 1. Price board fallback works even when router returned route: null; waydidiQuote omits perPersonApproxThb and COMPOSE bans per-person splits.
+  let composeSystem = '';
   const mOk = model({
     router: routedNoRoute,
-    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. Our fixed private transfer starts from THB 2,100 (about 525 THB each, tolls included).' }),
+    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. Our fixed private transfer starts from THB 2,100 per car, tolls included.' }),
   });
+  const spyOk = {
+    create: async (body) => {
+      if (Array.isArray(body.system)) composeSystem = body.system[0].text;
+      return mOk.create(body);
+    },
+  };
   const okDraft = await ph.draftForPost(
     'How much for a taxi from BKK to Pattaya for 4 adults with 4 suitcases?',
-    { client: mOk, priceBoard, now: () => now },
+    { client: spyOk, priceBoard, now: () => now },
     { leadsOnly: true, noSearchForBookings: true },
   );
-  assert.equal(mOk.calls.composeInputs[0].waydidiQuote.cars[0].priceThb, 2100);
-  assert.equal(mOk.calls.composeInputs[0].waydidiQuote.cars[0].perPersonApproxThb, 525);
+  assert.deepEqual(mOk.calls.composeInputs[0].waydidiQuote.cars[0], { car: 'SUV', seats: 4, priceThb: 2100 });
+  assert.equal('perPersonApproxThb' in mOk.calls.composeInputs[0].waydidiQuote.cars[0], false);
+  assert.match(composeSystem, /NEVER divide the fare or show a split cost per person/);
+  assert.doesNotMatch(composeSystem, /per-person approximate split/i);
+  assert.doesNotMatch(composeSystem, /—/);
   assert.equal(okDraft.hasPrice, true);
   assert.equal(okDraft.priceGuardTriggered, false);
   assert.deepEqual(okDraft.unverifiedPrices, []);
 
-  // 2. Hallucination Price Guard catches and strips unverified THB figure and flags draft not-ready.
+  // 2. Divided per-person THB figure triggers priceGuardTriggered and is stripped even when a live per-car quote is present.
+  const mSplit = model({
+    router: routedNoRoute,
+    compose: JSON.stringify({ comment: 'Four adults with four big suitcases need an SUV. That works out to around THB 525 per person for four people. Roads take about 2 hours.' }),
+  });
+  const splitDraft = await ph.draftForPost(
+    'How much for a taxi from BKK to Pattaya for 4 adults with 4 suitcases?',
+    { client: mSplit, priceBoard, now: () => now },
+    { leadsOnly: true, noSearchForBookings: true },
+  );
+  assert.equal(splitDraft.priceGuardTriggered, true);
+  assert.deepEqual(splitDraft.unverifiedPrices, [525]);
+  assert.equal(splitDraft.hasPrice, false);
+  assert.doesNotMatch(splitDraft.parts[0], /525|per person/i);
+  assert.match(splitDraft.parts[0], /Four adults with four big suitcases need an SUV\./);
+  assert.match(splitDraft.parts[0], /Roads take about 2 hours\./);
+  assert.match(splitDraft.parts[1], /Price guard:/);
+
+  // 3. Hallucination Price Guard catches and strips unverified THB figure and flags draft not-ready.
   const mBad = model({
     router: routedNoRoute,
     compose: JSON.stringify({ comment: 'Roads take about 2 hours. Our private sedan costs THB 1,299 all-in.' }),

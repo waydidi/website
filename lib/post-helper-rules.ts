@@ -652,36 +652,6 @@ function numberAppearsIn(sourceText: string, amount: number): boolean {
   return false;
 }
 
-const PASSENGER_COUNT_RE = /\b(\d{1,2})\s*(?:people|pax|persons?|adults?|travell?ers?|travelers?|passengers?|guests?|of\s+us)\b|\bfamily\s+of\s+(\d{1,2})\b|\bfor\s+(\d{1,2})\b/gi;
-const WORD_COUNTS: [RegExp, number][] = [
-  [/\b(?:two|couple)\b/i, 2],
-  [/\bthree\b/i, 3],
-  [/\bfour\b/i, 4],
-  [/\bfive\b/i, 5],
-  [/\bsix\b/i, 6],
-  [/\bseven\b/i, 7],
-  [/\beight\b/i, 8],
-  [/\bnine\b/i, 9],
-  [/\bten\b/i, 10],
-];
-
-function inferredPassengerCounts(postText: string, comment: string, explicitPassengers?: number): number[] {
-  const counts = new Set<number>();
-  if (explicitPassengers && explicitPassengers >= 2 && explicitPassengers <= 30) counts.add(explicitPassengers);
-  for (const src of [postText, comment]) {
-    PASSENGER_COUNT_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = PASSENGER_COUNT_RE.exec(src)) !== null) {
-      const n = Number(m[1] ?? m[2] ?? m[3]);
-      if (Number.isInteger(n) && n >= 2 && n <= 30) counts.add(n);
-    }
-    for (const [re, n] of WORD_COUNTS) {
-      if (re.test(src)) counts.add(n);
-    }
-  }
-  return [...counts];
-}
-
 export type PriceAuditResult = {
   ok: boolean;
   foundPricesThb: number[];
@@ -691,7 +661,7 @@ export type PriceAuditResult = {
 /**
  * Pure Hallucination Price Guard: audits every THB / Baht / ฿ figure in a drafted comment.
  * Allows a figure ONLY if it matches:
- * - an approved Waydidi quote car price (exact) or per-person split `Math.round(carPrice / passengers)` within ±10 THB,
+ * - an approved Waydidi quote per-car price (exact; divided per-person splits are rejected),
  * - a number appearing verbatim in verifiedFacts, OR
  * - a number appearing verbatim in postText.
  */
@@ -702,24 +672,21 @@ export function auditCommentPrices(
   verifiedFacts: readonly KeptFact[],
   options?: { passengers?: number },
 ): PriceAuditResult {
+  void options;
   const foundPricesThb = extractThbPrices(comment);
   if (foundPricesThb.length === 0) {
     return { ok: true, foundPricesThb: [], unverifiedPrices: [] };
   }
 
   const validAllowed = allowedPricesThb.filter((n) => Number.isFinite(n) && n > 0).map((n) => Math.round(n));
-  const paxCounts = inferredPassengerCounts(postText, comment, options?.passengers);
   const factCorpus = verifiedFacts.map((f) => f.claim).join("\n");
 
   const unverifiedPrices: number[] = [];
   for (const amount of foundPricesThb) {
     const matchesCar = validAllowed.includes(amount);
-    const matchesSplit = !matchesCar && validAllowed.some((carPrice) =>
-      paxCounts.some((pax) => Math.abs(amount - Math.round(carPrice / pax)) <= 10),
-    );
-    const matchesFact = !matchesCar && !matchesSplit && numberAppearsIn(factCorpus, amount);
-    const matchesPost = !matchesCar && !matchesSplit && !matchesFact && numberAppearsIn(postText, amount);
-    if (!matchesCar && !matchesSplit && !matchesFact && !matchesPost) {
+    const matchesFact = !matchesCar && numberAppearsIn(factCorpus, amount);
+    const matchesPost = !matchesCar && !matchesFact && numberAppearsIn(postText, amount);
+    if (!matchesCar && !matchesFact && !matchesPost) {
       unverifiedPrices.push(amount);
     }
   }
@@ -812,10 +779,10 @@ export const PSYCHOLOGY_THEORY_SPECS: Record<PsychologyTheory, PsychologyTheoryS
   },
   value_anchoring: {
     theory: "value_anchoring",
-    label: "Per-Person Value Anchoring",
+    label: "Per-Car Value Anchoring",
     shortLabel: "Value Anchoring",
     lever: "Price framing",
-    instruction: "Anchor the live verified per-car THB quote divided by group size so a private car or van looks clearly fair compared with multiple separate rides or tickets. Use only the verified quote given.",
+    instruction: "Anchor the live verified all-in per-car THB quote as one straightforward vehicle price (tolls and door-to-door convenience included) compared with juggling multiple separate rides or tickets. Use only the verified per-car quote given and NEVER divide or show a per-person split cost.",
   },
 };
 
