@@ -18,8 +18,8 @@ export const TIER2_DOMAINS = ["bangkokpost.com", "nationthailand.com", "thaipbsw
 /** Never used: social posts, forums and Q&A sites (anyone can write anything). */
 export const BLOCKED_DOMAINS = ["facebook.com", "fb.com", "instagram.com", "tiktok.com", "reddit.com", "quora.com", "pinterest.com", "pantip.com", "x.com", "twitter.com", "youtube.com", "tripadvisor.com", "wikitravel.org"];
 
-const BLOG_MAX_DAYS = 365, NEWS_RISKY_MAX_DAYS = 180, NEWS_MAX_DAYS = 365;
-export const REPEATS_TO_SAVE = 3, REPEAT_WINDOW_DAYS = 30, STALE_WARNING_DAYS = 90, DRAFT_KEEP_DAYS = 7;
+export const BLOG_MAX_DAYS = 180, NEWS_RISKY_MAX_DAYS = 90, NEWS_MAX_DAYS = 180;
+export const REPEATS_TO_SAVE = 3, REPEAT_WINDOW_DAYS = 30, STALE_WARNING_DAYS = 30, TIME_SENSITIVE_REFRESH_DAYS = 30, DRAFT_KEEP_DAYS = 7;
 
 /** Each person may draft this many comments a month (Thailand calendar month); the owner can change it in Admin. */
 export const DEFAULT_USER_LIMIT = 500;
@@ -122,8 +122,10 @@ export function lastRefreshDate(now: Date): string {
   const b = new Date(now.getTime() + 7 * 3_600_000), y = b.getUTCFullYear(), md = (b.getUTCMonth() + 1) * 100 + b.getUTCDate();
   return md >= 710 ? `${y}-07-10` : md >= 110 ? `${y}-01-10` : `${y - 1}-07-10`;
 }
-export const refreshDue = (refreshedAt: string, now: Date) => new Date(refreshedAt).getTime() < Date.parse(`${lastRefreshDate(now)}T00:00:00+07:00`);
 export const ageDays = (iso: string, now: Date) => Math.floor((now.getTime() - Date.parse(iso)) / 86_400_000);
+export const refreshDue = (refreshedAt: string, now: Date, timeSensitive = false) =>
+  (timeSensitive && ageDays(refreshedAt, now) >= TIME_SENSITIVE_REFRESH_DAYS) ||
+  new Date(refreshedAt).getTime() < Date.parse(`${lastRefreshDate(now)}T00:00:00+07:00`);
 export const staleWarning = (e: { timeSensitive: boolean; collectedAt: string }, now: Date) => e.timeSensitive && ageDays(e.collectedAt, now) > STALE_WARNING_DAYS;
 
 /** Escapes raw unescaped control chars (0x00–0x1F) inside JSON string literals only. */
@@ -347,7 +349,7 @@ export function parseComposed(raw: string): { comment: string } | null {
 }
 
 // Closings follow the owner's playbook: a booking enquiry gets one crisp 1-sentence low-friction micro-commitment CTA
-// (12–24 words), an information reply gets a light signoff and no number, a social comment gets nothing.
+// (12–24 words), an information reply gets no promotional signoff and no number, a social comment gets nothing.
 // Every sales line keeps "WhatsApp" and "{n}": the extension attaches the QR picture only to a comment that has both
 // (isSalesComment in extensions/fb-leads/replier.js).
 export const SALES_CLOSINGS: Record<Mood, string[]> = {
@@ -387,16 +389,90 @@ export const SALES_CLOSINGS: Record<Mood, string[]> = {
     "Ask away here or on WhatsApp {n} with your rough dates and we'll help map what actually fits.",
   ],
 };
+export const WEB_BOOKING_URL = "https://waydidi.com";
+export const WEB_BOOKING_CTA_GROUPS = new Set(["travelthailandgroup"]);
+const WEB_BOOKING_FALLBACK_LINE = `You can also check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}.`;
+
+export type WebBookingCtaInput = {
+  groupKey?: string | null;
+  routed: Pick<Routed, "kind" | "replyType" | "route"> & Partial<Pick<Routed, "question">>;
+  postText?: string | null;
+};
+
+const WEB_BOOKING_TRANSFER_EN_RE = /(?<!\b(?:bank|money|wire|wise|fund|funds)\s)\b(?:private\s+)?(?:airport\s+)?transfers?\b|\bchauffeurs?\b|\b(?:private|personal|reliable|trusted|english[- ]speaking|good)\s+(?:drivers?|cars?|vans?|minivans?|suvs?|taxis?|cabs?)\b|\b(?:hire|hiring|book|booking|need|looking\s+for|find|want|arrange|recommend(?:ing)?)\s+(?:a\s+|an\s+|some\s+)?(?:private\s+)?(?:local\s+)?(?:drivers?|cars?\s+with\s+(?:a\s+)?driver|vans?\s+with\s+(?:a\s+)?driver|minivans?|vans?|taxis?|cabs?|suvs?|airport\s+pick[- ]?ups?|transfers?)\b|\bdrivers?\s+(?:for|from|to|in|recommendation|recommendations|service|services|contact|contacts|hire|needed)\b|\b(?:car|van|minivan|suv)\s+(?:and|with)\s+(?:a\s+)?driver\b|\bairport\s+(?:pick[- ]?up|pickup|drop[- ]?off|dropoff)\b|\b(?:pick[- ]?up|pickup)\s*(?:and|[&/])\s*(?:drop[- ]?off|dropoff)\b|\b(?:pick[- ]?up|pickup|drop[- ]?off|dropoff)\s+(?:from|at|to)\s+(?:the\s+)?(?:bkk|dmk|hkt|cnx|usm|kbv|utp|suvarnabhumi|don\s+mueang|airport|pier|port|station)\b|\b(?:taxi|cab|minivan|van|shuttle|private\s+car)\s+(?:from|to|price|cost|fare|rate|quote|service|driver)\b|\b(?:how\s+much|price|cost|fare|rate|quote)\s+(?:for\s+|is\s+)?(?:a\s+)?(?:taxi|cab|private\s+car|private\s+van|van|minivan|driver|transfer)\b|\b(?:point[- ]to[- ]point|door[- ]to[- ]door)\b/i;
+const WEB_BOOKING_A_TO_B_EN_RE = /\b(?:how\s+to\s+get|best\s+way\s+(?:to\s+get|to\s+go)|getting|get|ride|drive|driving|transfer(?:ring)?|taxi|cab|van|minivan|shuttle|private\s+car)\s+from\s+(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}\b))[a-z0-9][a-z0-9\s.'-]{1,36}\s+to\s+(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}\b))[a-z]/i;
+const WEB_BOOKING_AIRPORT_ROUTE_EN_RE = /\b(?:from\s+)?(?:the\s+)?(?:bkk|dmk|hkt|cnx|usm|kbv|utp|suvarnabhumi|don\s+mueang|airport|pier|port)\s*(?:->|→|\s[-–]\s|\bto\b)\s*(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\b))[a-z]/i;
+const WEB_BOOKING_TRANSFER_INTL_RE = /(?:รถรับส่ง|รับส่งสนามบิน|รถพร้อมคนขับ|เช่ารถพร้อมคนขับ|เหมารถ|รถตู้พร้อมคนขับ|หาคนขับรถ|จ้างคนขับ|แท็กซี่เหมา|รถส่วนตัว|รับจาก.{1,30}ไป|จากสนามบิน.{0,20}ไป|เดินทางจาก.{1,30}ไป|包车|包車|接机|接機|送机|送機|接送机|接送機|专车|專車|私人司机|私人司機|中文司机|中文司機|找司机|找司機|点对点|點對點|从.{1,20}到.{1,20}(?:怎么去|怎麼去|打车|打車|包车|包車|车费|車費|接送|交通)|трансфер|частн\p{L}*\s+водител|водител\p{L}*\s+(?:из|в|на|для|по)|такси\s+(?:из|до|в|аэропорт)|машин\p{L}*\s+с\s+водител|минивэн\p{L}*\s+с\s+водител|из\s+аэропорта\s+в|встреч\p{L}*\s+в\s+аэропорту|프라이빗\s*(?:차량|기사|밴|택시|트랜스퍼|픽업)|공항\s*(?:픽업|샌딩|트랜스퍼)|픽업\s*(?:샌딩|드랍|서비스)|기사\s*(?:포함|님\s*추천|구해|예약)|전용\s*차량|단독\s*차량|택시\s*(?:추천|요금|예약|비용))/iu;
+
+/**
+ * Whether a drafted comment should include the Waydidi online-booking URL paired with WhatsApp:
+ * strictly limited to allow-listed Facebook groups (case-insensitive) AND private transfer / private driver / A-to-B
+ * point-to-point transport requests (never manual /c, other groups, info/social, or pure sightseeing/itinerary asks).
+ */
+export function shouldIncludeWebBookingCta({ groupKey, routed, postText }: WebBookingCtaInput): boolean {
+  const normalizedGroup = typeof groupKey === "string" ? groupKey.trim().toLowerCase() : "";
+  if (!normalizedGroup || !WEB_BOOKING_CTA_GROUPS.has(normalizedGroup)) return false;
+  if (routed.kind !== "transport") return false;
+  if (routed.replyType !== "sales" && routed.replyType !== "adjacent") return false;
+  if (Boolean(routed.route?.pickup?.trim() && routed.route?.dropoff?.trim())) return true;
+  const combined = [postText ?? "", routed.question ?? ""].join("\n");
+  return WEB_BOOKING_TRANSFER_EN_RE.test(combined)
+    || WEB_BOOKING_A_TO_B_EN_RE.test(combined)
+    || WEB_BOOKING_AIRPORT_ROUTE_EN_RE.test(combined)
+    || WEB_BOOKING_TRANSFER_INTL_RE.test(combined);
+}
+
+/**
+ * Online-booking paired closings for allow-listed groups (Option A): every line includes both https://waydidi.com
+ * and "WhatsApp {n}" so the Chrome extension's isSalesComment() QR check continues to trigger, with zero em dashes
+ * and zero Markdown.
+ */
+export const WEB_BOOKING_CLOSINGS: Record<Mood, string[]> = {
+  excited: [
+    `You can check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} if you'd like to tailor stops along the way.`,
+    `Check instant private-car rates and book directly at ${WEB_BOOKING_URL}, or ping WhatsApp {n} to line up flexible stops for your trip.`,
+    `You can browse fixed point-to-point fares and book online at ${WEB_BOOKING_URL}, or reach us on WhatsApp {n} with your rough dates.`,
+    `See fixed private-transfer prices and reserve online at ${WEB_BOOKING_URL}, or drop your route on WhatsApp {n} whenever you're ready.`,
+  ],
+  stressed: [
+    `You can lock in a confirmed private transfer online at ${WEB_BOOKING_URL}, or send your flight number on WhatsApp {n} for fast pickup confirmation.`,
+    `Book a confirmed airport pickup directly at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your landing time so your driver is waiting.`,
+    `Check availability and book a fixed-price driver online at ${WEB_BOOKING_URL}, or ping WhatsApp {n} and we'll confirm your car right away.`,
+    `You can book a door-to-door pickup right away at ${WEB_BOOKING_URL}, or share your flight and hotel on WhatsApp {n} to get sorted fast.`,
+  ],
+  family: [
+    `You can compare spacious private cars and vans and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your headcount and bag count.`,
+    `Check fixed family-van rates and book online at ${WEB_BOOKING_URL}, or ping WhatsApp {n} if you need child seats or extra luggage space confirmed.`,
+    `You can view fixed private-vehicle prices and book at ${WEB_BOOKING_URL}, or share your group size on WhatsApp {n} so we match the right van.`,
+    `Browse door-to-door private SUV and van rates at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your dates and suitcases to confirm the fit.`,
+  ],
+  price: [
+    `You can check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} if you'd like us to confirm details.`,
+    `See exact all-in private-transfer prices and book online at ${WEB_BOOKING_URL}, or ping WhatsApp {n} for a straight quote on your route.`,
+    `You can compare fixed per-car fares and book directly at ${WEB_BOOKING_URL}, or drop your route and bag count on WhatsApp {n} to double-check.`,
+    `Check upfront all-in transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your pickup and drop-off for one clear price.`,
+  ],
+  unsure: [
+    `You can check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} if you'd like to talk your route through first.`,
+    `Browse upfront private-transfer prices at ${WEB_BOOKING_URL}, or ping WhatsApp {n} with your rough dates if you'd like a quick sense-check first.`,
+    `You can preview fixed door-to-door fares and book at ${WEB_BOOKING_URL}, or ask away on WhatsApp {n} with zero pressure to book today.`,
+    `Take a look at fixed private-car rates at ${WEB_BOOKING_URL}, or message WhatsApp {n} anytime if you want help confirming the easiest transfer option.`,
+  ],
+};
 /** A post with no clear mood gets a line that suits anyone: the price and unsure sets. */
 const NEUTRAL_CLOSINGS = [...SALES_CLOSINGS.price, ...SALES_CLOSINGS.unsure];
-export const closingsFor = (mood: Mood | "none" | undefined) => (mood && mood !== "none" && SALES_CLOSINGS[mood]) || NEUTRAL_CLOSINGS;
+const NEUTRAL_WEB_BOOKING_CLOSINGS = [...WEB_BOOKING_CLOSINGS.price, ...WEB_BOOKING_CLOSINGS.unsure];
+export const closingsFor = (mood: Mood | "none" | undefined, includeWebBooking = false) =>
+  includeWebBooking
+    ? (mood && mood !== "none" && WEB_BOOKING_CLOSINGS[mood]) || NEUTRAL_WEB_BOOKING_CLOSINGS
+    : (mood && mood !== "none" && SALES_CLOSINGS[mood]) || NEUTRAL_CLOSINGS;
 
 /**
  * The closing a group has seen least lately: one it has not seen in its recent comments (newest first), else the one
  * used longest ago, so a group sees every line of a mood before one comes back. The seed breaks ties.
  */
-export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, recent: readonly string[], seed: number): string {
-  const lines = closingsFor(mood).map((l) => l.replace("{n}", whatsapp));
+export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, recent: readonly string[], seed: number, includeWebBooking = false): string {
+  const lines = closingsFor(mood, includeWebBooking).map((l) => l.replace("{n}", whatsapp));
   const lastUse = (line: string) => { const i = recent.findIndex((c) => c.includes(line)); return i < 0 ? Infinity : i; };
   const oldest = Math.max(...lines.map(lastUse));
   return pick(lines.filter((l) => lastUse(l) === oldest), seed);
@@ -451,9 +527,31 @@ export function stripPromotionalSignoff(s: string): string {
   return out;
 }
 
-/** Removes em dashes (the playbook never uses them), strips promotional info signoffs, and tidies spaces. */
-export const cleanComment = (s: string) =>
-  stripPromotionalSignoff(s.replace(/\s*—\s*/g, ", ").replace(/ +,/g, ",").replace(/[ \t]{2,}/g, " ").trim());
+/**
+ * Strips Markdown formatting (**bold**, *italic*, __underline__, "* " bullets, "# " headings, `code`, stray **),
+ * em dashes, and trailing promotional Waydidi Travel info signoffs for plain-text Facebook comments while preserving
+ * paragraph breaks, phone numbers, sales CTAs, and spaced arithmetic (e.g. "2 * 3").
+ */
+export function cleanComment(s: string): string {
+  const plain = String(s ?? "")
+    .replace(/\r\n?/g, "\n")
+    .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]*\*[ \t]+/gm, "- ")
+    .replace(/`+([^`\n]+?)`+/g, "$1")
+    .replace(/\*\*\*([^\n]+?)\*\*\*/g, "$1")
+    .replace(/\*\*([^\n]+?)\*\*/g, "$1")
+    .replace(/\*{2,}/g, "")
+    .replace(/(^|[^A-Za-z0-9_])__([^\s_\n](?:[^\n]*?[^\s_\n])?)__(?![A-Za-z0-9_])/g, "$1$2")
+    .replace(/(^|[^*\w])\*([^\s*\n](?:[^*\n]*?[^\s*\n])?)\*(?![*\w])/g, "$1$2")
+    .replace(/\s*—\s*/g, ", ")
+    .replace(/ +,/g, ",")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return stripPromotionalSignoff(plain);
+}
 
 /** Counts words cleanly across spaces/newlines for word-budget checks and telemetry. */
 export const countWords = (s: string) => {
@@ -496,13 +594,17 @@ export function stripTrailingQualifyingQuestion(body: string): string {
   return clean;
 }
 
-/** `closing`: the poster's mood and the group's recent comments, so the sales line fits the post and rotates per group. */
-export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[] } = {}): string {
+/** `closing`: the poster's mood, the group's recent comments, and whether to pair the web-booking CTA with WhatsApp. */
+export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[]; includeWebBooking?: boolean } = {}): string {
   const body = cleanComment(comment);
   if (type === "sales" || type === "adjacent") {
-    if (/whatsapp/i.test(body)) return stripPromotionalSignoff(body);
-    const trimmed = stripTrailingQualifyingQuestion(body);
-    return stripPromotionalSignoff(`${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`);
+    const includeWebBooking = Boolean(closing.includeWebBooking);
+    if (/whatsapp/i.test(body)) {
+      if (includeWebBooking && !/waydidi\.com/i.test(body)) return stripPromotionalSignoff(`${body}\n\n${WEB_BOOKING_FALLBACK_LINE}`);
+      return stripPromotionalSignoff(body);
+    }
+    const trimmed = stripPromotionalSignoff(stripTrailingQualifyingQuestion(body));
+    return stripPromotionalSignoff(`${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed, includeWebBooking)}`);
   }
   if (type === "info") return stripPromotionalSignoff(body);
   return stripPromotionalSignoff(body);
@@ -695,36 +797,6 @@ function numberAppearsIn(sourceText: string, amount: number): boolean {
   return false;
 }
 
-const PASSENGER_COUNT_RE = /\b(\d{1,2})\s*(?:people|pax|persons?|adults?|travell?ers?|travelers?|passengers?|guests?|of\s+us)\b|\bfamily\s+of\s+(\d{1,2})\b|\bfor\s+(\d{1,2})\b/gi;
-const WORD_COUNTS: [RegExp, number][] = [
-  [/\b(?:two|couple)\b/i, 2],
-  [/\bthree\b/i, 3],
-  [/\bfour\b/i, 4],
-  [/\bfive\b/i, 5],
-  [/\bsix\b/i, 6],
-  [/\bseven\b/i, 7],
-  [/\beight\b/i, 8],
-  [/\bnine\b/i, 9],
-  [/\bten\b/i, 10],
-];
-
-function inferredPassengerCounts(postText: string, comment: string, explicitPassengers?: number): number[] {
-  const counts = new Set<number>();
-  if (explicitPassengers && explicitPassengers >= 2 && explicitPassengers <= 30) counts.add(explicitPassengers);
-  for (const src of [postText, comment]) {
-    PASSENGER_COUNT_RE.lastIndex = 0;
-    let m: RegExpExecArray | null;
-    while ((m = PASSENGER_COUNT_RE.exec(src)) !== null) {
-      const n = Number(m[1] ?? m[2] ?? m[3]);
-      if (Number.isInteger(n) && n >= 2 && n <= 30) counts.add(n);
-    }
-    for (const [re, n] of WORD_COUNTS) {
-      if (re.test(src)) counts.add(n);
-    }
-  }
-  return [...counts];
-}
-
 export type PriceAuditResult = {
   ok: boolean;
   foundPricesThb: number[];
@@ -734,7 +806,7 @@ export type PriceAuditResult = {
 /**
  * Pure Hallucination Price Guard: audits every THB / Baht / ฿ figure in a drafted comment.
  * Allows a figure ONLY if it matches:
- * - an approved Waydidi quote car price (exact) or per-person split `Math.round(carPrice / passengers)` within ±10 THB,
+ * - an approved Waydidi quote per-car price (exact; divided per-person splits are rejected),
  * - a number appearing verbatim in verifiedFacts, OR
  * - a number appearing verbatim in postText.
  */
@@ -745,24 +817,21 @@ export function auditCommentPrices(
   verifiedFacts: readonly KeptFact[],
   options?: { passengers?: number },
 ): PriceAuditResult {
+  void options;
   const foundPricesThb = extractThbPrices(comment);
   if (foundPricesThb.length === 0) {
     return { ok: true, foundPricesThb: [], unverifiedPrices: [] };
   }
 
   const validAllowed = allowedPricesThb.filter((n) => Number.isFinite(n) && n > 0).map((n) => Math.round(n));
-  const paxCounts = inferredPassengerCounts(postText, comment, options?.passengers);
   const factCorpus = verifiedFacts.map((f) => f.claim).join("\n");
 
   const unverifiedPrices: number[] = [];
   for (const amount of foundPricesThb) {
     const matchesCar = validAllowed.includes(amount);
-    const matchesSplit = !matchesCar && validAllowed.some((carPrice) =>
-      paxCounts.some((pax) => Math.abs(amount - Math.round(carPrice / pax)) <= 10),
-    );
-    const matchesFact = !matchesCar && !matchesSplit && numberAppearsIn(factCorpus, amount);
-    const matchesPost = !matchesCar && !matchesSplit && !matchesFact && numberAppearsIn(postText, amount);
-    if (!matchesCar && !matchesSplit && !matchesFact && !matchesPost) {
+    const matchesFact = !matchesCar && numberAppearsIn(factCorpus, amount);
+    const matchesPost = !matchesCar && !matchesFact && numberAppearsIn(postText, amount);
+    if (!matchesCar && !matchesFact && !matchesPost) {
       unverifiedPrices.push(amount);
     }
   }
@@ -855,10 +924,10 @@ export const PSYCHOLOGY_THEORY_SPECS: Record<PsychologyTheory, PsychologyTheoryS
   },
   value_anchoring: {
     theory: "value_anchoring",
-    label: "Per-Person Value Anchoring",
+    label: "Per-Car Value Anchoring",
     shortLabel: "Value Anchoring",
     lever: "Price framing",
-    instruction: "Anchor the live verified per-car THB quote divided by group size so a private car or van looks clearly fair compared with multiple separate rides or tickets. Use only the verified quote given.",
+    instruction: "Anchor the live verified all-in per-car THB quote as one straightforward vehicle price (tolls and door-to-door convenience included) compared with juggling multiple separate rides or tickets. Use only the verified per-car quote given and NEVER divide or show a per-person split cost.",
   },
 };
 

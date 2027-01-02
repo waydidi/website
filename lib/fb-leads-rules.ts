@@ -58,8 +58,8 @@ export function parsePostUrl(raw: unknown): PostRef | null {
 
 const clean = (s: string) => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "").trim();
 
-/** What the extension saw on the page itself: comments turned off, Waydidi already commented/reacted, group admin, or a lifestyle story. */
-export type PageSkip = "commenting_disabled" | "already_engaged" | "group_admin" | "lifestyle_story";
+/** What the extension saw on the page itself: comments turned off, Waydidi already commented/reacted, group admin, lifestyle story, or too few comments. */
+export type PageSkip = "commenting_disabled" | "already_engaged" | "group_admin" | "lifestyle_story" | "few_comments";
 export type IncomingPost = PostRef & { groupName: string; text: string; skip?: PageSkip };
 export type Rejected = { index: number; reason: string };
 
@@ -80,7 +80,7 @@ export function readIngest(body: unknown): { posts: IncomingPost[]; rejected: Re
     const key = `${ref.groupKey}/${ref.postKey}`;
     if (seen.has(key)) return rejected.push({ index, reason: "The same post twice in one request." });
     seen.add(key);
-    const skip = p.skip === "commenting_disabled" || p.skip === "already_engaged" || p.skip === "group_admin" || p.skip === "lifestyle_story" ? p.skip : undefined; // anything else is ignored
+    const skip = p.skip === "commenting_disabled" || p.skip === "already_engaged" || p.skip === "group_admin" || p.skip === "lifestyle_story" || p.skip === "few_comments" ? p.skip : undefined; // anything else is ignored
     posts.push({ ...ref, groupName: name || ref.groupKey, text, ...(skip ? { skip } : {}) });
   });
   return { posts, rejected };
@@ -298,15 +298,19 @@ export function reliability(d: {
   stale: boolean;
   replyType?: string;
   searched?: boolean;
+  timeSensitive?: boolean;
   priceGuardTriggered?: boolean;
   unverifiedPrices?: readonly number[];
 }): { reliable: true } | { reliable: false; reason: string } {
   if (d.priceGuardTriggered || (d.unverifiedPrices && d.unverifiedPrices.length > 0)) {
     return { reliable: false, reason: "comment contained an unverified THB price (blocked by price guard)" };
   }
-  if (d.stale) return { reliable: false, reason: "the saved facts are time-sensitive and over 3 months old" };
-  // A booking request is answered with the Waydidi offer and one question, without a web search: it has no web facts
-  // to check, so it is ready to post. (The price, if any, comes from Waydidi's own price table.)
+  if (d.stale) return { reliable: false, reason: "the saved facts are time-sensitive and over 30 days old" };
+  if (d.timeSensitive && d.factCount < 1) {
+    return { reliable: false, reason: "time-sensitive question has no verified web facts" };
+  }
+  // A non-time-sensitive booking request is answered with the Waydidi offer and one question, without a web search:
+  // it has no web facts to check, so it is ready to post. (The price, if any, comes from Waydidi's own price table.)
   if (d.replyType === "sales" && d.searched === false && d.factCount < 1) return { reliable: true };
   if (d.factCount < 1) return { reliable: false, reason: "no fact passed the source checks" };
   return { reliable: true };

@@ -59,7 +59,7 @@ function createPopupHarness(initialStore = {}) {
     "collectPaste", "collectPasteAdd", "collectGroups", "collectNote",
     "replyStart", "replyStop", "groups", "per",
     "quota", "quotaCount", "quotaBadge", "quotaTrack", "quotaFill",
-    "modeTelegram", "modeDirect", "modeDesc", "alwaysSend", "countdown",
+    "modeTelegram", "modeDirect", "modeDesc", "directAutoSubmitWrap", "directAutoSubmit", "alwaysSend", "countdown",
     "followupStart", "followupStop", "followupStatus",
     "run", "runGroups", "problem", "stats", "reply", "settings", "sample", "sampleNote",
   ];
@@ -262,4 +262,54 @@ test("popup.js: locks progress, done copy, free-run 20-cap, and groupsSummary to
   );
   assert.equal(runGroups.hidden, true);
   assert.equal(runGroups.childNodes.length, 0);
+});
+
+test("popup.html & popup.js: directAutoSubmit defaults off, hides in telegram mode, toggles/persists in direct mode, updates alwaysSend, and locks while running", () => {
+  const html = readFileSync(fileURLToPath(new URL("../extensions/fb-leads/popup.html", import.meta.url)), "utf8");
+  assert.match(html, /id="directAutoSubmitWrap"/);
+  assert.match(html, /id="directAutoSubmit"/);
+  assert.match(html, /Auto-submit reliable comments \(5–9s delay\)/);
+  assert.match(html, /Only verified reliable leads · stops if QR fails · Cancel anytime/);
+
+  const h = createPopupHarness({});
+  const wrap = h.elements.get("directAutoSubmitWrap");
+  const checkbox = h.elements.get("directAutoSubmit");
+  const alwaysSend = h.elements.get("alwaysSend");
+  const modeDirect = h.elements.get("modeDirect");
+  const modeTelegram = h.elements.get("modeTelegram");
+
+  // Defaults: telegram mode, directAutoSubmit hidden and unchecked.
+  assert.equal(wrap.hidden, true);
+  assert.equal(checkbox.checked, false);
+  assert.equal(checkbox.disabled, false);
+  assert.match(alwaysSend.textContent, /ส่ง Comment/);
+
+  // Switch to Direct in Chrome: checkbox becomes visible, still unchecked by default, standard Direct copy.
+  modeDirect.dispatch("click");
+  assert.equal(wrap.hidden, false);
+  assert.equal(checkbox.checked, false);
+  assert.match(alwaysSend.textContent, /direct review and posting/);
+
+  // Opt in to directAutoSubmit: persists boolean and updates #alwaysSend copy.
+  checkbox.checked = true;
+  checkbox.dispatch("change");
+  assert.equal(h.data.directAutoSubmit, true);
+  assert.match(alwaysSend.textContent, /Auto-submits verified reliable comments.*5–9s/i);
+  assert.match(alwaysSend.textContent, /Cancel anytime/);
+  assert.match(alwaysSend.textContent, /QR picture fails/);
+
+  // Switching back to Telegram hides wrap and restores Telegram copy.
+  modeTelegram.dispatch("click");
+  assert.equal(wrap.hidden, true);
+  assert.match(alwaysSend.textContent, /ส่ง Comment/);
+
+  // While running in direct mode: checkbox is disabled and changes are ignored.
+  h.chrome.storage.local.set({ replyMode: "direct", directAutoSubmit: true, replyRun: { active: true, message: "Running…" } });
+  assert.equal(wrap.hidden, false);
+  assert.equal(checkbox.checked, true);
+  assert.equal(checkbox.disabled, true);
+  checkbox.checked = false;
+  checkbox.dispatch("change");
+  assert.equal(checkbox.checked, true);
+  assert.equal(h.data.directAutoSubmit, true);
 });

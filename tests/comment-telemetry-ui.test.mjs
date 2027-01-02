@@ -235,7 +235,9 @@ test("renders KPI strip, 6 psychology theories, Winner Weighting states, archety
   assert.match(html, /Cognitive Ease/);
   assert.match(html, /Sensory Future Pacing/);
   assert.match(html, /Local Authority &amp; Specificity/);
-  assert.match(html, /Per-Person Value Anchoring/);
+  assert.match(html, /Per-Car Value Anchoring/);
+  assert.match(html, /Price framing · live D1 all-in per-car quote/);
+  assert.doesNotMatch(html, /Per-Person Value Anchoring/);
   assert.match(html, /Phase 3: Winner Weighting Live Status/);
   assert.match(html, /Warming Up \(42 \/ 100 posted\)/);
   assert.match(html, /Exploration Reserve:/);

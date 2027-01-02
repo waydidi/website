@@ -1338,4 +1338,272 @@ test('cleanupQueuedSignoffs cleans drafted/sent rows idempotently without touchi
   await db.prepare("UPDATE fb_leads SET comment=? WHERE post_key='1000002'").bind('Take the ferry — it is smooth.\n\nMore honest Thailand route tips and local travel notes at Waydidi Travel.').run();
   const claimed = await fl.replyQueue({ action: 'next', id: r2.id }, at(2));
   assert.equal(claimed.lead.comment, 'Take the ferry, it is smooth.');
+  assert.equal(claimed.lead.reliable, true);
+});
+
+test('draftLead and handleLeadRerollAngle pass groupKey so travelthailandgroup transfer leads get https://waydidi.com + WhatsApp while other groups do not', async () => {
+  const ph = await vite.ssrLoadModule('/lib/telegram/post-helper.ts');
+  const transferRouted = routedOf({
+    kind: 'transport',
+    replyType: 'sales',
+    topic: 'bkk-pattaya-private-transfer',
+    question: 'Private transfer from BKK airport to Pattaya',
+    route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 2, bags: 2 },
+    mood: 'price',
+  });
+  const fakeClient = {
+    create: async () => ({
+      stop_reason: 'end_turn',
+      content: [{ type: 'text', text: JSON.stringify({ comment: 'Private door-to-door transfer takes about 2 hours with tolls included.' }) }],
+    }),
+  };
+
+  await fl.queueLeads([
+    {
+      groupKey: 'travelthailandgroup',
+      postKey: '1000001',
+      url: 'https://www.facebook.com/groups/travelthailandgroup/posts/1000001/',
+      text: 'Need a private transfer from BKK airport to Pattaya for 2 people',
+      groupName: 'Travel Thailand Group',
+    },
+    {
+      groupKey: 'thaitravel',
+      postKey: '1000002',
+      url: 'https://www.facebook.com/groups/thaitravel/posts/1000002/',
+      text: 'Need a private transfer from BKK airport to Hua Hin for 2 people',
+      groupName: 'Thai Travel',
+    },
+  ], now, {
+    sort: async () => ({ routed: transferRouted, skipReason: '' }),
+  });
+
+  const seenGroupKeys = [];
+  const s = sender();
+  await fl.processLeads({
+    draft: async (text, options) => {
+      seenGroupKeys.push(options.groupKey);
+      return ph.draftForPost(text, { client: fakeClient, now: () => now }, options);
+    },
+    send: s.send,
+    now: () => now,
+    batch: 5,
+  });
+
+  assert.deepEqual(seenGroupKeys.slice().sort(), ['thaitravel', 'travelthailandgroup']);
+  const ttLead = await lead(1);
+  const otherLead = await lead(2);
+  assert.match(ttLead.comment, /https:\/\/waydidi\.com/);
+  assert.match(ttLead.comment, /WhatsApp \+66 63 206 4884/);
+  assert.doesNotMatch(otherLead.comment, /waydidi\.com/i);
+  assert.match(otherLead.comment, /WhatsApp \+66 63 206 4884/);
+
+  // Reroll in travelthailandgroup preserves groupKey and keeps https://waydidi.com + WhatsApp.
+  let rerollGroupKey;
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(ttLead.id, team, 'q-cta-1', '-200', ttLead.link_message_id, at(1), {
+    draft: async (text, options) => {
+      rerollGroupKey = options.groupKey;
+      return ph.draftForPost(text, { client: fakeClient, now: () => at(1) }, options);
+    },
+  });
+  assert.equal(rerollGroupKey, 'travelthailandgroup');
+  const ttAfter = await lead(1);
+  assert.match(ttAfter.comment, /https:\/\/waydidi\.com/);
+  assert.match(ttAfter.comment, /WhatsApp \+66 63 206 4884/);
+
+  // Reroll in another group passes its groupKey and never adds https://waydidi.com.
+  let otherRerollGroupKey;
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(otherLead.id, team, 'q-cta-2', '-200', otherLead.link_message_id, at(2), {
+    draft: async (text, options) => {
+      otherRerollGroupKey = options.groupKey;
+      return ph.draftForPost(text, { client: fakeClient, now: () => at(2) }, options);
+    },
+  });
+  assert.equal(otherRerollGroupKey, 'thaitravel');
+  const otherAfter = await lead(2);
+  assert.doesNotMatch(otherAfter.comment, /waydidi\.com/i);
+  assert.match(otherAfter.comment, /WhatsApp \+66 63 206 4884/);
+});
+
+test('OR-rule pre-draft skips: group_admin and few_comments cost zero AI/Telegram; only few_comments promotes to queued once comments reach 2+', async () => {
+  const sortCalls = [];
+  const sort = async (text, groupName) => {
+    sortCalls.push([text, groupName]);
+    return /just chatting/i.test(text)
+      ? { routed: routedOf({ replyType: 'social', postType: 'chat' }), skipReason: 'chat' }
+      : { routed: routedOf({ replyType: 'sales', area: 'Pattaya' }), skipReason: '' };
+  };
+  const highIntentText = 'Need a van from Bangkok to Pattaya on 3 Jan for 6 people';
+
+  // 1. Initial ingest with skip: group_admin and skip: few_comments -> not_lead, zero AI calls, zero Telegram messages.
+  const first = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000001', url: post(1).url, text: highIntentText, groupName: 'Thai Travel', skip: 'group_admin' },
+    { groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: highIntentText, groupName: 'Thai Travel', skip: 'few_comments' },
+    { groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: 'Just chatting — anyone around Phuket tonight?', groupName: 'Thai Travel', skip: 'few_comments' },
+  ], now, { sort });
+  assert.deepEqual(first, { accepted: 3, duplicates: 0, skipped: 3 });
+  assert.equal(sortCalls.length, 0, 'skipped posts never call AI sorter');
+  const s = sender();
+  let draftCalls = 0;
+  assert.deepEqual(await fl.processLeads({ draft: async (t) => { draftCalls++; return draftOf()(t); }, send: s.send, now: () => now }), { drafted: 0, sent: 0 });
+  assert.equal(draftCalls, 0);
+  assert.equal(s.sent.length, 0);
+  assert.deepEqual([(await lead(1)).status, (await lead(1)).skip_reason, (await lead(1)).priority], ['not_lead', 'group_admin', 0]);
+  assert.deepEqual([(await lead(2)).status, (await lead(2)).skip_reason, (await lead(2)).priority], ['not_lead', 'few_comments', 0]);
+
+  // 2. Re-ingesting few_comments still with skip: few_comments stays not_lead with zero AI calls.
+  const stillFew = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: highIntentText, groupName: 'Thai Travel', skip: 'few_comments' },
+  ], at(5), { sort });
+  assert.deepEqual(stillFew, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(sortCalls.length, 0);
+
+  // 3. Re-ingesting group_admin WITHOUT skip stays not_lead with zero AI calls.
+  const retryAdmin = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000001', url: post(1).url, text: highIntentText, groupName: 'Thai Travel' },
+  ], at(10), { sort });
+  assert.deepEqual(retryAdmin, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(sortCalls.length, 0);
+  assert.deepEqual([(await lead(1)).status, (await lead(1)).skip_reason], ['not_lead', 'group_admin']);
+
+  // 4. Re-ingesting few_comments WITHOUT skip runs AI sorter and promotes real lead to queued with priority + routed_json;
+  //    a post the AI rejects as chat records its true skip_reason ('chat') so future re-ingests never repeat AI sort.
+  const promoted = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000002', url: post(2).url, text: highIntentText, groupName: 'Thai Travel' },
+    { groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: 'Just chatting — anyone around Phuket tonight?', groupName: 'Thai Travel' },
+  ], at(15), { sort });
+  assert.equal(sortCalls.length, 2, 'promotable few_comments posts are sorted by AI');
+  assert.deepEqual(promoted, { accepted: 2, duplicates: 0, skipped: 1 });
+
+  const l2 = await lead(2);
+  assert.equal(l2.status, 'queued');
+  assert.equal(l2.skip_reason, null);
+  assert.ok(l2.priority > 0, `expected non-zero priority, got ${l2.priority}`);
+  assert.equal(JSON.parse(l2.routed_json).area, 'Pattaya');
+
+  const l3 = await lead(3);
+  assert.equal(l3.status, 'not_lead');
+  assert.equal(l3.skip_reason, 'chat');
+
+  // Re-ingesting the now-rejected post without skip must be a duplicate with zero repeat AI sorter calls.
+  const repeatChat = await fl.queueLeads([
+    { groupKey: 'thaitravel', postKey: '1000003', url: post(3).url, text: 'Just chatting — anyone around Phuket tonight?', groupName: 'Thai Travel' },
+  ], at(16), { sort });
+  assert.deepEqual(repeatChat, { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.equal(sortCalls.length, 2, 'no repeat AI sorter calls after true skip_reason is recorded');
+
+  // 5. Promoted lead can now be drafted and delivered normally.
+  assert.deepEqual(await fl.processLeads({ draft: async (t) => { draftCalls++; return draftOf()(t); }, send: s.send, now: () => at(16) }), { drafted: 1, sent: 1 });
+  assert.equal(draftCalls, 1);
+  assert.equal(s.sent.length, 2);
+});
+
+test('replyQueue action next explicitly returns reliable: true on claimed leads and never claims reliable=0 leads', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  await sentLeads(2);
+  const l1 = await lead(1);
+  const l2 = await lead(2);
+  await db.prepare('UPDATE fb_leads SET reliable=0 WHERE id=?').bind(l2.id).run();
+
+  const first = await fl.replyQueue({ action: 'next' }, now);
+  assert.ok(first.lead);
+  assert.equal(first.lead.id, l1.id);
+  assert.equal(first.lead.reliable, true);
+
+  // Explicit id claim on a reliable=0 lead must not return a lead.
+  const unreliable = await fl.replyQueue({ action: 'next', id: l2.id }, now);
+  assert.equal(unreliable.lead, undefined);
+  assert.equal(unreliable.wait, 'empty');
+
+  // Explicit id claim on a reliable=1 lead returns reliable: true.
+  await fl.replyQueue({ action: 'release', id: l1.id }, now);
+  const byId = await fl.replyQueue({ action: 'next', id: l1.id }, now);
+  assert.ok(byId.lead);
+  assert.equal(byId.lead.id, l1.id);
+  assert.equal(byId.lead.reliable, true);
+});
+
+test('draftLead allows maxSearches: 2 and fails closed (reliable=0) on unverified time-sensitive leads across initial draft and fl_angle reroll', async () => {
+  const tsRouted = routedOf({
+    replyType: 'sales',
+    kind: 'transport',
+    topic: 'koh-chang-ferry-van',
+    question: 'Koh Chang ferry times and van transfer',
+    timeSensitive: true,
+  });
+  await fl.queueLeads(
+    [{ groupKey: 'kohchang', postKey: '1000001', url: post(1).url, text: 'Need a van to Koh Chang ferry tomorrow, what time is the last boat?', groupName: 'Koh Chang' }],
+    now,
+    { sort: async () => ({ routed: tsRouted, skipReason: '' }) },
+  );
+
+  const seenOpts = [];
+  const s = sender();
+  await fl.processLeads({
+    draft: async (text, options) => {
+      seenOpts.push(options);
+      return draftOf({
+        id: 'ts-draft-1',
+        replyType: 'sales',
+        factCount: 0,
+        searched: true,
+        timeSensitive: true,
+      })(text);
+    },
+    send: s.send,
+    now: () => now,
+  });
+
+  assert.equal(seenOpts[0].maxSearches, 2, 'draftLead raises maxSearches to 2');
+  assert.equal(seenOpts[0].noSearchForBookings, true);
+  const row = await lead(1);
+  assert.equal(row.reliable, 0, 'time-sensitive lead with 0 verified facts must fail closed');
+  assert.match(s.sent[1].text, /⚠️ Not ready to post: time-sensitive question has no verified web facts/);
+
+  // Rerolling an unverified time-sensitive draft keeps reliable = 0 (cannot accidentally become reliable = 1).
+  tgCalls.length = 0;
+  await fl.handleLeadRerollAngle(row.id, team, 'qa-ts', '-200', row.link_message_id, at(1), {
+    draft: async (text) => draftOf({
+      id: 'ts-draft-2',
+      replyType: 'sales',
+      factCount: 0,
+      searched: false,
+      timeSensitive: true,
+      parts: ['Rerolled time-sensitive comment', '<b>Check before posting</b> · Sales (wants to hire)'],
+    })(text),
+  });
+  const afterReroll = await lead(1);
+  assert.equal(afterReroll.reliable, 0, 'reroll must keep unverified time-sensitive lead reliable=0');
+  assert.match(afterReroll.details_html, /time-sensitive question has no verified web facts/);
+});
+
+test('replyQueue action next cleans legacy Markdown stored in fb_leads.comment at the output boundary', async () => {
+  env.FB_LEADS_REPLY_QUEUE_ENABLED = 'true';
+  await sentLeads(1);
+  const row = await lead(1);
+  const legacyMarkdown = [
+    '**Head into Phuket Town for your wait, not the airport.** The Sino-Portuguese streets are 45 mins away.',
+    '',
+    '* Grab coffee on *Thalang Road*',
+    '* Budget 2 * 3 = 6 hours total',
+    '',
+    'Drop your arrival date here or message WhatsApp +66 63 206 4884.',
+  ].join('\n');
+  await db.prepare('UPDATE fb_leads SET comment=? WHERE id=?').bind(legacyMarkdown, row.id).run();
+
+  const claimed = await fl.replyQueue({ action: 'next' }, now);
+  assert.ok(claimed.lead);
+  assert.equal(
+    claimed.lead.comment,
+    [
+      'Head into Phuket Town for your wait, not the airport. The Sino-Portuguese streets are 45 mins away.',
+      '',
+      '- Grab coffee on Thalang Road',
+      '- Budget 2 * 3 = 6 hours total',
+      '',
+      'Drop your arrival date here or message WhatsApp +66 63 206 4884.',
+    ].join('\n'),
+  );
+  assert.doesNotMatch(claimed.lead.comment, /\*\*/);
 });

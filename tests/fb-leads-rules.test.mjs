@@ -53,11 +53,20 @@ test('which posts are leads, and when a draft is ready to post', () => {
   assert.deepEqual(['sales', 'adjacent', 'info', 'social'].map(r.isLead), [true, true, true, false]);
   assert.deepEqual(r.reliability({ factCount: 2, stale: false }), { reliable: true });
   assert.equal(r.reliability({ factCount: 0, stale: false }).reliable, false);
-  assert.match(r.reliability({ factCount: 3, stale: true }).reason, /over 3 months old/);
-  // A booking request answered without a web search has no facts to check: ready. Searched and found nothing: not ready.
+  assert.match(r.reliability({ factCount: 3, stale: true }).reason, /over 30 days old/);
+  // Non-time-sensitive booking request answered without a web search has no facts to check: ready.
+  assert.deepEqual(r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: false, timeSensitive: false }), { reliable: true });
   assert.deepEqual(r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: false }), { reliable: true });
   assert.equal(r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: true }).reliable, false);
   assert.equal(r.reliability({ factCount: 0, stale: false, replyType: 'info', searched: false }).reliable, false);
+  // Time-sensitive posts MUST fail closed when factCount === 0, even for sales with searched === false.
+  const tsSales = r.reliability({ factCount: 0, stale: false, replyType: 'sales', searched: false, timeSensitive: true });
+  assert.equal(tsSales.reliable, false);
+  assert.match(tsSales.reason, /time-sensitive question has no verified web facts/);
+  const tsInfo = r.reliability({ factCount: 0, stale: false, replyType: 'info', searched: true, timeSensitive: true });
+  assert.equal(tsInfo.reliable, false);
+  assert.match(tsInfo.reason, /time-sensitive question has no verified web facts/);
+  assert.deepEqual(r.reliability({ factCount: 1, stale: false, replyType: 'sales', searched: true, timeSensitive: true }), { reliable: true });
 });
 
 test('which posts ask for something: questions and travel words pass, plain sharing does not',()=>{
@@ -125,16 +134,20 @@ test('"no agents" posts are answered without a sales pitch; strong leads get a h
   assert.equal(r.normalisedText(' Hello,  WORLD!! '), 'hello world');
 });
 
-test('the collector may mark a post commenting_disabled, already_engaged or group_admin; any other value is ignored', () => {
+test('the collector may mark a post commenting_disabled, already_engaged, group_admin, lifestyle_story or few_comments; any other value is ignored', () => {
   const url = 'https://www.facebook.com/groups/g1/posts/1234567/';
   const out = r.readIngest({ posts: [
     { url, text: 'Need a driver tomorrow', skip: 'already_engaged' },
     { url: url.replace('1234567', '7654321'), text: 'Need a driver tomorrow', skip: 'group_admin' },
+    { url: url.replace('1234567', '2222222'), text: 'Need a driver tomorrow', skip: 'commenting_disabled' },
+    { url: url.replace('1234567', '3333333'), text: 'Need a driver tomorrow', skip: 'few_comments' },
     { url: url.replace('1234567', '1111111'), text: 'Need a driver tomorrow', skip: 'drop table' },
   ] });
   assert.equal(out.posts[0].skip, 'already_engaged');
   assert.equal(out.posts[1].skip, 'group_admin');
-  assert.equal('skip' in out.posts[2], false);
+  assert.equal(out.posts[2].skip, 'commenting_disabled');
+  assert.equal(out.posts[3].skip, 'few_comments');
+  assert.equal('skip' in out.posts[4], false);
   const storySkip = r.readIngest({ posts: [{ url, text: 'Some story post', skip: 'lifestyle_story' }] });
   assert.equal(storySkip.posts[0].skip, 'lifestyle_story');
 });
