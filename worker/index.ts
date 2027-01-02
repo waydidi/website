@@ -2,7 +2,14 @@ import type { SecurityDatabase } from "../lib/worker-db";
 import { adminGate, adminHopPage, ADMIN_HOP_PARAM } from "../lib/admin-gate";
 import { allowedStaffRoute, readCookie, staffForToken, STAFF_COOKIE } from "../lib/staff-security";
 import { LEGACY_HOSTS, SITE_URL } from "../lib/site";
-import { edgeTtl, mayFillEdgeCache } from "../lib/edge-cache";
+import {
+  buildEdgeCacheUrl,
+  clientCacheControlForEdgeResponse,
+  currentBuildId,
+  edgeTtl,
+  isHtmlContentType,
+  mayFillEdgeCache,
+} from "../lib/edge-cache";
 import { languageDelivery } from "../lib/language-delivery";
 import { localizePublicHtml } from "../lib/language-html";
 import { activePublicLanguages, publicLanguagePath } from "../lib/language-urls";
@@ -171,18 +178,28 @@ const worker = {
           ? (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default
           : undefined;
       const llmsCacheKey = llmsCache
-        ? `${url.origin}${accessPath}?__wd_mcp_public=${mcpPublic ? "1" : "0"}`
+        ? `${url.origin}${accessPath}?__wd_build=${encodeURIComponent(currentBuildId())}&__wd_mcp_public=${mcpPublic ? "1" : "0"}`
         : null;
       if (llmsCache && llmsCacheKey) {
         const hit = await llmsCache.match(llmsCacheKey).catch(() => undefined);
-        if (hit) return withSecurityHeaders(hit, url);
+        if (hit) {
+          const out = new Response(hit.body, hit);
+          out.headers.set("Cache-Control", "public, max-age=300, s-maxage=1800, must-revalidate");
+          out.headers.set("X-Waydidi-Edge-Cache", "HIT");
+          return withSecurityHeaders(out, url);
+        }
       }
       // With PUBLIC_LANGUAGE_URLS on, languageDelivery already moved the POST body into delivery.request.
       const res = await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx);
       if (llmsCache && llmsCacheKey && res.status === 200 && !res.headers.has("Set-Cookie") && mayFillEdgeCache(request)) {
         const copy = new Response(res.clone().body, res);
         copy.headers.set("Cache-Control", "public, max-age=300, s-maxage=1800");
+        copy.headers.delete("X-Waydidi-Edge-Cache");
         ctx.waitUntil(llmsCache.put(llmsCacheKey, copy).catch(() => undefined));
+        const out = new Response(res.body, res);
+        out.headers.set("Cache-Control", "public, max-age=300, s-maxage=1800, must-revalidate");
+        out.headers.set("X-Waydidi-Edge-Cache", "MISS");
+        return withSecurityHeaders(out, url);
       }
       return withSecurityHeaders(res, url);
     }
@@ -230,21 +247,28 @@ const worker = {
     // wait for the database: public pages and the blog 5 min (saving a post clears the
     // blog), tour packages 2 min, public data feeds 1–5 min. See lib/edge-cache.ts.
     const ttl = request.method === "GET" ? edgeTtl(url) : 0;
-    const cacheUrl = new URL(url);
-    // A rollout cannot reuse pre-prefix English/cookie HTML under the same URL.
-    if (languagesEnabled) {
-      cacheUrl.searchParams.set('__wd_language_version', '2');
-      cacheUrl.searchParams.set('__wd_sitemap_langs', sitemapLanguageUrls ? '1' : '0');
-      if (rawLanguageCodes) cacheUrl.searchParams.set('__wd_language_codes', activeLangs.join(','));
-    }
-    if (url.pathname === '/sitemap.xml') cacheUrl.searchParams.set('__wd_sitemap_langs', sitemapLanguageUrls ? '1' : '0');
-    if (url.pathname === '/sitemap.xml' || /^\/(?:[a-z]{2,3}\/)?transfers(?:\/|$)/.test(url.pathname)) cacheUrl.searchParams.set('__wd_transfer_pages', (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === '1' ? '1' : '0');
+    // Build-scoped cache URL ensures every deploy immediately bypasses pre-deploy HTML in caches.default.
+    const cacheUrl = buildEdgeCacheUrl(url, {
+      languagesEnabled,
+      sitemapLanguageUrls,
+      rawLanguageCodes,
+      activeLangs,
+      transferRoutePages: (env as unknown as Record<string, unknown>).TRANSFER_ROUTE_PAGES === "1",
+    });
     const edgeCache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
     const cookieHeader = request.headers.get("cookie") ?? "";
     const hasPartnerCookie = /(?:^|;\s*)(?:wd_store|wd_ref)=[^;]+/.test(cookieHeader);
     if (ttl && edgeCache && !hasPartnerCookie) {
       const hit = await edgeCache.match(cacheUrl.toString()).catch(() => undefined);
-      if (hit) return withSecurityHeaders(hit, url);
+      if (hit) {
+        const out = new Response(hit.body, hit);
+        out.headers.set(
+          "Cache-Control",
+          clientCacheControlForEdgeResponse(out.headers.get("content-type"), ttl, out.headers.get("cache-control"), "HIT"),
+        );
+        out.headers.set("X-Waydidi-Edge-Cache", "HIT");
+        return withSecurityHeaders(out, url);
+      }
     }
     let response = await handler.fetch(languagesEnabled ? delivery.request : request, env, ctx);
     if (languagesEnabled && delivery.valid && publicLanguagePath(delivery.path)) {
@@ -304,7 +328,20 @@ const worker = {
     if (ttl && edgeCache && response.status === 200 && !response.headers.has("Set-Cookie") && mayFillEdgeCache(request)) {
       const copy = new Response(response.clone().body, response);
       copy.headers.set("Cache-Control", `public, max-age=0, s-maxage=${ttl}`);
+      copy.headers.delete("X-Waydidi-Edge-Cache");
       ctx.waitUntil(edgeCache.put(cacheUrl.toString(), copy).catch(() => undefined));
+      response = new Response(response.body, response);
+      response.headers.set(
+        "Cache-Control",
+        clientCacheControlForEdgeResponse(response.headers.get("content-type"), ttl, response.headers.get("cache-control"), "MISS"),
+      );
+      response.headers.set("X-Waydidi-Edge-Cache", "MISS");
+    } else if (ttl && response.status === 200 && isHtmlContentType(response.headers.get("content-type"))) {
+      response = new Response(response.body, response);
+      if (!/\b(?:no-store|private)\b/i.test(response.headers.get("cache-control") ?? "")) {
+        response.headers.set("Cache-Control", "no-store, must-revalidate");
+      }
+      response.headers.set("X-Waydidi-Edge-Cache", "BYPASS");
     }
     return withSecurityHeaders(response, url);
   },
