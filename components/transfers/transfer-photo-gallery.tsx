@@ -292,7 +292,7 @@ export function TransferPhotoGallery({
             )}
 
             {activePhoto && (
-              <p className="mt-3 max-w-[720px] text-center text-[14px] text-white/85">
+              <p className="mt-3 max-w-[720px] text-center text-[15px] font-medium text-white/95">
                 {activePhoto.alt}
               </p>
             )}

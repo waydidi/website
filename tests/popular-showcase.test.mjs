@@ -160,13 +160,13 @@ test("relatedTransferRoutes returns deterministic static routes excluding self",
   assert.ok(related.toDestination.length > 0);
 });
 
-test("transferRouteGallery returns 4 unique existing public webp photos for every route", () => {
+test("transferRouteGallery returns >= 4 deterministic unique existing public webp photos for every route and uses curated city attractions when available", () => {
   for (const route of transferRoutes.TRANSFER_ROUTES) {
     const gallery = transferRoutes.transferRouteGallery(route);
-    assert.equal(gallery.length, 4, `Expected 4 gallery photos for ${route.slug}`);
+    assert.ok(gallery.length >= 4, `Expected >= 4 gallery photos for ${route.slug}, got ${gallery.length}`);
     assert.deepEqual(gallery, transferRoutes.transferRouteGallery(route));
     const uniqueSrcs = new Set(gallery.map((item) => item.src));
-    assert.equal(uniqueSrcs.size, 4, `Expected 4 unique gallery photos for ${route.slug}`);
+    assert.equal(uniqueSrcs.size, gallery.length, `Expected unique gallery photos for ${route.slug}`);
     for (const item of gallery) {
       assert.equal(item.src.startsWith("/"), true, `Invalid src ${item.src}`);
       assert.equal(item.src.endsWith(".webp"), true, `Non-webp src ${item.src}`);
@@ -185,14 +185,59 @@ test("transferRouteGallery returns 4 unique existing public webp photos for ever
   const bkkAirportToCity = transferRoutes.TRANSFER_ROUTES.find(
     (r) => r.slug === "bkk-airport-to-bangkok",
   );
-  assert.ok(bkkToPattaya && bkkAirportToCity);
+  const bkkToHuaHin = transferRoutes.TRANSFER_ROUTES.find(
+    (r) => r.slug === "bangkok-to-hua-hin",
+  );
+  const phuketToKrabi = transferRoutes.TRANSFER_ROUTES.find(
+    (r) => r.slug === "phuket-airport-to-krabi",
+  );
+  const krabiAirportToAoNang = transferRoutes.TRANSFER_ROUTES.find(
+    (r) => r.slug === "krabi-airport-to-ao-nang",
+  );
+  assert.ok(bkkToPattaya && bkkAirportToCity && bkkToHuaHin && phuketToKrabi && krabiAirportToAoNang);
+
   const pattayaGallery = transferRoutes.transferRouteGallery(bkkToPattaya);
-  assert.equal(pattayaGallery[0].src, "/destinations/pattaya.webp");
-  assert.equal(pattayaGallery[1].src, "/destinations/bangkok.webp");
+  assert.equal(pattayaGallery.length, 10);
+  assert.deepEqual(
+    pattayaGallery.slice(0, 4).map((p) => p.src),
+    [
+      "/destinations/attractions/pattaya/sanctuary-of-truth.webp",
+      "/destinations/attractions/bangkok/wat-arun.webp",
+      "/destinations/attractions/pattaya/pattaya-beach.webp",
+      "/destinations/attractions/bangkok/grand-palace.webp",
+    ],
+  );
+  assert.equal(pattayaGallery[0].alt, "The Sanctuary of Truth, Pattaya");
+  assert.equal(
+    pattayaGallery.filter((p) => p.src.startsWith("/destinations/attractions/pattaya/")).length,
+    5,
+  );
+  assert.equal(
+    pattayaGallery.filter((p) => p.src.startsWith("/destinations/attractions/bangkok/")).length,
+    5,
+  );
 
   const sameDestGallery = transferRoutes.transferRouteGallery(bkkAirportToCity);
-  assert.equal(sameDestGallery[0].src, "/destinations/bangkok.webp");
-  assert.equal(new Set(sameDestGallery.map((p) => p.src)).size, 4);
+  assert.equal(sameDestGallery.length, 5);
+  assert.equal(
+    sameDestGallery.every((p) => p.src.startsWith("/destinations/attractions/bangkok/")),
+    true,
+  );
+  assert.equal(sameDestGallery[0].src, "/destinations/attractions/bangkok/wat-arun.webp");
+
+  const oneCuratedGallery = transferRoutes.transferRouteGallery(bkkToHuaHin);
+  assert.equal(oneCuratedGallery.length, 6);
+  assert.equal(oneCuratedGallery[0].src, "/destinations/hua-hin.webp");
+  assert.equal(oneCuratedGallery[1].src, "/destinations/attractions/bangkok/wat-arun.webp");
+
+  const phuketKrabiGallery = transferRoutes.transferRouteGallery(phuketToKrabi);
+  assert.equal(phuketKrabiGallery.length, 4);
+  assert.equal(phuketKrabiGallery[0].src, "/destinations/krabi.webp");
+  assert.equal(phuketKrabiGallery[1].src, "/destinations/phuket.webp");
+
+  const kbvAoNangGallery = transferRoutes.transferRouteGallery(krabiAirportToAoNang);
+  assert.equal(kbvAoNangGallery.length, 4);
+  assert.equal(kbvAoNangGallery[0].src, "/destinations/krabi.webp");
 });
 
 test("homepage wires popular transfer cards to /transfers/[slug] with D1-only prices", () => {
