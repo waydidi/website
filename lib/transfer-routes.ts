@@ -1,3 +1,4 @@
+import { cityAttractionPhotos } from './city-attractions';
 import { limitVehicles, routeHasAllPrices } from './vehicle-routes';
 import type { Point } from './geo';
 
@@ -205,26 +206,62 @@ function verifiedDestinationPhoto(destinationSlug: string): string | null {
 }
 
 /**
- * Deterministic 4-photo gallery built strictly from verified local `.webp` files in `public/`.
- * Prioritizes destination photo, then origin photo (when distinct), then Waydidi service assets.
+ * Deterministic photo gallery built strictly from verified local `.webp` files in `public/`.
+ * - Distinct curated cities on both ends: interleaves destination and origin attractions so the
+ *   4-photo Bento grid showcases both cities immediately and the lightbox exposes all 10 photos.
+ * - Same curated city on both ends (e.g. airport to city centre): returns that city's 5 attractions.
+ * - One curated end: destination end first, then origin end, padded from `fallbackPool` only if < 4.
+ * - Neither end curated: exact 4-photo destination/origin + service fallback behavior.
  */
 export function transferRouteGallery(route: TransferRoute): TransferRouteGalleryPhoto[] {
   const photos: TransferRouteGalleryPhoto[] = [];
   const seen = new Set<string>();
-  const add = (src: string | null, alt: string) => {
-    if (!src || seen.has(src) || photos.length >= 4) return;
+  const pushUnique = (src: string | null, alt: string) => {
+    if (!src || seen.has(src)) return;
     seen.add(src);
     photos.push({ src, alt });
   };
 
-  add(
-    verifiedDestinationPhoto(route.to.destination),
-    `${route.to.name} — private transfer destination`,
-  );
-  add(
-    verifiedDestinationPhoto(route.from.destination),
-    `${route.from.name} — private transfer pickup`,
-  );
+  const toSlug = route.to.destination;
+  const fromSlug = route.from.destination;
+  const toAttractions = cityAttractionPhotos(toSlug);
+  const fromAttractions = cityAttractionPhotos(fromSlug);
+
+  if (toAttractions && fromAttractions && toSlug !== fromSlug) {
+    const maxLen = Math.max(toAttractions.length, fromAttractions.length);
+    for (let i = 0; i < maxLen; i += 1) {
+      if (toAttractions[i]) pushUnique(toAttractions[i].src, toAttractions[i].alt);
+      if (fromAttractions[i]) pushUnique(fromAttractions[i].src, fromAttractions[i].alt);
+    }
+  } else if (toAttractions && toSlug === fromSlug) {
+    for (const item of toAttractions) pushUnique(item.src, item.alt);
+  } else if (toAttractions || fromAttractions) {
+    if (toAttractions) {
+      for (const item of toAttractions) pushUnique(item.src, item.alt);
+    } else {
+      pushUnique(
+        verifiedDestinationPhoto(toSlug),
+        `${route.to.name} — private transfer destination`,
+      );
+    }
+    if (fromAttractions) {
+      for (const item of fromAttractions) pushUnique(item.src, item.alt);
+    } else {
+      pushUnique(
+        verifiedDestinationPhoto(fromSlug),
+        `${route.from.name} — private transfer pickup`,
+      );
+    }
+  } else {
+    pushUnique(
+      verifiedDestinationPhoto(toSlug),
+      `${route.to.name} — private transfer destination`,
+    );
+    pushUnique(
+      verifiedDestinationPhoto(fromSlug),
+      `${route.from.name} — private transfer pickup`,
+    );
+  }
 
   const fallbackPool: TransferRouteGalleryPhoto[] = [
     {
@@ -245,7 +282,8 @@ export function transferRouteGallery(route: TransferRoute): TransferRouteGallery
     },
   ];
   for (const item of fallbackPool) {
-    add(item.src, item.alt);
+    if (photos.length >= 4) break;
+    pushUnique(item.src, item.alt);
   }
 
   return photos;
