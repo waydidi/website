@@ -531,7 +531,7 @@ test("homepage hero H1 uses clean two-line English break without trailing period
   assert.match(flowSrc, /md:max-w-\[960px\]/);
   assert.match(
     flowSrc,
-    /Private transfers with English-speaking drivers\{" "\}\s*<br \/>\s*in Thailand/,
+    /Private transfers with English-speaking drivers\{" "\}\s*<br className="hidden md:inline" \/>\s*in Thailand/,
   );
   assert.match(flowSrc, /t\("hero\.title"\)/);
 
