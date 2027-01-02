@@ -2272,7 +2272,7 @@ export function BookingFlow({
         className={`relative ${
           stage === "search"
             ? !hero
-              ? "flex min-h-[calc(100svh-95px)] min-h-[calc(100dvh-95px)] flex-col overflow-hidden bg-[#0E0F12] text-white md:min-h-[calc(100svh-85px)] md:min-h-[calc(100dvh-85px)]"
+              ? "flex min-h-[calc(100svh-95px)] min-h-[calc(100dvh-95px)] flex-col overflow-hidden bg-[#0E0F12] text-white md:min-h-[calc(100svh-141px)] md:min-h-[calc(100dvh-141px)]"
               : `overflow-hidden bg-brand text-white ${hero.image ? "md:bg-[#0E0F12]" : ""}`
             : "bg-white text-ink"
         }`}
