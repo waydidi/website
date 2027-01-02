@@ -349,7 +349,7 @@ export function parseComposed(raw: string): { comment: string } | null {
 }
 
 // Closings follow the owner's playbook: a booking enquiry gets one crisp 1-sentence low-friction micro-commitment CTA
-// (12–24 words), an information reply gets a light signoff and no number, a social comment gets nothing.
+// (12–24 words), an information reply gets no promotional signoff and no number, a social comment gets nothing.
 // Every sales line keeps "WhatsApp" and "{n}": the extension attaches the QR picture only to a comment that has both
 // (isSalesComment in extensions/fb-leads/replier.js).
 export const SALES_CLOSINGS: Record<Mood, string[]> = {
@@ -477,21 +477,63 @@ export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, r
   const oldest = Math.max(...lines.map(lastUse));
   return pick(lines.filter((l) => lastUse(l) === oldest), seed);
 }
-export const SIGNOFFS = [
-  "For more real local Thailand tips and easy route ideas, check out Waydidi Travel.",
-  "Always happy to share local Thailand shortcuts like this over at Waydidi Travel.",
-  "More honest Thailand route tips and local travel notes at Waydidi Travel.",
-];
 export { WHATSAPP as DEFAULT_WHATSAPP } from "./contact";
 export const pick = <T,>(list: T[], seed: number) => list[Math.abs(Math.floor(seed)) % list.length];
 
+const PROMO_SIGNOFF_CTA_GUARD_RE = /whats\s?app|waydidi\.com|\+66\b|\+?\d[\d\s-]{7,}\d/i;
+const PROMO_SIGNOFF_BRAND_RE = /\bwaydidi(?:\s+travel)?\b/i;
+const PROMO_SIGNOFF_PHRASE_RE = /\b(?:for\s+more\b[\s\S]{0,120}\b(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)|more\s+(?:honest|real|local|thailand|travel|route)\b[\s\S]{0,120}\b(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)|always\s+happy\s+to\s+share\b|(?:check\s+out|over\s+at|visit|follow|head\s+over\s+to|find\s+us\s+(?:at|on))\s+waydidi\b|(?:tips?|notes?|ideas?|shortcuts?|advice|guides?|insights?)\b[\s\S]{0,80}\b(?:at|on|over\s+at|from|with)\s+waydidi\b)/i;
+const PROMO_SIGNOFF_ENDING_BRAND_RE = /\b(?:at|over\s+at|from|by)\s+waydidi\s+travel$/i;
+
+function isPromotionalSignoff(segment: string): boolean {
+  const trimmed = segment.trim();
+  if (!trimmed || trimmed.length > 260) return false;
+  if (PROMO_SIGNOFF_CTA_GUARD_RE.test(trimmed)) return false;
+  if (!PROMO_SIGNOFF_BRAND_RE.test(trimmed)) return false;
+  if (PROMO_SIGNOFF_PHRASE_RE.test(trimmed)) return true;
+  const strippedEnd = trimmed.replace(/[^\p{L}\p{N}]+$/u, "");
+  return PROMO_SIGNOFF_ENDING_BRAND_RE.test(strippedEnd);
+}
+
 /**
- * Strips Markdown formatting (**bold**, *italic*, __underline__, "* " bullets, "# " headings, `code`, stray **)
- * and em dashes for plain-text Facebook comments while preserving paragraph breaks, phone numbers, and spaced
- * arithmetic (e.g. "2 * 3").
+ * Strips trailing promotional Waydidi Travel info signoffs (legacy templates and similar LLM-generated brand taglines)
+ * from the end of a comment without ever touching real sales CTAs (WhatsApp, phone numbers, or waydidi.com) or
+ * leaving an empty string.
+ */
+export function stripPromotionalSignoff(s: string): string {
+  let out = String(s ?? "").trim();
+  if (!out) return "";
+  for (let guard = 0; guard < 6; guard++) {
+    const nlMatch = /\n+([^\n]+)$/.exec(out);
+    if (nlMatch) {
+      const tail = nlMatch[1].trim();
+      const head = out.slice(0, nlMatch.index).trim();
+      if (head && !/[.!?]\s+[\p{L}\p{N}]/u.test(tail) && isPromotionalSignoff(tail)) {
+        out = head;
+        continue;
+      }
+    }
+    const sentMatch = /^([\s\S]*[.!?])\s+([^.!?\n]*[\p{L}\p{N}][^.!?\n]*(?:[.!?]+[^\p{L}\p{N}\n]*)?)$/u.exec(out);
+    if (sentMatch) {
+      const tail = sentMatch[2].trim();
+      const head = sentMatch[1].trim();
+      if (head && isPromotionalSignoff(tail)) {
+        out = head;
+        continue;
+      }
+    }
+    break;
+  }
+  return out;
+}
+
+/**
+ * Strips Markdown formatting (**bold**, *italic*, __underline__, "* " bullets, "# " headings, `code`, stray **),
+ * em dashes, and trailing promotional Waydidi Travel info signoffs for plain-text Facebook comments while preserving
+ * paragraph breaks, phone numbers, sales CTAs, and spaced arithmetic (e.g. "2 * 3").
  */
 export function cleanComment(s: string): string {
-  return s
+  const plain = String(s ?? "")
     .replace(/\r\n?/g, "\n")
     .replace(/^[ \t]*#{1,6}[ \t]+/gm, "")
     .replace(/^[ \t]*\*[ \t]+/gm, "- ")
@@ -508,6 +550,7 @@ export function cleanComment(s: string): string {
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+  return stripPromotionalSignoff(plain);
 }
 
 /** Counts words cleanly across spaces/newlines for word-budget checks and telemetry. */
@@ -557,14 +600,14 @@ export function withClosing(type: ReplyType, comment: string, whatsapp: string, 
   if (type === "sales" || type === "adjacent") {
     const includeWebBooking = Boolean(closing.includeWebBooking);
     if (/whatsapp/i.test(body)) {
-      if (includeWebBooking && !/waydidi\.com/i.test(body)) return `${body}\n\n${WEB_BOOKING_FALLBACK_LINE}`;
-      return body;
+      if (includeWebBooking && !/waydidi\.com/i.test(body)) return stripPromotionalSignoff(`${body}\n\n${WEB_BOOKING_FALLBACK_LINE}`);
+      return stripPromotionalSignoff(body);
     }
-    const trimmed = stripTrailingQualifyingQuestion(body);
-    return `${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed, includeWebBooking)}`;
+    const trimmed = stripPromotionalSignoff(stripTrailingQualifyingQuestion(body));
+    return stripPromotionalSignoff(`${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed, includeWebBooking)}`);
   }
-  if (type === "info") return /waydidi/i.test(body) ? body : `${body}\n\n${pick(SIGNOFFS, seed)}`;
-  return body;
+  if (type === "info") return stripPromotionalSignoff(body);
+  return stripPromotionalSignoff(body);
 }
 
 // ---- P1: 4-Archetype Silhouette Rotator ----

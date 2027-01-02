@@ -6,7 +6,7 @@ import { esc } from "@/lib/telegram/cards";
 import { TelegramDeliveryError, answerCallback, editIn, sendTo, telegramCommentChatId, type InlineKeyboard, type TelegramMessage } from "@/lib/telegram/client";
 import { assistantUsage } from "@/lib/telegram/assistant";
 import { draftForPost, postHelperOn, sortForLead, type Draft, type DraftOptions } from "@/lib/telegram/post-helper";
-import { cleanComment, countWords, isPsychologyTheory, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
+import { cleanComment, countWords, isPsychologyTheory, stripPromotionalSignoff, type KeptFact, type PsychologyTheory, type Routed, type TheoryStatsMap } from "@/lib/post-helper-rules";
 
 // Facebook group leads: posts sent in by a collector are queued here, drafted by the same writer as /c (the owner's
 // playbook in Admin → Writing assistant, web facts checked), and sent to the Comment group as two messages: the
@@ -78,7 +78,31 @@ export function ensureLeadTables() {
       await db().prepare(sql).bind().run();
     for (const col of ["collect_auto_switch INTEGER", "collect_target INTEGER", "settings_revision INTEGER NOT NULL DEFAULT 0"])
       await db().prepare(`ALTER TABLE fb_leads_remote_clients ADD COLUMN ${col}`).bind().run().catch(() => undefined);
+    await cleanupQueuedSignoffs().catch(() => undefined);
   })().catch((e) => { ready = null; throw e; }));
+}
+
+/**
+ * Idempotently strips promotional Waydidi Travel info signoffs from currently queued ('drafted'/'sent') comments in D1.
+ * Leaves posted/skipped/not_lead rows and real sales CTAs (WhatsApp/phone/waydidi.com) untouched.
+ */
+export async function cleanupQueuedSignoffs(now = new Date()) {
+  const { results } = await db()
+    .prepare("SELECT id, comment FROM fb_leads WHERE status IN ('drafted','sent') AND comment LIKE '%Waydidi%' LIMIT 500")
+    .bind()
+    .all<{ id: string; comment: string }>();
+  const at = now.toISOString();
+  let cleaned = 0;
+  for (const row of results) {
+    const next = stripPromotionalSignoff(row.comment);
+    if (!next || next === row.comment) continue;
+    const res = await db()
+      .prepare("UPDATE fb_leads SET comment=?,comment_word_count=?,updated_at=? WHERE id=? AND status IN ('drafted','sent')")
+      .bind(next, countWords(next), at, row.id)
+      .run();
+    cleaned += res.meta.changes;
+  }
+  return { scanned: results.length, cleaned };
 }
 
 /** One short id per group post (fits Telegram's 64-byte button data), the same every time the post is sent in. */
