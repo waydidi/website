@@ -18,8 +18,8 @@ export const TIER2_DOMAINS = ["bangkokpost.com", "nationthailand.com", "thaipbsw
 /** Never used: social posts, forums and Q&A sites (anyone can write anything). */
 export const BLOCKED_DOMAINS = ["facebook.com", "fb.com", "instagram.com", "tiktok.com", "reddit.com", "quora.com", "pinterest.com", "pantip.com", "x.com", "twitter.com", "youtube.com", "tripadvisor.com", "wikitravel.org"];
 
-const BLOG_MAX_DAYS = 365, NEWS_RISKY_MAX_DAYS = 180, NEWS_MAX_DAYS = 365;
-export const REPEATS_TO_SAVE = 3, REPEAT_WINDOW_DAYS = 30, STALE_WARNING_DAYS = 90, DRAFT_KEEP_DAYS = 7;
+export const BLOG_MAX_DAYS = 180, NEWS_RISKY_MAX_DAYS = 90, NEWS_MAX_DAYS = 180;
+export const REPEATS_TO_SAVE = 3, REPEAT_WINDOW_DAYS = 30, STALE_WARNING_DAYS = 30, TIME_SENSITIVE_REFRESH_DAYS = 30, DRAFT_KEEP_DAYS = 7;
 
 /** Each person may draft this many comments a month (Thailand calendar month); the owner can change it in Admin. */
 export const DEFAULT_USER_LIMIT = 500;
@@ -122,8 +122,10 @@ export function lastRefreshDate(now: Date): string {
   const b = new Date(now.getTime() + 7 * 3_600_000), y = b.getUTCFullYear(), md = (b.getUTCMonth() + 1) * 100 + b.getUTCDate();
   return md >= 710 ? `${y}-07-10` : md >= 110 ? `${y}-01-10` : `${y - 1}-07-10`;
 }
-export const refreshDue = (refreshedAt: string, now: Date) => new Date(refreshedAt).getTime() < Date.parse(`${lastRefreshDate(now)}T00:00:00+07:00`);
 export const ageDays = (iso: string, now: Date) => Math.floor((now.getTime() - Date.parse(iso)) / 86_400_000);
+export const refreshDue = (refreshedAt: string, now: Date, timeSensitive = false) =>
+  (timeSensitive && ageDays(refreshedAt, now) >= TIME_SENSITIVE_REFRESH_DAYS) ||
+  new Date(refreshedAt).getTime() < Date.parse(`${lastRefreshDate(now)}T00:00:00+07:00`);
 export const staleWarning = (e: { timeSensitive: boolean; collectedAt: string }, now: Date) => e.timeSensitive && ageDays(e.collectedAt, now) > STALE_WARNING_DAYS;
 
 /** Escapes raw unescaped control chars (0x00–0x1F) inside JSON string literals only. */

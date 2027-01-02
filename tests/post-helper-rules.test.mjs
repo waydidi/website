@@ -48,8 +48,10 @@ test('risky facts need an official page or two recent news sites; blogs only sup
   assert.match(kept[1].sources[0].dateLabel, /^\d\d\/\d\d\/2026$/);
 });
 
-test('saved knowledge is due after each 10 January and 10 July (Thailand date)', () => {
+test('saved knowledge is due after each 10 January and 10 July (Thailand date), and every 30 days when timeSensitive', () => {
   const d = (s) => new Date(s);
+  assert.equal(r.TIME_SENSITIVE_REFRESH_DAYS, 30);
+  assert.equal(r.STALE_WARNING_DAYS, 30);
   assert.equal(r.lastRefreshDate(d('2026-01-09T10:00:00Z')), '2025-07-10');
   assert.equal(r.lastRefreshDate(d('2026-01-09T18:00:00Z')), '2026-01-10'); // already 10 Jan in Thailand
   assert.equal(r.lastRefreshDate(d('2026-07-09T10:00:00Z')), '2026-01-10');
@@ -57,12 +59,23 @@ test('saved knowledge is due after each 10 January and 10 July (Thailand date)',
   assert.equal(r.refreshDue('2026-07-01T00:00:00Z', d('2026-10-21T00:00:00Z')), true);
   assert.equal(r.refreshDue('2026-07-11T00:00:00Z', d('2026-10-21T00:00:00Z')), false);
   assert.equal(r.refreshDue('2026-07-11T00:00:00Z', d('2027-01-10T01:00:00Z')), true);
+  // Time-sensitive entries become due at >= 30 days even between 10 Jan and 10 Jul.
+  assert.equal(r.refreshDue('2026-09-22T00:00:00Z', d('2026-10-21T00:00:00Z'), true), false, '29 days old not yet due');
+  assert.equal(r.refreshDue('2026-09-21T00:00:00Z', d('2026-10-21T00:00:00Z'), true), true, '30 days old is due when timeSensitive');
+  assert.equal(r.refreshDue('2026-09-21T00:00:00Z', d('2026-10-21T00:00:00Z'), false), false, 'evergreen waits until 10 Jan / 10 Jul');
 });
 
-test('time-sensitive saved answers over 3 months old carry a warning', () => {
-  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-06-01T00:00:00Z' }, now), true);
-  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-09-01T00:00:00Z' }, now), false);
+test('time-sensitive saved answers over 30 days old carry a warning, and source freshness windows are tightened (90d risky news, 180d news/blog)', () => {
+  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-09-19T00:00:00Z' }, now), true, '32 days old is stale');
+  assert.equal(r.staleWarning({ timeSensitive: true, collectedAt: '2026-09-25T00:00:00Z' }, now), false, '26 days old is fresh');
   assert.equal(r.staleWarning({ timeSensitive: false, collectedAt: '2025-01-01T00:00:00Z' }, now), false);
+  // Tightened source max ages: risky news <= 90d, non-risky news <= 180d, blog tips <= 180d.
+  assert.equal(r.sourceUsable(2, 90, true), true);
+  assert.equal(r.sourceUsable(2, 91, true), false);
+  assert.equal(r.sourceUsable(2, 180, false), true);
+  assert.equal(r.sourceUsable(2, 181, false), false);
+  assert.equal(r.sourceUsable(3, 180, false), true);
+  assert.equal(r.sourceUsable(3, 181, false), false);
 });
 
 test('the model replies are read into checked values; bad replies are refused', () => {
