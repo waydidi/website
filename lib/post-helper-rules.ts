@@ -387,16 +387,90 @@ export const SALES_CLOSINGS: Record<Mood, string[]> = {
     "Ask away here or on WhatsApp {n} with your rough dates and we'll help map what actually fits.",
   ],
 };
+export const WEB_BOOKING_URL = "https://waydidi.com";
+export const WEB_BOOKING_CTA_GROUPS = new Set(["travelthailandgroup"]);
+const WEB_BOOKING_FALLBACK_LINE = `You can also check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}.`;
+
+export type WebBookingCtaInput = {
+  groupKey?: string | null;
+  routed: Pick<Routed, "kind" | "replyType" | "route"> & Partial<Pick<Routed, "question">>;
+  postText?: string | null;
+};
+
+const WEB_BOOKING_TRANSFER_EN_RE = /(?<!\b(?:bank|money|wire|wise|fund|funds)\s)\b(?:private\s+)?(?:airport\s+)?transfers?\b|\bchauffeurs?\b|\b(?:private|personal|reliable|trusted|english[- ]speaking|good)\s+(?:drivers?|cars?|vans?|minivans?|suvs?|taxis?|cabs?)\b|\b(?:hire|hiring|book|booking|need|looking\s+for|find|want|arrange|recommend(?:ing)?)\s+(?:a\s+|an\s+|some\s+)?(?:private\s+)?(?:local\s+)?(?:drivers?|cars?\s+with\s+(?:a\s+)?driver|vans?\s+with\s+(?:a\s+)?driver|minivans?|vans?|taxis?|cabs?|suvs?|airport\s+pick[- ]?ups?|transfers?)\b|\bdrivers?\s+(?:for|from|to|in|recommendation|recommendations|service|services|contact|contacts|hire|needed)\b|\b(?:car|van|minivan|suv)\s+(?:and|with)\s+(?:a\s+)?driver\b|\bairport\s+(?:pick[- ]?up|pickup|drop[- ]?off|dropoff)\b|\b(?:pick[- ]?up|pickup)\s*(?:and|[&/])\s*(?:drop[- ]?off|dropoff)\b|\b(?:pick[- ]?up|pickup|drop[- ]?off|dropoff)\s+(?:from|at|to)\s+(?:the\s+)?(?:bkk|dmk|hkt|cnx|usm|kbv|utp|suvarnabhumi|don\s+mueang|airport|pier|port|station)\b|\b(?:taxi|cab|minivan|van|shuttle|private\s+car)\s+(?:from|to|price|cost|fare|rate|quote|service|driver)\b|\b(?:how\s+much|price|cost|fare|rate|quote)\s+(?:for\s+|is\s+)?(?:a\s+)?(?:taxi|cab|private\s+car|private\s+van|van|minivan|driver|transfer)\b|\b(?:point[- ]to[- ]point|door[- ]to[- ]door)\b/i;
+const WEB_BOOKING_A_TO_B_EN_RE = /\b(?:how\s+to\s+get|best\s+way\s+(?:to\s+get|to\s+go)|getting|get|ride|drive|driving|transfer(?:ring)?|taxi|cab|van|minivan|shuttle|private\s+car)\s+from\s+(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}\b))[a-z0-9][a-z0-9\s.'-]{1,36}\s+to\s+(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}\b))[a-z]/i;
+const WEB_BOOKING_AIRPORT_ROUTE_EN_RE = /\b(?:from\s+)?(?:the\s+)?(?:bkk|dmk|hkt|cnx|usm|kbv|utp|suvarnabhumi|don\s+mueang|airport|pier|port)\s*(?:->|→|\s[-–]\s|\bto\b)\s*(?!(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}\b))[a-z]/i;
+const WEB_BOOKING_TRANSFER_INTL_RE = /(?:รถรับส่ง|รับส่งสนามบิน|รถพร้อมคนขับ|เช่ารถพร้อมคนขับ|เหมารถ|รถตู้พร้อมคนขับ|หาคนขับรถ|จ้างคนขับ|แท็กซี่เหมา|รถส่วนตัว|รับจาก.{1,30}ไป|จากสนามบิน.{0,20}ไป|เดินทางจาก.{1,30}ไป|包车|包車|接机|接機|送机|送機|接送机|接送機|专车|專車|私人司机|私人司機|中文司机|中文司機|找司机|找司機|点对点|點對點|从.{1,20}到.{1,20}(?:怎么去|怎麼去|打车|打車|包车|包車|车费|車費|接送|交通)|трансфер|частн\p{L}*\s+водител|водител\p{L}*\s+(?:из|в|на|для|по)|такси\s+(?:из|до|в|аэропорт)|машин\p{L}*\s+с\s+водител|минивэн\p{L}*\s+с\s+водител|из\s+аэропорта\s+в|встреч\p{L}*\s+в\s+аэропорту|프라이빗\s*(?:차량|기사|밴|택시|트랜스퍼|픽업)|공항\s*(?:픽업|샌딩|트랜스퍼)|픽업\s*(?:샌딩|드랍|서비스)|기사\s*(?:포함|님\s*추천|구해|예약)|전용\s*차량|단독\s*차량|택시\s*(?:추천|요금|예약|비용))/iu;
+
+/**
+ * Whether a drafted comment should include the Waydidi online-booking URL paired with WhatsApp:
+ * strictly limited to allow-listed Facebook groups (case-insensitive) AND private transfer / private driver / A-to-B
+ * point-to-point transport requests (never manual /c, other groups, info/social, or pure sightseeing/itinerary asks).
+ */
+export function shouldIncludeWebBookingCta({ groupKey, routed, postText }: WebBookingCtaInput): boolean {
+  const normalizedGroup = typeof groupKey === "string" ? groupKey.trim().toLowerCase() : "";
+  if (!normalizedGroup || !WEB_BOOKING_CTA_GROUPS.has(normalizedGroup)) return false;
+  if (routed.kind !== "transport") return false;
+  if (routed.replyType !== "sales" && routed.replyType !== "adjacent") return false;
+  if (Boolean(routed.route?.pickup?.trim() && routed.route?.dropoff?.trim())) return true;
+  const combined = [postText ?? "", routed.question ?? ""].join("\n");
+  return WEB_BOOKING_TRANSFER_EN_RE.test(combined)
+    || WEB_BOOKING_A_TO_B_EN_RE.test(combined)
+    || WEB_BOOKING_AIRPORT_ROUTE_EN_RE.test(combined)
+    || WEB_BOOKING_TRANSFER_INTL_RE.test(combined);
+}
+
+/**
+ * Online-booking paired closings for allow-listed groups (Option A): every line includes both https://waydidi.com
+ * and "WhatsApp {n}" so the Chrome extension's isSalesComment() QR check continues to trigger, with zero em dashes
+ * and zero Markdown.
+ */
+export const WEB_BOOKING_CLOSINGS: Record<Mood, string[]> = {
+  excited: [
+    `You can check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} if you'd like to tailor stops along the way.`,
+    `Check instant private-car rates and book directly at ${WEB_BOOKING_URL}, or ping WhatsApp {n} to line up flexible stops for your trip.`,
+    `You can browse fixed point-to-point fares and book online at ${WEB_BOOKING_URL}, or reach us on WhatsApp {n} with your rough dates.`,
+    `See fixed private-transfer prices and reserve online at ${WEB_BOOKING_URL}, or drop your route on WhatsApp {n} whenever you're ready.`,
+  ],
+  stressed: [
+    `You can lock in a confirmed private transfer online at ${WEB_BOOKING_URL}, or send your flight number on WhatsApp {n} for fast pickup confirmation.`,
+    `Book a confirmed airport pickup directly at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your landing time so your driver is waiting.`,
+    `Check availability and book a fixed-price driver online at ${WEB_BOOKING_URL}, or ping WhatsApp {n} and we'll confirm your car right away.`,
+    `You can book a door-to-door pickup right away at ${WEB_BOOKING_URL}, or share your flight and hotel on WhatsApp {n} to get sorted fast.`,
+  ],
+  family: [
+    `You can compare spacious private cars and vans and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your headcount and bag count.`,
+    `Check fixed family-van rates and book online at ${WEB_BOOKING_URL}, or ping WhatsApp {n} if you need child seats or extra luggage space confirmed.`,
+    `You can view fixed private-vehicle prices and book at ${WEB_BOOKING_URL}, or share your group size on WhatsApp {n} so we match the right van.`,
+    `Browse door-to-door private SUV and van rates at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your dates and suitcases to confirm the fit.`,
+  ],
+  price: [
+    `You can check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} if you'd like us to confirm details.`,
+    `See exact all-in private-transfer prices and book online at ${WEB_BOOKING_URL}, or ping WhatsApp {n} for a straight quote on your route.`,
+    `You can compare fixed per-car fares and book directly at ${WEB_BOOKING_URL}, or drop your route and bag count on WhatsApp {n} to double-check.`,
+    `Check upfront all-in transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} with your pickup and drop-off for one clear price.`,
+  ],
+  unsure: [
+    `You can check fixed private-transfer rates and book online at ${WEB_BOOKING_URL}, or message WhatsApp {n} if you'd like to talk your route through first.`,
+    `Browse upfront private-transfer prices at ${WEB_BOOKING_URL}, or ping WhatsApp {n} with your rough dates if you'd like a quick sense-check first.`,
+    `You can preview fixed door-to-door fares and book at ${WEB_BOOKING_URL}, or ask away on WhatsApp {n} with zero pressure to book today.`,
+    `Take a look at fixed private-car rates at ${WEB_BOOKING_URL}, or message WhatsApp {n} anytime if you want help confirming the easiest transfer option.`,
+  ],
+};
 /** A post with no clear mood gets a line that suits anyone: the price and unsure sets. */
 const NEUTRAL_CLOSINGS = [...SALES_CLOSINGS.price, ...SALES_CLOSINGS.unsure];
-export const closingsFor = (mood: Mood | "none" | undefined) => (mood && mood !== "none" && SALES_CLOSINGS[mood]) || NEUTRAL_CLOSINGS;
+const NEUTRAL_WEB_BOOKING_CLOSINGS = [...WEB_BOOKING_CLOSINGS.price, ...WEB_BOOKING_CLOSINGS.unsure];
+export const closingsFor = (mood: Mood | "none" | undefined, includeWebBooking = false) =>
+  includeWebBooking
+    ? (mood && mood !== "none" && WEB_BOOKING_CLOSINGS[mood]) || NEUTRAL_WEB_BOOKING_CLOSINGS
+    : (mood && mood !== "none" && SALES_CLOSINGS[mood]) || NEUTRAL_CLOSINGS;
 
 /**
  * The closing a group has seen least lately: one it has not seen in its recent comments (newest first), else the one
  * used longest ago, so a group sees every line of a mood before one comes back. The seed breaks ties.
  */
-export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, recent: readonly string[], seed: number): string {
-  const lines = closingsFor(mood).map((l) => l.replace("{n}", whatsapp));
+export function pickClosing(mood: Mood | "none" | undefined, whatsapp: string, recent: readonly string[], seed: number, includeWebBooking = false): string {
+  const lines = closingsFor(mood, includeWebBooking).map((l) => l.replace("{n}", whatsapp));
   const lastUse = (line: string) => { const i = recent.findIndex((c) => c.includes(line)); return i < 0 ? Infinity : i; };
   const oldest = Math.max(...lines.map(lastUse));
   return pick(lines.filter((l) => lastUse(l) === oldest), seed);
@@ -453,13 +527,17 @@ export function stripTrailingQualifyingQuestion(body: string): string {
   return clean;
 }
 
-/** `closing`: the poster's mood and the group's recent comments, so the sales line fits the post and rotates per group. */
-export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[] } = {}): string {
+/** `closing`: the poster's mood, the group's recent comments, and whether to pair the web-booking CTA with WhatsApp. */
+export function withClosing(type: ReplyType, comment: string, whatsapp: string, seed: number, closing: { mood?: Mood | "none"; recent?: readonly string[]; includeWebBooking?: boolean } = {}): string {
   const body = cleanComment(comment);
   if (type === "sales" || type === "adjacent") {
-    if (/whatsapp/i.test(body)) return body;
+    const includeWebBooking = Boolean(closing.includeWebBooking);
+    if (/whatsapp/i.test(body)) {
+      if (includeWebBooking && !/waydidi\.com/i.test(body)) return `${body}\n\n${WEB_BOOKING_FALLBACK_LINE}`;
+      return body;
+    }
     const trimmed = stripTrailingQualifyingQuestion(body);
-    return `${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed)}`;
+    return `${trimmed}\n\n${pickClosing(closing.mood, whatsapp, closing.recent ?? [], seed, includeWebBooking)}`;
   }
   if (type === "info") return /waydidi/i.test(body) ? body : `${body}\n\n${pick(SIGNOFFS, seed)}`;
   return body;

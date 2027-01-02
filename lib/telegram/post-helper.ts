@@ -1,6 +1,6 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { env } from "cloudflare:workers";
-import { DEFAULT_USER_LIMIT, DEFAULT_WHATSAPP, MAX_USER_LIMIT, monthKey, nextMonthStart, REPEATS_TO_SAVE, REPEAT_WINDOW_DAYS, DRAFT_KEEP_DAYS, BLOCKED_DOMAINS, formatDate, jsonObject, lastRefreshDate, parseComposed, parseFacts, parseRouted, refreshDue, parsePostCommand, staleWarning, verifyFacts, withAreaTopic, withClosing, leadSkipReason, MOOD_LABEL, pickArchetype, archetypeSpec, riskReversalForMood, auditCommentPrices, stripUnverifiedPriceClaims, countWords, DEFAULT_PSYCHOLOGY_CONFIG, sanitizePsychologyConfig, pickPsychologyTheory, psychologyTheorySpec, isPsychologyTheory, type CommentArchetype, type KeptFact, type PsychologyConfig, type PsychologyTheory, type Routed, type TheorySelectionMode, type TheoryStatsMap } from "@/lib/post-helper-rules";
+import { DEFAULT_USER_LIMIT, DEFAULT_WHATSAPP, MAX_USER_LIMIT, monthKey, nextMonthStart, REPEATS_TO_SAVE, REPEAT_WINDOW_DAYS, DRAFT_KEEP_DAYS, BLOCKED_DOMAINS, formatDate, jsonObject, lastRefreshDate, parseComposed, parseFacts, parseRouted, refreshDue, parsePostCommand, staleWarning, verifyFacts, withAreaTopic, withClosing, shouldIncludeWebBookingCta, leadSkipReason, MOOD_LABEL, pickArchetype, archetypeSpec, riskReversalForMood, auditCommentPrices, stripUnverifiedPriceClaims, countWords, DEFAULT_PSYCHOLOGY_CONFIG, sanitizePsychologyConfig, pickPsychologyTheory, psychologyTheorySpec, isPsychologyTheory, type CommentArchetype, type KeptFact, type PsychologyConfig, type PsychologyTheory, type Routed, type TheorySelectionMode, type TheoryStatsMap } from "@/lib/post-helper-rules";
 import { quoteTransfer, type QuoteResult } from "@/lib/cee/quotes";
 import { extractPassengersAndBags, quoteFromPriceBoard } from "@/lib/fb-price-board";
 import { ASSISTANT_MODEL, assistantConfigured, assistantUsage, reserveAssistantCall, settleAssistantCall } from "@/lib/telegram/assistant";
@@ -211,6 +211,7 @@ export type DraftOptions = {
   maxSearches?: number;
   noSearchForBookings?: boolean;
   noSalesPitch?: boolean;
+  groupKey?: string;
   groupName?: string;
   routed?: Routed;
   recentComments?: string[];
@@ -366,7 +367,8 @@ export async function draftForPost(text: string, deps: Deps = {}, options: Draft
         : "Local options depend on timing and route details.";
     }
   }
-  const comment = withClosing(routed.replyType, safeBody, whatsapp, seed, { mood, recent: options.recentComments });
+  const includeWebBooking = !options.noSalesPitch && shouldIncludeWebBookingCta({ groupKey: options.groupKey, routed, postText: text });
+  const comment = withClosing(routed.replyType, safeBody, whatsapp, seed, { mood, recent: options.recentComments, includeWebBooking });
   const wordCount = countWords(comment);
   const hasPrice = Boolean(wantQuote) && !priceGuardTriggered && priceAudit.foundPricesThb.length > 0;
   const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);

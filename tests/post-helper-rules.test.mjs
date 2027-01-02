@@ -448,3 +448,146 @@ test('jsonObject and parseComposed handle raw newlines, markdown fences with tra
   assert.equal(r.parseComposed('{"other":"hello"}'), null);
   assert.equal(r.parseComposed('{"comment":"truncated without closing'), null);
 });
+
+test('shouldIncludeWebBookingCta restricts https://waydidi.com strictly to travelthailandgroup private transfer / driver / A-to-B transport posts', () => {
+  assert.equal(r.WEB_BOOKING_URL, 'https://waydidi.com');
+  assert.equal(r.WEB_BOOKING_CTA_GROUPS.has('travelthailandgroup'), true);
+
+  const baseSales = { kind: 'transport', replyType: 'sales', route: null, question: '' };
+  const baseAdj = { kind: 'transport', replyType: 'adjacent', route: null, question: '' };
+
+  // Positive: case-insensitive & trimmed groupKey + A-to-B routed.route
+  assert.equal(
+    r.shouldIncludeWebBookingCta({
+      groupKey: '  TravelThailandGroup ',
+      routed: { ...baseSales, route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 2, bags: 2 } },
+      postText: 'Any recommendations?',
+    }),
+    true,
+  );
+
+  // Positive: EN/TH/ZH/RU/KO private transfer / driver / A-to-B asks without routed.route
+  const positivePosts = [
+    [baseSales, 'Looking for a reliable private driver in Bangkok'],
+    [baseSales, 'Need an airport transfer next Friday night'],
+    [baseSales, 'Can anyone recommend a chauffeur or private van with driver?'],
+    [baseAdj, 'How to get from Suvarnabhumi airport to Hua Hin with 4 suitcases?'],
+    [baseAdj, 'Best way to get from Bangkok to Koh Chang with two toddlers?'],
+    [baseSales, 'Airport pickup and drop-off for 6 people'],
+    [baseSales, 'How much is a taxi from DMK to Pattaya?'],
+    [baseSales, 'ต้องการเหมารถตู้พร้อมคนขับจากสนามบินสุวรรณภูมิไปพัทยา'],
+    [baseSales, '请问曼谷素万那普机场接机包车推荐'],
+    [baseSales, 'Посоветуйте надежный трансфер из аэропорта Бангкока в Паттайю'],
+    [baseSales, '방콕 공항 픽업 프라이빗 차량 추천 부탁드려요'],
+  ];
+  for (const [routed, postText] of positivePosts) {
+    assert.equal(
+      r.shouldIncludeWebBookingCta({ groupKey: 'travelthailandgroup', routed, postText }),
+      true,
+      `expected true for: ${postText}`,
+    );
+  }
+
+  // Positive via routed.question even if postText is sparse
+  assert.equal(
+    r.shouldIncludeWebBookingCta({
+      groupKey: 'TRAVELTHAILANDGROUP',
+      routed: { ...baseAdj, question: 'Private airport transfer from Phuket Airport to Kata' },
+      postText: 'Landing late tonight, help?',
+    }),
+    true,
+  );
+
+  // Negative: other groups and manual /c (missing groupKey)
+  const withRoute = { ...baseSales, route: { pickup: 'BKK', dropoff: 'Pattaya', passengers: 2, bags: 2 } };
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: undefined, routed: withRoute, postText: 'Need a private transfer BKK to Pattaya' }), false);
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: '', routed: withRoute, postText: 'Need a private transfer BKK to Pattaya' }), false);
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: 'kohchangcommunity', routed: withRoute, postText: 'Need a private transfer BKK to Pattaya' }), false);
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: 'phukettravel', routed: withRoute, postText: 'Need a private transfer BKK to Pattaya' }), false);
+
+  // Negative: wrong kind or replyType
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: 'travelthailandgroup', routed: { kind: 'travel', replyType: 'info', route: null }, postText: 'Need a private transfer BKK to Pattaya' }), false);
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: 'travelthailandgroup', routed: { kind: 'other', replyType: 'social', route: null }, postText: 'Need a private transfer BKK to Pattaya' }), false);
+  assert.equal(r.shouldIncludeWebBookingCta({ groupKey: 'travelthailandgroup', routed: { kind: 'travel', replyType: 'sales', route: withRoute.route }, postText: 'Need a private transfer BKK to Pattaya' }), false);
+
+  // Negative: pure itinerary / sightseeing / island-tour-only / non-transport transfer phrases
+  const negativePosts = [
+    'We will spend 9 days in Phuket (Kata) from Nov 7 to Nov 16. Any suggestions of what to do?',
+    'What should we do for 5 days in Chiang Mai with kids? Any itinerary ideas?',
+    'Looking for a good tour company for a Phi Phi island hopping tour with hotel pickup',
+    'Should we book James Bond island day trips on Klook or locally in Ao Nang?',
+    'Can we pay our hotel deposit by bank transfer from abroad?',
+  ];
+  for (const postText of negativePosts) {
+    assert.equal(
+      r.shouldIncludeWebBookingCta({ groupKey: 'travelthailandgroup', routed: baseAdj, postText }),
+      false,
+      `expected false for: ${postText}`,
+    );
+  }
+});
+
+test('WEB_BOOKING_CLOSINGS have 3-5 clean paired lines per mood and withClosing rotates + handles existing WhatsApp edge cases', () => {
+  const wa = '+66 63 206 4884';
+  const all = [];
+  for (const mood of r.MOODS) {
+    const lines = r.WEB_BOOKING_CLOSINGS[mood];
+    assert.ok(lines.length >= 3 && lines.length <= 5, `${mood} expected 3-5 lines, got ${lines.length}`);
+    for (const l of lines) {
+      assert.ok(l.includes('https://waydidi.com'), `missing booking URL: ${l}`);
+      assert.ok(l.includes('WhatsApp {n}'), `missing WhatsApp {n}: ${l}`);
+      const rendered = l.replace('{n}', wa);
+      assert.equal(qrSales(rendered), true, `must pass replier isSalesComment QR check: ${rendered}`);
+      assert.doesNotMatch(rendered, /—/, `no em dash: ${rendered}`);
+      assert.doesNotMatch(rendered, /[*_`]/, `no markdown: ${rendered}`);
+      assert.doesNotMatch(rendered, aiCliches, `no AI cliches: ${rendered}`);
+      assert.doesNotMatch(rendered, /[.!?]\s+\S/, `must be 1 sentence: ${rendered}`);
+      all.push(rendered);
+    }
+  }
+  assert.equal(new Set(all).size, all.length, 'every web-booking closing line is unique');
+
+  // Neutral fallback uses price + unsure web-booking closings.
+  const neutralWeb = [...r.WEB_BOOKING_CLOSINGS.price, ...r.WEB_BOOKING_CLOSINGS.unsure].map((l) => l.replace('{n}', wa));
+  for (const mood of ['none', undefined, 'angry']) {
+    const line = r.withClosing('sales', 'Direct car takes 2 hours.', wa, 3, { mood, includeWebBooking: true }).split('\n\n')[1];
+    assert.ok(neutralWeb.includes(line), String(mood));
+  }
+
+  // Rotation per group: sees every line of a mood before repeating oldest.
+  const recent = [];
+  const count = r.WEB_BOOKING_CLOSINGS.price.length;
+  for (let i = 0; i < count; i++) {
+    const c = r.withClosing('sales', `Route tip ${i}.`, wa, 0, { mood: 'price', recent, includeWebBooking: true });
+    recent.unshift(c);
+  }
+  const used = recent.map((c) => c.split('\n\n')[1]);
+  assert.equal(new Set(used).size, count);
+  const next = r.withClosing('sales', 'Route tip again.', wa, 0, { mood: 'price', recent, includeWebBooking: true }).split('\n\n')[1];
+  assert.equal(next, used[used.length - 1]);
+
+  // Trailing qualifying question is still stripped before web-booking closing.
+  const seam = r.withClosing('adjacent', 'The expressway takes 2 hours. When do you land?', wa, 0, { mood: 'stressed', includeWebBooking: true });
+  assert.doesNotMatch(seam, /When do you land\?/);
+  assert.match(seam, /https:\/\/waydidi\.com/);
+  assert.match(seam, /WhatsApp \+66 63 206 4884/);
+
+  // Edge case: body already has WhatsApp without waydidi.com -> appends fallback web-booking sentence.
+  const withWaOnly = r.withClosing('sales', 'Final fare is confirmed on WhatsApp +66 63 206 4884.', wa, 0, { mood: 'price', includeWebBooking: true });
+  assert.equal(
+    withWaOnly,
+    'Final fare is confirmed on WhatsApp +66 63 206 4884.\n\nYou can also check fixed private-transfer rates and book online at https://waydidi.com.',
+  );
+
+  // Already has both WhatsApp and waydidi.com -> untouched (no duplicate link).
+  const withBoth = r.withClosing('sales', 'Book at https://waydidi.com or message WhatsApp +66 63 206 4884.', wa, 0, { mood: 'price', includeWebBooking: true });
+  assert.equal(withBoth, 'Book at https://waydidi.com or message WhatsApp +66 63 206 4884.');
+
+  // Without includeWebBooking, existing WhatsApp body stays untouched (no link).
+  const waNoWeb = r.withClosing('sales', 'Final fare is confirmed on WhatsApp +66 63 206 4884.', wa, 0, { mood: 'price', includeWebBooking: false });
+  assert.equal(waNoWeb, 'Final fare is confirmed on WhatsApp +66 63 206 4884.');
+
+  // Info and social never get the web booking link even if includeWebBooking is passed.
+  assert.doesNotMatch(r.withClosing('info', 'Karon is quieter.', wa, 0, { includeWebBooking: true }), /waydidi\.com/);
+  assert.doesNotMatch(r.withClosing('social', 'Welcome!', wa, 0, { includeWebBooking: true }), /waydidi\.com/);
+});
