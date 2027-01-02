@@ -18,6 +18,7 @@ import {
   loadBookingQuotePlaceIds,
   type BookingLocationCoords,
 } from "@/lib/booking-location-links";
+import { formatBookingLocationDisplay } from "@/lib/place-display-name";
 import { getDb } from "@/db";
 import { bookingAssignments, bookingCosts, bookings, bookingSources, bookingStorefronts, bookingTaxInvoices, bookingForms, drivers, journeyLegs } from "@/db/schema";
 import { EditDriverButton } from "@/components/bookings-admin/edit-driver";
@@ -120,6 +121,14 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
       ? { ...meta, toMapUrl: null, toHasExactPin: false, toCoords: null }
       : meta;
   };
+  const legDisplay = (row: (typeof activeRows)[number], side: { from: string; to: string }) => {
+    const from = formatBookingLocationDisplay({ address: side.from, pricingArea: row.pricingArea });
+    const to =
+      row.serviceType === "hourly"
+        ? { primary: side.to, secondary: null, isGenericFallback: false }
+        : formatBookingLocationDisplay({ address: side.to, pricingArea: row.pricingArea });
+    return { from, to };
+  };
   const [driverRows, assignmentRows, doneLegs] = await Promise.all([
     getDb().select({ id: drivers.id, name: drivers.fullName, phone: drivers.phone, email: drivers.email, area: drivers.baseLocation, vehicle: drivers.vehicle, plate: drivers.carPlate, vehicleType: drivers.vehicleType, photoKey: drivers.photoKey, status: drivers.status }).from(drivers),
     getDb().select({ ref: bookingAssignments.bookingReference, leg: bookingAssignments.leg, driverId: bookingAssignments.driverId, status: bookingAssignments.currentStatus }).from(bookingAssignments).where(isNull(bookingAssignments.revokedAt)),
@@ -221,9 +230,9 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
             {list.length ? <BookingCards label={`${title} bookings`} drivers={driverOptions} openRef={q.open?.toUpperCase()} rides={list.flatMap((row) => {
               const { roundtrip, shown, other } = journey(row), split = splits.get(row.reference) ?? null, finished = ["completed", "no_show"].includes(row.status);
               // The journey shown for the booking, and (round trip) its other journey, which the Completed filter lists as its own card once it is done.
-              const ride = (side: typeof shown, primary: boolean) => { const driverId = side.assignment?.driverId ?? null, done = finished || ["completed", "no_show"].includes(side.assignment?.status ?? "") || (side.leg === "return" ? secondTripDone : firstTripDone).has(row.reference), maps = legMaps(row, side.leg); return {
+              const ride = (side: typeof shown, primary: boolean) => { const driverId = side.assignment?.driverId ?? null, done = finished || ["completed", "no_show"].includes(side.assignment?.status ?? "") || (side.leg === "return" ? secondTripDone : firstTripDone).has(row.reference), maps = legMaps(row, side.leg), display = legDisplay(row, side); return {
                 routeStopsJson: side.leg === "outbound" ? routeStopSnapshots.get(row.reference) ?? null : null,
-                reference: row.reference, pickupDate: side.date, pickupTime: side.time, pickup: side.from, dropoff: side.to,
+                reference: row.reference, pickupDate: side.date, pickupTime: side.time, pickup: display.from.primary, dropoff: display.to.primary, pickupRaw: display.from.secondary, dropoffRaw: display.to.secondary,
                 fromMapUrl: maps.fromMapUrl, toMapUrl: maps.toMapUrl, fromHasExactPin: maps.fromHasExactPin, toHasExactPin: maps.toHasExactPin,
                 roundtrip, leg: side.leg, primary, legDone: done,
                 name: fullName(row.customerName, row.customerSurname), vehicle: row.vehicle, passengers: row.passengers, luggage: row.luggage,
@@ -245,15 +254,17 @@ export default async function BookingAdminPage({ searchParams }: { searchParams:
                   const { shown, other } = journey(row);
                   const shownMaps = legMaps(row, shown.leg);
                   const otherMaps = other ? legMaps(row, other.leg) : null;
+                  const shownDisplay = legDisplay(row, shown);
+                  const otherDisplay = other ? legDisplay(row, other) : null;
                   const driverId = (other ? shown.assignment?.driverId : assigned.get(row.reference)) ?? null;
                   return { reference: row.reference, pickupDate: shown.date, driverId, paymentStatus: row.paymentStatus, status: row.status,
                     legDone: ["completed", "no_show"].includes(row.status) || (shown.leg === "return" ? secondTripDone : firstTripDone).has(row.reference) || shown.assignment?.status === "completed",
-                    search: [row.reference, row.customerName, row.customerPhone, shown.from, shown.to, driverOptions.find((driver) => driver.id === driverId)?.name].filter(Boolean).join(" "),
+                    search: [row.reference, row.customerName, row.customerPhone, shownDisplay.from.primary, shown.from, shownDisplay.to.primary, shown.to, driverOptions.find((driver) => driver.id === driverId)?.name].filter(Boolean).join(" "),
                     content: <tr key={row.reference} className="align-middle hover:bg-orange-50/40">
-                    <td className="whitespace-nowrap px-4 py-4"><p className="text-slate-900">{new Date(`${shown.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p><p className="text-[12px] text-slate-500">{shown.time}</p>{other && <RoundtripPill label={shown.leg === "return" ? "Second trip" : "First trip"} leg={{ reference: row.reference, title: other.title, date: other.date, time: other.time, from: other.from, to: other.to, fromMapUrl: otherMaps?.fromMapUrl ?? null, toMapUrl: otherMaps?.toMapUrl ?? null, fromHasExactPin: otherMaps?.fromHasExactPin ?? false, toHasExactPin: otherMaps?.toHasExactPin ?? false, passengers: row.passengers, luggage: row.luggage, vehicle: row.vehicle }} />}</td>
+                    <td className="whitespace-nowrap px-4 py-4"><p className="text-slate-900">{new Date(`${shown.date}T12:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</p><p className="text-[12px] text-slate-500">{shown.time}</p>{other && otherDisplay && <RoundtripPill label={shown.leg === "return" ? "Second trip" : "First trip"} leg={{ reference: row.reference, title: other.title, date: other.date, time: other.time, from: otherDisplay.from.primary, to: otherDisplay.to.primary, fromRaw: otherDisplay.from.secondary, toRaw: otherDisplay.to.secondary, fromMapUrl: otherMaps?.fromMapUrl ?? null, toMapUrl: otherMaps?.toMapUrl ?? null, fromHasExactPin: otherMaps?.fromHasExactPin ?? false, toHasExactPin: otherMaps?.toHasExactPin ?? false, passengers: row.passengers, luggage: row.luggage, vehicle: row.vehicle }} />}</td>
                     <td className="px-4 py-4"><p className="font-medium text-slate-900">{row.customerName}</p><p className="text-[12px] text-slate-500">{row.customerPhone}</p>{tax && <p className="mt-1 text-[12px] font-medium text-amber-700">Tax invoice requested{tax.masked === "unreadable" ? " · tax ID encrypted (key missing)" : <> · Tax ID <SensitiveValue masked={tax.masked} kind="tax_invoice" id={row.reference} canReveal={canRevealPii} /></>}</p>}</td>
-                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900" title={shown.from}>{shown.from}</p><LocationMapLink url={shownMaps.fromMapUrl} hasExactPin={shownMaps.fromHasExactPin} coords={shownMaps.fromCoords} /></td>
-                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900" title={shown.to}>{shown.to}</p><LocationMapLink url={shownMaps.toMapUrl} hasExactPin={shownMaps.toHasExactPin} coords={shownMaps.toCoords} />{shown.leg === "outbound" && <RouteStopsDetails routeStopsJson={routeStopSnapshots.get(row.reference)} />}</td>
+                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900" title={shownDisplay.from.secondary ? `${shownDisplay.from.primary} — ${shownDisplay.from.secondary}` : shownDisplay.from.primary}>{shownDisplay.from.primary}</p><LocationMapLink url={shownMaps.fromMapUrl} hasExactPin={shownMaps.fromHasExactPin} coords={shownMaps.fromCoords} /></td>
+                    <td className="max-w-[180px] px-4 py-4"><p className="line-clamp-2 text-slate-900" title={shownDisplay.to.secondary ? `${shownDisplay.to.primary} — ${shownDisplay.to.secondary}` : shownDisplay.to.primary}>{shownDisplay.to.primary}</p><LocationMapLink url={shownMaps.toMapUrl} hasExactPin={shownMaps.toHasExactPin} coords={shownMaps.toCoords} />{shown.leg === "outbound" && <RouteStopsDetails routeStopsJson={routeStopSnapshots.get(row.reference)} />}</td>
                     <td className="px-4 py-4"><p className="text-slate-900">{row.vehicle.replaceAll("_", " ")}</p>{bookingAddonLabels(row).length > 0 && <div className="mt-1.5 flex flex-wrap gap-1">{bookingAddonLabels(row).map((l) => <span key={l} className="whitespace-nowrap rounded-full bg-brand-tint px-2 py-0.5 text-[11px] font-semibold text-[#B85D00]">+ {l}</span>)}</div>}</td>
                     <td className="px-4 py-4"><span className="font-semibold text-slate-900">{row.reference}</span>{viaPartner.has(row.reference) && <span className="ml-1.5 rounded-full bg-violet-50 px-2 py-0.5 text-[11.5px] font-semibold text-violet-700">via {viaPartner.get(row.reference)}</span>}{row.status !== "confirmed" && <p className="mt-0.5 text-[12px] capitalize text-slate-500">{row.status.replaceAll("_", " ")}</p>}</td>
                     <td className="whitespace-nowrap px-4 py-4">
