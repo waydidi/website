@@ -18,7 +18,7 @@ test("AccountNav and AccountShell implement sticky white portal header, Customer
   const nav = read("components/account/account-nav.tsx");
   const shell = read("components/account/account-shell.tsx");
 
-  assert.match(nav, /WaydidiLogo/);
+  assert.match(nav, /<WaydidiLogo className="h-\[34px\] w-\[90px\] sm:h-\[51px\] sm:w-\[134px\]" \/>/);
   assert.match(nav, /bg-white/);
   assert.match(nav, /href:\s*"\/account\/trips",\s*label:\s*"My trips"/);
   assert.match(nav, /href:\s*"\/account\/coupons",\s*label:\s*"My coupons"/);

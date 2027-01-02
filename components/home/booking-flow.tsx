@@ -2296,7 +2296,7 @@ export function BookingFlow({
                   className="inline-flex shrink-0 text-white"
                   aria-label={t("nav.home")}
                 >
-                  <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]" />
+                  <WaydidiLogo className="h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[51px] sm:w-[134px]" />
                 </Link>
               )}
             </div>

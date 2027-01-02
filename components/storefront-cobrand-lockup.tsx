@@ -37,8 +37,8 @@ export function StorefrontCobrandLockup({
   logoClassName?: string;
 }) {
   const defaultLogoClass = storefront
-    ? "h-[34px] w-[90px] min-[360px]:h-[38px] min-[360px]:w-[100px] sm:h-[43px] sm:w-[112px]"
-    : "h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[43px] sm:w-[112px]";
+    ? "h-[34px] w-[90px] min-[360px]:h-[38px] min-[360px]:w-[100px] sm:h-[51px] sm:w-[134px]"
+    : "h-[38px] w-[100px] min-[360px]:h-[50px] min-[360px]:w-[132px] sm:h-[51px] sm:w-[134px]";
 
   const logo = (
     <Link

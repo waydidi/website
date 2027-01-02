@@ -25,7 +25,7 @@ test("PublicPathHeader includes /blog in OWN_HEADER and BlogHeader uses light ed
   assert.match(publicHeaderSrc, /OWN_HEADER\s*=\s*\[[^\]]*"\/blog"/);
   assert.match(blogHeaderSrc, /data-blog-header="true"/);
   assert.match(blogHeaderSrc, /border-b border-\[#E5E7EB\] bg-white/);
-  assert.match(blogHeaderSrc, /<WaydidiLogo/);
+  assert.match(blogHeaderSrc, /<WaydidiLogo className="h-\[34px\] w-\[90px\] sm:h-\[51px\] sm:w-\[134px\]" \/>/);
   assert.match(blogHeaderSrc, /data-mobile-menu-sheet="top"/);
   assert.match(blogHeaderSrc, /data-site-menu-open/);
   assert.match(blogHeaderSrc, /bg-brand[^\n"]*text-ink/);

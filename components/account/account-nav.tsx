@@ -51,7 +51,7 @@ export function AccountNav() {
             aria-label="Waydidi home"
             className="inline-flex shrink-0 text-brand transition-opacity hover:opacity-90"
           >
-            <WaydidiLogo className="h-[34px] w-[90px] sm:h-[38px] sm:w-[100px]" />
+            <WaydidiLogo className="h-[34px] w-[90px] sm:h-[51px] sm:w-[134px]" />
           </Link>
 
           <nav aria-label="Account" className="hidden items-center gap-1 md:flex">

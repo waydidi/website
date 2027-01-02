@@ -100,7 +100,7 @@ export function BlogHeader({
           aria-label="Waydidi home"
           className="inline-flex shrink-0 text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-deep focus-visible:ring-offset-2"
         >
-          <WaydidiLogo className="h-[34px] w-[90px] sm:h-[38px] sm:w-[100px]" />
+          <WaydidiLogo className="h-[34px] w-[90px] sm:h-[51px] sm:w-[134px]" />
         </Link>
 
         <nav
