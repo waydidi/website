@@ -6,8 +6,8 @@ test("homepage search → Step 1 select ride + expandable itinerary → Step 2 p
   await page.waitForLoadState("networkidle"); // let React take over the form before clicking
   await closeDevNotice(page);
   await expect(page.getByRole("heading", { level: 1, name: "Private transfers with English-speaking drivers in Thailand" })).toBeVisible();
-  const pickup = page.getByRole("textbox", { name: "Pickup location" });
-  const dropoff = page.getByRole("textbox", { name: "Drop-off location" });
+  const pickup = page.getByRole("combobox", { name: "Pickup location" });
+  const dropoff = page.getByRole("combobox", { name: "Drop-off location" });
   await expect(pickup).toBeVisible();
   await expect(dropoff).toBeVisible();
   await expect(pickup).toHaveValue("");
@@ -122,7 +122,7 @@ test("Step 3 checkout renders Wise, Revolut, and Thai bank/PromptPay radio choic
 
   // By the hour always prices locally via /api/hourly-quote even without Google Maps.
   await page.getByRole("tab", { name: /By the hour/i }).click();
-  await page.getByRole("textbox", { name: /Pick-up|Pickup/i }).fill("Bangkok Marriott Marquis Queen's Park");
+  await page.getByRole("combobox", { name: /Pick-up|Pickup/i }).fill("Bangkok Marriott Marquis Queen's Park");
   await page.getByRole("button", { name: /Departure/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Search" }).click();
@@ -169,8 +169,8 @@ test("airport pickup with flight number advances directly from Step 2 to Step 3 
   await page.waitForLoadState("networkidle");
   await closeDevNotice(page);
 
-  await page.getByRole("textbox", { name: "Pickup location" }).fill("Suvarnabhumi Airport (BKK)");
-  await page.getByRole("textbox", { name: "Drop-off location" }).fill("Hilton Pattaya");
+  await page.getByRole("combobox", { name: "Pickup location" }).fill("Suvarnabhumi Airport (BKK)");
+  await page.getByRole("combobox", { name: "Drop-off location" }).fill("Hilton Pattaya");
   await page.getByRole("button", { name: /Departure/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Search" }).click();
@@ -219,8 +219,8 @@ test("expanded Itinerary shows Distance and Approx. Driving time below the A →
   await page.waitForLoadState("networkidle");
   await closeDevNotice(page);
 
-  await page.getByRole("textbox", { name: "Pickup location" }).fill("Suvarnabhumi Airport (BKK)");
-  await page.getByRole("textbox", { name: "Drop-off location" }).fill("Hilton Pattaya");
+  await page.getByRole("combobox", { name: "Pickup location" }).fill("Suvarnabhumi Airport (BKK)");
+  await page.getByRole("combobox", { name: "Drop-off location" }).fill("Hilton Pattaya");
   await page.getByRole("button", { name: /Departure/ }).click();
   await page.getByRole("button", { name: "Done" }).click();
   await page.getByRole("button", { name: "Search" }).click();
@@ -282,8 +282,8 @@ test("From and To circular clear buttons clear each field without opening the mo
   await page.waitForLoadState("networkidle");
   await closeDevNotice(page);
 
-  const pickup = page.getByRole("textbox", { name: "Pickup location" });
-  const dropoff = page.getByRole("textbox", { name: "Drop-off location" });
+  const pickup = page.getByRole("combobox", { name: "Pickup location" });
+  const dropoff = page.getByRole("combobox", { name: "Drop-off location" });
   const clearPickup = page.getByRole("button", { name: "Clear pick-up location" });
   const clearDropoff = page.getByRole("button", { name: "Clear drop-off location" });
 

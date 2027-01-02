@@ -545,3 +545,34 @@ test("homepage hero H1 uses clean two-line English break without trailing period
   assert.match(trustSrc, /WAYDIDI_TRIPADVISOR_URL/);
   assert.doesNotMatch(trustSrc, /Trustpilot|5,314/);
 });
+
+test("GoogleRoutePicker and BookingFlow provide desktop From/To active pill highlight, floating popover dropdown, Thailand popular cities/airports, and custom route footer", async () => {
+  const pickerSrc = await readFile(`${root}/components/google-route-picker.tsx`, "utf8");
+  const flowSrc = await readFile(`${root}/components/home/booking-flow.tsx`, "utf8");
+
+  assert.match(pickerSrc, /desktopDropdown\?: boolean;/);
+  assert.match(pickerSrc, /onActiveFieldChange\?: \(field: "pickup" \| "dropoff" \| null\) => void;/);
+  assert.match(pickerSrc, /const pickupAutocomplete = !desktopDropdownEnabled/);
+  assert.match(pickerSrc, /const dropoffAutocomplete =\s*!desktopDropdownEnabled && dropoffRef\.current/);
+  assert.match(pickerSrc, /const \[desktopHasTyped, setDesktopHasTyped\] = useState\(false\);/);
+  assert.match(pickerSrc, /const desktopSearchActive = desktopHasTyped && desktopTrimmed\.length >= 2;/);
+  assert.match(pickerSrc, /role=\{desktopDropdownEnabled \? "combobox" : undefined\}/);
+  assert.match(pickerSrc, /aria-haspopup=\{desktopDropdownEnabled \? "listbox" : undefined\}/);
+  assert.match(pickerSrc, /data-active-pill=\{pickupActiveDesktop \? "true" : undefined\}/);
+  assert.match(pickerSrc, /data-active-pill=\{dropoffActiveDesktop \? "true" : undefined\}/);
+  assert.match(pickerSrc, /data-testid="desktop-location-dropdown"/);
+  assert.match(pickerSrc, /role="listbox"/);
+  assert.match(pickerSrc, /rounded-\[24px\] border border-\[#E6E9EF\] bg-white/);
+  assert.match(pickerSrc, /Chiang Mai/);
+  assert.match(pickerSrc, /Chiang Rai/);
+  assert.match(pickerSrc, /Bangkok Suvarnabhumi International Airport/);
+  assert.match(pickerSrc, /Don Mueang International Airport \(DMK\)/);
+  assert.match(pickerSrc, /Phuket International Airport \(HKT\)/);
+  assert.match(pickerSrc, /Can&apos;t find it or need a round trip\?/);
+  assert.match(pickerSrc, /Request a custom route/);
+
+  assert.match(flowSrc, /const \[activeLocationField, setActiveLocationField\] = useState<"pickup" \| "dropoff" \| null>\(null\);/);
+  assert.match(flowSrc, /activeLocationField \? "lg:bg-\[#F0F2F6\]" : "lg:bg-white"/);
+  assert.match(flowSrc, /desktopDropdown=\{!compact\}/);
+  assert.match(flowSrc, /onActiveFieldChange=\{!compact \? setActiveLocationField : undefined\}/);
+});

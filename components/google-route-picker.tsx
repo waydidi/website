@@ -17,7 +17,8 @@ import {
 import { ArrowRight, Building2, MapPin, Plane, Route, X } from "lucide-react";
 import Link from "next/link";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "@/components/i18n-provider";
 
 const POPULAR_DESTINATIONS: {
@@ -28,25 +29,11 @@ const POPULAR_DESTINATIONS: {
   location: { lat: number; lng: number };
 }[] = [
   {
-    name: "Suvarnabhumi Airport (BKK)",
-    subtitle: "Bangkok, Thailand",
-    query: "Suvarnabhumi Airport, Bangkok, Thailand",
-    kind: "airport",
-    location: { lat: 13.69, lng: 100.7501 },
-  },
-  {
-    name: "Phuket International Airport (HKT)",
-    subtitle: "Phuket, Thailand",
-    query: "Phuket International Airport, Phuket, Thailand",
-    kind: "airport",
-    location: { lat: 8.1132, lng: 98.3169 },
-  },
-  {
-    name: "Chiang Mai International Airport (CNX)",
-    subtitle: "Chiang Mai, Thailand",
-    query: "Chiang Mai International Airport, Chiang Mai, Thailand",
-    kind: "airport",
-    location: { lat: 18.7668, lng: 98.9626 },
+    name: "Chiang Mai",
+    subtitle: "Thailand",
+    query: "Chiang Mai, Thailand",
+    kind: "city",
+    location: { lat: 18.7883, lng: 98.9853 },
   },
   {
     name: "Bangkok",
@@ -56,11 +43,53 @@ const POPULAR_DESTINATIONS: {
     location: { lat: 13.7563, lng: 100.5018 },
   },
   {
-    name: "Koh Chang",
-    subtitle: "Trat, Thailand",
-    query: "Ko Chang, Trat, Thailand",
+    name: "Chiang Rai",
+    subtitle: "Thailand",
+    query: "Chiang Rai, Thailand",
     kind: "city",
-    location: { lat: 12.047, lng: 102.3137 },
+    location: { lat: 19.9105, lng: 99.8406 },
+  },
+  {
+    name: "Pattaya",
+    subtitle: "Thailand",
+    query: "Pattaya, Chon Buri, Thailand",
+    kind: "city",
+    location: { lat: 12.9236, lng: 100.8825 },
+  },
+  {
+    name: "Bangkok Suvarnabhumi International Airport",
+    subtitle: "Thailand",
+    query: "Suvarnabhumi Airport, Bangkok, Thailand",
+    kind: "airport",
+    location: { lat: 13.69, lng: 100.7501 },
+  },
+  {
+    name: "Don Mueang International Airport (DMK)",
+    subtitle: "Thailand",
+    query: "Don Mueang International Airport, Bangkok, Thailand",
+    kind: "airport",
+    location: { lat: 13.9126, lng: 100.6067 },
+  },
+  {
+    name: "Phuket",
+    subtitle: "Thailand",
+    query: "Phuket, Thailand",
+    kind: "city",
+    location: { lat: 7.8804, lng: 98.3923 },
+  },
+  {
+    name: "Phuket International Airport (HKT)",
+    subtitle: "Thailand",
+    query: "Phuket International Airport, Phuket, Thailand",
+    kind: "airport",
+    location: { lat: 8.1132, lng: 98.3169 },
+  },
+  {
+    name: "Hua Hin",
+    subtitle: "Thailand",
+    query: "Hua Hin, Prachuap Khiri Khan, Thailand",
+    kind: "city",
+    location: { lat: 12.5684, lng: 99.9577 },
   },
   {
     name: "Krabi",
@@ -68,6 +97,20 @@ const POPULAR_DESTINATIONS: {
     query: "Krabi, Thailand",
     kind: "city",
     location: { lat: 8.0863, lng: 98.9063 },
+  },
+  {
+    name: "Ayutthaya",
+    subtitle: "Thailand",
+    query: "Phra Nakhon Si Ayutthaya, Thailand",
+    kind: "city",
+    location: { lat: 14.3532, lng: 100.5689 },
+  },
+  {
+    name: "Koh Chang",
+    subtitle: "Thailand",
+    query: "Ko Chang, Trat, Thailand",
+    kind: "city",
+    location: { lat: 12.047, lng: 102.3137 },
   },
 ];
 
@@ -101,6 +144,8 @@ export function GoogleRoutePicker({
   onDropoffPlaceChange,
   bounds,
   pickupLabel,
+  desktopDropdown = false,
+  onActiveFieldChange,
 }: {
   pickup: string;
   dropoff: string;
@@ -120,12 +165,19 @@ export function GoogleRoutePicker({
   /** Favour suggestions inside this box (the chosen hourly area). */
   bounds?: { south: number; west: number; north: number; east: number } | null;
   pickupLabel?: string;
+  /** Desktop hero search bar: highlight active From/To pill and show floating popover dropdown. */
+  desktopDropdown?: boolean;
+  onActiveFieldChange?: (field: "pickup" | "dropoff" | null) => void;
 }) {
   const { t } = useI18n();
   const pickupInputId = useId();
   const dropoffInputId = useId();
+  const desktopListboxId = useId();
   const pickupRef = useRef<HTMLInputElement>(null);
   const dropoffRef = useRef<HTMLInputElement>(null);
+  const pickupWrapRef = useRef<HTMLDivElement>(null);
+  const dropoffWrapRef = useRef<HTMLDivElement>(null);
+  const desktopPopoverRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const pickupPlaceIdRef = useRef("");
   const dropoffPlaceIdRef = useRef("");
@@ -169,9 +221,26 @@ export function GoogleRoutePicker({
   const [sheetQuery, setSheetQuery] = useState("");
   const [sheetResults, setSheetResults] = useState<PlaceSuggestionItem[]>([]);
   const [sheetLoading, setSheetLoading] = useState(false);
+  const [desktopOpenField, setDesktopOpenField] = useState<"pickup" | "dropoff" | null>(null);
+  const [desktopHasTyped, setDesktopHasTyped] = useState(false);
+  const [desktopSearchState, setDesktopSearchState] = useState<{
+    query: string;
+    items: PlaceSuggestionItem[];
+  }>({ query: "", items: [] });
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const [popoverPos, setPopoverPos] = useState<{ top: number; left: number; maxHeight: number } | null>(null);
   const sheetInputRef = useRef<HTMLInputElement>(null);
   const sheetContentRef = useRef<HTMLDivElement>(null);
   const focusTimerRef = useRef<number | null>(null);
+  const desktopDropdownEnabled = connectedMobile && desktopDropdown;
+  const effectiveDesktopField =
+    desktopDropdownEnabled && !(pickupOnly && desktopOpenField === "dropoff")
+      ? desktopOpenField
+      : null;
+  const onActiveFieldChangeRef = useRef(onActiveFieldChange);
+  useEffect(() => {
+    onActiveFieldChangeRef.current = onActiveFieldChange;
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -435,20 +504,25 @@ export function GoogleRoutePicker({
         window.setTimeout(calculate, 0);
       }
     };
-    const pickupAutocomplete = attachPlaceAutocomplete(pickupRef.current, selectPickup);
-    const dropoffAutocomplete = dropoffRef.current ? attachPlaceAutocomplete(dropoffRef.current, selectDropoff) : null;
+    const pickupAutocomplete = !desktopDropdownEnabled
+      ? attachPlaceAutocomplete(pickupRef.current, selectPickup)
+      : null;
+    const dropoffAutocomplete =
+      !desktopDropdownEnabled && dropoffRef.current
+        ? attachPlaceAutocomplete(dropoffRef.current, selectDropoff)
+        : null;
     autocompletesRef.current = [pickupAutocomplete, dropoffAutocomplete].filter(Boolean);
     calculate();
     return () => {
       ++requestVersion;
       activeAbort?.abort();
-      pickupAutocomplete.dispose();
+      pickupAutocomplete?.dispose();
       dropoffAutocomplete?.dispose();
       clearPolyline();
       calculateRef.current = null;
       autocompletesRef.current = [];
     };
-  }, [mapReady, pickupOnly, showPreviewMap, optionalDropoff]);
+  }, [mapReady, pickupOnly, showPreviewMap, optionalDropoff, desktopDropdownEnabled]);
 
   // Hourly: suggestions favour the chosen area (anywhere is still allowed).
   useEffect(() => {
@@ -518,6 +592,121 @@ export function GoogleRoutePicker({
   const isCompactViewport = () =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 1023px)").matches;
 
+  const desktopQuery =
+    effectiveDesktopField === "pickup"
+      ? pickup
+      : effectiveDesktopField === "dropoff"
+        ? dropoff
+        : "";
+  const desktopTrimmed = desktopQuery.trim();
+  const desktopSearchActive = desktopHasTyped && desktopTrimmed.length >= 2;
+  const desktopResults =
+    desktopSearchActive && desktopSearchState.query === desktopTrimmed
+      ? desktopSearchState.items
+      : [];
+  const desktopLoading =
+    Boolean(effectiveDesktopField) &&
+    desktopSearchActive &&
+    desktopSearchState.query !== desktopTrimmed;
+
+  const updatePopoverPosition = useCallback((field: "pickup" | "dropoff" | null) => {
+    if (!field || typeof window === "undefined") {
+      setPopoverPos(null);
+      return;
+    }
+    const anchor = field === "pickup" ? pickupWrapRef.current : dropoffWrapRef.current;
+    if (!anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const popoverWidth = Math.min(380, window.innerWidth - 32);
+    const maxLeft = Math.max(16, window.innerWidth - popoverWidth - 16);
+    const top = Math.round(rect.bottom + 12);
+    const maxHeight = Math.max(220, Math.min(416, Math.round(window.innerHeight - top - 16)));
+    setPopoverPos({
+      top,
+      left: Math.max(16, Math.min(Math.round(rect.left), maxLeft)),
+      maxHeight,
+    });
+  }, []);
+
+  useEffect(() => {
+    onActiveFieldChangeRef.current?.(effectiveDesktopField);
+  }, [effectiveDesktopField]);
+
+  useLayoutEffect(() => {
+    if (!effectiveDesktopField) return;
+    const rafId = window.requestAnimationFrame(() => updatePopoverPosition(effectiveDesktopField));
+    const sync = () => {
+      if (isCompactViewport()) {
+        setDesktopOpenField(null);
+        setDesktopHasTyped(false);
+        return;
+      }
+      updatePopoverPosition(effectiveDesktopField);
+    };
+    window.addEventListener("resize", sync);
+    window.addEventListener("scroll", sync, true);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", sync);
+      window.removeEventListener("scroll", sync, true);
+    };
+  }, [effectiveDesktopField, updatePopoverPosition]);
+
+  useEffect(() => {
+    if (!effectiveDesktopField) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (
+        pickupWrapRef.current?.contains(target) ||
+        dropoffWrapRef.current?.contains(target) ||
+        desktopPopoverRef.current?.contains(target)
+      ) {
+        return;
+      }
+      setDesktopOpenField(null);
+      setDesktopHasTyped(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setDesktopOpenField(null);
+        setDesktopHasTyped(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [effectiveDesktopField]);
+
+  // Desktop popover: live Google Places search while typing (>= 2 chars).
+  useEffect(() => {
+    if (!effectiveDesktopField || !desktopSearchActive) return;
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      const items = await fetchPlaceSuggestions(desktopTrimmed, bounds);
+      if (!cancelled) {
+        setDesktopSearchState({ query: desktopTrimmed, items });
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [effectiveDesktopField, desktopSearchActive, desktopTrimmed, bounds]);
+
+  const openDesktopDropdown = (field: "pickup" | "dropoff") => {
+    if (!desktopDropdownEnabled || isCompactViewport()) return;
+    if (desktopOpenField !== field) {
+      setDesktopHasTyped(false);
+    }
+    setDesktopOpenField(field);
+    setHighlightedIndex(-1);
+    updatePopoverPosition(field);
+  };
+
   const openMobileSheet = (field: "pickup" | "dropoff") => {
     clearFocusTimer();
     setSheetQuery("");
@@ -552,15 +741,21 @@ export function GoogleRoutePicker({
     }
   };
 
-  const pickPopularDestination = (preset: (typeof POPULAR_DESTINATIONS)[number]) => {
-    if (!activeSheet) return;
-    const field = activeSheet;
+  const pickPopularDestination = (
+    preset: (typeof POPULAR_DESTINATIONS)[number],
+    fieldOverride?: "pickup" | "dropoff",
+  ) => {
+    const field = fieldOverride ?? activeSheet;
+    if (!field) return;
     applyPlaceSelection(field, {
       placeId: "",
       address: preset.name,
       location: preset.location,
     });
     setActiveSheet(null);
+    setDesktopOpenField(null);
+    setDesktopHasTyped(false);
+    setHighlightedIndex(-1);
     // Resolve real Google Place ID in background so live fare quotes work seamlessly.
     void resolveQueryPlace(preset.query).then((resolved) => {
       if (!resolved) return;
@@ -578,10 +773,16 @@ export function GoogleRoutePicker({
     });
   };
 
-  const pickLiveSuggestion = async (item: PlaceSuggestionItem) => {
-    if (!activeSheet) return;
-    const field = activeSheet;
+  const pickLiveSuggestion = async (
+    item: PlaceSuggestionItem,
+    fieldOverride?: "pickup" | "dropoff",
+  ) => {
+    const field = fieldOverride ?? activeSheet;
+    if (!field) return;
     setActiveSheet(null);
+    setDesktopOpenField(null);
+    setDesktopHasTyped(false);
+    setHighlightedIndex(-1);
     // Apply the suggestion's Place ID immediately so tapping Search right away never races fetchFields.
     applyPlaceSelection(field, { placeId: item.placeId, address: item.fullText, location: null });
     const resolved = await item.resolve();
@@ -603,6 +804,75 @@ export function GoogleRoutePicker({
       )
     : POPULAR_DESTINATIONS;
 
+  const desktopMatchingPopular =
+    desktopSearchActive
+      ? POPULAR_DESTINATIONS.filter(
+          (d) =>
+            d.name.toLowerCase().includes(desktopTrimmed.toLowerCase()) ||
+            d.subtitle.toLowerCase().includes(desktopTrimmed.toLowerCase()),
+        )
+      : POPULAR_DESTINATIONS;
+  const desktopShowingLive = desktopSearchActive && desktopResults.length > 0;
+  const desktopOptionCount = desktopShowingLive
+    ? desktopResults.length
+    : desktopMatchingPopular.length;
+
+  const handleDesktopKeyDown = (
+    event: React.KeyboardEvent<HTMLInputElement>,
+    field: "pickup" | "dropoff",
+  ) => {
+    if (!desktopDropdownEnabled || isCompactViewport()) return;
+    if (event.key === "Escape") {
+      if (effectiveDesktopField) {
+        event.preventDefault();
+        setDesktopOpenField(null);
+        setDesktopHasTyped(false);
+        setHighlightedIndex(-1);
+      }
+      return;
+    }
+    if (event.key === "Tab") {
+      setDesktopOpenField(null);
+      setDesktopHasTyped(false);
+      setHighlightedIndex(-1);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      if (effectiveDesktopField !== field) {
+        openDesktopDropdown(field);
+        setHighlightedIndex(desktopOptionCount > 0 ? 0 : -1);
+        return;
+      }
+      if (desktopOptionCount > 0) {
+        setHighlightedIndex((prev) => (prev + 1) % desktopOptionCount);
+      }
+      return;
+    }
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      if (effectiveDesktopField !== field) {
+        openDesktopDropdown(field);
+        setHighlightedIndex(desktopOptionCount > 0 ? desktopOptionCount - 1 : -1);
+        return;
+      }
+      if (desktopOptionCount > 0) {
+        setHighlightedIndex((prev) => (prev <= 0 ? desktopOptionCount - 1 : prev - 1));
+      }
+      return;
+    }
+    if (event.key === "Enter" && effectiveDesktopField === field && highlightedIndex >= 0) {
+      event.preventDefault();
+      if (desktopShowingLive) {
+        const chosen = desktopResults[highlightedIndex];
+        if (chosen) void pickLiveSuggestion(chosen, field);
+      } else {
+        const chosen = desktopMatchingPopular[highlightedIndex];
+        if (chosen) pickPopularDestination(chosen, field);
+      }
+    }
+  };
+
   const clearPickup = () => {
     pickupPlaceIdRef.current = "";
     pickupLocationRef.current = null;
@@ -610,6 +880,7 @@ export function GoogleRoutePicker({
     setRouteInfo(null);
     onRouteChange(null);
     onPickupChange("");
+    setDesktopHasTyped(false);
     if (!isCompactViewport()) {
       pickupRef.current?.focus();
     }
@@ -622,10 +893,16 @@ export function GoogleRoutePicker({
     setRouteInfo(null);
     onRouteChange(null);
     onDropoffChange("");
+    setDesktopHasTyped(false);
     if (!isCompactViewport()) {
       dropoffRef.current?.focus();
     }
   };
+
+  const pickupActiveDesktop = effectiveDesktopField === "pickup";
+  const dropoffActiveDesktop = effectiveDesktopField === "dropoff";
+  const hidePickupDivider = pickupActiveDesktop || dropoffActiveDesktop;
+  const hideDropoffDivider = dropoffActiveDesktop;
 
   const fieldClass =
     "block h-[22px] w-full bg-transparent text-[15.5px] leading-[22px] font-normal text-[#15161C] outline-none placeholder:font-normal placeholder:text-[#5B616E]";
@@ -636,9 +913,35 @@ export function GoogleRoutePicker({
   return (
     <>
       <div
-        className={`block min-w-0 ${connectedMobile ? "order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : ""}`}
+        ref={pickupWrapRef}
+        data-active-pill={pickupActiveDesktop ? "true" : undefined}
+        onClick={() => {
+          if (desktopDropdownEnabled && !isCompactViewport()) {
+            pickupRef.current?.focus();
+            openDesktopDropdown("pickup");
+          }
+        }}
+        className={`relative block min-w-0 ${
+          connectedMobile
+            ? `order-1 border-b border-[#EAECEF] lg:border-b-0 lg:border-r ${
+                hidePickupDivider ? "lg:border-r-transparent" : "lg:border-[#EAECEF]"
+              } ${
+                pickupActiveDesktop
+                  ? "lg:z-10 lg:-my-2 lg:-ml-3 lg:rounded-full lg:bg-white lg:shadow-[0_6px_24px_rgba(15,23,42,0.12)]"
+                  : ""
+              }`
+            : ""
+        }`}
       >
-        <div className={connectedMobile ? "flex items-center gap-2 py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
+        <div
+          className={
+            connectedMobile
+              ? `flex items-center gap-2 py-3 transition ${
+                  pickupActiveDesktop ? "lg:py-4 lg:pl-7 lg:pr-4" : "lg:px-4 lg:py-2"
+                }`
+              : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"
+          }
+        >
           {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
           <label
             htmlFor={pickupInputId}
@@ -657,14 +960,41 @@ export function GoogleRoutePicker({
               value={pickup}
               translate="no"
               data-no-translate="true"
+              role={desktopDropdownEnabled ? "combobox" : undefined}
+              aria-haspopup={desktopDropdownEnabled ? "listbox" : undefined}
+              aria-expanded={desktopDropdownEnabled ? pickupActiveDesktop : undefined}
+              aria-controls={desktopDropdownEnabled && pickupActiveDesktop ? desktopListboxId : undefined}
+              aria-autocomplete={desktopDropdownEnabled ? "list" : undefined}
+              onFocus={() => {
+                if (desktopDropdownEnabled && !isCompactViewport()) {
+                  openDesktopDropdown("pickup");
+                }
+              }}
               onClick={(event) => {
                 if (connectedMobile && isCompactViewport()) {
                   event.preventDefault();
                   event.currentTarget.blur();
                   openMobileSheet("pickup");
+                  return;
+                }
+                if (desktopDropdownEnabled && !isCompactViewport()) {
+                  openDesktopDropdown("pickup");
                 }
               }}
-              onChange={(event) => { pickupPlaceIdRef.current = ""; pickupLocationRef.current = null; onPickupPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onPickupChange(event.target.value); }}
+              onKeyDown={(event) => handleDesktopKeyDown(event, "pickup")}
+              onChange={(event) => {
+                pickupPlaceIdRef.current = "";
+                pickupLocationRef.current = null;
+                onPickupPlaceChange?.("", null);
+                setRouteInfo(null);
+                onRouteChange(null);
+                onPickupChange(event.target.value);
+                if (desktopDropdownEnabled && !isCompactViewport()) {
+                  setDesktopHasTyped(true);
+                  setDesktopOpenField("pickup");
+                  setHighlightedIndex(-1);
+                }
+              }}
               className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
               placeholder={t("route.pickupPlaceholder")}
               aria-label={t("route.pickupLabel")}
@@ -674,7 +1004,10 @@ export function GoogleRoutePicker({
           {pickup.length > 0 && (
             <button
               type="button"
-              onClick={clearPickup}
+              onClick={(event) => {
+                event.stopPropagation();
+                clearPickup();
+              }}
               aria-label="Clear pick-up location"
               className={clearButtonClass}
             >
@@ -686,9 +1019,35 @@ export function GoogleRoutePicker({
         </div>
       </div>
       {(!pickupOnly || optionalDropoff) && <div
-        className={`block min-w-0 ${connectedMobile ? "order-2 border-b border-[#EAECEF] lg:border-b-0 lg:border-r lg:border-[#EAECEF]" : "mt-3 lg:mt-0"}`}
+        ref={dropoffWrapRef}
+        data-active-pill={dropoffActiveDesktop ? "true" : undefined}
+        onClick={() => {
+          if (desktopDropdownEnabled && !isCompactViewport()) {
+            dropoffRef.current?.focus();
+            openDesktopDropdown("dropoff");
+          }
+        }}
+        className={`relative block min-w-0 ${
+          connectedMobile
+            ? `order-2 border-b border-[#EAECEF] lg:border-b-0 lg:border-r ${
+                hideDropoffDivider ? "lg:border-r-transparent" : "lg:border-[#EAECEF]"
+              } ${
+                dropoffActiveDesktop
+                  ? "lg:z-10 lg:-my-2 lg:rounded-full lg:bg-white lg:shadow-[0_6px_24px_rgba(15,23,42,0.12)]"
+                  : ""
+              }`
+            : "mt-3 lg:mt-0"
+        }`}
       >
-        <div className={connectedMobile ? "flex items-center gap-2 py-3 transition lg:px-4 lg:py-2" : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"}>
+        <div
+          className={
+            connectedMobile
+              ? `flex items-center gap-2 py-3 transition ${
+                  dropoffActiveDesktop ? "lg:px-5 lg:py-4" : "lg:px-4 lg:py-2"
+                }`
+              : "flex min-h-14 items-center gap-3 rounded-xl border border-slate-200 px-4 shadow-sm transition focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/40 lg:min-h-[88px] lg:gap-3 lg:px-5"
+          }
+        >
           {!connectedMobile && <MapPin size={20} className="shrink-0 text-slate-950" aria-hidden="true" />}
           <label
             htmlFor={dropoffInputId}
@@ -707,14 +1066,41 @@ export function GoogleRoutePicker({
               value={dropoff}
               translate="no"
               data-no-translate="true"
+              role={desktopDropdownEnabled ? "combobox" : undefined}
+              aria-haspopup={desktopDropdownEnabled ? "listbox" : undefined}
+              aria-expanded={desktopDropdownEnabled ? dropoffActiveDesktop : undefined}
+              aria-controls={desktopDropdownEnabled && dropoffActiveDesktop ? desktopListboxId : undefined}
+              aria-autocomplete={desktopDropdownEnabled ? "list" : undefined}
+              onFocus={() => {
+                if (desktopDropdownEnabled && !isCompactViewport()) {
+                  openDesktopDropdown("dropoff");
+                }
+              }}
               onClick={(event) => {
                 if (connectedMobile && isCompactViewport()) {
                   event.preventDefault();
                   event.currentTarget.blur();
                   openMobileSheet("dropoff");
+                  return;
+                }
+                if (desktopDropdownEnabled && !isCompactViewport()) {
+                  openDesktopDropdown("dropoff");
                 }
               }}
-              onChange={(event) => { dropoffPlaceIdRef.current = ""; dropoffLocationRef.current = null; onDropoffPlaceChange?.("", null); setRouteInfo(null); onRouteChange(null); onDropoffChange(event.target.value); }}
+              onKeyDown={(event) => handleDesktopKeyDown(event, "dropoff")}
+              onChange={(event) => {
+                dropoffPlaceIdRef.current = "";
+                dropoffLocationRef.current = null;
+                onDropoffPlaceChange?.("", null);
+                setRouteInfo(null);
+                onRouteChange(null);
+                onDropoffChange(event.target.value);
+                if (desktopDropdownEnabled && !isCompactViewport()) {
+                  setDesktopHasTyped(true);
+                  setDesktopOpenField("dropoff");
+                  setHighlightedIndex(-1);
+                }
+              }}
               className={`${fieldClass} ${connectedMobile ? "mt-0.5 truncate" : ""}`}
               placeholder={optionalDropoff ? "Same as pickup if empty" : t("route.dropoffPlaceholder")}
               aria-label={t("route.dropoffLabel")}
@@ -724,7 +1110,10 @@ export function GoogleRoutePicker({
           {dropoff.length > 0 && (
             <button
               type="button"
-              onClick={clearDropoff}
+              onClick={(event) => {
+                event.stopPropagation();
+                clearDropoff();
+              }}
               aria-label="Clear drop-off location"
               className={clearButtonClass}
             >
@@ -735,6 +1124,121 @@ export function GoogleRoutePicker({
           )}
         </div>
       </div>}
+      {effectiveDesktopField &&
+        popoverPos &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={desktopPopoverRef}
+            data-testid="desktop-location-dropdown"
+            data-dropdown-field={effectiveDesktopField}
+            style={{ top: popoverPos.top, left: popoverPos.left, maxHeight: popoverPos.maxHeight }}
+            className="font-search fixed z-[70] flex w-[380px] max-w-[calc(100vw-32px)] flex-col overflow-hidden rounded-[24px] border border-[#E6E9EF] bg-white text-[#15161C] shadow-[0_14px_40px_rgba(15,23,42,0.18)]"
+          >
+            <div
+              id={desktopListboxId}
+              role="listbox"
+              aria-label={
+                effectiveDesktopField === "dropoff"
+                  ? "Drop-off suggestions"
+                  : "Pick-up suggestions"
+              }
+              className="min-h-0 flex-1 overflow-y-auto p-2.5"
+            >
+              {desktopSearchActive && desktopLoading && (
+                <div className="px-3.5 py-3 text-[14px] text-[#5B616E]">Searching places…</div>
+              )}
+              {desktopShowingLive &&
+                desktopResults.map((item, idx) => (
+                  <button
+                    key={item.placeId}
+                    type="button"
+                    role="option"
+                    aria-selected={highlightedIndex === idx}
+                    translate="no"
+                    data-no-translate="true"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onClick={() => void pickLiveSuggestion(item, effectiveDesktopField)}
+                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-[16px] px-3.5 py-3 text-left transition hover:bg-[#F2F4F8] ${
+                      highlightedIndex === idx ? "bg-[#F2F4F8]" : ""
+                    }`}
+                  >
+                    <MapPin size={22} className="shrink-0 text-[#667085]" aria-hidden="true" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[15.5px] font-medium leading-[1.3] text-[#15161C]">
+                        {item.mainText}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[14px] leading-[1.35] text-[#5B616E]">
+                        {item.secondaryText}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              {!desktopShowingLive &&
+                !desktopLoading &&
+                desktopMatchingPopular.map((preset, idx) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    role="option"
+                    aria-selected={highlightedIndex === idx}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    onClick={() => pickPopularDestination(preset, effectiveDesktopField)}
+                    className={`flex w-full cursor-pointer items-center gap-3.5 rounded-[16px] px-3.5 py-3 text-left transition hover:bg-[#F2F4F8] ${
+                      highlightedIndex === idx ? "bg-[#F2F4F8]" : ""
+                    }`}
+                  >
+                    {preset.kind === "airport" ? (
+                      <Plane size={22} className="shrink-0 text-[#667085]" aria-hidden="true" />
+                    ) : (
+                      <Building2 size={22} className="shrink-0 text-[#667085]" aria-hidden="true" />
+                    )}
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[15.5px] font-medium leading-[1.3] text-[#15161C]">
+                        {preset.name}
+                      </span>
+                      <span className="mt-0.5 block text-[14px] leading-[1.35] text-[#5B616E]">
+                        {preset.subtitle}
+                      </span>
+                    </span>
+                  </button>
+                ))}
+              {!desktopShowingLive &&
+                !desktopLoading &&
+                desktopSearchActive &&
+                desktopMatchingPopular.length === 0 && (
+                  <div className="px-3.5 py-3 text-[14px] text-[#5B616E]">
+                    No matching places found. Try another city, hotel, or airport.
+                  </div>
+                )}
+            </div>
+            <div className="shrink-0 rounded-b-[24px] border-t border-[#EAECEF] bg-white px-5 py-3.5">
+              <div className="flex items-center gap-3.5">
+                <Route size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="text-[14px] leading-[1.35] text-[#4B5563]">
+                    Can&apos;t find it or need a round trip?
+                  </p>
+                  <Link
+                    href="/contact"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setDesktopOpenField(null);
+                      setDesktopHasTyped(false);
+                    }}
+                    className="mt-0.5 inline-flex items-center gap-1.5 text-[15px] font-semibold text-brand-deep hover:underline"
+                  >
+                    <span>Request a custom route</span>
+                    <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
       {connectedMobile && (
         <DialogPrimitive.Root
           open={activeSheet !== null}
@@ -911,17 +1415,21 @@ export function GoogleRoutePicker({
               </div>
 
               <div className="shrink-0 border-t border-[#EAECEF] bg-white px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-3.5">
-                <div className="flex flex-wrap items-center gap-2 text-[13.5px] text-[#4B5563]">
-                  <Route size={17} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
-                  <span>Can&apos;t find it or need a custom trip?</span>
-                  <Link
-                    href="/contact"
-                    onClick={() => setActiveSheet(null)}
-                    className="inline-flex items-center gap-1 font-semibold text-brand-deep hover:underline"
-                  >
-                    Request a custom route
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </Link>
+                <div className="flex items-center gap-3.5">
+                  <Route size={20} className="shrink-0 text-[#5E6472]" aria-hidden="true" />
+                  <div className="min-w-0">
+                    <p className="text-[14px] leading-[1.35] text-[#4B5563]">
+                      Can&apos;t find it or need a round trip?
+                    </p>
+                    <Link
+                      href="/contact"
+                      onClick={() => setActiveSheet(null)}
+                      className="mt-0.5 inline-flex items-center gap-1.5 text-[15px] font-semibold text-brand-deep hover:underline"
+                    >
+                      <span>Request a custom route</span>
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                  </div>
                 </div>
               </div>
             </DialogPrimitive.Content>
